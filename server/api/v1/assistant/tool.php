@@ -3,8 +3,8 @@
 /**
  * Answers DwemerDistro Core's tool callbacks for the distro assistant: POST /api/v1/assistant/tool.
  *
- * Core's broker relays each call the model makes to one of CHIM 4's tools here (root registers this path with
- * `ddistro_api callback chim4`). Only Core can call it: the request carries CHIM 4's own Core token in the
+ * Core's broker relays each call the model makes to one of CHIM's tools here (root registers this path with
+ * `ddistro_api callback chim4`). Only Core can call it: the request carries CHIM's own Core token in the
  * X-DwemerDistro-Token header, and browser requests (an Origin header) are refused. Answered before the plugin host, so no plugin sees a
  * tool call or its result. The tool runs at once, within its turn (AssistantRelay::toolCall), and its text goes
  * back to the model; tools bound their own time, so the answer comes within Core's callback wait.

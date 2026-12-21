@@ -48,11 +48,11 @@ ChimUi.page('plugins', ctx => {
     const catalogs = {};
     // Newest GitHub release tag of each installed plugin by lowercase "owner/repo" (/plugins/releases), read once.
     let releases = {};
-    const TOPICS = {chim4:'chim4-plugin',chim:'chim-plugin'};
-    // The list this viewer picked last, remembered in this browser only; CHIM 4 by default.
+    const TOPICS = new Set(['chim4', 'chim']);
+    // The list this viewer picked last, remembered in this browser only; CHIM by default.
     const TOPIC_KEY = 'chim.serverPlugins.topic';
     let topic = 'chim4';
-    try { if (TOPICS[localStorage.getItem(TOPIC_KEY)]) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
+    try { if (TOPICS.has(localStorage.getItem(TOPIC_KEY))) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
     ctx.guard(() => busy);
     // A connection failure arrives from ChimUi.api.send as 'The server could not be reached.' with status 0.
     const api = async (path,method = 'GET',body) => {
@@ -280,8 +280,6 @@ ChimUi.page('plugins', ctx => {
             button.classList.toggle('btn-primary',button.dataset.topic === topic);
             button.classList.toggle('btn-secondary',button.dataset.topic !== topic);
         }
-        const topicName = root.querySelector('[data-plugins-topic]');
-        if (topicName) topicName.textContent = TOPICS[topic];
         const catalog = catalogs[topic];
         if (!catalog) {
             catalogList.innerHTML = '<p class="plugin-discovery-status" role="status">Loading the plugin list…</p>';
@@ -292,12 +290,12 @@ ChimUi.page('plugins', ctx => {
         if (!listed.length) {
             let empty = 'No plugins are listed on GitHub yet.';
             if (catalog.error) empty = 'The plugin list could not be loaded from GitHub. Try again later.';
-            else if (topic === 'chim4') empty = 'No CHIM 4 plugins published yet.';
+            else if (topic === 'chim4') empty = 'No CHIM plugins published yet.';
             catalogList.innerHTML = '<p class="plugin-discovery-status">' + empty + '</p>';
             return;
         }
         catalogList.innerHTML = (catalog.error ? '<p class="plugins-lead">GitHub could not be reached; showing the last saved list.</p>' : '')
-            + (topic === 'chim' ? '<p class="plugins-lead">These are old CHIM (HerikaServer) plugins. They may not work on CHIM 4 until their authors port them.</p>' : '')
+            + (topic === 'chim' ? '<p class="plugins-lead">These are old CHIM (HerikaServer) plugins. They may not work on CHIM until their authors port them.</p>' : '')
             + grid('Plugins on GitHub',listed.map(plugin => {
                 const mine = installed.get(String(plugin.repo).toLowerCase());
                 const meta = escape(plugin.repo) + (plugin.latest ? ' · ' + latestText(plugin.latest) : '')
@@ -329,7 +327,7 @@ ChimUi.page('plugins', ctx => {
         }).catch(() => { /* versions stay without Latest */ });
     };
     for (const button of root.querySelectorAll('[data-topic]')) button.addEventListener('click',() => {
-        if (!TOPICS[button.dataset.topic] || button.dataset.topic === topic) return;
+        if (!TOPICS.has(button.dataset.topic) || button.dataset.topic === topic) return;
         topic = button.dataset.topic;
         try { localStorage.setItem(TOPIC_KEY,topic); } catch { /* storage unavailable */ }
         renderCatalog();

@@ -491,7 +491,7 @@ namespace chim {
         }
         pageCompatible = false;
         domGeneration = argGeneration;
-        const auto script = "String(window.chim4InteractVersion) + '/" + std::to_string(domGeneration) + "'";
+        const auto script = "String(window.chimInteractVersion) + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 std::string_view answer = result;

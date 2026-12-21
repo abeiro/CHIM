@@ -1,4 +1,4 @@
-# CHIM 4 (SKSE plugin)
+# CHIM (SKSE plugin)
 
 See [character asset packs](docs/character-assets/README.md) for the working Trail Trader outfit, the face template and instructions for importing inventory through Items.
 

@@ -5,7 +5,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 /*
- * CHIM 4 default theme: the Skyrim look shared by the CHIM views. Each page links its own stylesheet
+ * CHIM default theme: the Skyrim look shared by the CHIM views. Each page links its own stylesheet
  * first, then this file, then theme/override.css, which ships empty so a theme pack can replace it.
  * This file changes appearance only: colours, frames, ornaments, type and focus rings. Sizes,
  * positions, layout, hidden states and pointer behaviour stay with each page's own stylesheet.

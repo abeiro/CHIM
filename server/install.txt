@@ -1,9 +1,13 @@
-CHIM Evolution Installation
-============================
+CHIM Installation
+=================
 
 This document describes a local Apache, PHP, PostgreSQL, and WebSocket
-installation.
-
+installation. The plugin defaults to http://127.0.0.1:8081/chim with or without
+chim.ini. For a separate server, set [Connection] ApiUrl to the address
+reachable from the game PC, for example http://server-host:8081/chim.
+SocketUrl follows ApiUrl automatically. The examples use the default game
+endpoint. If Apache listens on port 80 without a port forward, omit :8081
+in the examples and set ApiUrl=http://server-host/chim instead.
 
 1. Requirements
 ---------------
@@ -84,9 +88,9 @@ Create the shared log directory in section 7 before starting services.
 4. Configure Apache
 -------------------
 
-Make sure the project directory is available as:
+From the game PC, check the published Apache address. For a local server:
 
-    http://localhost/chim/
+    http://127.0.0.1:8081/chim/
 
 Enable the Apache modules required by the front controller and WebSocket
 proxy:
@@ -107,7 +111,7 @@ example:
 
 The project .htaccess file routes requests through index.php and proxies:
 
-    ws://localhost/chim/ws
+    ws://127.0.0.1:8081/chim/ws
 
 to the local notification WebSocket server on port 8090.
 
@@ -117,7 +121,7 @@ to the local notification WebSocket server on port 8090.
 
 On DwemerDistro Launcher 3.5.0 the CHIM card opens the older portal.
 After a launcher restart, use the same WSL account to run the following
-from /var/www/html/chim, then open http://localhost/chim/ directly.
+from /var/www/html/chim, then open http://127.0.0.1:8081/chim/ directly.
 
     bash bin/chim-services.sh start
     bash bin/chim-services.sh status
@@ -165,11 +169,12 @@ file the server reports its version as "unknown". See api/v1/HEALTH.md.
 
 Open the application:
 
-    http://localhost/chim/
+    http://127.0.0.1:8081/chim/
 
-Check the basic application health endpoint:
+Check the basic application health endpoint. For checks inside WSL, use
+the Apache listener port if it differs from the published port.
 
-    curl http://localhost/chim/api/v1/health
+    curl http://127.0.0.1:8081/chim/api/v1/health
 
 Expected response, with the revision from the stamp:
 
@@ -177,11 +182,11 @@ Expected response, with the revision from the stamp:
 
 Check the PostgreSQL connection:
 
-    curl http://localhost/chim/api/v1/health/db
+    curl http://127.0.0.1:8081/chim/api/v1/health/db
 
 Check the notification server connection:
 
-    curl http://localhost/chim/api/v1/health/internal
+    curl http://127.0.0.1:8081/chim/api/v1/health/internal
 
 Check the notification server directly:
 
@@ -189,7 +194,7 @@ Check the notification server directly:
 
 The WebSocket endpoint is:
 
-    ws://localhost/chim/ws
+    ws://127.0.0.1:8081/chim/ws
 
 
 7. Diagnostic journal

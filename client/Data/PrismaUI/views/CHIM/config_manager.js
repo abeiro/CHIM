@@ -3,7 +3,7 @@
  * by field, and is the only one that can save. Edits stay on the page until Save is pressed, and an
  * edit is only taken as saved when the plugin reports that the server stored it.
  *
- * Web -> native: window.chim4ConfigCommand(json), registered by the plugin, with
+ * Web -> native: window.chimConfigCommand(json), registered by the plugin, with
  *   {"action": "close", "opening"}
  *   {"action": "read", "opening", "request", "what": "globals" | "profiles" | "profile" | "npcs" | "npc",
  *    "id", "offset", "search", "profile"}       id for one profile or NPC; the last three for "npcs"
@@ -30,7 +30,7 @@
  *     when that is no longer its current read. One of source and target is the NPC the editor
  *     shows; the other was offered by the last "npcs" read.
  * Native -> web:
- *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
+ *   window.chimConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
  *     "fenced", "data"}
  *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
  *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
@@ -38,10 +38,10 @@
  *     When the first state of a new opening is a read of one NPC ("what": "npc", the NPC editor key),
  *     the page opens that NPC's editor at once, and closing the editor closes the window. Its "tab" names
  *     the editor tab to show first (the CHIM menu's NPC wheel); an unknown or empty one shows Roleplay.
- *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
+ *   window.chimConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
- *   window.chim4ConfigSetRelation(json) {"opening", "request", "what", "status", "data"}
+ *   window.chimConfigSetRelation(json) {"opening", "request", "what", "status", "data"}
  *     what is "npcs" or "pair"; status is "ready", "missing", "malformed" or "error". data of a ready
  *     "npcs" is {"npcs": [{"id", "name"}], "total", "offset", "pageSize"}. data of a "pair" names
  *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
@@ -49,7 +49,7 @@
  *     value cannot be shown. The private notes of a relationship are never part of it.
  *     what "historyInject" answers an added event: "request" is its "write" and status is "saved",
  *     "refused", "not_sent", "unknown", "busy" or "invalid".
- *   window.chim4ConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
+ *   window.chimConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
  *     the answer of every "mcm" command. outcome is "done", "not_sent" or "invalid"; code is what the
  *     native returned to the change, as the MCM gets it. values holds "keys", "flags", "numbers" and
  *     "texts" by chim.ini name, each {"value", "default"}, "controls" (keyboard codes the game's own
@@ -71,7 +71,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 14;
+    window.chimConfigVersion = 14;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -258,10 +258,10 @@
 
     // Sends one command of this opening to the plugin. Outside the game the function is missing.
     function sendCommand(command) {
-        if (!active || retired || typeof window.chim4ConfigCommand !== 'function') { return false; }
+        if (!active || retired || typeof window.chimConfigCommand !== 'function') { return false; }
         command.opening = opening;
         try {
-            window.chim4ConfigCommand(JSON.stringify(command));
+            window.chimConfigCommand(JSON.stringify(command));
             return true;
         } catch (error) {
             return false;
@@ -1149,7 +1149,7 @@
         return store.profile && store.profile.id === selectedProfile && view.status === 'ready' && view.what === 'profile' ? store.profile : null;
     }
 
-    // Sends one profile action with the next number; the answer comes to chim4ConfigProfileResult.
+    // Sends one profile action with the next number; the answer comes to chimConfigProfileResult.
     function startProfileAction(op, extra) {
         if (profileAct.pending || saving || !canSave) { return; }
         var profile = shownProfile();
@@ -1306,7 +1306,7 @@
     }
 
     // Takes how a profile action ended. Only the action awaited counts.
-    window.chim4ConfigProfileResult = function (json) {
+    window.chimConfigProfileResult = function (json) {
         var result;
         try { result = JSON.parse(json); } catch (error) { return; }
         if (!result || !active || retired || result.opening !== opening || !profileAct.pending || result.write !== profileAct.pending
@@ -1698,7 +1698,7 @@
     }
 
     // Takes how a move ended. Only the move awaited counts.
-    window.chim4ConfigMoveResult = function (json) {
+    window.chimConfigMoveResult = function (json) {
         var result;
         try { result = JSON.parse(json); } catch (error) { return; }
         if (!result || !active || retired || result.opening !== opening || !npcMove.pending || result.write !== npcMove.pending
@@ -2202,7 +2202,7 @@
 
     // Takes the answer of a Relationships read. Only the newest read of its kind in this opening is
     // waited for, and a pair answer must name the pair and direction still on screen.
-    window.chim4ConfigSetRelation = function (json) {
+    window.chimConfigSetRelation = function (json) {
         var answer;
         try { answer = JSON.parse(json); } catch (error) { return; }
         if (answer && active && !retired && answer.opening === opening && answer.what === 'pairSave') {
@@ -2265,7 +2265,7 @@
     // ---- Navigation ----------------------------------------------------------------------------
 
     // Reads again what the visible page shows. Edits are kept. Nothing is unblocked here: a record
-    // that needs a reload stays blocked until its read ends well (see chim4ConfigSetState), so a
+    // that needs a reload stays blocked until its read ends well (see chimConfigSetState), so a
     // failed read never makes saving possible again.
     function reload() {
         if (page === 'globals') {
@@ -2496,7 +2496,7 @@
 
     // Takes the state the plugin sends. A newer opening starts the window afresh; a closed or older
     // opening, or an older read, can never fill it again.
-    window.chim4ConfigSetState = function (json) {
+    window.chimConfigSetState = function (json) {
         var state;
         try { state = JSON.parse(json); } catch (error) { return; }
         if (!state || typeof state.opening !== 'string' || !NUMBER_PATTERN.test(state.opening)
@@ -2635,7 +2635,7 @@
     }
 
     // Takes the outcome of the save this page is waiting for; any other is ignored.
-    window.chim4ConfigSaveResult = function (json) {
+    window.chimConfigSaveResult = function (json) {
         var result;
         try { result = JSON.parse(json); } catch (error) { return; }
         if (!result || !active || retired || result.opening !== opening || !saving || result.write !== saving.write
@@ -2737,7 +2737,7 @@
                 {title: 'Factions', rows: [{kind: 'factions'}]}
             ]},
             {title: 'Server Address', rows: [
-                {kind: 'address', label: 'Server', setting: 'Connection.ApiUrl', help: 'Your CHIM server address, e.g. http://192.168.1.20.'},
+                {kind: 'address', label: 'Server', setting: 'Connection.ApiUrl', help: 'CHIM defaults to http://127.0.0.1:8081/chim. For a separate server, use its address and port.'},
                 {kind: 'address', label: 'Live Updates', setting: 'Connection.SocketUrl', help: 'Leave empty to use the Server address.'}
             ]}
         ]}
@@ -3138,7 +3138,7 @@
             return row && row.live ? {text: 'Saved. Applies now.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
         if (code === -2) { return {text: 'Use http:// or ws://, not https:// or wss://.', kind: 'error'}; }
-        if (code < 0) { return {text: 'Not a valid address. Type it like http://192.168.1.20.', kind: 'error'}; }
+        if (code < 0) { return {text: 'Enter a server address such as http://server-host:8081/chim', kind: 'error'}; }
         return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to apply.', kind: 'ok'};
     }
 
@@ -3161,7 +3161,7 @@
 
     // Takes the answer of a command of the tab: the values it brought, newest first, and the outcome
     // of a change under its row.
-    window.chim4ConfigMcmResult = function (json) {
+    window.chimConfigMcmResult = function (json) {
         var result;
         try { result = JSON.parse(json); } catch (error) { return; }
         if (!result || !active || retired || result.opening !== opening || typeof result.write !== 'string' || !NUMBER_PATTERN.test(result.write)) {

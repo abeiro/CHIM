@@ -74,11 +74,11 @@ Source: HerikaServer.DD `service/processors/backgroundlife/` (entrypoint,
 ## Architecture
 
 BGL becomes a manager plus a few workers in chim, and a feature module in
-CHIM_4. All game commands go through GameRpc (synchronous, with an answer),
+CHIM. All game commands go through GameRpc (synchronous, with an answer),
 never through fire-and-forget strings.
 
 ```text
-CHIM_4 DLL                          chim API + notify-server        chim server
+CHIM DLL                          chim API + notify-server        chim server
 +--------------------------+                                         +-------------------------------+
 | Roster (cosave)          |                                         | BGL workers + LLM budget      |
 | Package watcher          | --- events, positions (HTTP) ---------> | Validator + ledger            |
@@ -95,8 +95,8 @@ CHIM_4 DLL                          chim API + notify-server        chim server
 | `bgl-track` worker | chim `workers/` | Asks the game for stale positions; no LLM. |
 | `BglValidator` + ledger | chim `managers/BglManager/` | Turns an LLM proposal into a checked command or a rejection with a reason. |
 | Memory adapters | chim `workers/` (`MemorySourceInterface`) | Copy BGL diaries, thoughts and letters into `core_memory` via `memory-sources`. |
-| `features/bgl` | CHIM_4 `src/features/bgl/` | Roster in the cosave, package watcher, position reads, BGL quest slots and packages, atomic transfers. |
-| BGL records | CHIM_4 `CHIM.esp` (generated like the order quest) | Quest slots with Travel, Sandbox, Sleep and Find packages driven by globals and aliases. |
+| `features/bgl` | CHIM `src/features/bgl/` | Roster in the cosave, package watcher, position reads, BGL quest slots and packages, atomic transfers. |
+| BGL records | CHIM `CHIM.esp` (generated like the order quest) | Quest slots with Travel, Sandbox, Sleep and Find packages driven by globals and aliases. |
 
 ### Data
 
@@ -400,7 +400,7 @@ Each phase is usable on its own and ends with a gate; later phases only add.
 
 1. **Foundation (observe only).** chim: settings keys, `BglManager`,
    `core_bgl_history`, `core_bgl_position`, `BglPositionResolver`, roster API answering
-   only after the load fence. CHIM_4: cosave roster, `bgl.roster` on load,
+   only after the load fence. CHIM: cosave roster, `bgl.roster` on load,
    filtered package watcher, `bgl.position.get` RPC, package logging around
    waits. `bgl-track` worker. *Gate: positions and locations of 5 test NPCs
    are right after save, load, fast travel and waits of 1, 8 and 24 hours,
@@ -441,7 +441,7 @@ Each phase is usable on its own and ends with a gate; later phases only add.
    NPC reaches a city 2 holds away within its ETA, is in bed after an 8-hour
    wait when its activity is Sleep, and companion orders still win.*
    *Phase 5a built (2026-11-20): Travel and Stay. CHIM.esp has 10 Background
-   Life slots (CHIM_4 `docs/design/bgl-drive.md`); chim.dll answers
+   Life slots (CHIM `docs/design/bgl-drive.md`); chim.dll answers
    `bgl.drive`, `bgl.release` and `bgl.drive.list`, and a companion order
    releases the slot first. chim: `BglDrive` (travel to a city, a town or a
    place named in open orders; stay where the NPC is), arrival from positions,

@@ -1,6 +1,6 @@
-# Agent instructions for CHIM_4
+# Agent instructions for CHIM
 
-This repository holds the CHIM 4 client (`client/`) and server (`server/`). Read the root
+This repository holds the CHIM client (`client/`) and server (`server/`). Read the root
 `README.md` first, then `server/AGENT.md` for server work or `client/AGENTS.md` for client work.
 Those files and their indexes apply in addition to this one.
 

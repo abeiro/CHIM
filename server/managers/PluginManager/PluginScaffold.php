@@ -348,7 +348,7 @@ final class PluginScaffold
         }
 
         return $this->fill("# {{NAME}}\n\nTODO: what {{NAME}} does for players.\n\n" . implode("\n", $lines) . "\n\n"
-            . 'Needs CHIM 4 with chim plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
+            . 'Needs CHIM with chim plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
             . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <" . GameProfile::current()->name()
             . ">\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
             . "Before you publish, set `homepage` in `plugin.json` to your GitHub repository and replace `assets/cover.png`.\n");

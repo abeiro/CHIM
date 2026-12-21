@@ -1,4 +1,4 @@
-// The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/master_menu.html) laid out like the
+// The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM/master_menu.html) laid out like the
 // original CHIM master menu. The title of the chat or of the Utilities window opens it, and so does
 // [Menu] ToggleKey when set. A tap of that key while looking at an NPC opens the NPC wheel instead: a
 // focused ring of that NPC's actions. It hands over to the other CHIM windows and displays, shows the
@@ -24,14 +24,14 @@ namespace chim {
     // arrive on PrismaUI's own thread, are moved to the game thread before they act.
     class MasterMenuView {
     public:
-        static constexpr auto VIEW_PATH = "CHIM4/master_menu.html";
+        static constexpr auto VIEW_PATH = "CHIM/master_menu.html";
         // JavaScript functions: web -> native command, native -> web state.
-        static constexpr auto COMMAND_FUNCTION = "chim4MasterMenuCommand";
-        static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
-        // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
+        static constexpr auto COMMAND_FUNCTION = "chimMasterMenuCommand";
+        static constexpr auto SET_STATE_FUNCTION = "chimMasterMenuSetState";
+        // master_menu.js sets window.chimMasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
         static constexpr auto PAGE_VERSION = "23";
-        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chimMasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 640 * 1024;

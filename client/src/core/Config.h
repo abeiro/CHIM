@@ -40,7 +40,7 @@ namespace chim {
     public:
         // Relative to the Skyrim folder, which is the game's working directory.
         static constexpr auto DEFAULT_INI_PATH = "Data/SKSE/Plugins/chim.ini";
-        static constexpr auto DEFAULT_API_URL = "http://127.0.0.1";
+        static constexpr auto DEFAULT_API_URL = "http://127.0.0.1:8081/chim";
         static constexpr float DEFAULT_LISTEN_DISTANCE = 2048.0f;
         static constexpr float DEFAULT_NEARBY_DISTANCE = 8192.0f;
         static constexpr float DEFAULT_NPC_ADD_DISTANCE = 4096.0f;

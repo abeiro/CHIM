@@ -5,7 +5,7 @@
    and shows a dash until the plugin knows it. "profile" is still validated but not shown. */
 (function () {
     'use strict';
-    window.chim4StatusHudVersion = 6;
+    window.chimStatusHudVersion = 6;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
@@ -79,7 +79,7 @@
 
     // Native state entry point: {"opening", "status": "shown" | "hidden", "facts"}. A state of an
     // earlier opening is ignored, so nothing late can bring back what was closed.
-    window.chim4StatusHudSetState = function (json) {
+    window.chimStatusHudSetState = function (json) {
         var state;
         if (typeof json !== 'string' || json.length > MAX_JSON_LENGTH) { return; }
         try { state = JSON.parse(json); } catch (error) { return; }

@@ -1,10 +1,14 @@
 # CHIM Prisma theme packs
 
-All ten CHIM pages in `Data/PrismaUI/views/CHIM4` share one look: dark translucent panels in the
+All ten CHIM pages in `Data/PrismaUI/views/CHIM` share one look: dark translucent panels in the
 kit's thin silver knotwork frame, off-white text and a white keyboard focus ring. Red (stop, danger),
 green (online) and cool blue (Soulgaze) keep their meaning. A theme pack changes this look by replacing
 one file, `theme/override.css`, and may add its own images beside it. It cannot add controls or
 settings, and it changes no page logic: no HTML, script or DLL file is replaced.
+
+For an existing custom theme, move its override and images into
+`PrismaUI/views/CHIM/theme/`. Keep the original files until the theme has
+been checked in game. Install the DLL and its matching pages together.
 
 ## Files and load order
 
@@ -37,12 +41,12 @@ as `default.css` does, so it never reaches another page:
 A pack is loose files installed into `Data`. Its archive holds, from the archive root:
 
 ```
-PrismaUI/views/CHIM4/theme/override.css
-PrismaUI/views/CHIM4/theme/<pack>-<name>.png     (optional, any number)
+PrismaUI/views/CHIM/theme/override.css
+PrismaUI/views/CHIM/theme/<pack>-<name>.png     (optional, any number)
 ```
 
 After installing, the game's `Data` folder (or the mod manager's virtual `Data`) contains
-`Data/PrismaUI/views/CHIM4/theme/override.css`. Nothing else in `PrismaUI/views/CHIM4` may be part of a
+`Data/PrismaUI/views/CHIM/theme/override.css`. Nothing else in `PrismaUI/views/CHIM` may be part of a
 pack. Name every image with a prefix of your own, such as `my-frame.png`, so it never replaces a
 CHIM file (`theme/default.css`, `images/*.png`) or another pack's image.
 
@@ -117,7 +121,7 @@ fallback order exactly as a desktop browser does is not yet verified in the game
 A `url()` in `override.css` is relative to the `theme` folder, like those in `default.css`:
 `url('../images/panel-small.png')` is the shipped kit art, `url('my-frame.png')` is the pack's own
 file beside `override.css`. Use local files in the `theme` folder or the shipped `images` folder only:
-no web addresses, no `data:` URLs, no paths outside `PrismaUI/views/CHIM4`. Existing kit images do not
+no web addresses, no `data:` URLs, no paths outside `PrismaUI/views/CHIM`. Existing kit images do not
 need to be copied. Use PNG with a transparent outside.
 
 **Panel frame** (`--chim-frame-image`, `--chim-frame-slice`): a nine-slice image drawn with
@@ -272,7 +276,7 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
 
 | Symptom | Check |
 | --- | --- |
-| Nothing changed | The file is at `Data/PrismaUI/views/CHIM4/theme/override.css`, not inside an extra folder; the pack wins the `override.css` conflict; the game was restarted. |
+| Nothing changed | The file is at `Data/PrismaUI/views/CHIM/theme/override.css`, not inside an extra folder; the pack wins the `override.css` conflict; the game was restarted. |
 | Only part of the pack works | A CSS syntax error (often a missing `}` or `;`) drops the rest of a rule or file. A misspelt token name is ignored without a message. |
 | Plain line instead of the frame | The image name or folder is wrong (paths are relative to `theme`), the file is not a PNG, or `--chim-frame-slice` is half the image size or more. |
 | Frame corners blurred or squashed | Draw the corners at about twice the band width and keep the slice equal to the corner size. |
@@ -283,7 +287,7 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
 
 ## Author checklist
 
-1. Archive root holds only `PrismaUI/views/CHIM4/theme/override.css` and your prefixed images.
+1. Archive root holds only `PrismaUI/views/CHIM/theme/override.css` and your prefixed images.
 2. Every rule starts with a root ID; tokens are set on `:root`.
 3. Use only documented layout tokens and appearance properties. Avoid `!important`, `@import`, remote or `data:` URLs.
 4. Frame, divider and icon are original or licensed for redistribution, transparent PNGs, with the

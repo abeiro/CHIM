@@ -2,7 +2,7 @@
 
 ## ORM and database access
 
-CHIM Evolution will use **Doctrine ORM** for database mapping and persistence, with **Doctrine Migrations** for versioned database schema changes.
+CHIM will use **Doctrine ORM** for database mapping and persistence, with **Doctrine Migrations** for versioned database schema changes.
 
 All database access must go through the shared Doctrine EntityManager configured by
 `core/dbmanager`. Avoid opening database connections throughout the application

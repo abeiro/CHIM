@@ -1,8 +1,8 @@
 /*
- * CHIM 4 chat window. The rules are taken from the original CHIM chatbox (CHIM fc56996, chatbox.css)
+ * CHIM chat window. The rules are taken from the original CHIM chatbox (CHIM fc56996, chatbox.css)
  * with its class names, sizes and colours, keeping only the parts this page uses. Two states share
  * one Recent Context panel: idle, it sits in the chosen corner; focused, chat.js moves it under
- * the chat shell. The page background stays transparent so the game shows around it. CHIM 4 additions
+ * the chat shell. The page background stays transparent so the game shows around it. CHIM additions
  * are marked: the narrator cue, the status row, the disabled look of unavailable controls, keyboard
  * focus rules and the private narrator form inside the profile popover. Two marked corrections apply
  * only to short screens: the docked context stops at the viewport edge and the capped panel scrolls.
@@ -66,7 +66,7 @@ body {
     mask-image: linear-gradient(transparent, black 2.5em);
 }
 
-/* context-hidden is a CHIM 4 addition: the Context Window switch of the CHIM menu turned the viewer off. */
+/* context-hidden is a CHIM addition: the Context Window switch of the CHIM menu turned the viewer off. */
 #chim-chatbox-viewer.context-attached,
 #chim-chatbox-viewer.context-hidden {
     display: none;
@@ -92,7 +92,7 @@ body {
     }
 }
 
-/* CHIM 4 addition: the private narrator cue, shown just above the idle viewer while chat is closed. */
+/* CHIM addition: the private narrator cue, shown just above the idle viewer while chat is closed. */
 .narrator-cue {
     position: fixed;
     left: 20px;
@@ -229,7 +229,7 @@ body {
     font-style: italic;
 }
 
-/* Profile popover, here holding the CHIM 4 private narrator. */
+/* Profile popover, here holding the CHIM private narrator. */
 .chatbox-profile-menu {
     position: absolute;
     top: 8px;
@@ -357,7 +357,7 @@ body {
     margin-top: 9px;
 }
 
-/* CHIM 4 addition: the narrator form, laid out with the popover's own label and field styles. */
+/* CHIM addition: the narrator form, laid out with the popover's own label and field styles. */
 .narrator-actions,
 .narrator-form {
     display: flex;
@@ -424,7 +424,7 @@ body {
     overflow-wrap: anywhere;
 }
 
-/* CHIM 4 addition: the private narrator popover's notes and its in-panel confirmation. */
+/* CHIM addition: the private narrator popover's notes and its in-panel confirmation. */
 .narrator-web-note {
     margin: 8px 0 0;
     color: #b9a18c;
@@ -530,7 +530,7 @@ body {
     font-weight: 600;
 }
 
-/* CHIM 4 addition: the title is a button that opens the CHIM menu. It keeps the title's text and size. */
+/* CHIM addition: the title is a button that opens the CHIM menu. It keeps the title's text and size. */
 .focus-chatbox-title {
     margin: 0;
     padding: 0;
@@ -598,7 +598,7 @@ body {
     border-radius: 6px;
 }
 
-/* The current target row is read-only in CHIM 4: no hover or pointer, since it cannot be chosen. */
+/* The current target row is read-only in CHIM: no hover or pointer, since it cannot be chosen. */
 .chatbox-target-item {
     display: flex;
     align-items: center;
@@ -646,7 +646,7 @@ body {
 }
 
 /*
- * CHIM 4 addition: the group conversation list. Each NPC is a toggle button styled as a target row. The
+ * CHIM addition: the group conversation list. Each NPC is a toggle button styled as a target row. The
  * heading, its member count and the note stay in view while only the roster scrolls, so a full list of
  * eight never hides the count or pushes Send down. The roster's 4px padding keeps the focus ring inside
  * its scroll area.
@@ -676,7 +676,7 @@ body {
     outline-offset: 2px;
 }
 
-/* CHIM 4 addition: Start, Add people and End sit in one row under the heading. */
+/* CHIM addition: Start, Add people and End sit in one row under the heading. */
 .chatbox-target-tabs {
     display: flex;
     gap: 4px;
@@ -855,7 +855,7 @@ body {
 }
 
 /*
- * CHIM 4 correction, a deliberate change from the original: on short screens the docked context ran
+ * CHIM correction, a deliberate change from the original: on short screens the docked context ran
  * past the bottom edge (at 720px high it ended at 795px), and the original's position picker that
  * worked around this is not offered here. Its height and min-height therefore also stop at the space
  * under the centred shell (half the viewport minus half the shell, less the 10px gap and a 20px
@@ -1031,7 +1031,7 @@ body {
     line-height: 1.35;
 }
 
-/* CHIM 4 addition: the status line, in the original mood picker's row. */
+/* CHIM addition: the status line, in the original mood picker's row. */
 .focus-chatbox-mood-picker {
     display: flex;
     align-items: center;
@@ -1718,7 +1718,7 @@ body {
 }
 
 /* Saved/missing is carried by shape as well as hue: a filled dot means the current location has a stored
-   description, a hollow ring means it does not. CHIM 4 adds a dim ring while the server has not said. The
+   description, a hollow ring means it does not. CHIM adds a dim ring while the server has not said. The
    trigger title and a live text spell the same state out in words. */
 .soulgaze-status-dot {
     flex: 0 0 auto;
@@ -1882,14 +1882,14 @@ body {
     max-width: calc(100vw - 32px);
 }
 
-/* CHIM 4 addition: controls that cannot act now, such as narrator actions without a narrator. */
+/* CHIM addition: controls that cannot act now, such as narrator actions without a narrator. */
 .focus-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
 
 /*
- * CHIM 4 addition: keyboard focus on every control, drawn as the original's accent border and 2px
+ * CHIM addition: keyboard focus on every control, drawn as the original's accent border and 2px
  * glow. Plain :focus is used on purpose: an engine without :focus-visible would drop the whole rule
  * and leave focus invisible.
  */
@@ -1921,7 +1921,7 @@ body {
 }
 
 /*
- * CHIM 4 addition: the public Director scene note, a compact panel between the status line and the
+ * CHIM addition: the public Director scene note, a compact panel between the status line and the
  * action rows. Its gold edge distinguishes it from the message box.
  */
 .scene-note {
@@ -2013,7 +2013,7 @@ body {
 }
 
 /*
- * CHIM 4 correction, a deliberate change from the original: the panel is capped at 58vh, and below
+ * CHIM correction, a deliberate change from the original: the panel is capped at 58vh, and below
  * about 740px of height its contents (about 428px) no longer fit, so the original let the action rows
  * spill out of the panel. Here the panel body scrolls instead, keeping every action reachable. It is
  * limited to short, wide screens: taller screens never reach the cap, and the narrow layout below has
@@ -2050,7 +2050,7 @@ body {
     }
 
     /*
-     * CHIM 4 addition: the narrow rail puts the current target beside the group, whose roster is laid out
+     * CHIM addition: the narrow rail puts the current target beside the group, whose roster is laid out
      * in columns and scrolls on its own. The rail above is 200px at most, 20px less than the original, so
      * at 900x700 Send still ends inside the window with eight NPCs listed.
      */

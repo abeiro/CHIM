@@ -1,4 +1,4 @@
-// The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/utilities.html) separate from
+// The Utilities window, a PrismaUI web view (Data/PrismaUI/views/CHIM/utilities.html) separate from
 // the chat. A key opens it; it holds maintenance tools that are run now and then rather than during
 // play: Initialize CHIM, the voice export, the location export, building the Background Life map tiles, naming the place the player stands on
 // and stopping every AI quest. The page is laid out like the Tools foldout of the
@@ -18,19 +18,19 @@ namespace chim {
     // which arrive on PrismaUI's own thread, are moved to the game thread before they act.
     class UtilitiesView {
     public:
-        static constexpr auto VIEW_PATH = "CHIM4/utilities.html";
+        static constexpr auto VIEW_PATH = "CHIM/utilities.html";
         // JavaScript functions: web -> native command, native -> web updates.
-        static constexpr auto COMMAND_FUNCTION = "chim4UtilitiesCommand";
-        static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chim4UtilitiesSetVoiceExport";
-        static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chim4UtilitiesSetLocationExport";
-        static constexpr auto SET_NAMED_PLACE_FUNCTION = "chim4UtilitiesSetNamedPlace";
-        static constexpr auto SET_MAP_TILES_FUNCTION = "chim4UtilitiesSetMapTiles";
-        static constexpr auto SET_QUEST_STOP_FUNCTION = "chim4UtilitiesSetQuestStop";
-        static constexpr auto SET_INITIALIZE_FUNCTION = "chim4UtilitiesSetInitialize";
-        // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
+        static constexpr auto COMMAND_FUNCTION = "chimUtilitiesCommand";
+        static constexpr auto SET_VOICE_EXPORT_FUNCTION = "chimUtilitiesSetVoiceExport";
+        static constexpr auto SET_LOCATION_EXPORT_FUNCTION = "chimUtilitiesSetLocationExport";
+        static constexpr auto SET_NAMED_PLACE_FUNCTION = "chimUtilitiesSetNamedPlace";
+        static constexpr auto SET_MAP_TILES_FUNCTION = "chimUtilitiesSetMapTiles";
+        static constexpr auto SET_QUEST_STOP_FUNCTION = "chimUtilitiesSetQuestStop";
+        static constexpr auto SET_INITIALIZE_FUNCTION = "chimUtilitiesSetInitialize";
+        // utilities.js sets window.chimUtilitiesVersion; the plugin only opens a page with this version.
         static constexpr auto PAGE_VERSION = "11";
-        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
-        static constexpr auto SET_OPENING_FUNCTION = "chim4UtilitiesSetOpening";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chimUtilitiesVersion)";
+        static constexpr auto SET_OPENING_FUNCTION = "chimUtilitiesSetOpening";
 
         // Called when the player presses a tool's button.
         using ActionHandler = std::function<void()>;

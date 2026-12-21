@@ -11,7 +11,7 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.chim4BrowserVersion = 4;
+    window.chimBrowserVersion = 4;
     // The only server pages this shell frames, by path and query under the server's /ui/ path, with
     // their titles, shown in the header strip and given to the frame. The plugin builds the URL from
     // the same fixed list; anything else is refused.
@@ -46,7 +46,7 @@
     }
 
     // A page or receipt from an earlier opening cannot restore content after a close.
-    window.chim4BrowserSetState = raw => {
+    window.chimBrowserSetState = raw => {
         let state;
         try { state = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) { return; }
         if (!state || typeof state.opening !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(state.opening) ||
@@ -112,14 +112,14 @@
     cancel.addEventListener('click', keepOpen);
     discard.addEventListener('click', () => {
         // Only native acknowledgement clears the frame; an unavailable listener never silently discards it.
-        if (typeof window.chim4BrowserCommand !== 'function') {
+        if (typeof window.chimBrowserCommand !== 'function') {
             status.textContent = "Couldn't close the page. Press Close again.";
             status.classList.remove('is-title');
             keepOpen();
             return;
         }
         discard.disabled = true;
-        window.chim4BrowserCommand(JSON.stringify({action: 'close', opening}));
+        window.chimBrowserCommand(JSON.stringify({action: 'close', opening}));
     });
     document.addEventListener('keydown', event => {
         // Events within the remote frame do not bubble here; the persistent Close button remains available.

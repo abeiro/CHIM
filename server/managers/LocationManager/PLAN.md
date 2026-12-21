@@ -1,12 +1,12 @@
 # LocationManager plan
 
 Status (2026-11-09): phases 1 and 3 are implemented on the server; the DLL
-export (phase 2) is written in CHIM_4 (`features/locations/LocationExport`,
+export (phase 2) is written in CHIM (`features/locations/LocationExport`,
 branch `claude/project-thread-78nmvl`, not tested in game yet). The contract as implemented is in
 [`README.md`](./README.md).
 
 Status (2026-11-20): phases 4, 6 and 7 are implemented on the server and in
-CHIM_4 (`features/locations/NamedPlaces`, not tested in game yet): named places
+CHIM (`features/locations/NamedPlaces`, not tested in game yet): named places
 of kind `curated` and `player`, and the vicinity of a position in the dialogue
 scene. Phase 5 is not started.
 
@@ -15,7 +15,7 @@ lists game and custom locations together, creates, edits, promotes and
 deletes custom locations, and keeps overrides of game locations in
 `core_location_custom`. The game exports again on its own when the server's
 `locations/sync-status` says the catalog is empty or the load order changed
-(CHIM_4, not tested in game yet). Interior custom locations and JSON import
+(CHIM, not tested in game yet). Interior custom locations and JSON import
 and export are not built.
 
 Deviations of phases 4, 6 and 7: one route, `POST /api/v1/locations/place`,
@@ -232,7 +232,7 @@ coordinates (`manual`), else the parent's position.
 Coordinates are only comparable inside one map worldspace; distance between
 two map worldspaces is undefined.
 
-## DLL contract (CHIM_4)
+## DLL contract (CHIM)
 
 ### Location records
 
@@ -305,7 +305,7 @@ empty. `LocationObservation` checks it like the other observed fields.
 ### Utilities window (PrismaUI)
 
 A **Locations** section in the Utilities window (`ui/UtilitiesView`,
-`Data/PrismaUI/views/CHIM4/utilities.html`), built like the voice export
+`Data/PrismaUI/views/CHIM/utilities.html`), built like the voice export
 (`docs/design/voice-export.md`):
 
 1. The button lists every loaded `BGSLocation`

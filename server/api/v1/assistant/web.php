@@ -113,13 +113,13 @@ function assistantStatus(): void
 {
     $operations = CoreOperations::available();
     $capabilities = $operations ? CoreOperations::capabilities() : null;
-    // CHIM 4's own tools may outgrow Core's limits; Core would then refuse them and every turn fail.
+    // CHIM's own tools may outgrow Core's limits; Core would then refuse them and every turn fail.
     $toolsProblem = AssistantRelay::toolsProblem();
     sendJsonResponse(200, [
         'name' => AssistantSettings::DEFAULT_NAME,
         'reason' => $toolsProblem,
         'state' => match (true) {
-            // The DwemerDistro assistant needs a Core that takes CHIM 4's tools (its capabilities list them).
+            // The DwemerDistro assistant needs a Core that takes CHIM's tools (its capabilities list them).
             $toolsProblem !== null, !is_array($capabilities['tools'] ?? null) => 'no_distro',
             !DistroCli::available() => 'limited',
             !$operations => 'read_only',

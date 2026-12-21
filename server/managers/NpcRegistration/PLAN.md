@@ -509,7 +509,7 @@ Mods such as RealNames Extended rename generic NPCs after they load, so the
 first `npc.add` could store a placeholder name ("Bandit"). The DLL now waits
 for the name to settle before registering, and when a registered plugin NPC
 still changes its name it repeats `npc.add` with `previous_name` (DLL change:
-CHIM_4 PR #13).
+CHIM PR #13).
 
 - `previous_name` is optional text of up to 255 characters, like `name`.
 - For a resolved plugin rid, `Npc::rename()` overwrites

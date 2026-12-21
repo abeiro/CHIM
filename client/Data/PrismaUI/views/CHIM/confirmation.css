@@ -1,5 +1,5 @@
 /*
- * CHIM 4 confirmation: the original CHIM confirmation panel, centred over the game, asking a
+ * CHIM confirmation: the original CHIM confirmation panel, centred over the game, asking a
  * purchase (Cancel, Buy), a payment (Cancel, Give gold), an arrest (Cancel, Submit, Resist), an
  * archived save rollback (Later, Delete, Keep) or an NPC action (Cancel, Confirm). Cancel
  * is the resting choice and has keyboard focus, but is drawn quiet (no fill, muted text). Buy, Give

@@ -4,7 +4,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 13;
+    window.chimConfirmationVersion = 13;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -165,15 +165,15 @@
         if (kind.effectful[choice] === true && Date.now() - openedAt < ARM_DELAY_MS) { return; }
         var echoed = opening;
         hide();
-        if (typeof window.chim4ConfirmationAnswer === 'function') {
-            window.chim4ConfirmationAnswer(JSON.stringify({opening: echoed, answer: choice}));
+        if (typeof window.chimConfirmationAnswer === 'function') {
+            window.chimConfirmationAnswer(JSON.stringify({opening: echoed, answer: choice}));
         }
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
     // "payment" | "arrest" | "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
-    window.chim4ConfirmationSetState = function (json) {
+    window.chimConfirmationSetState = function (json) {
         var state;
         if (typeof json !== 'string' || json.length > MAX_JSON_LENGTH) { return; }
         try { state = JSON.parse(json); } catch (error) { return; }

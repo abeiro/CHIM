@@ -278,7 +278,7 @@ QuestMemory for followers. Each keeps its existing distance and safety checks.
 ## 6. Object NPCs (`kind: "object"`)
 
 The game sends `kind: "object"` for a world object the player turned into an
-NPC (CHIM_4 `client/docs/design/object-npcs.md`). It uses the same identity as
+NPC (CHIM `client/docs/design/object-npcs.md`). It uses the same identity as
 an actor: `core_npc` linked through `core_npc_actor` by the object's plugin and
 local refid, or by its full `FF` rid. The object is not an actor, so this is a
 deliberate use of the actor link for another reference type; about 40 server

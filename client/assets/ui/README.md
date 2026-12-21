@@ -1,7 +1,7 @@
 # UI art
 
 `skyrim-ui-kit.png` is the UI kit image Augusto provided for the Prisma views (2026-10-29). Its pieces
-are cut, unchanged, into `Data/PrismaUI/views/CHIM4/images/`:
+are cut, unchanged, into `Data/PrismaUI/views/CHIM/images/`:
 
 | File | Use |
 | --- | --- |

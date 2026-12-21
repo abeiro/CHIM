@@ -629,7 +629,7 @@ sent `come_closer: 1`. A replay of the same action message is ignored. A second 
 for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
 `cancelled/superseded`.
 
-The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 walks the NPC
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM walks the NPC
 with the shared Papyrus `KeepOffsetFromActor` slot and then leaves it waiting. Beyond 250 units
 (`ComeCloser::WALK_DISTANCE`) the helper calls `KeepOffsetFromActor` on the player with no offset, a
 catch-up radius of 100000 so the NPC always walks and never runs, and a follow radius of 150 so it

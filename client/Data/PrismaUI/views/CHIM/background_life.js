@@ -1,9 +1,9 @@
-/* Background Life page. Every value comes from the native view through chim4BglSetState,
-   chim4BglSetWrite, chim4BglSetRun, chim4BglSetHistory, chim4BglSetPlaces (the map's places, read
-   from the game once per opening), chim4BglSetLocalMaps (the game's own local maps saved on the
-   player's visits, once per opening) and chim4BglSetTerrain (terrain tiles built from the game's own
+/* Background Life page. Every value comes from the native view through chimBglSetState,
+   chimBglSetWrite, chimBglSetRun, chimBglSetHistory, chimBglSetPlaces (the map's places, read
+   from the game once per opening), chimBglSetLocalMaps (the game's own local maps saved on the
+   player's visits, once per opening) and chimBglSetTerrain (terrain tiles built from the game's own
    textures, as they become ready or are dropped); every action goes back through
-   chim4BglCommand. The page makes no requests and keeps no storage. Commands from an earlier opening,
+   chimBglCommand. The page makes no requests and keeps no storage. Commands from an earlier opening,
    and answers to an earlier read, are ignored. Server text is only ever set as plain text.
 
    Commands, each with the opening of the last state:
@@ -19,7 +19,7 @@
 */
 (function () {
     'use strict';
-    window.chim4BglVersion = 8;
+    window.chimBglVersion = 8;
     var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at'};
     // The roster's routine words for the server's schedule, control and relation tokens (its NPC editor's terms).
@@ -76,10 +76,10 @@
     }
 
     function command(action, extra) {
-        if (active && typeof window.chim4BglCommand === 'function') {
+        if (active && typeof window.chimBglCommand === 'function') {
             var message = {action: action, opening: opening};
             Object.keys(extra || {}).forEach(function (key) { message[key] = extra[key]; });
-            window.chim4BglCommand(JSON.stringify(message));
+            window.chimBglCommand(JSON.stringify(message));
         }
     }
 
@@ -422,7 +422,7 @@
             && (entry.title === null || typeof entry.title === 'string') && (entry.note === null || typeof entry.note === 'string');
     }
 
-    // The map asks for terrain tiles; native code answers through chim4BglSetTerrain.
+    // The map asks for terrain tiles; native code answers through chimBglSetTerrain.
     function askTerrain(range) {
         if (!retired) { command('terrain', range); }
     }
@@ -460,7 +460,7 @@
         }
     }
 
-    window.chim4BglSetState = function (json) {
+    window.chimBglSetState = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || typeof data.opening !== 'string' || !number.test(data.opening)
@@ -564,7 +564,7 @@
             });
     }
 
-    window.chim4BglSetPlaces = function (json) {
+    window.chimBglSetPlaces = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || !map || !validPlaces(data.places)) { return; }
@@ -599,7 +599,7 @@
     }
 
     // The game's own map icons, converted by the server from this game's map.swf: {"opening", "icons": {type: svg}}.
-    window.chim4BglSetMapIcons = function (json) {
+    window.chimBglSetMapIcons = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || !map || !data.icons || typeof data.icons !== 'object'
@@ -607,7 +607,7 @@
         map.setMapIcons(data.icons);
     };
 
-    window.chim4BglSetLocalMaps = function (json) {
+    window.chimBglSetLocalMaps = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         var maps = data && data.localMaps;
@@ -617,7 +617,7 @@
         map.setLocalMaps(maps.maps, maps.now);
     };
 
-    window.chim4BglSetTerrain = function (json) {
+    window.chimBglSetTerrain = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || !map || !Array.isArray(data.tiles) || !Array.isArray(data.missing)
@@ -642,7 +642,7 @@
             && (!entry.grid || (typeof entry.grid.x0 === 'number' && typeof entry.grid.y0 === 'number' && entry.grid.x0 % 1 === 0 && entry.grid.y0 % 1 === 0));
     }
 
-    window.chim4BglSetMaps = function (json) {
+    window.chimBglSetMaps = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || !map || !Array.isArray(data.maps) || data.maps.length > 32) { return; }
@@ -651,7 +651,7 @@
         if (maps.length > 0) { map.setMaps(maps); }
     };
 
-    window.chim4BglSetWrite = function (json) {
+    window.chimBglSetWrite = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || typeof data.write !== 'string' || data.write !== pendingWrite
@@ -662,7 +662,7 @@
         renderTarget();
     };
 
-    window.chim4BglSetRun = function (json) {
+    window.chimBglSetRun = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || typeof data.run !== 'string' || typeof data.id !== 'string'
@@ -674,7 +674,7 @@
         if (hadFocus) { focusRun(data.id); }
     };
 
-    window.chim4BglSetHistory = function (json) {
+    window.chimBglSetHistory = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || data.opening !== opening || !active || retired || typeof data.history !== 'string' || data.history !== history.pending

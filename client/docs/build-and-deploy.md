@@ -111,10 +111,12 @@ checks the staged mod before it writes the archive, and stops on a problem:
   known one is `AS-PEX-002` in `CHIM_Helpers.FakeDialogueWith`, which CHIM always calls with
   animation 0, so its `Game.GetForm` never runs.
 
-Without the setting the installer is built unchecked, as before.
+Release packaging stops if the checker is missing. Debug builds can still create a local test installer without it.
 
 For a first install, choose **Install default settings** to include the documented
 `chim.ini`. This option also resets an existing file.
+
+The built-in and packaged server address is `http://127.0.0.1:8081/chim`. For a separate server, set `[Connection] ApiUrl` to its published address.
 
 For updates or theme changes, back up `chim.ini`, select **Keep existing settings**
 and choose **Merge** when prompted. The installer skips the INI in this mode. **Replace** can
@@ -122,4 +124,4 @@ delete the previous mod folder, including the INI. If your manager only replaces
 restore your backup after installing. CHIM uses built-in defaults when the file is absent.
 
 Choose one appearance. Classic is recommended.
-A separate mod that overrides `PrismaUI/views/CHIM4/theme/override.css` can take precedence.
+A separate mod that overrides `PrismaUI/views/CHIM/theme/override.css` can take precedence.

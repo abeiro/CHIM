@@ -1,7 +1,7 @@
 // Terrain tiles for the Background Life map, generated in game from the player's own terrain LOD
 // textures (textures/terrain/<world>/<world>.<level>.<x>.<y>.dds and its _n normal map). CHIM ships
 // none of them: each tile is read through the game's resource system, so loose files and archives of
-// texture mods show through, then hill-shaded and saved as a JPEG under the CHIM4 views folder, where
+// texture mods show through, then hill-shaded and saved as a JPEG under the CHIM views folder, where
 // the page loads it. A tile's file name holds a signature of its source textures, so a texture change
 // builds it again. Tiles are built lazily, when the page asks for them, or by the Build map tiles
 // action of the Utilities window (BglMapTiles).
@@ -46,7 +46,7 @@ namespace chim {
         static constexpr std::uintmax_t MAX_CACHE_BYTES = 32ull * 1024 * 1024;
         // While a build runs, the cache is trimmed after this many tiles instead of each time the worker is idle.
         static constexpr std::size_t BUILD_TRIM_TILES = 64;
-        // Where Tamriel's tiles are saved, under the CHIM4 views folder, and the URL the page loads them by.
+        // Where Tamriel's tiles are saved, under the CHIM views folder, and the URL the page loads them by.
         // Another worldspace's tiles go to a folder named after its editor ID, in lower case, below it.
         static constexpr auto CACHE_URL = "cache/terrain/";
 

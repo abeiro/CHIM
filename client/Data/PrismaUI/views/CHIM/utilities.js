@@ -1,12 +1,12 @@
 /*
- * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
+ * CHIM Utilities window behaviour. The window is laid out like the original CHIM master menu:
  * the two exports and the Custom location card are shown at once, and the footer shows help for the control in
  * use; a compact tip beside the control repeats it.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
  * over the footer, or with the arrow keys once Tab reaches the footer.
  *
- * Web -> native: window.chim4UtilitiesCommand(json), registered by the plugin, with
+ * Web -> native: window.chimUtilitiesCommand(json), registered by the plugin, with
  *   {"action": "initialize"}       the Initialize CHIM button
  *   {"action": "stop_initialize"}  the Initialize CHIM Stop button
  *   {"action": "export_voices"}  the Export game voices button
@@ -23,19 +23,19 @@
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
- *   window.chim4UtilitiesSetInitialize(json)
+ *   window.chimUtilitiesSetInitialize(json)
  *     {"running", "step", "steps", "message"}  progress of Initialize CHIM: the step running and its line
- *   window.chim4UtilitiesSetVoiceExport(json)
+ *   window.chimUtilitiesSetVoiceExport(json)
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
- *   window.chim4UtilitiesSetLocationExport(json)
+ *   window.chimUtilitiesSetLocationExport(json)
  *     {"running", "total", "sent", "stored", "refused", "message"}  progress of the location export
- *   window.chim4UtilitiesSetMapTiles(json)
+ *   window.chimUtilitiesSetMapTiles(json)
  *     {"running", "total", "done", "ready", "missing", "uploaded", "refused", "message"}  progress of Build map tiles
- *   window.chim4UtilitiesSetNamedPlace(json)
+ *   window.chimUtilitiesSetNamedPlace(json)
  *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "tags", "description", "parent", "hold",
  *      "bgl_place", "count", "limit", "message"}
  *     the named place at the player's spot and the last answer
- *   window.chim4UtilitiesSetQuestStop(json)
+ *   window.chimUtilitiesSetQuestStop(json)
  *     {"busy", "message"}  a stop of every AI quest on its way, and the last answer
  * Everything the plugin sends is shown as plain text, never as markup.
  */
@@ -43,11 +43,11 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 11;
+    window.chimUtilitiesVersion = 11;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
-    window.chim4UtilitiesSetOpening = function (json) {
+    window.chimUtilitiesSetOpening = function (json) {
         var data;
         try {
             data = JSON.parse(json);
@@ -175,10 +175,10 @@
             }
             command.opening = opening;
         }
-        if (typeof window.chim4UtilitiesCommand === 'function') {
-            window.chim4UtilitiesCommand(JSON.stringify(command));
+        if (typeof window.chimUtilitiesCommand === 'function') {
+            window.chimUtilitiesCommand(JSON.stringify(command));
         } else {
-            console.log('chim4UtilitiesCommand', command);
+            console.log('chimUtilitiesCommand', command);
         }
     }
 
@@ -307,7 +307,7 @@
     }
 
     // Shows whether a stop is on its way and the server's last answer.
-    window.chim4UtilitiesSetQuestStop = function (json) {
+    window.chimUtilitiesSetQuestStop = function (json) {
         var state;
         try {
             state = JSON.parse(json);
@@ -354,7 +354,7 @@
     });
 
     // Shows Initialize CHIM: the bar fills by step, "Step N of M" above the plugin's line for the step.
-    window.chim4UtilitiesSetInitialize = function (json) {
+    window.chimUtilitiesSetInitialize = function (json) {
         var state;
         try {
             state = JSON.parse(json);
@@ -377,7 +377,7 @@
     };
 
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
-    window.chim4UtilitiesSetVoiceExport = function (json) {
+    window.chimUtilitiesSetVoiceExport = function (json) {
         var state;
         try {
             state = JSON.parse(json);
@@ -410,7 +410,7 @@
     };
 
     // Shows the location export progress, like the voice export.
-    window.chim4UtilitiesSetLocationExport = function (json) {
+    window.chimUtilitiesSetLocationExport = function (json) {
         var state;
         try {
             state = JSON.parse(json);
@@ -456,7 +456,7 @@
     };
 
     // Shows the map tile build progress, like the exports: "Built N of M tiles" and what the server took.
-    window.chim4UtilitiesSetMapTiles = function (json) {
+    window.chimUtilitiesSetMapTiles = function (json) {
         var state;
         try {
             state = JSON.parse(json);
@@ -504,7 +504,7 @@
     });
 
     // Shows the custom location at the player's spot and the last answer, and which place buttons can be used.
-    window.chim4UtilitiesSetNamedPlace = function (json) {
+    window.chimUtilitiesSetNamedPlace = function (json) {
         var state;
         try {
             state = JSON.parse(json);

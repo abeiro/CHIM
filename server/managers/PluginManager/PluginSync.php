@@ -14,7 +14,7 @@
  * The file list is what the game generates: one "<sha256>  <path>" line per
  * file, sorted by path in byte order, LF line ends. Its SHA-256 is the folder
  * hash. Authors do not ship it; on the wire it travels as the reserved path
- * "checksums.sha256" (client/docs/plugins/sync.md in CHIM_4).
+ * "checksums.sha256" (client/docs/plugins/sync.md in CHIM).
  *
  * Every failure the game must act on is a PluginSyncException carrying
  * the HTTP status and wire error code. The API script holds a database
@@ -46,7 +46,7 @@ final class PluginSync
     public const LIST_PATH = 'checksums.sha256';
     public const MAX_SYNC_BYTES = 65536;
     public const CHUNK_BYTES = 1048576;
-    // The game client a sync without "host" comes from: CHIM 4's chim.dll for Skyrim.
+    // The game client a sync without "host" comes from: CHIM's chim.dll for Skyrim.
     public const DEFAULT_HOST = 'chim4';
 
     private const MAX_PLUGINS = 128;

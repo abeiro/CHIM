@@ -1,9 +1,9 @@
 /*
- * CHIM Settings window. The rules down to "CHIM 4 additions" are those of the original CHIM Settings
+ * CHIM Settings window. The rules down to "CHIM additions" are those of the original CHIM Settings
  * hub (CHIM fc56996): first npc_manager.css (the NPC list, cards and editor), then config_manager.css
  * (the shell, tabs, settings sections and profiles), in the order the original page loaded them, so
  * the later rules win as they did there. The original's CHIM MCM rules are left out: the CHIM MCM
- * tab only opens the game's own MCM. The additions at the end cover what CHIM 4 changes: values that cannot be edited or
+ * tab only opens the game's own MCM. The additions at the end cover what CHIM changes: values that cannot be edited or
  * saved here, the unsaved-edit marks, the notices and the narrow layout.
  */
 
@@ -397,7 +397,7 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 
 
 
-/* ---- CHIM 4 additions ---- */
+/* ---- CHIM additions ---- */
 [hidden] { display: none !important; }
 .settings-shell { grid-template-rows: auto auto auto minmax(0, 1fr); }
 .status-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -518,7 +518,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 }
 
 /*
- * CHIM 4: the question asked when the window closes with unsaved edits. It sits over the whole window,
+ * CHIM: the question asked when the window closes with unsaved edits. It sits over the whole window,
  * lists the first three changed fields with the rest behind Show more, and keeps Discard in the
  * page's red so it never looks like the safe choice.
  */

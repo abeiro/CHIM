@@ -64,7 +64,7 @@ These come from the engine and are not solved by this change:
 
 ## Server gates
 
-Checked read-only in repository `abeiro/chevo` at exact commit `a4f65e708695640b13bb1c15da66d52350b98f8c`. Until these land, the server keeps the new keys unchanged but does not check or use them, and rejects unnamed location events with 400.
+Checked read-only against [the original server commit](https://github.com/abeiro/chevo/commit/a4f65e708695640b13bb1c15da66d52350b98f8c). Until these land, the server keeps the new keys unchanged but does not check or use them, and rejects unnamed location events with 400.
 
 | Gate | Server today | Needed |
 |---|---|---|

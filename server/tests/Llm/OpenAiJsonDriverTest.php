@@ -131,7 +131,7 @@ final class OpenAiJsonDriverTest extends TestCase
         $this->assertCount(4, $openRouterBody['safety_settings']);
         $this->assertSame('json_schema', $openRouterBody['response_format']['type']);
         $this->assertSame('dialogue_response', $openRouterBody['response_format']['json_schema']['name']);
-        $this->assertSame('CHIM Evolution', $openRouterHeaders['X-Title']);
+        $this->assertSame('CHIM', $openRouterHeaders['X-Title']);
         $this->assertSame('Bearer ' . self::API_KEY, $openRouterHeaders['Authorization']);
 
         $this->assertSame(['type' => 'json_object'], $openAiBody['response_format']);

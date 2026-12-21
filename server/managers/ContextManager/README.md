@@ -121,7 +121,7 @@ records those from the dialogue request flow and from `POST /api/v1/books/read`
 
 An enabled plugin adds types by listing names in
 `provides.context_event_types` and declaring each in `event_types` of its
-`plugin.json` (see CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md)). The wire name is
+`plugin.json` (see CHIM [`client/docs/plugins/`](../../../client/docs/plugins/README.md)). The wire name is
 `plugin.<plugin id>.<name>`. `ContextEventInput` checks the event against the
 declaration before anything is stored: `payload.text` (1 to 2,000
 characters) is required, every declared required field must be there with its

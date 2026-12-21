@@ -1,4 +1,4 @@
-// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API level 1: the CHIM_API Papyrus natives this
+// The game API for CHIM plugins (docs/plugins/game-api.md), game API level 1: the CHIM_API Papyrus natives this
 // class owns and the mod events plugins listen for. The reference script is papyrus/Source/CHIM_API.psc, a byte copy
 // of docs/plugins/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
 // (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).

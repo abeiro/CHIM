@@ -211,7 +211,7 @@ not expose server files, keys or private narrator data through new public APIs.
 | Profile Slots | Profile `slot` column | Distinct from four chat models. Do not claim game-wheel support from an editable column. |
 | Default NPC / Narrator flags | Dropped (`core_profiles.default_npc`, `default_narrator`) | The stored display flags were never read and are gone. A default-switch control needs an explicit supported runtime configuration operation. The selected narrator is chosen per save in CHIM Chat. Old profile files that carry the keys still import; the keys are ignored. |
 | Profile override / revert to inherit | `/edit/profile/{id}/settings/{key}` | Guarded one-key PATCH with previous revision; preserves other metadata. Verify false, zero, blank, stale writes and reload. |
-| Assignment rules dialog | `/edit/npc-profile-rule`; reviewed DELETE; preview, choices, order, apply-preview, apply | A ladder of rules with a Basic sentence editor and Advanced exact fields, live preview, atomic reorder and a reviewed, undoable "Apply to existing NPCs". Dedicated deletion compares all ten saved fields; rule saves remain unguarded. Donor regex, name and metadata semantics have no CHIM 4 equivalent. See `evidence/profile-rules.md` and `evidence/profile-rule-delete-guard.md`. |
+| Assignment rules dialog | `/edit/npc-profile-rule`; reviewed DELETE; preview, choices, order, apply-preview, apply | A ladder of rules with a Basic sentence editor and Advanced exact fields, live preview, atomic reorder and a reviewed, undoable "Apply to existing NPCs". Dedicated deletion compares all ten saved fields; rule saves remain unguarded. Donor regex, name and metadata semantics have no CHIM equivalent. See `evidence/profile-rules.md` and `evidence/profile-rule-delete-guard.md`. |
 | Profile Import, Export, Clone | `/edit/profile` create/read | Adapter copies saved name, prompt, six active connectors and valid behavior overrides; explicit connector mapping on import. Transfer connector choices now page 50 records and retain off-page mappings; see `evidence/settings-transfer-connectors.md`. Slot/default flags/other metadata stay local. Decoder and isolated API checked; browser acceptance pending. |
 | Global Settings and Player Export, Import | `/edit/config` read; staged rows, then existing guarded saves | `settings-transfer.js` `bindValues`: Global exports the saved value or "not set" of every shown row except connector choices, the chat mode, service URLs and audio devices; Player exports its voice rows (not the voice connector) and the open save's character text. Import refuses while edits are unsaved, then stages values as unsaved edits; retired, connector and unknown keys are skipped and listed. Nothing writes until Save All, the voice row Save or Save character. |
 | Profile Delete | `/edit/profile/{id}` guarded DELETE | User-selected atomic reference/default guard #121 and dedicated confirmation #122 implemented. Disposable deletion and refusal passed scoped browser checks; no recreate/reassignment recovery is promised. See `evidence/profile-delete.md`. |
@@ -314,7 +314,7 @@ are external links, not chim features.
 - Compare donor and branch at 1440, 768 and 390 pixels. Inspect screenshots,
   keyboard access, clipping and horizontal overflow; captures alone are not a pass.
 - Verify navigation, direct links, Back, reload and installation subpaths.
-- On isolated real CHIM 4 database records, verify global inheritance, profile
+- On isolated real CHIM database records, verify global inheritance, profile
   override, revert, reload, untouched fields, failed writes and unsaved edits.
 - Exercise destructive operations only on disposable copies, with recovery.
 - Record reviewed/tested SHA, exact open draft PR head and public sanitized evidence.
@@ -408,7 +408,7 @@ with current participant/location labels and the existing game-clock formatter.
 Memories, Books, AI Responses and Adventure Log also have scoped read
 adapters. Background Life has its own page on the native BGL APIs (roster,
 Run now, journal). Four other destinations (CHIM Diaries, Soulgaze Gallery,
-Active Quests, AI Quest Manager) show an Unavailable in CHIM 4 panel. Payload search, live monitoring, persisted hide rules,
+Active Quests, AI Quest Manager) show an Unavailable in CHIM panel. Payload search, live monitoring, persisted hide rules,
 secondary timestamp ordering and deletion remain unfinished. See
 [evidence/roleplay-events.md](evidence/roleplay-events.md).
 

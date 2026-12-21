@@ -1,13 +1,13 @@
 /* Read-only Diaries: the NPCs who wrote in this game on the left, the chosen NPC's diary book on the
    right, ten entries a page, newest first. Receipt-gated rendering; no requests, storage or mutation.
-   Web -> native: window.chim4DiariesCommand(json) with {"action": "close" | "refresh" | "book",
-   "opening", "request"?, "character"?, "offset"?}. Native -> web: window.chim4DiariesSetState(json)
+   Web -> native: window.chimDiariesCommand(json) with {"action": "close" | "refresh" | "book",
+   "opening", "request"?, "character"?, "offset"?}. Native -> web: window.chimDiariesSetState(json)
    {"opening", "request", "status": "loading" | "ready" | "error" | "closed", "kind": "diarists" | "book",
    "data"}: the diarists [{id, name, entries, latest}] or one book page {character, offset, entries:
    [{id, text, provenance, date, time}], more}. */
 (function () {
     'use strict';
-    window.chim4DiariesVersion = 1;
+    window.chimDiariesVersion = 1;
     // Entries on one book page, as the server reads them.
     var PAGE_SIZE = 10;
     var PROVENANCE = {
@@ -43,7 +43,7 @@
 
     // Sends one command of this opening; a read takes the next receipt first, so older answers are stale.
     function command(action, extra) {
-        if (!active || retired || typeof window.chim4DiariesCommand !== 'function') { return; }
+        if (!active || retired || typeof window.chimDiariesCommand !== 'function') { return; }
         var message = {action: action, opening: opening};
         if (action !== 'close') {
             var next = nextRequest();
@@ -52,7 +52,7 @@
             message.request = next;
         }
         Object.keys(extra || {}).forEach(function (key) { message[key] = extra[key]; });
-        window.chim4DiariesCommand(JSON.stringify(message));
+        window.chimDiariesCommand(JSON.stringify(message));
     }
 
     function showOnly(state) {
@@ -197,7 +197,7 @@
     }
 
     // A closed or older opening or read cannot restore rows, even after an asynchronous interop delay.
-    window.chim4DiariesSetState = function (json) {
+    window.chimDiariesSetState = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || typeof data.opening !== 'string' || !number.test(data.opening)

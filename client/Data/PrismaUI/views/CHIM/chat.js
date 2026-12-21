@@ -1,7 +1,7 @@
 /*
- * CHIM 4 chat window behaviour.
+ * CHIM chat window behaviour.
  *
- * Web -> native: window.chim4ChatCommand(json), registered by the plugin, with
+ * Web -> native: window.chimChatCommand(json), registered by the plugin, with
  *   {"action": "send", "text", "token", "page", "request", "opening"}  the player's line (Enter or Send)
  *   {"action": "query", "page", "request", "opening"}  asks again for the outcome of a line still waited on
  *   {"action": "close", "opening"}     Esc or the close button
@@ -13,45 +13,45 @@
  *     from text, sent only after a second Enter on the same text (page version 32)
  *   {"action": "hypnosisUndo", "token", "opening"}  puts back that NPC's profile from before the last Hypnosis
  * The target's "hypnosis" {"offered", "reason", "listener", "undo", "busy"} says whether Hypnosis is offered (and why
- * not) and whether Undo is; window.chim4ChatSetHypnosis(json) sends the same with "page", "opening" and "message"
+ * not) and whether Undo is; window.chimChatSetHypnosis(json) sends the same with "page", "opening" and "message"
  * (a status line, "" for none) whenever it changes.
  *   {"action": "smartWait", "text", "token", "page", "request", "opening"}  Smart Wait (page version 32, below)
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
  *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
- * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
+ * token is the opaque load token of the last chimChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
- * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
+ * is the one given by the last chimChatSetTarget; a command of an earlier opening is ignored. page is
  * this page's random id and request a number that only grows within the page; each request is decided
  * at most once, so a repeated or late line is never sent twice.
  * Native -> web:
- *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system", "context"}
- *   window.chim4ChatSetTarget(json) {"name", "token", "opening", "page"}  who answers, shown when the window opens;
+ *   window.chimChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system", "context"}
+ *   window.chimChatSetTarget(json) {"name", "token", "opening", "page"}  who answers, shown when the window opens;
  *     opening is a whole number above 0 as text and token "" or such a number; a target that is malformed
  *     or not of a newer opening than the last is ignored
- *   window.chim4ChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
- *   window.chim4ChatSendResult(json) {"page", "request", "opening", "outcome"}  outcome of a send:
+ *   window.chimChatSetStatus(json) {"text"}  a status line such as "Waiting for Lydia..."; "" hides it
+ *   window.chimChatSendResult(json) {"page", "request", "opening", "outcome"}  outcome of a send:
  *     "accepted" (queued for the server, not yet answered), "not_ready", "not_sent", "other_game" or
  *     "not_received" (it never reached the game and never will)
  * The target's narrator data carries "selected" (null when no narrator is selected), "object" (the id of a narrator
  * talked to without selecting it, or "") and optionally "addressed" {"id", "history"}.
  * Layout (page version 12): the page follows the original CHIM chatbox. While closed only the Recent Context
- * viewer shows, bottom left by default, with the public lines of chim4ChatAddLine. chim4ChatSetTarget opens the focused
- * window and moves that same panel under it; chim4ChatClearNarrator, sent when the game closes the chat, moves
+ * viewer shows, bottom left by default, with the public lines of chimChatAddLine. chimChatSetTarget opens the focused
+ * window and moves that same panel under it; chimChatClearNarrator, sent when the game closes the chat, moves
  * it back. The private narrator, its status and its transcripts appear only in the focused window, never in
- * the viewer. Original controls CHIM 4 lacks are disabled in the page and have no handlers.
+ * the viewer. Original controls CHIM lacks are disabled in the page and have no handlers.
  * Recent Context of one game (page version 13): "context" is the local load epoch a line is shown in, a
- * whole number as text. window.chim4ChatClearContext(json) {"context"}, sent when a load or a new
+ * whole number as text. window.chimChatClearContext(json) {"context"}, sent when a load or a new
  * game starts, empties the public Recent Context and its Jump To Latest button; a line of an earlier context
- * that arrives afterwards is dropped. window.chim4ChatSetContextVisible(json) {"page", "visible"} shows or
+ * that arrives afterwards is dropped. window.chimChatSetContextVisible(json) {"page", "visible"} shows or
  * hides the idle viewer only: the focused window always includes the Recent Context. Neither touches the
  * private narrator, its cue, the status line or a typed draft.
- * Soulgaze (page version 14): chim4ChatSetTarget carries "soulgaze" {"offered", "reason", "listener"}. The
+ * Soulgaze (page version 14): chimChatSetTarget carries "soulgaze" {"offered", "reason", "listener"}. The
  * Soulgaze button is enabled only when offered is true; listener names the NPC who would answer the scene,
  * read when the window opened, and reason says why Soulgaze is not offered. The button is the original's
- * Describe Scene, the one Soulgaze action CHIM 4 offers, and is sent at most once per opening. The plugin
+ * Describe Scene, the one Soulgaze action CHIM offers, and is sent at most once per opening. The plugin
  * closes the chat and starts the capture once the game runs again, for that NPC only; when it refuses, the
  * chat stays open and the status line says why.
- * Group conversation (page version 15): window.chim4ChatSetGroup(json) {"page", "opening", "token", "limit",
+ * Group conversation (page version 15): window.chimChatSetGroup(json) {"page", "opening", "token", "limit",
  * "choices": [{"rid", "name", "selected"}], "connection", "cell", "target"} lists the NPCs nearby who can join,
  * members first, and who would answer now. A list for another page, opening or token is ignored. Each NPC is a
  * checkbox; pressing it sends {"action": "group", "rid", "selected", "token", "opening", "connection",
@@ -62,7 +62,7 @@
  * group when the player changes cell, the game is loaded or the server connection is replaced.
  * Standing scene note (page version 39): the Scene Note popout holds the playthrough's one standing note, which every
  * NPC reads until it is cleared. Web -> native: {"action": "standingNoteSave", "text", "token", "opening"} and
- * {"action": "standingNoteClear", "token", "opening"}. Native -> web: window.chim4ChatSetStandingNote(json) {"page",
+ * {"action": "standingNoteClear", "token", "opening"}. Native -> web: window.chimChatSetStandingNote(json) {"page",
  * "opening", "status": "ready" | "error", "text" (string or null), "director" (whether Director Mode is on)}, sent
  * when the window opens and after each save or clear. The short-lived notes below are now only Inject & Chat's.
  * Continue Speaking sits in the title bar beside who answers and closes the chat once the plugin queued it.
@@ -81,33 +81,33 @@
  * "target": "group", the server picks the member each line is for (the lead voice by default) and others may add a
  * reaction. "chorusHistory" holds the chorus's shared lines, each with its speaker, for the transcript.
  * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
- *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
+ *   Director instruction to the NPCs, settled by chimChatSendResult like a typed line. No narrator change.
  * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
  * behind the Scene Note button, never the message box or a narrator draft. Web -> native: {"action": "sceneNote",
  * "text", "token", "page", "request", "opening"} and {"action": "sceneNoteQuery", "page", "request", "opening"},
  * numbered apart from lines. Native -> web:
- * window.chim4ChatSceneNoteResult(json) {"page", "request", "opening", "outcome", "message"}, outcome "posting"
+ * window.chimChatSceneNoteResult(json) {"page", "request", "opening", "outcome", "message"}, outcome "posting"
  * (queued, not answered yet), "posted" (the server confirmed it), "refused", "unavailable", "unconfirmed" (no clear
  * answer), "not_sent", "not_ready", "other_game" or "not_received". Only "posted" is shown as a success.
  * Page version 43 removes local conversation controls. The server owns turn policy.
  * Page version 44 removes the local web editor pairing and its staged-edit review. Narrator settings are
  * edited on the server's Narrators page and reach the game when a save loads. The narrator form's Profile is a choice
- * of the server's profiles: window.chim4ChatSetNarratorProfiles(json) {"page", "opening", "token", "profiles":
+ * of the server's profiles: window.chimChatSetNarratorProfiles(json) {"page", "opening", "token", "profiles":
  * [{"id", "label"}]} is sent once per opening; until it arrives, or when the read fails, the choice holds Default and
  * the narrator's stored profile ID.
  * One-line shortcuts (page version 28): "@text" switches the composer to the private narrator and keeps the text for
  *   Enter, ">text" sends it as a Director instruction and "((text))" fills the Scene Note box. No new command and no
  *   narrator protocol change.
- * Line delivery (page version 29): chim4ChatSetTarget also carries "speechMode" ("whisper", "normal" or "shout") and
+ * Line delivery (page version 29): chimChatSetTarget also carries "speechMode" ("whisper", "normal" or "shout") and
  * "playerMood" ("neutral" or one of MOODS below), how the player's next ordinary typed or spoken line is delivered.
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
- * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
+ * window.chimChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
  * shown. Speech mode and Mood are the original chatbox's dropdowns, and so is LLM Model: the plugin
- * Spectator (page version 45): the plugin sends window.chim4ChatSetSpectator(json) {"page", "opening", "enabled", "problem"}
+ * Spectator (page version 45): the plugin sends window.chimChatSetSpectator(json) {"page", "opening", "enabled", "problem"}
  * when the window opens and after a change; enabled is true, false or null while the server has not reported it. A press
  * sends {"action": "spectator", "enabled", "opening"} with the value wanted. While it is on, a line to the NPCs is not
  * sent, except a Cheat Mode line or Inject & Chat; the server refuses one anyway.
- * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
+ * sends window.chimChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
  * {"action": "llmMode", "mode", "opening"}; modes is the server's chat modes [{"key", "name", "icon", "color"}], whose
  * tiles go before the fixed Rotate tile, mode is one of their keys, "rotate", or "" while the server has not said, and
  * problem says why a choice did not apply. A line typed as "!!text" or "%text" to the NPCs is sent with "speech"
@@ -121,7 +121,7 @@
  * "deleteLine", "kind", "text", "occurrence", "token", "opening", "request"}; occurrence counts the newer shown lines
  * with the same kind and text. The plugin finds the lines in the server's saved history of this game, which deletes
  * only what it allows and keeps lines from before the loaded save or still used by a memory. It answers once with
- * window.chim4ChatDeleteResult(json) {"page", "opening", "request", "mode", "outcome", "deleted": [{"kind", "text"}],
+ * window.chimChatDeleteResult(json) {"page", "opening", "request", "mode", "outcome", "deleted": [{"kind", "text"}],
  * "message", ...} and adds the message to the Recent Context as a system line; the deleted lines are taken out of it.
  * One delete runs at a time.
  * Soulgaze menu and Vanilla Dialogue (page version 30): the Soulgaze button is the original's dropdown again. Its
@@ -129,17 +129,17 @@
  * action is enabled only when offered. {"action": "soulgaze", "kind", "token", "opening"} sends Capture Visual
  * Description ("capture", the player's location), Update Targeted NPC Portrait ("portrait", the NPC who would
  * answer, named by "listener") or Describe Scene ("describe", the same as no kind). Any of them closes the chat, so
- * one is sent at most once per opening. window.chim4ChatSetVisualContext(json) {"page", "opening", "state":
+ * one is sent at most once per opening. window.chimChatSetVisualContext(json) {"page", "opening", "state":
  * "stored" | "missing" | "unknown", "location"} sets the dot on the trigger: filled when the location has a stored
- * visual description, a hollow ring when it has none, dim while the server has not said. chim4ChatSetTarget also
+ * visual description, a hollow ring when it has none, dim while the server has not said. chimChatSetTarget also
  * carries "vanillaDialogue" (true, false or null while unknown), the per-save Vanilla Dialogue switch. Its button
  * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
- * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
+ * the value wanted, and the button waits, disabled, for window.chimChatSetVanillaDialogue(json) {"page", "opening",
  * "enabled"} with the value in use.
- * Smart Wait (page version 32): the Mode dropdown's Smart Wait arms the next Enter only. chim4ChatSetTarget carries
+ * Smart Wait (page version 32): the Mode dropdown's Smart Wait arms the next Enter only. chimChatSetTarget carries
  * "smartWait" {"offered", "reason"}; a press while it is not offered shows the reason. The line is sent as
  * {"action": "smartWait", "text", "token", "page", "request", "opening"} (one line, at most 500 bytes) and settled by
- * chim4ChatSendResult like a typed line, so a refusal keeps the text. Once sent the mode returns to Standard. On
+ * chimChatSendResult like a typed line, so a refusal keeps the text. Once sent the mode returns to Standard. On
  * "accepted" the plugin closes the chat and opens the game's Wait menu; the scene goes with that wait's time.skip,
  * and once the wait has finished the selected private narrator tells only the player what happened.
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
@@ -149,21 +149,21 @@
  * never sent. More holds Direct, Scene Note and Cancel reply. A chip set away from its default is lit.
  * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
  * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
- * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
- * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
+ * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chimChatSetTarget and
+ * "customMood" in chimChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
  * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
  * CUSTOM_MOOD_MAX characters.
  * Icon toolbar (no protocol change, so the page version stays): Speech mode, Mode and Mood are icon-only chips that
  * show the icon of the choice in use, copied from its tile; the name is the chip's tooltip and screen-reader text,
  * and a click opens the same list, each tile with its icon and name. Standard mode reads "Talk". The message box
  * says "Whisper something to ..." (or close, or shout) while that speech mode is set for the next line. Continue Speaking, Soulgaze and More are icon buttons with accessible names.
- * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
+ * Cheat Mode (page version 32): chimChatSetTarget also carries "playerCompliance", true when the server takes Cheat
  * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
  * carries "compliance": "obey": the line is a direction the NPC acts out ("Alva feels hot"), with an offered action or,
  * where the server offers it, a console command the game runs (no protocol change for that: the plugin adds it). The
  * server never voices, shows or records it as the player's words. "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
  * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
- * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
+ * Auto Chat (page version 32): chimChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
  * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
  * turns the typed instruction into the player character's line and the NPC answers that line.
  * Version 33 joined Cheat Mode, Auto Chat and Hypnosis, which each shipped as version 32 alone, and version 34 added
@@ -174,14 +174,14 @@
  * never for the shipped default narrator; it asks in the panel first and then sends {"action": "narratorRetire",
  * "narrator", "checkpoint", "token", "opening"}. The chat closes once the retire is queued; the next opening shows the
  * manifest without that entry. The transcript is labelled with the narrator whose history it is.
- * In-game assistant (page version 36): chim4ChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
+ * In-game assistant (page version 36): chimChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
  * one the server configured, or "" when it sent none. Only with "offered" true does the page show the Assistant mode
  * tile, and read "?text" as a line for the assistant. The tile sends
  * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and the chat
  * stays open. While "active" is true the draft target is "assistant" and a send carries "target":
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
- * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
+ * chimChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
  * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
  * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
  */
@@ -363,7 +363,7 @@
     var opening = '';
     // Random id of this page load, so outcomes meant for an earlier page never match.
     var pageId = makePageId();
-    window.chim4ChatPageId = pageId;
+    window.chimChatPageId = pageId;
     // The focused window; hidden while the game has the keyboard.
     var chat = document.getElementById('focus-chatbox-modal');
     var chatShell = document.getElementById('focus-chatbox-shell');
@@ -622,7 +622,7 @@
     }
 
     refresh.addEventListener('click', function () { syncReplies(true); });
-    window.chim4ChatSuggestions = function (json) {
+    window.chimChatSuggestions = function (json) {
         var data = parse(json);
         if (data && replyRequest && data.request === replyRequest && data.page === pageId &&
             data.opening === opening && data.rid === replyRid) {
@@ -1221,7 +1221,7 @@
         });
     });
 
-    // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
+    // Opens or closes the CHIM private narrator popover. Closing by keyboard or its close button gives
     // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
     function setNarratorPanelOpen(open, returnFocus) {
         if (open) {
@@ -1419,7 +1419,7 @@
         logNewButton.hidden = true;
     }
 
-    window.chim4ChatClearNarrator = function (json) {
+    window.chimChatClearNarrator = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) ||
             (data.opening !== opening && !isNewerOpening(data.opening, opening))) {
@@ -1455,7 +1455,7 @@
             NUMBER_PATTERN.test(data.cue) && data.cue.length <= 20 ? data : null;
     }
 
-    window.chim4ChatClearCue = function (json) {
+    window.chimChatClearCue = function (json) {
         var data = readCue(json);
         if (!data) {
             return;
@@ -1474,7 +1474,7 @@
         }
     }
 
-    window.chim4ChatOfferCue = function (json) {
+    window.chimChatOfferCue = function (json) {
         var data = readCue(json);
         if (!data || !isNewerOpening(data.cue, latestCue)) {
             return;
@@ -1485,7 +1485,7 @@
         acknowledgeCueOffer();
     };
 
-    window.chim4ChatShowCue = function (json) {
+    window.chimChatShowCue = function (json) {
         var data = readCue(json);
         if (!data || !chat.hidden || data.cue !== offeredCue || !Number.isSafeInteger(data.expires) ||
             typeof data.text !== 'string' || !data.text || data.text.length > 256) {
@@ -1588,17 +1588,17 @@
     // browser preview: the command is only logged), or 'failed' when the call threw, so it is unknown
     // whether the plugin got it.
     function sendCommand(command) {
-        if (typeof window.chim4ChatCommand !== 'function') {
+        if (typeof window.chimChatCommand !== 'function') {
             if (command.action !== 'direct' && command.action !== 'sceneNote' && !command.action.startsWith('narrator') && !(command.action === 'send' && command.target !== 'npc')) {
-                console.log('chim4ChatCommand', command);
+                console.log('chimChatCommand', command);
             }
             return 'missing';
         }
         try {
-            window.chim4ChatCommand(JSON.stringify(command));
+            window.chimChatCommand(JSON.stringify(command));
             return 'sent';
         } catch (error) {
-            console.log('chim4ChatCommand failed');
+            console.log('chimChatCommand failed');
             return 'failed';
         }
     }
@@ -2095,7 +2095,7 @@
 
     // The single answer to a delete. Deleted lines leave the Recent Context even when the window was closed
     // and opened again meanwhile; the plugin has already added its message there as a system line.
-    window.chim4ChatDeleteResult = function (json) {
+    window.chimChatDeleteResult = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || typeof data.request !== 'string' || !Array.isArray(data.deleted)) {
             return;
@@ -2161,7 +2161,7 @@
 
     // Append the speaker and dialogue as text, never HTML. The idle viewer follows the newest
     // line; when focused, a player who scrolled up keeps their place and gets the Jump To Latest button.
-    window.chim4ChatAddLine = function (json) {
+    window.chimChatAddLine = function (json) {
         var line = parse(json);
         if (!line || typeof line.text !== 'string') {
             return;
@@ -2228,7 +2228,7 @@
 
     // Advances to the game the plugin reports. A reset cannot remove lines already received for that
     // game or a newer one, even if it was delayed behind them.
-    window.chim4ChatClearContext = function (json) {
+    window.chimChatClearContext = function (json) {
         var data = parse(json);
         if (!data || typeof data.context !== 'string' || !CONTEXT_PATTERN.test(data.context) || !isNewerOpening(data.context, contextToken)) {
             return;
@@ -2247,7 +2247,7 @@
     }
 
     // Shows or hides the idle viewer. The panel itself is untouched, so the focused window still has it.
-    window.chim4ChatSetContextVisible = function (json) {
+    window.chimChatSetContextVisible = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || typeof data.visible !== 'boolean') {
             return;
@@ -2291,7 +2291,7 @@
         image.src = playerPortrait;
         body.prepend(image);
     }
-    window.chim4ChatSetTarget = function (json) {
+    window.chimChatSetTarget = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) || !isNewerOpening(data.opening, opening)
             || typeof data.token !== 'string' || (data.token !== '' && !NUMBER_PATTERN.test(data.token))) {
@@ -2419,7 +2419,7 @@
     };
 
     // Fill the addressed object's saved history without changing focus, the target or a typed draft.
-    window.chim4ChatSetObjectHistory = function (json) {
+    window.chimChatSetObjectHistory = function (json) {
         var data = parse(json);
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
             || !narratorState || data.checkpoint !== narratorState.checkpoint || data.object !== narratorState.object
@@ -2572,7 +2572,7 @@
         if (groupEnding && !data.targetsOnly) { chooseGroupMember(members[0].rid, false); }
     }
 
-    window.chim4ChatSetGroup = function (json) {
+    window.chimChatSetGroup = function (json) {
         var data = parse(json);
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken) {
             return;
@@ -2612,7 +2612,7 @@
     };
 
     // The server's profiles for the narrator form's Profile choice, for this page, opening and game only.
-    window.chim4ChatSetNarratorProfiles = function (json) {
+    window.chimChatSetNarratorProfiles = function (json) {
         var data = parse(json);
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken ||
             !Array.isArray(data.profiles) || data.profiles.length > 100) {
@@ -2629,7 +2629,7 @@
     };
 
     // Shows or hides the status line under the conversation.
-    window.chim4ChatSetStatus = function (json) {
+    window.chimChatSetStatus = function (json) {
         var data = parse(json);
         var text = data && typeof data.text === 'string' ? data.text : '';
         showStatus(text);
@@ -2644,7 +2644,7 @@
     // cleared only on acceptance, and only if the player has not edited it since sending. A refusal says
     // the line was kept only while the box still holds it unedited; after an edit it
     // says only that the line was not sent.
-    window.chim4ChatSendResult = function (json) {
+    window.chimChatSendResult = function (json) {
         var data = parse(json);
         if (!data || !pending || data.page !== pageId || data.request !== pending.request || data.opening !== opening
             || OUTCOMES.indexOf(data.outcome) < 0) {
@@ -2974,7 +2974,7 @@
 
     // The plugin's answer: {"page", "opening", "status": "ready" | "error", "text", "director"}. It comes when the
     // window opens and after each save or clear; the box then shows what the server holds.
-    window.chim4ChatSetStandingNote = function (json) {
+    window.chimChatSetStandingNote = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening || (data.status !== 'ready' && data.status !== 'error')) {
             return;
@@ -3026,7 +3026,7 @@
 
     // Settles the Inject & Chat note waited on. Only an outcome for this page, opening and request counts. Once it is
     // posted the NPC is asked to react; otherwise the line goes back into an empty message box.
-    window.chim4ChatSceneNoteResult = function (json) {
+    window.chimChatSceneNoteResult = function (json) {
         var data = parse(json);
         if (!data || !notePending || data.page !== pageId || data.request !== notePending.request || data.opening !== opening
             || NOTE_OUTCOMES.indexOf(data.outcome) < 0) {
@@ -3269,7 +3269,7 @@
     });
 
     // The plugin's speech mode and mood, after a press or after a line used a whisper, close talk or shout.
-    window.chim4ChatSetLineDelivery = function (json) {
+    window.chimChatSetLineDelivery = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3284,7 +3284,7 @@
     };
 
     // Spectator mode, when the window opens and after a change; problem says why a change did not apply.
-    window.chim4ChatSetSpectator = function (json) {
+    window.chimChatSetSpectator = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3296,7 +3296,7 @@
     };
 
     // The plugin's LLM mode, when the window opens and after a choice; problem says why a choice did not apply.
-    window.chim4ChatSetModel = function (json) {
+    window.chimChatSetModel = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3313,7 +3313,7 @@
     };
 
     // Whether the player's current location has a stored visual description, for this page and opening.
-    window.chim4ChatSetVisualContext = function (json) {
+    window.chimChatSetVisualContext = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3324,7 +3324,7 @@
     };
 
     // The plugin's answer to the Vanilla Dialogue button: the value now in use, for this page and opening.
-    window.chim4ChatSetVanillaDialogue = function (json) {
+    window.chimChatSetVanillaDialogue = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3332,7 +3332,7 @@
         showVanillaDialogue(data.enabled);
     };
 
-    window.chim4ChatSetHypnosis = function (json) {
+    window.chimChatSetHypnosis = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
@@ -3378,5 +3378,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 48;
+    window.chimChatVersion = 48;
 }());

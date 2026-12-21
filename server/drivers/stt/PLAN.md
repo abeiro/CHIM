@@ -3,7 +3,7 @@
 ## 1. Purpose
 
 The `drivers/stt` directory turns a short player recording (push-to-talk in the
-CHIM 4 DLL) into text. It is used only by `api/v1/speech/transcribe.php`.
+CHIM DLL) into text. It is used only by `api/v1/speech/transcribe.php`.
 Application code never creates a concrete driver; it goes through `STTWrapper`.
 
 | File | Responsibility |
@@ -295,9 +295,9 @@ time limit is fixed at 15 seconds.
 ### Listener name hint
 
 The original CHIM prompt started with the character's name, then `Dragonborn`
-and `Whiterun`. CHIM 4's DLL tells the route who the player is speaking to with
+and `Whiterun`. CHIM's DLL tells the route who the player is speaking to with
 two optional request headers, taken when the push-to-talk key went down (see
-the CHIM 4 repository's `docs/design/push-to-talk.md`):
+the CHIM repository's `docs/design/push-to-talk.md`):
 
 | Header | Accepted form |
 | --- | --- |
@@ -529,6 +529,6 @@ stay in the game's `chim.ini`.
   retries at once, the new request may get 429 until the earlier provider call
   finishes or reaches the fixed 15 second provider limit. Nothing is
   retried automatically, on the server or in the DLL. The client half is
-  described in the CHIM 4 repository's `docs/design/push-to-talk.md`, which
+  described in the CHIM repository's `docs/design/push-to-talk.md`, which
   links back here.
 - The choice is install-wide; there is no per-profile speech provider.

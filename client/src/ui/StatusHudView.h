@@ -1,4 +1,4 @@
-// The passive CHIM Info HUD, a PrismaUI web view (Data/PrismaUI/views/CHIM4/status_hud.html) that
+// The passive CHIM Info HUD, a PrismaUI web view (Data/PrismaUI/views/CHIM/status_hud.html) that
 // merges the old Status bar card and MiniHUD. It shows the actor under the crosshair with its
 // registration in this load, whether a voice line is playing, the active LLM mode and the targeted
 // NPC's profile. The server link is shown under the CHIM menu's title instead. The last two come from the
@@ -23,7 +23,7 @@ namespace chim {
     // before they act.
     class StatusHudView {
     public:
-        static constexpr auto STATUS_PATH = "CHIM4/status_hud.html";
+        static constexpr auto STATUS_PATH = "CHIM/status_hud.html";
         // The page script sets its version global; a page that answers another version is never shown.
         static constexpr auto PAGE_VERSION = "6";
         // The game is read, and a changed state pushed, at most twice per second while the HUD is shown.
@@ -137,7 +137,7 @@ namespace chim {
         };
 
         static inline void* prisma = nullptr;
-        static inline Panel status{"status_hud", "The CHIM Info HUD", "chim4StatusHudVersion", "chim4StatusHudSetState"};
+        static inline Panel status{"status_hud", "The CHIM Info HUD", "chimStatusHudVersion", "chimStatusHudSetState"};
         // Whether the player wants the HUD: [Menu] ShowInfoHud at startup, then the CHIM menu switch.
         static inline std::atomic<bool> enabled{false};
         // The load the HUD belongs to; a registration of any other load is never shown.

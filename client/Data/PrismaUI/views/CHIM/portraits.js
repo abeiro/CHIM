@@ -5,7 +5,7 @@
         var host = window.__MAGELIGHT__;
         var root = host && typeof host.runtimeUrl === 'string' ? host.runtimeUrl + 'images/' : '';
         if (root && typeof url === 'string' && url.indexOf(root) === 0 &&
-            /^CHIM4\.portrait[0-7]\.imgsrc$/.test(url.slice(root.length))) {
+            /^CHIM\.portrait[0-7]\.imgsrc$/.test(url.slice(root.length))) {
             image.onerror = function () {
                 image.onerror = null;
                 if (fallback) { image.src = fallback; } else { image.remove(); }

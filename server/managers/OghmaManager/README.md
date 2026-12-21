@@ -757,7 +757,7 @@ witnesses saw, and news spreading through the holds. Its rows live in
   writes nothing.
 - **Crimes.** `player.action` with `action: crime` (`kind` murder, assault,
   theft or pickpocket; victim role `target`, witnesses role `witness`; sent by
-  CHIM_4) writes a fact on the victim's article for the witnesses. A murder is
+  CHIM) writes a fact on the victim's article for the witnesses. A murder is
   the death fact with the player as the killer; when the death is already
   recorded the witnesses are added to it.
 - **Rumors.** Each death, crime, fight and party change carries its spread

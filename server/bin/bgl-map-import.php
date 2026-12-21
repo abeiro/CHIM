@@ -6,7 +6,7 @@
  *   php bin/bgl-map-import.php [--map <id>] <folder>
  *
  * <folder> is the CHIM plugin's terrain cache of one worldspace, such as
- * <MO2 overwrite or mod folder>/PrismaUI/views/CHIM4/cache/terrain/<editor id>. The plugin builds those tiles
+ * <MO2 overwrite or mod folder>/PrismaUI/views/CHIM/cache/terrain/<editor id>. The plugin builds those tiles
  * from the player's own terrain LOD textures and normally uploads them itself (POST /bgl/map-tiles); this command
  * is for tiles built while the server was not reachable, or offline. --map is a map id from GET /bgl/maps
  * (default skyrim). The tiles are kept under cache/bgl-map (BglMapTiles), which Git ignores. Run it again after

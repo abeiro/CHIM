@@ -554,7 +554,7 @@ namespace chim {
         close();
         generation = argGeneration;
         compatible = false;
-        const auto check = "String(window.chim4ConfigVersion) + '/" + std::to_string(generation) + "'";
+        const auto check = "String(window.chimConfigVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.

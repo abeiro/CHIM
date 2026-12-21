@@ -8,7 +8,7 @@ in [examples/camp-rest](../examples/camp-rest/README.md).
 
 You need:
 
-- CHIM 4 with its server in the DwemerDistro WSL distro (`DwemerAI4Skyrim3`), where chim lives at `/opt/chim`.
+- CHIM with its server in the DwemerDistro WSL distro (`DwemerAI4Skyrim3`), where chim lives at `/opt/chim`.
 - The Creation Kit, for your ESP and the Papyrus compiler.
 - Mod Organizer 2 (MO2).
 
@@ -149,7 +149,7 @@ An automation is a saved NPC script plus the trigger that starts it.
 
 - `"event": "event"` fires when a context event of that `type` is recorded. This needs the
   **`trigger_events`** capability: the server's way of saying it can start automations from any
-  context event. Every CHIM 4 server with plugin API 1.0 has it; you can see it in
+  context event. Every CHIM server with plugin API 1.0 has it; you can see it in
   `GET /api/v1/health` under `plugin_api.capabilities`. You declare nothing for it.
 - `{{actor.companion}}` is the event's actor with the role `companion`. Alone in an actor argument it
   is that exact NPC, so two NPCs with one name stay apart.

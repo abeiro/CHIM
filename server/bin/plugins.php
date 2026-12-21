@@ -63,7 +63,7 @@ require __DIR__ . '/../vendor/autoload.php';
 $command = $argv[1] ?? 'list';
 $id = $argv[2] ?? '';
 const PLUGINS_CLI_HELP = <<<'TEXT'
-Manage CHIM 4 server plugins. Run inside the DwemerDistro WSL, for example:
+Manage CHIM server plugins. Run inside the DwemerDistro WSL, for example:
   php /opt/chim/bin/plugins.php <command>
 
 Plugin authors:

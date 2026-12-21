@@ -18,6 +18,8 @@
 # Composer-managed dependencies.
 /vendor/
 
+/.phpunit.result.cache
+
 # Runtime logs are local; keep the directory placeholder in Git.
 /log/*
 !/log/.placeholder
@@ -57,6 +59,7 @@
 /cache/reply-review-*.lock
 
 # Lock and cancel markers of requested NPC diary entries.
+/cache/player-diary-*.lock
 /cache/requested-diary-*.lock
 /cache/requested-diary-cancel-*
 
