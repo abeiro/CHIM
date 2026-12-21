@@ -94,6 +94,7 @@
 .voice-management .tts-prov-op.is-on > span:first-child { color: #7ee08a; }
 .voice-management .tts-prov-op.is-unknown > span:first-child, .voice-management .tts-prov-op.is-pending > span:first-child { color: #f0ad4e; }
 .voice-management .tts-prov-op-note { flex-basis: 100%; color: #f0ad4e; }
+.voice-management .tts-prov-op-key { flex-basis: 100%; color: #8b98a8; font-size: 12px; }
 .voice-management .tts-prov-note { color: #aeb8c4; }
 
 /* Voice grid: name, mark, where, buttons. */

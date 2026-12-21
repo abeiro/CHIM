@@ -119,6 +119,14 @@ dialog.locations-modal [hidden], .locations-page [hidden] { display: none !impor
 
 /* chim: the editor's description, type, parent and placement fields. */
 dialog.locations-modal .modal-content { max-width: 760px; }
+/* The window never runs past the frame: the box is capped to it, and the editor body scrolls under a fixed title row while the footer stays in view. */
+dialog.locations-modal .modal-content { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100% - 48px); overflow: hidden; }
+dialog.locations-modal [data-location-editor] { flex: 1 1 auto; min-height: 0; overflow: auto; }
+dialog.locations-modal [data-location-editor] > .chim-dialog-head { position: sticky; top: 0; z-index: 2; background: inherit !important; }
+dialog.locations-modal [data-location-editor] { background: inherit; }
+/* The dialog element is a see-through layer over the content frame; the shared orange frame belongs on the visible box. */
+body dialog.locations-modal[open] { border: 0 !important; }
+body dialog.locations-modal .modal-content { border: 1px solid var(--chim-accent, #f27c11) !important; }
 dialog.locations-modal .locations-form textarea,
 dialog.locations-modal .locations-form select,
 dialog.locations-modal .locations-parent-row input { width: 100%; margin: 0; background-color: rgba(26, 26, 26, 0.8); color: #e9efff; border: 1px solid #3a3a3a; padding: 10px 12px; border-radius: 6px; font: inherit; }
@@ -146,7 +154,7 @@ dialog.locations-modal .locations-xy label { display: flex; align-items: center;
 dialog.locations-modal textarea[aria-invalid="true"], dialog.locations-modal select[aria-invalid="true"] { border-color: #c96a58; }
 
 @media (max-width: 640px) {
-    dialog.locations-modal .modal-content { width: auto; margin: 12px; padding: 14px; }
+    dialog.locations-modal .modal-content { width: auto; margin: 12px; padding: 14px; max-height: calc(100% - 24px); }
     dialog.locations-modal .locations-map { min-width: 480px; }
 }
 /* Every editor view ends with a Cancel or Close footer, so the header close is not repeated. */

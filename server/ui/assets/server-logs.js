@@ -628,12 +628,16 @@
         const itemSource = item.source ?? readSource();
         const showEvent = !RUNTIME_SOURCES.includes(itemSource) || !/^(application|php|php-fpm|apache)\./.test(item.event);
         const badge = item.source ? `<span class="slv-src src-${escape(item.source)}" title="${escape(MIX_LABELS[item.source] ?? item.source)}">${escape(MIX_SHORT[item.source] ?? item.source)}</span>` : '';
+        // The reason is skipped when it only repeats the shown event's last part ("save.recorded" + "recorded").
+        let showReason = Boolean(item.reason);
+        if (showReason && !showEvent && (PLAIN_REASONS.includes(item.reason) || /^http_\d{3}$/.test(item.reason))) showReason = false;
+        if (showReason && showEvent && String(item.event ?? '').endsWith('.' + item.reason)) showReason = false;
         const detail = item.detail ? `<details class="slv-detail"><summary>Stack trace / more (${item.detail.split('\n').length} lines)</summary><pre>${highlight(item.detail)}</pre></details>` : '';
         return `<li class="slv-row lvl-${level}${fresh ? ' is-fresh' : ''}" data-index="${index}">
             <time class="slv-time"${iso ? ` datetime="${iso}" data-utc` : ''} data-recorded="${escape(item.timestamp)}" title="${escape(item.timestamp)}">${escape(timeText(item.timestamp))}</time>
             <span class="slv-lvl" title="${escape(SEVERITY_NAMES[item.severity] ?? item.severity)}">${escape(SEVERITY_SHORT[item.severity] ?? item.severity)}</span>
             <span class="slv-comp" title="Component">${highlight(item.component)}</span>
-            <div class="slv-body"><div class="slv-text">${badge}${showEvent ? `<span class="slv-event">${highlight(item.event)}</span> ` : ''}${item.reason && !(!showEvent && (PLAIN_REASONS.includes(item.reason) || /^http_\d{3}$/.test(item.reason))) ? `<span class="slv-reason">${highlight(item.reason)}</span> ` : ''}<span class="slv-msg">${highlight(item.message ?? '')}</span>${repeats}${suppressed}${idsMarkup(item)}</div>${detail}</div>
+            <div class="slv-body"><div class="slv-text">${badge}${showEvent ? `<span class="slv-event">${highlight(item.event)}</span> ` : ''}${showReason ? `<span class="slv-reason">${highlight(item.reason)}</span> ` : ''}<span class="slv-msg">${highlight(item.message ?? '')}</span>${repeats}${suppressed}${idsMarkup(item)}</div>${detail}</div>
             <span class="slv-row-tools"><button type="button" class="slv-copy" data-ask title="Ask Diagnose about this line" aria-label="Ask Diagnose about this line">Ask</button><button type="button" class="slv-copy" data-copy title="Copy this line" aria-label="Copy this line">Copy</button></span>
         </li>`;
     };

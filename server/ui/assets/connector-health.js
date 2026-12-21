@@ -12,14 +12,17 @@ window.ChimConnectorHealth = (() => {
         unreachable:'could not be reached',
     };
     const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-    // Short relative time for an ISO timestamp; empty when it cannot be read.
+    // Relative time for an ISO timestamp in the shared wording ("5 minutes ago"); empty when it cannot be read.
+    // SaveLabel (save-label.js) is loaded by the page shell; the fallback words it the same way.
     const ago = (iso) => {
+        if (window.SaveLabel?.relative) return window.SaveLabel.relative(iso);
         const ms = Date.now() - Date.parse(String(iso || ''));
-        if (!Number.isFinite(ms)) return '';
-        const minutes = Math.max(0, Math.round(ms / 60000));
+        if (!iso || !Number.isFinite(ms)) return '';
+        const minutes = Math.round(ms / 60000);
         if (minutes < 1) return 'just now';
-        if (minutes < 60) return minutes + ' min ago';
-        return Math.round(minutes / 60) + ' h ago';
+        const format = new Intl.RelativeTimeFormat(undefined, {numeric: 'auto'});
+        if (minutes < 60) return format.format(-minutes, 'minute');
+        return format.format(-Math.round(minutes / 60), 'hour');
     };
 
     /** One plain-text line for a health object, or '' when there is none. */

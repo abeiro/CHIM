@@ -158,6 +158,8 @@
 .connectors-llm .service-icon { display: grid; place-items: center; flex: 0 0 56px; width: 56px; min-width: 0; padding: 0 !important; overflow: hidden; background: transparent !important; }
 .connectors-llm .service-icon[data-service='dwemerdistro'] { background: #a54f05 !important; }
 .connectors-llm .service-icon img { display: block; width: 100%; height: 100%; margin: 0; object-fit: cover; }
+/* A service with no artwork (llama.cpp) shows its initials, as the connector list and the New dialog draw it. */
+.connectors-llm .service-mono { display: grid; place-items: center; place-self: stretch; width: 56px; height: 56px; background: linear-gradient(hsl(220 12% 34%), hsl(220 12% 20%)); color: #fff; font: 700 19px/1 'Segoe UI', Arial, sans-serif; letter-spacing: .5px; }
 .connectors-llm .form-container input.inline-num { width: 100%; }
 
 /* The donor Test overlay has a 1200px cap, a dark panel and Close in the upper-right corner. */

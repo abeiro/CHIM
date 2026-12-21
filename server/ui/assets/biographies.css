@@ -118,6 +118,9 @@
     color: var(--chim-text, #f8f9fa);
 }
 .biographies-page dialog.bio-modal::backdrop { background: transparent; }
+/* The dialog element is a see-through layer over the page; the shared orange frame (page-shell.css) belongs on the visible box. */
+body .biographies-page dialog.bio-modal[open] { border: 0 !important; }
+body .bio-modal .modal-container { border: 1px solid var(--chim-accent, #f27c11) !important; }
 .bio-modal .modal-container {
     position: relative !important;
     top: auto !important;
@@ -204,7 +207,9 @@
 /* chim: formatted read-only profile. Summary Bio and tags lead; groups, lists and seed notes read as prose. */
 .bio-modal .bio-profile { display: grid; gap: 18px; }
 .bio-modal .bio-profile-group { display: grid; gap: 12px; }
-.bio-modal .bio-profile-group > h3 { margin: 0; }
+/* Section headings match the other dialogs' sections: small gold headings with a rule, not large white page headings. */
+.bio-modal .bio-profile-group > h3 { margin: 0; padding: 0 0 4px; border-bottom: 1px solid var(--chim-border-soft, #343434); color: var(--chim-gold, #ddb574) !important; font-family: inherit !important; font-size: 1rem !important; font-weight: 700 !important; }
+.bio-modal .bio-profile-group .profile-field > h4 { margin: 0 0 6px; color: var(--chim-text, #e9e3d6) !important; font-family: inherit !important; font-size: 0.92rem !important; font-weight: 700 !important; border: 0 !important; }
 .bio-modal .bio-profile-lead .bio-profile-text { font-size: 1.05em; border-left: 3px solid rgb(242, 124, 17); }
 .bio-modal .bio-profile-tags { line-height: 1.6; }
 .bio-modal .bio-profile-hint { margin: -6px 0 0 !important; }

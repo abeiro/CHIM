@@ -558,7 +558,7 @@
             <dl class="player-save-facts" aria-label="From the game (read-only)">
                 ${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value || 'Not reported yet')}</dd></div>`).join('')}
             </dl>
-            <p class="muted player-save-source">Character name, race, level and voice come from the game and cannot be edited here.</p>
+            <p class="muted player-save-source">From the game.</p>
             <details class="save-scope-details"><summary>Details</summary><span class="mono">Save ID: ${escapeHtml(save.playthrough_id)}</span></details>
         </div>`;
     };
@@ -572,10 +572,12 @@
         const cards = ordered.map((item) => {
             const id = String(item.playthrough_id);
             const played = item.last_played_at ? new Date(item.last_played_at) : null;
-            const playedText = played && !Number.isNaN(played.getTime())
-                ? `<span title="${escapeHtml(shownDateTime(played))}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
             const place = typeof item.last_location === 'string' && item.last_location.trim()
                 ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
+            // Same wording as the shared save label ("last played 4 minutes ago"); capitalised only when it starts the line.
+            const playedLead = place ? 'last played' : 'Last played';
+            const playedText = played && !Number.isNaN(played.getTime())
+                ? `<span title="${escapeHtml(shownDateTime(played))}">${playedLead} ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
             return `<li class="saves-card${item.active === true ? ' is-active' : ''}" data-save-row="${escapeHtml(id)}">
                 <div class="saves-card-main">
@@ -584,7 +586,7 @@
                     ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
                 </div>
                 <a class="button btn-secondary saves-open" data-save-open="${escapeHtml(id)}" href="${escapeHtml(playerPlaythroughHref(id, browse))}"
-                    aria-label="Open ${escapeHtml(window.SaveLabel.name(item))}">Open</a>
+                    aria-label="Open ${escapeHtml(window.SaveLabel.name(item))} in Player">Open In Player</a>
             </li>`;
         }).join('');
         return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Saves</h1>
@@ -2645,14 +2647,13 @@
             if (entry.target === null) { who.dataset.player = ''; who.append(historyEl('bdi', '', 'Player')); }
             else who.append(historyEl('bdi', '', entry.name ?? `NPC #${entry.target}`));
             item.append(head, who);
-            if (entry.createdAt !== null || entry.gameTime !== null) {
+            // The raw game time is an internal counter: the row shows the local time, the tooltip keeps both values.
+            if (entry.createdAt !== null) {
                 const when = historyEl('div', 'npc-rel-history-when');
-                if (entry.gameTime !== null) when.append(`Game time ${entry.gameTime}`);
-                if (entry.createdAt !== null) {
-                    const time = historyEl('time', '', shownDateTime(entry.createdAt));
-                    time.dateTime = entry.createdAt; time.title = entry.createdAt;
-                    when.append(entry.gameTime !== null ? ' · ' : '', time);
-                }
+                const time = historyEl('time', '', shownDateTime(entry.createdAt));
+                time.dateTime = entry.createdAt;
+                time.title = entry.gameTime !== null ? `${entry.createdAt} · game time ${entry.gameTime}` : entry.createdAt;
+                when.append(time);
                 item.append(when);
             }
             return item;

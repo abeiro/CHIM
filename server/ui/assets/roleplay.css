@@ -363,8 +363,8 @@ body.herika-pilot .roleplay-page [data-timeline]:focus { outline: none; }
 body.herika-pilot .roleplay-page .memory-timeline-list { clear: both; border: 1px solid #3a3a3a; border-radius: 6px; background: #1a1a1a; }
 body.herika-pilot .roleplay-page .memory-day {
     position: sticky; top: 0; z-index: 1; margin: 0; padding: 10px 12px; background: #202020; border-bottom: 1px solid rgba(242, 124, 17, 0.5);
-    font: 600 0.8rem/1.3 var(--chim-font-body, sans-serif) !important; letter-spacing: 0.06em !important; word-spacing: normal !important;
-    text-transform: uppercase !important; color: #efb47d !important;
+    font: 600 0.8rem/1.3 var(--chim-font-body, sans-serif) !important; letter-spacing: normal !important; word-spacing: normal !important;
+    text-transform: none !important; color: #efb47d !important;
 }
 body.herika-pilot .roleplay-page .memory-rows { margin: 0; padding: 0; list-style: none; }
 body.herika-pilot .roleplay-page .memory-rows li { margin: 0; border-bottom: 1px solid #2c2c2c; }
@@ -606,6 +606,8 @@ body.herika-pilot .roleplay-page .bgl-places li { padding: 2px 0; break-inside: 
 body.herika-pilot .roleplay-page .bgl-head-actions { font-size: 13px; }
 body.herika-pilot .roleplay-page .bgl-summary { color: var(--chim-text-muted, #aaa69e); white-space: nowrap; }
 body.herika-pilot .roleplay-page .bgl-refresh-status { color: var(--chim-text-muted, #aaa69e); font-size: 12px; }
+/* An empty summary or status takes no gap, so Refresh Positions lines up with the page-head text on phones. */
+body.herika-pilot .roleplay-page :is(.bgl-summary, .bgl-refresh-status):empty { display: none; }
 body.herika-pilot .roleplay-page .bgl-back { margin: 0 0 8px; }
 body.herika-pilot .roleplay-page .bgl-history h2 { margin: 0; font-size: 17px; }
 @media (max-width: 900px) {

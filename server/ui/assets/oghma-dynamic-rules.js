@@ -467,7 +467,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', replaced(item) ? `Rule reverted to the ${replaced(item)} rule.` : 'Rule deleted.') : null,
             save,
         ];
-        const dialog = openDialog(creating ? 'Add New Rule' : 'Edit Rule',
+        const dialog = openDialog(creating ? 'Add Rule' : 'Edit Rule',
             creating ? 'Choose what happens in the game, then what the world learns. Your rule is kept as Manual; stock rules never change.'
                 : `${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
             // Raw JSON editing stays available, under Advanced instead of in the footer.
@@ -585,7 +585,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
                 h('div', {class: 'chim-library-filters'},
                     h('div', {class: 'chim-library-filter'}, h('strong', {class: 'chim-library-filter-label', id: 'oghma-dyn-source-label', text: 'Source:'}), filterLinks('source', SOURCES, 'oghma-dyn-source-label')),
                     h('div', {class: 'chim-library-filter'}, h('strong', {class: 'chim-library-filter-label', id: 'oghma-dyn-state-label', text: 'State:'}), filterLinks('state', STATES, 'oghma-dyn-state-label'))),
-                h('div', {class: 'action-container'}, button('Add New Rule', 'action-button add-new', event => openRule(null, event.currentTarget)), search)),
+                h('div', {class: 'action-container'}, button('Add Rule', 'action-button add-new', event => openRule(null, event.currentTarget)), search)),
             reply.total > 0 ? h('div', {class: 'catalog-pagination-bar'},
                 h('span', {}, 'Showing ', h('strong', {text: `${first}–${last}`}), ' of ', h('strong', {text: String(reply.total)}), ' rules'),
                 h('span', {}, 'Page ', h('strong', {text: String(Math.floor(offset / PAGE) + 1)}), ' of ', h('strong', {text: String(pages)}))) : null,

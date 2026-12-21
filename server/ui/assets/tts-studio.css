@@ -422,6 +422,6 @@
 #tts-fillers #filler-text { padding: 8px; }
 
 /* Filler Lines and Pronunciations do not read the TTS connectors, so their provider tabs show no status rather than a
-   wrong "Not checked" for services that have no connector. The chip is removed, not left as an empty gap. */
-.studio-static [data-provider-status] { display: none; }
-.voice-management.studio-static .tab-nav a.tab-btn { justify-content: center; }
+   wrong "Not checked" for services that have no connector. The chip keeps its space, so the tab strip has the same
+   height on every Studio tab. */
+.studio-static [data-provider-status] { visibility: hidden; }

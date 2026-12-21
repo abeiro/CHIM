@@ -37,8 +37,6 @@
     const rows = Array.from(root.querySelectorAll('[data-ac-row]'));
     const dialog = root.querySelector('#ac-detail-dialog');
     const dialogTitle = root.querySelector('#ac-detail-title');
-    // The title is the action's stored label, shown as written, like its row.
-    dialogTitle?.classList.add('chim-keep-case');
     const dialogSubtitle = root.querySelector('#ac-detail-subtitle');
     const dialogBody = root.querySelector('#ac-detail-body');
     const editorForm = root.querySelector('[data-ac-editor]');

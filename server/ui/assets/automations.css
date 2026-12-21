@@ -116,9 +116,14 @@
 /* New automation: a When / Who / What form and the request it will send. */
 .automations-page .auto-dialog:has(.auto-new) { width: min(560px, 94vw); }
 .automations-page .auto-new .auto-dialog-body { display: grid; gap: 12px; }
-/* The form is taller than a laptop screen; keep Cancel and Create in view while it scrolls. */
-.automations-page .auto-new .auto-dialog-actions { position: sticky; bottom: -18px; z-index: 1; padding: 10px 0 18px; border-top: 1px solid #333; background: #1c1c1c; }
-.automations-page .auto-new .auto-lead, .automations-page .auto-new h3, .automations-page .auto-new .auto-dialog-actions { margin: 0; }
+/* The form is taller than a laptop screen: only the body scrolls, so the footer below it stays in view and never
+   covers a field. */
+.automations-page .auto-dialog:has(.auto-new) { overflow: hidden; }
+.automations-page .auto-new { display: flex; flex-direction: column; max-height: min(88vh, 900px); }
+.automations-page .auto-new .auto-dialog-head { flex: none; }
+.automations-page .auto-new .auto-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.automations-page .auto-new > .auto-dialog-actions { flex: none; margin: 0; padding: 12px 18px 14px; }
+.automations-page .auto-new .auto-lead, .automations-page .auto-new h3 { margin: 0; }
 .automations-page .auto-new-when { display: grid; gap: 10px; margin: 0; padding: 10px 12px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
 .automations-page :is(.auto-new-when, .auto-templates) legend { padding: 0 4px; color: #ddd; font-weight: 600; }
 .automations-page .auto-templates { margin: 0; padding: 8px 12px 10px; border: 1px solid #3a3a3a; border-radius: 6px; }
