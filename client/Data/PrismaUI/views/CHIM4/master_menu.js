@@ -146,7 +146,7 @@
         roleplay: "Edit {name}'s personality, background and way of speaking.",
         npcDiary: 'Have {name} write a diary entry now.',
         other: 'More actions for {name}.',
-        npcUpdate: 'Update {name}’s profile from recent events now.',
+        npcUpdate: "Update {name}'s profile from recent events now.",
         npcFollow: 'Tell {name} to follow you.',
         npcWait: 'Tell {name} to wait here.',
         back: 'Return to the main wheel.',
@@ -261,8 +261,12 @@
             button.setAttribute('aria-disabled', button.disabled || (pending && !saving) ? 'true' : 'false');
             button.setAttribute('aria-checked', on ? 'true' : 'false');
             // An inherited value is the NPC's profile or default until a switch press sets its own.
-            button.querySelector('span').textContent = !field ? '—' : (field.inherited && !saving && !field.reason ? 'Inherited: ' : '') +
-                (on ? 'On' : 'Off') + (saving ? '…' : field.reason ? ' · ' + field.reason : '');
+            var label = '\u2014';
+            if (field) {
+                label = (field.inherited && !saving && !field.reason ? 'Inherited: ' : '') + (on ? 'On' : 'Off');
+                if (saving) { label += '...'; } else if (field.reason) { label += ' \u00b7 ' + field.reason; }
+            }
+            button.querySelector('span').textContent = label;
         });
     }
 
@@ -285,7 +289,7 @@
             request.on = !saved[key].on;
             request.expected = saved[key].expected;
         }
-        paintSwitches(key ? '' : 'Loading settings…');
+        paintSwitches(key ? '' : 'Loading settings...');
         timer = setTimeout(failSwitches, 15000);
         try { window.chim4MasterMenuCommand(JSON.stringify(request)); }
         catch (error) { failSwitches(); }
@@ -541,11 +545,11 @@
         var fresh = isNewerOpening(data.opening, opening);
         if (!fresh && (data.opening !== opening || startup.hidden)) { return; }
         var states = {
-            checking: ['Checking…', 'Contacting the current server.'],
-            offline: ['Offline', 'Start the CHIM server and check the server address.'],
-            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'Live updates are offline. Check the Live Updates address.'],
+            checking: ['Checking...', 'Contacting the current server.'],
+            offline: ['Offline', 'Start the CHIM server and check the Server Address.'],
+            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'Live updates are offline. Check the Live Updates Address.'],
             mismatch: ['Incompatible', 'Update the CHIM mod and server to match.'],
-            malformed: ['Unexpected Reply', 'Check that the server address points to the CHIM server.'],
+            malformed: ['Unexpected Reply', 'Check that the Server Address points to the CHIM server.'],
             legacy: ['Older Server', 'Update CHIM in DwemerDistro.']
         };
         var state = states[data.health] || states.offline;
@@ -642,7 +646,7 @@
         serverLine.classList.toggle('is-offline', !data.server);
         // Shown as text only; an empty or over-long value leaves the line blank. The build hash in brackets is dropped.
         var version = data.version.replace(/\s*\([^)]*\)\s*$/, '');
-        versionLine.textContent = version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + version : '';
+        versionLine.textContent = version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'Mod ' + version : '';
         showHelpFor(focusedControl);
     };
 

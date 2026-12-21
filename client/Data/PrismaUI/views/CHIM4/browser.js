@@ -58,10 +58,10 @@
         retired = state.status === 'closed';
         root.hidden = retired;
         if (retired) return;
-        status.textContent = 'Opening page… If it stays blank, check the CHIM server.';
+        status.textContent = 'Opening page... If it stays blank, check the CHIM server.';
         close.focus();
         let url;
-        try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
+        try { url = new URL(state.url); } catch (_) { status.textContent = 'Check the Server Address in the CHIM menu.'; return; }
         // Player is tied to the loaded game. NPCs and Profiles accept a numeric record.
         const at = url.pathname.lastIndexOf('/ui/');
         let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
@@ -73,7 +73,7 @@
         }
         if (url.protocol !== 'http:' || url.username || url.password ||
             page === null || !Object.prototype.hasOwnProperty.call(PAGES, page)) {
-            status.textContent = 'Server address is unavailable.';
+            status.textContent = "This page can't open in game.";
             return;
         }
         const current = opening;

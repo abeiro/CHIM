@@ -375,8 +375,8 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 /*
- * Header: the kit divider marks its lower edge. The title is the CHIM menu button, so it keeps the
- * page's own font and case: a condensed face would shrink the button the player clicks.
+ * Header: the kit divider marks its lower edge. The title is the CHIM menu button; chat.css gives it
+ * the display font of the drawer titles, kept at its own size and case.
  */
 #focus-chatbox-shell .focus-chatbox-header {
     border-bottom-color: var(--chim-frame-dim);
@@ -1085,7 +1085,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #chim-status-hud .target-row.blocked-target .target-name {
-    color: var(--chim-speaker-player);
+    color: var(--chim-text-muted);
 }
 
 #chim-status-hud .target-status,

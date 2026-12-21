@@ -176,7 +176,7 @@
         toolbar.appendChild(legend);
         // Notes over the map's bottom-right corner: while tiles are still being built, and a town's capture date.
         var layers = element('div', 'bgl-map-layers');
-        var building = element('small', 'bgl-map-building', 'Loading map…');
+        var building = element('small', 'bgl-map-building', 'Loading map...');
         building.hidden = true;
         // Over a town drawn from the game's own local map: when the player saw it.
         var captureNote = element('small', 'bgl-map-building bgl-map-capture');
@@ -1137,7 +1137,7 @@
                 entry.appendChild(element('span', '', place));
                 if (doing(npc)) { entry.appendChild(element('span', '', doing(npc))); }
                 // As in the roster: the era and year ("4E 201") never break across lines.
-                var seenText = 'Not seen yet';
+                var seenText = 'No position yet';
                 if (npc.seen && npc.seen.date) {
                     seenText = 'Last seen ' + npc.seen.date.replace(/(\d+E) (\d+)/, '$1 $2') + (npc.seen.time ? ', ' + npc.seen.time : '');
                 }
@@ -1152,7 +1152,7 @@
                 }
                 card.appendChild(entry);
             });
-            if (items.length > 4) { card.appendChild(element('small', '', 'and ' + (items.length - 4) + ' more')); }
+            if (items.length > 4) { card.appendChild(element('small', '', 'And ' + (items.length - 4) + ' more')); }
             if (keys) { card.appendChild(element('small', 'bgl-map-card-keys', keys)); }
         }
 
@@ -1184,7 +1184,7 @@
                 button.appendChild(element('span', 'bgl-map-key bgl-' + npc.state));
                 var text = element('span', 'bgl-map-entry-text');
                 text.appendChild(element('strong', '', npc.name));
-                text.appendChild(element('small', '', (npc.place || 'Unknown place') + (npc.pos.interior ? ' (indoors)' : '')));
+                text.appendChild(element('small', '', (npc.place || 'Unknown place') + (npc.pos.interior ? ' · indoors' : '')));
                 if (reason) { text.appendChild(element('small', 'bgl-map-off', reason)); }
                 button.appendChild(text);
                 button.title = otherMap ? 'Show ' + npc.name + ' on the map of ' + otherMap.name

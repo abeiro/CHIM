@@ -638,6 +638,31 @@ body {
     accent-color: rgb(242, 124, 17);
 }
 
+/* Themed box instead of the browser's white checkbox, as in Create Character. */
+#place-card input[type=checkbox] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    border: 1px solid var(--chim-frame);
+    border-radius: 2px;
+    background: var(--chim-surface-sunken);
+    cursor: pointer;
+}
+
+#place-card input[type=checkbox]:checked {
+    border-color: var(--chim-accent);
+    background: var(--chim-accent);
+    box-shadow: inset 0 0 0 2px var(--chim-surface-popover);
+}
+
+#place-card input[type=checkbox]:focus-visible {
+    outline: 2px solid var(--chim-accent);
+    outline-offset: 2px;
+}
+
 .tool-chip.is-checked {
     border-color: rgba(242, 124, 17, 0.8);
     background: rgba(242, 124, 17, 0.16);
@@ -873,6 +898,7 @@ body.utilities-place #place-card-title { display: none; }
     background: var(--chim-button-fill, rgba(40, 40, 44, 0.8));
     color: var(--chim-text-strong, #e8e8e8);
     font-size: 0.85em;
+    font-weight: 600;
 }
 
 #utilities-modal #place-card.has-place #place-rename:enabled {

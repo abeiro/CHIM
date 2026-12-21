@@ -10,14 +10,14 @@
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
     var MAX_NAME_LENGTH = 80;
-    var DASH = '\u2013';
+    var DASH = '\u2014';
     // Longest chat mode name shown; the plugin sends the name of the mode in use, or Rotate.
     var MODE_MAX_LENGTH = 64;
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'CHIM on',
         inactive: 'CHIM off',
-        pending: 'Activating…',
+        pending: 'Activating...',
         none: 'Not in CHIM'
     };
 
@@ -39,7 +39,7 @@
         if (text.length <= limit) { return text; }
         var last = text.charCodeAt(limit - 1);
         var end = last >= 0xD800 && last <= 0xDBFF ? limit - 1 : limit;
-        return text.slice(0, end) + '…';
+        return text.slice(0, end) + '...';
     }
 
     // The facts must have exactly the expected types; anything else hides the HUD rather than
@@ -73,7 +73,7 @@
         voiceBadge.hidden = !facts.speaking;
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');
-        targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'No target';
+        targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'Nobody';
         targetStatus.textContent = target ? REGISTRATION_TEXT[target.registration] : '';
     }
 

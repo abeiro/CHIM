@@ -140,7 +140,7 @@
 
     function renderBook(page) {
         var author = authorNamed(page.character);
-        bookTitle.textContent = author ? author.name + '’s Diary' : '';
+        bookTitle.textContent = author ? author.name + "'s Diary" : '';
         list.textContent = '';
         var lastDate = null;
         page.entries.forEach(function (entry) {

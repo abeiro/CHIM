@@ -1175,13 +1175,14 @@ namespace chim {
             token = ++nextUiToken;
             operation->uiToken = token;
         }
-        const auto body = std::format("{} asks {} gold for a room.\n\nYou have {} gold.\n\nRent the room from {} for {} gold?", copy.frozen.npcName, copy.cost,
-            playerGold.total, copy.frozen.npcName, copy.cost);
+        // The CHIM dialog's Give Gold button asks, so only the game's Yes/No box repeats the question.
+        const auto body = std::format("{} asks {} gold for a room.\n\nYou have {} gold.", copy.frozen.npcName, copy.cost, playerGold.total);
+        const auto boxBody = body + std::format("\n\nRent the room from {} for {} gold?", copy.frozen.npcName, copy.cost);
         const bool inDialog = !REL::Module::IsVR() && ConfirmationView::openPayment(token, copy.frozen.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 RoomRental::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : 1);
             });
-        if (!inDialog && (ConfirmationView::isVisible() || !showBox(body, token, copy.frozen.session.localEpoch))) {
+        if (!inDialog && (ConfirmationView::isVisible() || !showBox(boxBody, token, copy.frozen.session.localEpoch))) {
             if (ConfirmationView::isVisible()) {
                 std::lock_guard lock(mutex);
                 if (operation && operation->uiToken == token) {

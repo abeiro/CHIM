@@ -28,7 +28,7 @@
     var RELATION_WORDS = {companion: 'Companion', detached: 'Detached'};
     var MESSAGES = {
         error: 'Background Life is unavailable.',
-        stale: 'The server follows another game. Load the save again, then refresh.',
+        stale: 'The server follows another game. Load the save again, then press Refresh.',
         unsupported: "This server doesn't offer the in-game roster yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     // The web History's names for each kind of entry.
@@ -36,8 +36,8 @@
     var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Start'};
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
-        stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer History in game yet. Update CHIM in DwemerDistro, or press Open On Server."
+        stale: 'The server follows another game. Load the save again, then press Refresh.',
+        unsupported: "This server doesn't offer in-game History yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     var number = /^(0|[1-9][0-9]{0,19})$/;
     var characterId = /^[1-9][0-9]{0,18}$/;
@@ -238,7 +238,7 @@
             } else {
                 var label = 'Failed';
                 if (npc.lastRun.status === 'done') {
-                    label = npc.lastRun.trigger === 'manual' ? 'Done (Manual)' : 'Done';
+                    label = npc.lastRun.trigger === 'manual' ? 'Done (manual)' : 'Done';
                 }
                 run.appendChild(element('span', '', label));
                 run.appendChild(element('small', 'bgl-when', when(npc.lastRun)));

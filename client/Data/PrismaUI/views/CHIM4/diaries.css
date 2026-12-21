@@ -445,6 +445,6 @@ body {
 #player-diary img { border-radius: 3.5px; vertical-align: middle; }
 .diaries-author-name, .diaries-author-meta { grid-column: 2; }
 .diaries-author-date { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#chim-diaries-panel .diary-entry { padding: 14px 8px; margin-bottom: 8px; border: 0; border-bottom: 1px solid; }
+#chim-diaries-panel .diary-entry { padding: 14px 8px; margin-bottom: 0; border: 0; border-bottom: 1px solid; }
 #chim-diaries-panel .entry-text { font-size: 1.08em; line-height: 1.55; }
 #chim-diaries-panel .diary-day, #chim-diaries-panel .entry-timestamp { font-size: .84em; font-weight: 400; }

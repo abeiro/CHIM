@@ -35,12 +35,13 @@
         list = null;
         owner = null;
         select.setAttribute('aria-expanded', 'false');
-        if (refocus) { select.focus(); }
+        if (refocus && select.isConnected) { select.focus(); }
     }
 
-    function choose(select, index) {
+    // The page may disable, remove or refill the select while its list is open; then the pick is dropped.
+    function choose(select, option, index) {
         close(true);
-        if (select.selectedIndex === index) { return; }
+        if (!select.isConnected || select.disabled || select.options[index] !== option || select.selectedIndex === index) { return; }
         select.selectedIndex = index;
         select.dispatchEvent(new Event('input', { bubbles: true }));
         select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -57,7 +58,7 @@
         // The list is outside the window, so page handlers would read the click as one outside it.
         button.addEventListener('click', function (event) {
             event.stopPropagation();
-            choose(select, index);
+            choose(select, option, index);
         });
         list.appendChild(button);
         return button;
@@ -162,10 +163,19 @@
         }
     }, true);
 
+    // The game's web view does not always name a key, so the pages also read keyCode; so does this list.
+    var KEY_CODES = { 9: 'Tab', 13: 'Enter', 27: 'Escape', 32: ' ', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home',
+        38: 'ArrowUp', 40: 'ArrowDown', 115: 'F4' };
+
+    function keyName(event) {
+        return KEY_CODES[event.keyCode] || event.key;
+    }
+
     // Captured on the window, so the page's own Escape (close the window) waits until the list is shut.
     window.addEventListener('keydown', function (event) {
+        var key = keyName(event);
         if (list) {
-            switch (event.key) {
+            switch (key) {
             case 'Escape':
                 close(true);
                 break;
@@ -187,10 +197,10 @@
                 step(1, true);
                 break;
             default:
-                if (!event.key || event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey) {
+                if (!key || key.length !== 1 || key === ' ' || event.ctrlKey || event.altKey || event.metaKey) {
                     return;
                 }
-                step(0, false, event.key);
+                step(0, false, key);
             }
             event.preventDefault();
             event.stopPropagation();
@@ -198,8 +208,8 @@
         }
         var select = event.target;
         if (!themed(select)) { return; }
-        var opens = event.key === 'Enter' || event.key === ' ' || event.key === 'F4' ||
-            (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp'));
+        var opens = key === 'Enter' || key === ' ' || key === 'F4' ||
+            (event.altKey && (key === 'ArrowDown' || key === 'ArrowUp'));
         if (opens) {
             event.preventDefault();
             event.stopPropagation();
@@ -207,12 +217,13 @@
         }
     }, true);
 
-    // A press outside the list, a scroll of the page behind it or a resize closes it without a change.
+    // A press outside the list, a scroll that moves its select or a resize closes it without a change.
     document.addEventListener('mousedown', function (event) {
         if (list && !list.contains(event.target) && event.target !== owner) { close(false); }
     }, true);
     document.addEventListener('scroll', function (event) {
-        if (list && event.target !== list) { close(false); }
+        var target = event.target;
+        if (list && target !== list && (target === document || (target.contains && target.contains(owner)))) { close(false); }
     }, true);
     window.addEventListener('resize', function () { close(false); });
     window.addEventListener('blur', function () { close(false); });

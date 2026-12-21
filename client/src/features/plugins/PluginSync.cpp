@@ -108,7 +108,7 @@ namespace chim {
                 if (argMissing.size() > 3) {
                     names += std::format(" and {} more", argMissing.size() - 3);
                 }
-                return std::format("{} — Missing required mod ({})", argName, names);
+                return std::format("{} — Missing required mod ({}).", argName, names);
             }
             if (state == "incompatible") {
                 if (reason == "server_too_old" || reason == "needs_newer_server_api") {

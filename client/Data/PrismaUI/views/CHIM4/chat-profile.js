@@ -324,7 +324,6 @@
         bglButton.classList.toggle('busy', bglState === 'busy');
         bglButton.classList.toggle('enrolled', bglEnrolled && bglState === 'ready');
         bglButton.title = text;
-        bglButton.setAttribute('aria-label', text);
     }
 
     // Keep one popup and bind every read and write to the Scene row that opened it.
