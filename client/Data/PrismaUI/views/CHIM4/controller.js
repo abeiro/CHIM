@@ -6,6 +6,9 @@
 
     // Settings can replace the current list or open a dialog without reloading the page.
     function activeRoot() {
+        // The Chat profile dialog is a sibling of the main chat window.
+        var profile = document.getElementById('profile-panel');
+        if (profile && profile.getClientRects().length) { return profile; }
         var dialogs = document.querySelectorAll('[role="alertdialog"], [aria-modal="true"]');
         var root = document.body;
         for (var i = 0; i < dialogs.length; i++) {

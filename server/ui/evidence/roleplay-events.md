@@ -30,7 +30,7 @@ No event, NPC, location, memory or gameplay data is changed by this projection.
 | Search (native convenience) | Existing text-column search and exact event-type filter. The pinned Event Log page/table helper does not establish a free-text/payload search action; do not treat an invented full-payload search requirement as donor parity. Current search remains explicitly text-only. See `event-log-filter-contract.md`. |
 | View full record | Fresh scoped read; escaped table data and textContent detail JSON; invalid IDs and superseded reads are rejected. |
 | Live monitoring | Not ported. Donor five-second polling uses an ID window followed by clock ordering, not repeated first-page refresh. Real isolated transactions prove that ID watermarks can miss late commits; best-effort versus commit-ordered feed choice is pending. See `event-log-filter-contract.md`. |
-| Persisted hide/show event types | Not ported. Donor saves one server-wide display list plus fixed exclusions; preference scope choice is pending and must not change AI-context filtering. See `event-log-filter-contract.md`. |
+| Persisted hide/show event types | Browser-local across saves. The list API excludes hidden types before counting and paging, including live reads. AI context is unchanged. See `event-log-filter-contract.md`. |
 | Delete Selected; Delete Latest 5/10/20/50/100; Delete All | Not ported. The donor page advertises 5/10 but its helper refuses both; 20/50/100 select visible IDs then delete separately. Native reconciliation/recovery is still required; see `event-log-filter-contract.md`. |
 
 ## Validation

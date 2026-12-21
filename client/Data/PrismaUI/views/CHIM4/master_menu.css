@@ -210,7 +210,23 @@
     outline: none;
     transition: color 0.1s, transform 0.1s;
 }
-#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] { width: 42%; }
+/* Keep both lower captions inside their sectors, including the selected scale. */
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span,
+#npc-wheel .npc-slot[data-slot="npcDiary"] span {
+    display: block;
+    font-size: 0.92em;
+    letter-spacing: 0.08em;
+    line-height: 1.08;
+}
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span {
+    width: min-content;
+    margin: 0 auto;
+    white-space: normal;
+    transform: translateX(10%);
+}
+#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-9%); }
+#npc-wheel .npc-slot[data-slot="npcDeactivate"] { margin-left: -1.2%; }
+#npc-wheel .npc-slot[data-other] { font-size: clamp(10px, 1.58vh, 20px); letter-spacing: 0.1em; }
 #npc-wheel .npc-slot svg {
     display: block;
     width: clamp(20px, 3.6vh, 42px);
@@ -256,7 +272,7 @@
     position: relative;
     width: min(10.5vh, 14vw);
     height: min(10.5vh, 14vw);
-    border-radius: 50%;
+    border-radius: min(24px, 14.286%);
     overflow: hidden;
     border: 1px solid var(--chim-frame, #acb0b6);
     background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
@@ -307,32 +323,18 @@
 }
 #npc-wheel-chips .is-good { color: var(--chim-enabled, #a6caa4); }
 #npc-wheel-chips .is-gold { color: var(--chim-accent, #dfbe86); }
-#npc-wheel .npc-wheel-activate {
-    margin-top: 0.9vh;
-    padding: 0.35em 1.2em;
-    font: inherit;
-    font-size: clamp(11px, 1.5vh, 18px);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--chim-text-strong, #f6f2e9);
-    background: var(--chim-primary-fill, rgba(173, 131, 61, .33));
-    border: 1px solid var(--chim-accent, #dfbe86);
-    cursor: pointer;
-}
 #npc-wheel .npc-wheel-refresh {
-    margin-top: 0.6vh;
-    padding: 0.15em 0.8em;
+    margin-top: 1.2vh;
+    padding: 0.25em 1em;
     font: inherit;
-    font-size: clamp(10px, 1.25vh, 15px);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--chim-text-muted, #a9a7a0);
-    background: none;
-    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    font-size: clamp(10px, 1.3vh, 15px);
+    letter-spacing: 0.04em;
+    color: var(--chim-text-strong, #f6f2e9);
+    background: var(--chim-button-fill, rgba(30, 32, 36, 0.9));
+    border: 1px solid var(--chim-frame, rgba(150, 154, 160, 0.6));
     cursor: pointer;
 }
-#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); }
-#npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); }
+#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); background: var(--chim-button-fill-hover, rgba(60, 64, 70, 0.94)); }
 
 /* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus
    ring are not drawn inside the wheel. The ID outranks theme/default.css's [data-ml-focused] rule. */
@@ -503,5 +505,6 @@
     border-radius: 3px;
     cursor: pointer;
 }
+#master-modal #player-button, #master-modal #narrators-button { width: auto; padding: 0 10px; font: inherit; }
 #master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 #master-modal .menu-gear:hover, #master-modal .menu-gear:focus-visible { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); outline: none; }

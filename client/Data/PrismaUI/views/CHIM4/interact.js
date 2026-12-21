@@ -231,8 +231,8 @@
     // ---- Describe box and pickers ----
 
     function updateChoices() {
-        itemButton.textContent = chosenItem ? 'Item: ' + chosenItem.name : 'No item';
-        magicButton.textContent = chosenMagic ? 'Spell: ' + chosenMagic.name : 'No spell';
+        itemButton.textContent = chosenItem ? 'Item: ' + chosenItem.name : 'No Item';
+        magicButton.textContent = chosenMagic ? 'Spell: ' + chosenMagic.name : 'No Spell';
         countWrap.hidden = !chosenItem || chosenItem.count <= 1;
         if (chosenItem) {
             var most = Math.min(MAX_ITEM_COUNT, chosenItem.count);
@@ -346,7 +346,7 @@
             return;
         }
         if (utf8Bytes(intent) > MAX_INTENT_BYTES) {
-            statusText.textContent = 'That description is too long (at most 1000 bytes).';
+            statusText.textContent = 'Too long. Shorten your description.';
             return;
         }
         var item = null;
@@ -359,7 +359,7 @@
         describeSent = true;
         keptDraft = intentField.value;
         send({kind: 'describe', intent: intent, item: item, magic: magic});
-        render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: 'Calculating…'});
+        render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: 'Finding what you can do…'});
     }
 
     // Draws one state. Each state names its text, which part of the panel shows and where focus rests.
@@ -438,7 +438,7 @@
         outcomeBox.setAttribute('data-outcome', outcome.status);
         outcomeLabel.textContent = outcomeWord;
         outcomeMessage.textContent = outcome.message
-            || (outcome.status === 'unknown' ? 'The action reported a result CHIM does not recognise.' : '');
+            || (outcome.status === 'unknown' ? "Something happened, but CHIM couldn't tell what." : '');
         outcomeMessage.hidden = !outcomeMessage.textContent;
         // The outcome heading already says Done (or the like); the status line only names a listed action.
         statusText.textContent = chosen;

@@ -583,12 +583,12 @@ namespace chim {
     }
 
     // Treat adjacent exterior cells as one place. Interiors never share members through a door.
-    bool ConversationRegistry::samePlace(RE::Actor& argActor) {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto* cell = player ? player->GetParentCell() : nullptr;
+    bool ConversationRegistry::samePlace(RE::Actor& argActor, RE::Actor* argOther) {
+        RE::Actor* reference = argOther ? argOther : RE::PlayerCharacter::GetSingleton();
+        const auto* cell = reference ? reference->GetParentCell() : nullptr;
         const auto* other = argActor.GetParentCell();
         return cell && other && (cell == other || (!cell->IsInteriorCell() && !other->IsInteriorCell() &&
-            player->GetWorldspace() && player->GetWorldspace() == argActor.GetWorldspace()));
+            reference->GetWorldspace() && reference->GetWorldspace() == argActor.GetWorldspace()));
     }
 
     // A queued line can speak only for the joining that received the original turn. Game thread only.
@@ -874,13 +874,22 @@ namespace chim {
                              {"input_mode", argInputMode}}},
             {"routing", {{"target_mode", "direct"}, {"listener_rid", argObject.rid}, {"listener_name", argObject.name},
                             {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+        // Only the player hears a private object: the actors around it stay listed for its reply, but none of them
+        // keeps the line in its history, followers do not see it through the party and it opens no Rechat below.
+        if (argObject.isPrivate) {
+            for (auto& row : body["actors"]["present"]) {
+                row["hears"] = false;
+            }
+            body["actors"]["companions"] = nlohmann::json::array();
+        }
         // A group conversation keeps its members as the only ones who may answer; the object is never one of them,
         // so its line then opens no Rechat (beginRechat refuses a responder outside the group).
         std::map<std::string, std::uint64_t> groupRids;
         for (const auto& member : currentGroup(argSession, *player)) {
             groupRids.emplace(member.rid, member.joined);
         }
-        if (ConversationRegistry::enabled()) {
+        // A private line joins no shared conversation either.
+        if (ConversationRegistry::enabled() && !argObject.isPrivate) {
             if (const auto id = conversationFor(argSession, *player); !id.empty()) {
                 playerConversation.rootChain = chainId;
                 playerConversation.rootJoined = 0;
@@ -890,7 +899,11 @@ namespace chim {
                 body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
         }
-        DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
+        if (argObject.isPrivate) {
+            DialogueResults::resetRechat(false, false);
+        } else {
+            DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
+        }
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
         const auto onAnswer = [listenerName = argObject.name, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
             // 202 of the session still played releases older replies, as for an NPC; a refusal is told, never resent.
@@ -1116,7 +1129,7 @@ namespace chim {
             return false;
         }
         if (argText.empty() || argText.size() > MAX_DIRECTOR_NOTE_BYTES) {
-            argProblem = "Keep your scene note to 500 bytes or fewer.";
+            argProblem = "Scene note is too long. Shorten it.";
             return false;
         }
         if (!argOnSettled) {
@@ -1231,8 +1244,8 @@ namespace chim {
         }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
-        // Only a group line (nobody aimed at or picked) remembers the member's joining; an aimed NPC is spoken to directly.
-        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player && !targetedReason(target.reason)) {
+        // Keep the membership check for open mic and untargeted lines. A deliberate address goes directly to the NPC.
+        if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player && ((!argPushToTalk && argPinListener) || !targetedReason(target.reason))) {
             target.groupJoined = groupJoinOf(listener, *session, *player);
             if (target.groupJoined && Config::get().vr) {
                 target.otherListeners = playerConversation.group.size() - 1;
@@ -1285,8 +1298,6 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
-        // A listener chosen from the group must still be the member of that very joining; one chosen without
-        // a group is refused if a group chosen since leaves it out. The line is never given to another NPC.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) {
             return false;
@@ -1799,13 +1810,10 @@ namespace chim {
         if (playerChoices) {
             PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
         }
-        if (playerChoices && inputMode == "standard") {
-            PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
-        }
+        const bool typedLine = playerChoices && inputMode == "standard";
+        const bool autoChat = typedLine && PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         // A Cheat Mode line is a direction nobody says in the story, so it is never shown as the player's subtitle.
-        const bool showTyped = playerChoices && inputMode == "standard" &&
-            !body["dialogue"].contains(PlayerLineDelivery::AUTO_CHAT_FIELD) &&
-            !body["dialogue"].contains(PlayerLineDelivery::COMPLIANCE_FIELD);
+        const bool showTyped = typedLine && !body["dialogue"].contains(PlayerLineDelivery::COMPLIANCE_FIELD);
         if (playerChoices && argListener && ActorCondition::onMainThread()) {
             offerBardPerformance(body, *argListener);
         }
@@ -2041,6 +2049,7 @@ namespace chim {
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
         const auto equipGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().equipGearGeneration() : std::nullopt;
+        const auto removeGearGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().removeGearGeneration() : std::nullopt;
         // Consuming is offered only while this connection's health answer still has the capability,
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
@@ -2199,6 +2208,9 @@ namespace chim {
         }
         if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
             body[EquipGear::CAPABILITY] = 1;
+        }
+        if (removeGearGeneration && EquipGear::remover().offer(*argListener, argSession, chainId, *removeGearGeneration, body["listener_inventory"])) {
+            body[EquipGear::REMOVE] = 1;
         }
         if (consumeGeneration && ConsumeItem::get().offer(*argListener, argSession, chainId, *consumeGeneration, body["listener_inventory"])) {
             body[ConsumeItem::CAPABILITY] = 1;
@@ -2396,6 +2408,7 @@ namespace chim {
                     ? ServerHandshake::get().combatActionsGeneration() : std::nullopt);
             VampireFeed::get().noteDirectLine(chainId, body.contains(VampireFeed::CAPABILITY) ? vampireFeedGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
+            EquipGear::remover().noteDirectLine(chainId, body.contains(EquipGear::REMOVE) ? removeGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
             // An NPC line ends any narrator action still waiting for the player.
@@ -2674,7 +2687,7 @@ namespace chim {
         const bool sendsFactions = body.contains("nearby_actor_factions");
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
-            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
+            checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration || removeGearGeneration ||
             moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || takeHeldItemGeneration || pickUpItemGeneration || goThroughGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
@@ -2686,7 +2699,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
-                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration, goThroughGeneration,
+                               travelToGeneration, equipGearGeneration, removeGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration, goThroughGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, vampireFeedGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -2757,6 +2770,11 @@ namespace chim {
                 if (equipGearGeneration && ServerHandshake::get().equipGearGeneration() != equipGearGeneration) {
                     if (argBody.erase(EquipGear::CAPABILITY) > 0) {
                         spdlog::info("equip_gear_dropped reason=server_capability_changed");
+                    }
+                }
+                if (removeGearGeneration && ServerHandshake::get().removeGearGeneration() != removeGearGeneration) {
+                    if (argBody.erase(EquipGear::REMOVE) > 0) {
+                        spdlog::info("remove_gear_dropped reason=server_capability_changed");
                     }
                 }
                 if (consumeGeneration && ServerHandshake::get().consumeGeneration() != consumeGeneration) {
@@ -2980,6 +2998,7 @@ namespace chim {
                 ComeCloser::get().withdrawOffer(chainId);
                 FollowPace::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
+                EquipGear::remover().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
@@ -3024,7 +3043,8 @@ namespace chim {
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
             // A full plugin turn shows its line only when the plugin gave the player's words (never the marker).
-            if (!scene && (!argPluginTurn || argPluginTurn->showLine)) {
+            // Auto Chat sends an instruction. Only the server's rewritten line belongs in the transcript and subtitles.
+            if (!scene && !autoChat && (!argPluginTurn || argPluginTurn->showLine)) {
                 ChatView::addLine(playerName, argText, "player");
                 if (showTyped) {
                     SpeakerManager::showTypedLine(player, argText, chainId);
@@ -3044,6 +3064,7 @@ namespace chim {
             ComeCloser::get().withdrawOffer(chainId);
             FollowPace::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
+            EquipGear::remover().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
@@ -3412,6 +3433,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        EquipGear::remover().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         NarratorActions::get().noteDirectLine("player_cancel");
@@ -3474,6 +3496,7 @@ namespace chim {
         ComeCloser::get().noteDirectLine({}, std::nullopt);
         FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
+        EquipGear::remover().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         NarratorActions::get().noteDirectLine("push_to_talk");
@@ -3652,7 +3675,13 @@ namespace chim {
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice, bool argAddress) {
-        // Only explicit player speech can recruit an aimed NPC. Other actions stay within the chosen group.
+        // A Scene pick directs typed and push-to-talk lines even when a group is selected.
+        if (argAddress) {
+            if (auto* chosen = chosenActor(hearingRange())) {
+                argReason = "chosen";
+                return chosen;
+            }
+        }
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto session = argGroup ? LoadEpoch::sessionOf(LoadEpoch::ready()) : std::nullopt;
         const auto& config = Config::get();
@@ -3719,7 +3748,7 @@ namespace chim {
         if (!aimed) {
             aimed = aimedListener(Config::get().vr);
         }
-        // Keep room for the nearest actors even when the save has many talking objects.
+        // Keep room for the nearest actors even when the save has many object NPCs.
         const auto objects = objectChoices();
         std::vector<std::pair<float, RE::Actor*>> found;
         for (auto& handle : processLists->highActorHandles) {
@@ -3792,7 +3821,7 @@ namespace chim {
         return true;
     }
 
-    float DialogueRequests::hearingRange() {
+    float DialogueRequests::speechScale() {
         const auto mode = PlayerLineDelivery::speechMode();
         float      scale = 1.0f;
         if (mode == "whisper") {
@@ -3806,7 +3835,11 @@ namespace chim {
         if (player && player->IsSneaking()) {
             scale *= 0.5f;
         }
-        return (std::min)(MAX_LISTENER_DISTANCE * scale, (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
+        return scale;
+    }
+
+    float DialogueRequests::hearingRange() {
+        return (std::min)(MAX_LISTENER_DISTANCE * speechScale(), (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
     }
 
     RE::Actor* DialogueRequests::nearestListener() {
@@ -3916,8 +3949,13 @@ namespace chim {
                 {"is_creature", isCreature}, {"managed", agent && agent->state == Agent::State::MANAGED}};
             // A direct player line also says whether this actor is fighting, read here with its rid so
             // the two always describe the same actor at the same moment. Other turns leave the key out.
+            // It also marks an actor out of earshot by the Speech mode, so the line stays out of its history
+            // while it is still listed as present. The key is left out when the actor hears the line.
             if (argDirectPlayerLine) {
                 row["in_combat"] = actor->IsInCombat();
+                if (!ContextEvents::canHear(*actor, *player, radius * speechScale())) {
+                    row["hears"] = false;
+                }
             }
             // Busy, restrained, unconscious, sleeping and hostile, so the NPC does not talk to a sleeper as if awake.
             SceneObservation::markActor(row, actor.get(), player);
@@ -4016,7 +4054,11 @@ namespace chim {
             *argFactionTargets = std::move(kept);
         }
         // Object NPCs within listening range, or held, are present too, so NPCs know they are there and they hear the line.
+        // A private one is never listed: only the player knows it is there.
         for (const auto& object : ObjectNpcs::around(radius)) {
+            if (object.isPrivate) {
+                continue;
+            }
             const auto agent = AgentRegistry::get().find(object.rid);
             present.push_back({{"rid", object.rid}, {"name", object.name}, {"distance", std::round(object.distance * 100.0f) / 100.0f},
                 {"is_creature", false}, {"managed", agent && agent->state == Agent::State::MANAGED}});

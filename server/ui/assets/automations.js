@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * Automations (Configuration → Settings): what runs by itself in the active playthrough, through /api/v1/automations.
  * Triggers read as sentences, saved scripts as cards with their steps in words, and a live "Running now" strip that
@@ -179,7 +201,7 @@ ChimUi.page('automations', ctx => {
     const time = value => {
         const date = new Date(String(value ?? '').replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
         if (Number.isNaN(date.getTime())) return String(value ?? '');
-        return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : date.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'});
+        return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     };
     const PARAM_TYPES = {string: 'text', int: 'whole number', float: 'number', bool: 'yes or no', actor: 'NPC', form: 'game item', place: 'place'};
 
@@ -215,9 +237,8 @@ ChimUi.page('automations', ctx => {
             <ul class="auto-grid" data-script-list></ul></section>
         <p class="auto-nomatch" data-nomatch hidden>Nothing matches. <button type="button" class="btn-linklike" data-clear>Show everything</button></p>
         <section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
-            <h2 id="auto-empty-title">No automations yet</h2>
-            <p>Automations let your game react on its own: when something happens, an NPC does what you set up. For example: ${EXAMPLES.map(text => `“${escape(text)}”`).join(', ')}.</p>
-            <p class="auto-empty-new"><button type="button" class="btn-base btn-primary" data-auto-new>New automation</button> <span class="auto-dim">Pick a template or describe your own.</span></p>
+            <h2 id="auto-empty-title" class="chim-keep-case">No automations yet</h2>
+            <p>Choose New Automation to add one. For example: ${EXAMPLES.map(text => `“${escape(text)}”`).join(', ')}.</p>
         </section>
         <p class="error" data-error role="alert" hidden></p>`;
     const $ = selector => box.querySelector(selector);
@@ -541,6 +562,7 @@ ChimUi.page('automations', ctx => {
         dialog.className = 'auto-dialog';
         dialog.setAttribute('aria-labelledby', label);
         dialog.innerHTML = html;
+        chimFrameDialog(dialog, {foot: [...dialog.querySelectorAll('.auto-dialog-actions')].pop() || null});
         root.append(dialog);
         const close = () => { if (!dialog.isConnected) return; dialog.close(); dialog.remove(); (opener?.isConnected ? opener : root).focus(); };
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -551,7 +573,7 @@ ChimUi.page('automations', ctx => {
 
     // A small confirm: resolves true only when the named red button is pressed.
     const confirmAction = ({title, text, confirm}, opener) => new Promise(resolve => {
-        const {dialog, close} = openDialog(`<div class="auto-confirm"><h2 id="auto-confirm-title">${escape(title)}</h2><p>${text}</p>
+        const {dialog, close} = openDialog(`<div class="auto-confirm"><h2 id="auto-confirm-title"${title.endsWith('?') ? ' class="chim-keep-case"' : ''}>${escape(title)}</h2><p>${text}</p>
             <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-danger" data-yes>${escape(confirm)}</button></div></div>`, 'auto-confirm-title', opener);
         dialog.addEventListener('close', () => resolve(false));
         dialog.querySelector('[data-yes]').addEventListener('click', () => { resolve(true); close(); });
@@ -559,7 +581,7 @@ ChimUi.page('automations', ctx => {
     });
 
     const showSteps = async (name, opener) => {
-        const {dialog} = openDialog(`<div class="auto-steps-view"><div class="auto-dialog-head"><h2 id="auto-steps-title">${escape(name)}</h2><button type="button" class="btn-base btn-secondary" data-close>Close</button></div>
+        const {dialog} = openDialog(`<div class="auto-steps-view"><div class="auto-dialog-head chim-dialog-head"><h2 id="auto-steps-title">${escape(name)}</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></div>
             <div class="auto-dialog-body"><p role="status">Loading steps…</p></div></div>`, 'auto-steps-title', opener);
         const body = dialog.querySelector('.auto-dialog-body');
         dialog.querySelector('[data-close]').focus();
@@ -698,24 +720,24 @@ ChimUi.page('automations', ctx => {
         if (disposed) return;
         const scripts = (data?.scripts ?? []).map(item => `<option value="${escape(item.name)}">`).join('');
         const {dialog, close} = openDialog(`<form class="auto-new">
-            <div class="auto-dialog-head"><h2 id="auto-new-title">New automation</h2></div>
+            <div class="auto-dialog-head chim-dialog-head"><h2 id="auto-new-title">New Automation</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-close>×</button></div>
             <div class="auto-dialog-body">
-                <fieldset class="auto-templates"><legend>Start from</legend>
+                <fieldset class="auto-templates"><legend>Start From</legend>
                     <div class="auto-filters" role="group" aria-label="Templates"><button type="button" class="btn-base btn-secondary" data-template="" aria-pressed="true">Describe your own</button>${templates.map(item =>
                         `<button type="button" class="btn-base btn-secondary" data-template="${escape(item.id)}" aria-pressed="false" title="${escape(item.description)}">${escape(item.title)}</button>`).join('')}</div>
                 </fieldset>
                 <fieldset class="auto-new-when"><legend>When…</legend>
-                    <label class="auto-field"><span>What starts it</span><select data-new-kind>${KINDS.map((kind, index) => `<option value="${index}">${escape(kind.label)}</option>`).join('')}</select></label>
+                    <label class="auto-field"><span>What Starts It</span><select data-new-kind>${KINDS.map((kind, index) => `<option value="${index}">${escape(kind.label)}</option>`).join('')}</select></label>
                     <div class="auto-new-fields" data-new-fields></div>
                 </fieldset>
                 <div class="auto-new-fields" data-template-fields hidden></div>
-                <label class="auto-field" data-who-box><span>Who <span class="auto-dim">(optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="${PICK_HINTS.npc}"${pickAttrs('npc')}></label>
-                <label class="auto-field"><span>What should happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
+                <label class="auto-field" data-who-box><span>Who <span class="auto-dim chim-keep-case">(optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="${PICK_HINTS.npc}"${pickAttrs('npc')}></label>
+                <label class="auto-field"><span>What Should Happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
                 <div class="auto-new-options">
-                    <label class="auto-check"><input type="checkbox" data-new-once> Only once</label>
-                    <label class="auto-field auto-rest"><span>Rest between runs</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"> game minutes</span></label>
+                    <label class="auto-check"><input type="checkbox" data-new-once> Only Once</label>
+                    <label class="auto-field auto-rest"><span>Rest Between Runs (Game Minutes)</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"></span></label>
                 </div>
-                <h3>The assistant will get</h3>
+                <h3>The Assistant Will Get</h3>
                 <p class="auto-new-preview" data-new-preview></p>
                 <p class="auto-dim auto-template-note" data-template-note></p>
                 <p class="error" data-form-error role="alert" hidden></p>
@@ -735,7 +757,7 @@ ChimUi.page('automations', ctx => {
                 const hint = PICK_HINTS[picked] ?? field.hint;
                 const value = source ? source.default : field.value;
                 const required = field.required || Boolean(source);
-                return `<label class="auto-field"><span>${escape(source?.label ?? field.label)}${required ? '' : ' <span class="auto-dim">(optional)</span>'}</span>${field.choices
+                return `<label class="auto-field"><span>${escape(source?.label ?? field.label)}${required ? '' : ' <span class="auto-dim chim-keep-case">(optional)</span>'}</span>${field.choices
                     ? `<select data-new-field="${field.key}">${Object.entries(field.choices).map(([key, label]) => `<option value="${key}">${escape(label)}</option>`).join('')}</select>`
                     : `<input type="${field.type ?? 'text'}" data-new-field="${field.key}"${source ? ` data-template-field="${escape(source.name)}"` : ''} autocomplete="off" maxlength="120"`
                         + `${value ? ` value="${escape(value)}"` : ''}${hint ? ` placeholder="${escape(hint)}"` : ''}${field.scripts ? ' list="auto-new-scripts"' : pickAttrs(picked)}${required ? ' required' : ''}>`}</label>`;

@@ -3,12 +3,11 @@
 /**
  * Calls the MiniMe service (github.com/abeiro/minimev2) over HTTP.
  *
- * MiniMe offers POST /memory-trigger, POST /action-trigger and POST /embed,
- * all taking {"text": "..."}. A dialogue line asks /action-trigger and /embed
- * in parallel within one 400 ms budget, so MiniMe costs one round trip; the
- * memory answer is not asked for, because every line searches memories (see
- * MemoryManager). start() sends the two calls and collects them later, so the
- * dialogue can ask MiniMe while it admits the line. A caller may pass a tighter
+ * MiniMe offers POST /memory-trigger and POST /embed, both taking
+ * {"text": "..."}. A dialogue line asks both in parallel within one 400 ms
+ * budget, so MiniMe costs one round trip. start() sends the two calls and
+ * collects them later, so the dialogue can ask MiniMe while it admits the
+ * line. A caller may pass a tighter
  * remaining limit or a longer background timeout. A call that fails,
  * times out or answers INVALID gives no answer instead of an error: the
  * dialogue must never wait on, or break because of, MiniMe.
@@ -31,7 +30,7 @@ use CurlHandle;
 
 final class MiniMeClient implements MiniMeClientInterface
 {
-    private const ACTION_TRIGGER = '/action-trigger';
+    private const MEMORY_TRIGGER = '/memory-trigger';
     private const EMBED = '/embed';
 
     /** Time budget of the MiniMe calls of one dialogue line. Background work passes its own. */
@@ -77,7 +76,7 @@ final class MiniMeClient implements MiniMeClientInterface
     }
 
     /**
-     * Asks for the action trigger and the embedding of a line in parallel, within one time budget; the memory answer is always null.
+     * Asks for the memory trigger and the embedding of a line in parallel, within one time budget.
      */
     public function analyze(string $text): DialogueIntent
     {
@@ -96,7 +95,7 @@ final class MiniMeClient implements MiniMeClientInterface
     public function start(string $text): Closure
     {
         $handles = [
-            'action' => $this->postHandle(self::ACTION_TRIGGER, $text),
+            'memory' => $this->postHandle(self::MEMORY_TRIGGER, $text),
             'embed' => $this->postHandle(self::EMBED, $text),
         ];
         $multi = curl_multi_init();
@@ -112,7 +111,7 @@ final class MiniMeClient implements MiniMeClientInterface
         do {
             $status = curl_multi_exec($multi, $running);
             $remaining = ($deadline - hrtime(true)) / 1_000_000_000;
-            $sent = curl_getinfo($handles['action'], CURLINFO_SIZE_UPLOAD_T) >= $bodyBytes
+            $sent = curl_getinfo($handles['memory'], CURLINFO_SIZE_UPLOAD_T) >= $bodyBytes
                 && curl_getinfo($handles['embed'], CURLINFO_SIZE_UPLOAD_T) >= $bodyBytes;
             if ($sent || $running === 0 || $status !== CURLM_OK || $remaining <= 0) {
                 break;
@@ -154,15 +153,15 @@ final class MiniMeClient implements MiniMeClientInterface
             curl_multi_close($multi);
 
             return new DialogueIntent(
+                self::triggerOf($answers['memory']),
                 null,
-                self::triggerOf($answers['action']),
                 $this->vectorOf($answers['embed'])
             );
         };
     }
 
     /**
-     * Returns how long each call of the last analyze() took, in milliseconds: action and embed.
+     * Returns how long each call of the last analyze() took, in milliseconds: memory and embed.
      *
      * @return array<string, float>
      */

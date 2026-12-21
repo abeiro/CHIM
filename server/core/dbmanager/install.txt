@@ -1,7 +1,7 @@
 Doctrine Installation
 ======================
 
-These steps install and validate Doctrine ORM for CHIM Evolution. Run all
+These steps install and validate Doctrine ORM for CHIM 4. Run all
 commands from the project root:
 
     cd /var/www/html/chim
@@ -16,7 +16,7 @@ Install or enable:
 - PDO
 - pdo_pgsql
 - cURL for PHP (required by the LLM HTTP drivers)
-- PostgreSQL
+- PostgreSQL with pgvector
 - Composer
 
 Verify the PHP PostgreSQL extensions:
@@ -34,12 +34,7 @@ the updated SAPI configuration.
 2. Install Doctrine
 --------------------
 
-Install the ORM, migrations, and cache packages:
-
-    composer require doctrine/orm doctrine/migrations symfony/cache
-
-The packages are recorded in composer.json and composer.lock. On another
-installation, use the committed lock file instead:
+Install the server dependencies from the committed Composer lock file.
 
     composer install
 
@@ -63,12 +58,9 @@ Set the PostgreSQL connection values in config/config.inc.php:
 - username
 - password
 
-The shared PDO connection manager is:
-
-    core/dbmanager/dbconn.php
-
-It uses PostgreSQL prepared statements and explicitly disables SSL for the
-current local installation.
+Database::boot() in core/dbmanager/Database.php opens the shared Doctrine
+connection. The application role must own the database and use the public
+schema. See section 7 before starting the API and workers.
 
 
 4. Entity autoloading
@@ -122,8 +114,8 @@ The NPC and connector model follows the same structure:
 - The application-facing classes are in core/entities/system/.
 - The repository bridges are in core/dbmanager/dao/.
 
-`core_npc_actor` uses `(character_id, baseid, plugin)` as its composite
-primary key. Its `plugin` value references `core_game_files.canonical_name`.
+`core_npc_actor` uses `(plugin, refid)` as its composite primary key.
+Its `base_plugin` references `core_game_files.canonical_name`.
 Connector and profile references are represented as nullable integer foreign
 keys, while JSONB columns are mapped with Doctrine's JSON type and PostgreSQL
 JSONB column options.
@@ -151,8 +143,8 @@ Verify that Composer can load the entity:
 
     php -r "require 'vendor/autoload.php'; new \Chim\Core\Entities\Base\AbstractServer('1.0.0', 'Test'); echo 'Entity loaded';"
 
-The database health endpoint also verifies that the PostgreSQL connection
-configuration is usable:
+After section 7, check the database health endpoint. It checks the release
+history, required objects and defaults as well as connectivity.
 
     curl http://localhost/chim/api/v1/health/db
 
@@ -175,57 +167,15 @@ This avoids requiring an incompatible Symfony lazy-proxy implementation.
 
 7. Migrations
 --------------
-Doctrine Migrations is configured in:
+Follow section 3a of ../../install.txt. From the server root run:
 
-    core/dbmanager/migrations.php
-    core/dbmanager/migrations-db.php
+    php bin/migrate.php
 
-The initial server table migration is:
-
-    core/dbmanager/migrations/Version20261027130000.php
-
-It created the table as server; Version20261115090000 renames it to
-core_server. Run that migration with Apache, the workers and notify-server
-stopped, after a pg_dump. To go back to an older build, first stop the same
-processes and undo it (or restore the dump), then start the older build:
-
-    vendor/bin/doctrine-migrations execute 'Chim\Migrations\Version20261115090000' --down \
-        --configuration=core/dbmanager/migrations.php \
-        --db-configuration=core/dbmanager/migrations-db.php
-
-The NPC, plugin, connector, and profile migration is:
-
-    core/dbmanager/migrations/Version20261027150000.php
-
-All migration classes are stored in:
-
-    core/dbmanager/migrations/
-
-Review the SQL without changing the database:
-
-    vendor/bin/doctrine-migrations migrate \
-        --configuration=core/dbmanager/migrations.php \
-        --db-configuration=core/dbmanager/migrations-db.php \
-        --dry-run
-
-Apply all pending migrations:
-
-    vendor/bin/doctrine-migrations migrate \
-        --configuration=core/dbmanager/migrations.php \
-        --db-configuration=core/dbmanager/migrations-db.php \
-        --no-interaction
-
-Check migration status:
-
-    vendor/bin/doctrine-migrations status \
-        --configuration=core/dbmanager/migrations.php \
-        --db-configuration=core/dbmanager/migrations-db.php
-
-Do not use automatic schema updates against a production database. Review
-each migration before applying it.
-
-When migration configuration is added, review generated migrations before
-applying them to PostgreSQL.
+The release baseline is migrations/Version00000000000001.php. Its SQL
+lives in schema/. Keep both together. Do not run Doctrine directly for
+installation or updates. It would skip release history checks, content
+synchronization and validation. See ../../SERVER-RELEASES.md for the
+upgrade and recovery procedure.
 
 
 8. Security

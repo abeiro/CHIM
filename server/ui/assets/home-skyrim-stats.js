@@ -53,12 +53,8 @@
     const KEYS = CATEGORIES.flatMap(([,groups]) => groups.flatMap(([,rows]) => rows.map(([key]) => key)));
     const KNOWN = new Set(KEYS);
     const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    // Donor Home dates: PHP date('jS F, Y, H:i') in UTC.
-    const utc = date => {
-        const day = date.getUTCDate(), suffix = day % 100 >= 11 && day % 100 <= 13 ? 'th' : ({1:'st',2:'nd',3:'rd'}[day % 10] || 'th');
-        return day + suffix + ' ' + months[date.getUTCMonth()] + ', ' + date.getUTCFullYear() + ', ' + String(date.getUTCHours()).padStart(2,'0') + ':' + String(date.getUTCMinutes()).padStart(2,'0');
-    };
+    // Home dates in the viewer's local time, in the UI's one format: "Dec 21, 2026 1:58 AM".
+    const localTime = date => date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
     const sentence = text => { const value = String(text ?? '').trim(); return /[.!?…]$/.test(value) ? value : value + '.'; };
     // The stats route answers fixed error tokens; any other text is shown as sent.
     const PROBLEMS = {
@@ -71,7 +67,7 @@
     const say = (text, error = false) => { status.textContent = text; if (error) status.dataset.state = 'error'; else status.removeAttribute('data-state'); };
     const clear = () => {
         shown = false; grid.replaceChildren(); grid.hidden = true; note.textContent = ''; note.hidden = true;
-        captured.replaceChildren(document.createTextNode('Captured (UTC): not recorded'));
+        captured.replaceChildren(document.createTextNode('Captured: not recorded'));
     };
     // The whole answer is verified before anything is shown; a partial or foreign record is refused.
     const verify = (value, selected) => {
@@ -116,8 +112,8 @@
         return item;
     };
     const paint = record => {
-        captured.replaceChildren(document.createTextNode('Captured (UTC): '));
-        if (record.date) { const time = document.createElement('time'); time.dateTime = record.raw; time.textContent = utc(record.date); captured.append(time); }
+        captured.replaceChildren(document.createTextNode('Captured: '));
+        if (record.date) { const time = document.createElement('time'); time.dateTime = record.raw; time.textContent = localTime(record.date); captured.append(time); }
         else captured.append(document.createTextNode('not recorded'));
         grid.replaceChildren();
         // Without a snapshot there is nothing to list; with one, every donor row is shown, recorded or not.

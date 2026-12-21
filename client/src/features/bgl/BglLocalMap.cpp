@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <chrono>
@@ -121,6 +122,9 @@ namespace chim {
             std::string                                      key;
             std::vector<std::pair<std::string, std::string>> removed;
         };
+
+        // Only the next poll's ticket crosses threads. Zero means idle or already queued.
+        std::atomic<std::uint64_t> pendingPoll{0};
 
         // Game thread only. Captures by key (folder and town), and whether Background Life is in use since
         // the last load: the page was opened.
@@ -779,7 +783,8 @@ namespace chim {
             }
         }
 
-        // One frame of a watch, on the game thread; queues the next frame while the watch lasts.
+        // A task queued from here can run in the same dispatch, before the camera or GPU advances.
+        // Leave one ticket for a later input batch instead, even when the map is blocked.
         void poll(std::uint64_t argWatch) {
             if (argWatch != watchId || phase == Phase::Idle) {
                 return;
@@ -802,7 +807,7 @@ namespace chim {
                 readBack();
             }
             if (phase != Phase::Idle) {
-                ViewSupport::onGameThread([argWatch]() { poll(argWatch); });
+                pendingPoll.store(argWatch);
             }
         }
     }
@@ -811,15 +816,26 @@ namespace chim {
         ViewSupport::onGameThread([argOpening]() {
             // Every open and close ends the last watch; an open in a town starts a new one.
             ++watchId;
+            pendingPoll.store(0);
             stop();
             if (!argOpening) {
                 return;
             }
             begin();
             if (phase != Phase::Idle) {
-                ViewSupport::onGameThread([watch = watchId]() { poll(watch); });
+                poll(watchId);
             }
         });
+    }
+
+    // Input can arrive off-thread. Claim one ticket and let the game task check for close or reopen.
+    void BglLocalMap::onInputBatch() {
+        if (pendingPoll.load() == 0) {
+            return;
+        }
+        if (const auto watch = pendingPoll.exchange(0)) {
+            ViewSupport::onGameThread([watch]() { poll(watch); });
+        }
     }
 
     void BglLocalMap::onPageOpened() {

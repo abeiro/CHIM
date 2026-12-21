@@ -591,7 +591,6 @@ final class MemoryDAO
      */
     public static function findMiddleTermCandidates(
         string $playthroughId,
-        ?int $defaultProfileId,
         bool $globalEnabled,
         int $minNew,
         int $minFirst,
@@ -601,7 +600,7 @@ final class MemoryDAO
         $rows = self::getInstance()->connection()->fetchAllAssociative(
             'WITH npc AS ('
             . 'SELECT n.character_id, n.canonical_name, ' . self::MIDDLE_TERM_CURSOR_SQL . ' AS cursor FROM core_npc n '
-            . 'LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, :defaultProfile) '
+            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id '
             . 'WHERE ' . self::middleTermEligibleSql()
             . ') SELECT npc.character_id, npc.canonical_name, npc.cursor, COUNT(m.id) AS pending FROM npc '
             . 'JOIN core_memory m ON m.playthrough_id = :playthrough AND m.gamets > npc.cursor AND '
@@ -611,7 +610,6 @@ final class MemoryDAO
             . 'ORDER BY MIN(m.gamets), npc.character_id LIMIT :limit',
             [
                 'playthrough' => $playthroughId,
-                'defaultProfile' => $defaultProfileId,
                 'globalEnabled' => $globalEnabled ? 'true' : 'false',
                 'minNew' => $minNew,
                 'minFirst' => $minFirst,
@@ -1421,9 +1419,7 @@ final class MemoryDAO
      * caller SQL is taken. NpcDAO uses the same condition for the worker
      * capture and publication. The enabled test gives the value
      * ConfigManager::explain() gives (middleTermOverride()) when p is the
-     * profile it reads: the NPC's, else :defaultProfile, which callers pass
-     * as ConfigManager::settingsFallbackProfileId(); then the NPC defaults
-     * profile (npcDefaultsOverride()), then :globalEnabled.
+     * assigned profile. NPC defaults and then :globalEnabled supply missing values.
      */
     public static function middleTermEligibleSql(): string
     {

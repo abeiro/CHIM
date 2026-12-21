@@ -41,7 +41,7 @@
 .action-catalog-page .ac-search input:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 1px; border-color: rgba(242, 124, 17, 0.45); }
 .action-catalog-page .ac-toolbar-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .action-catalog-page .ac-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.action-catalog-page .ac-chips input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.action-catalog-page .ac-chips input[type="radio"] { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; clip-path: inset(50%); pointer-events: none; }
 .action-catalog-page .ac-chips label {
     display: inline-flex;
     align-items: center;
@@ -159,25 +159,34 @@
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
 }
 .action-catalog-page dialog.ac-wide-dialog { width: min(1120px, calc(100vw - 32px)); }
+/* The action editor keeps its top edge in place when a tab of another height is chosen, instead of re-centring. */
+.action-catalog-page dialog.ac-editor-dialog { margin-top: 5vh; margin-bottom: auto; }
 .action-catalog-page dialog.action-modal-panel[open] { display: flex; }
 .action-catalog-page dialog.action-modal-panel::backdrop { background: rgba(0, 0, 0, 0.7); }
 .action-catalog-page .action-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 14px 6px; border-bottom: 1px solid #333; }
-.action-catalog-page .action-modal-title { margin: 0 0 2px; font-family: "MagicCards", serif; font-size: 1.3em; color: #e6b76c; word-spacing: 4px; overflow-wrap: anywhere; }
+/* Title and close match the shared dialog head (.chim-dialog-head / .chim-dialog-close in page-shell.css), which the
+   shared ui.modal macro does not emit yet. */
+.action-catalog-page .action-modal-title { margin: 0 0 2px; font-family: "MagicCards", serif; font-size: 1.3rem; font-weight: normal; line-height: 1.25; color: var(--chim-accent, #f27c11); word-spacing: 6px; overflow-wrap: anywhere; }
 .action-catalog-page .action-modal-title:focus { outline: none; }
 .action-catalog-page .action-modal-subtitle { margin: 0; color: var(--chim-text-muted, #aaa69e); font-size: 0.86em; overflow-wrap: anywhere; }
 .action-catalog-page .action-modal-subtitle:empty { display: none; }
 .action-catalog-page .action-modal-close {
     flex: 0 0 auto;
-    min-width: 36px;
-    min-height: 36px;
-    border-radius: 8px;
-    border: 1px solid #3a3a3a;
-    background: #262626;
-    color: #f8f9fa;
-    font-size: 1.2em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--chim-border, #404040);
+    background: transparent;
+    color: var(--chim-text-muted, #aaa69e);
+    font: 400 20px/1 Arial, sans-serif;
     cursor: pointer;
 }
-.action-catalog-page .action-modal-close:hover { border-color: rgba(242, 124, 17, 0.4); color: var(--chim-accent-bright, #ff9738); }
+.action-catalog-page .action-modal-close:hover { border-color: var(--chim-accent, #f27c11); color: var(--chim-text, #f5f1e8); }
 .action-catalog-page .action-modal-body { flex: 1 1 auto; min-height: 0; padding: 10px 14px 12px; overflow: auto; }
 .action-catalog-page .ac-preview { display: grid; gap: 10px; align-content: start; }
 .action-catalog-page .action-modal-body h4 { margin: 6px 0 0; color: #f3d8a0; font-size: 0.95em; }
@@ -283,6 +292,11 @@
 .action-catalog-page .ac-preview-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-items: start; }
 .action-catalog-page .ac-preview-form > .ac-meta-error, .action-catalog-page .ac-preview-form > .ac-meta-buttons, .action-catalog-page .ac-preview-form > [data-ac-preview-results] { grid-column: 1 / -1; }
 .action-catalog-page .ac-preview-form > .ac-meta-error { margin: 0; }
+/* Advanced (Character ID, Request ID) spans the form under Find, its two fields side by side when open. */
+.action-catalog-page .ac-preview-form > .ac-preview-advanced { grid-column: 1 / -1; display: block; }
+.action-catalog-page .ac-preview-advanced > summary { cursor: pointer; color: #c9d3e5; font-size: 0.9em; }
+.action-catalog-page .ac-preview-advanced[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.action-catalog-page .ac-preview-advanced[open] > summary { grid-column: 1 / -1; }
 .action-catalog-page .ac-preview-form > .ac-meta-error:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; }
 .action-catalog-page .ac-preview-row { display: grid; gap: 4px; min-width: 0; }
 .action-catalog-page .ac-preview-row > label { color: #c9d3e5; font-size: 0.9em; }
@@ -295,7 +309,7 @@
 /* The theme paints submit buttons green; Show preview only reads, so it keeps the neutral colours. */
 .action-catalog-page button[type="submit"].action-button.secondary { border-color: #565656 !important; background: #3b3b3b !important; color: var(--chim-text) !important; }
 .action-catalog-page .ac-preview-result { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid #333; }
-.action-catalog-page .ac-preview-result-title { margin: 0; font-family: "MagicCards", serif; color: #e6b76c; font-size: 1.15em; overflow-wrap: anywhere; }
+.action-catalog-page .ac-preview-result-title { margin: 0; font-family: "MagicCards", serif; word-spacing: 6px; color: #e6b76c; font-size: 1.15em; overflow-wrap: anywhere; }
 .action-catalog-page .ac-preview-result-title:focus { outline: none; }
 .action-catalog-page .ac-preview-result-title:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; }
 .action-catalog-page [data-ac-preview-body] { display: grid; gap: 10px; min-width: 0; }
@@ -341,7 +355,7 @@
     .action-catalog-page .ac-toolbar { position: static; }
     .action-catalog-page .ac-search { flex: 1 1 100%; }
     .action-catalog-page .ac-toolbar-buttons { margin-left: 0; }
-    .action-catalog-page .ac-category-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+    /* The category chips wrap onto rows, as filters do on the other library pages, instead of running off the edge. */
     .action-catalog-page .ac-category-chips label { flex: 0 0 auto; }
     .action-catalog-page .ac-row { grid-template-columns: 46px minmax(0, 1fr) auto; padding: 4px 10px; }
     .action-catalog-page .ac-row-edit { grid-column: 3; grid-row: 1; }
@@ -350,6 +364,7 @@
     .action-catalog-page .ac-badges { grid-column: 2; justify-content: flex-start; }
     .action-catalog-page .ac-badges:not(:has(.ac-badge:not([hidden]))) { display: none; }
     .action-catalog-page dialog.action-modal-panel, .action-catalog-page dialog.ac-wide-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+    .action-catalog-page dialog.ac-editor-dialog { margin-top: 8px; }
     .action-catalog-page .action-modal-header, .action-catalog-page .action-modal-body, .action-catalog-page .ac-editor-bar, .action-catalog-page .ac-close-guard { padding-left: 12px; padding-right: 12px; }
     .action-catalog-page .ac-tabs { padding: 0 6px; }
     .action-catalog-page .ac-facts { grid-template-columns: 1fr; gap: 2px; }
@@ -392,3 +407,4 @@
 @media (max-width: 760px) {
     .action-catalog-page .ac-tabs [role="tab"] { padding: 9px 10px !important; }
 }
+

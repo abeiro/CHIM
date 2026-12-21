@@ -1,5 +1,17 @@
 # Configuration UI
 
+## Portrait standard
+
+Use rounded rectangles for character portraits, including initials and fallback art.
+The reference NPC and narrator card uses a 168 × 176 px portrait with 24 px corners.
+On narrow cards, keep the aspect ratio and limit the portrait to 45% of the content width
+so names and fields can wrap. Editor headers use 68 × 72 px with 10 px corners.
+
+Keep compact lists and game controls at their existing scale. For smaller portraits, use
+a corner radius of about one seventh of the shorter side, capped at 24 px. Clip the image
+and its background to the same frame. Keep faces in proportion and preserve the shape of
+surrounding controls such as the NPC wheel. This rule applies to portraits, not scene art.
+
 ## CHIM shell and NPC list
 
 `/ui/` and `/ui/configuration?tab=npc` open the CHIM-branded configuration
@@ -149,9 +161,11 @@ scroll sideways on a phone.
 
 ### UI conventions
 
-- Page titles are in Title Case and match the navigation label; section
-  headings, labels, pills and buttons below them are in sentence case. A page
-  has one `h1`; sections use `h2` and `h3`.
+- Match page titles to navigation. Capitalize each word in headings, tabs,
+  settings, labels and actions, including short words as in `Reset To Default`.
+  Preserve acronyms and product spelling. Keep help and messages in sentence
+  case and leave user content and stored values unchanged. Use one `h1` per
+  page and `h2` and `h3` for sections.
 - Buttons follow the one family in `assets/buttons.css` (see "Buttons" below).
   Green is only for buttons that save, create or upload a change. Red is only
   for risky actions (delete, reset, wipe). Search, filter, refresh, export,
@@ -213,7 +227,7 @@ calibration the game sets, test-only modes and storage caps) have no row
 (`unlistedSettings`). The **Prompt sections** list is the one control for the
 first-meeting note, player identity, power awareness, nearby and listener
 factions, ground items and active quests. Six old `context.include.*` switches for
-those parts are retired; migration Version20270201090000 moved their saved values into the list.
+those parts are retired.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an
@@ -281,17 +295,7 @@ event's own chance (50 as set per event), so its caption reads "1× each event's
 chance". In Per-event chance and wait, the overheard row has only a wait; its
 chance is the Overheard conversation remarks slider, and the row greys out at 0.
 
-Before the settings migration is applied
-(`llm_routing.legacy_fallback_profile_id`), a note at the top of the Global
-page says that NPCs without a profile still use that legacy profile first,
-with a link to it, or that the configured row is missing. The four chat slots
-stay on that profile until then, as before.
-
-A fresh install reports `llm_routing.dialogue_global_only: true` (stored as
-`dialogue.connector.global_only`). Settings then hides the legacy fallback profile's
-chat slot rows and edits the four Global chat connector rows directly, without
-the migration wording. Absent or false keeps the layout above. The marker has
-no row of its own.
+Settings edits the Global chat connector rows directly. An assigned profile can override them.
 
 **Kept NPC exceptions.** The protected record that held NPC Defaults (fixed
 role `npc_defaults`, ID from `npc_defaults_profile_id` in `GET /config`, else
@@ -331,7 +335,7 @@ named-profile Include Latest Diary Entry (Profiles), and the Player diary
 
 **Diary Connector.** In Profiles → Connector Selection, choose the language
 model connector and select **Save All**. NPC diaries use their assigned
-profile's connector, and player diaries use the server's legacy fallback profile.
+profile's connector when set. Player diaries use the Global diary model.
 Choosing **None** clears that profile's diary connector. Changing the
 connector can require fresh player diary consent; automatic NPC diaries
 follow the new connector while Auto Diary stays On.
@@ -340,7 +344,7 @@ follow the new connector while Auto Diary stays On.
 is an ordinary Global row in Prompt & Rechat → Dialogue; on a named profile it
 sits in the same group right after Include Latest Diary Entry. The NPC's own
 value wins, then its assigned named profile, then Global; NPC Defaults (the
-kept record), the legacy fallback profile and compat entries are never read
+kept record) are never read
 for it. A cleared profile row therefore names Global or the built-in default as
 its inherited value, never a kept NPC exception, and the Global page lists no
 kept exception for it. Edit NPC → General shows **Private NPC Thoughts**
@@ -383,14 +387,13 @@ Closing after a change refreshes the profile list. Quickstart's saved summary
 links to `configuration?tab=profiles&starters=1`, which opens the dialog once.
 
 The NPC editor's Info tab shows the NPC's saved profile and voice connector.
-An NPC without an assigned profile uses Global settings after migration.
+An NPC without an assigned profile uses Global settings.
 Use the Profile control on General to change the assignment.
 
 The NPC editor's General tab has a **Context Selections** card for
 `context.prompt_excluded_sections`. It uses the first saved list from the NPC,
-its assigned Profile, any saved NPC Defaults exception, then Global. Before
-the settings migration, the legacy fallback Profile fills in for an unassigned
-NPC. The built-in default leaves every eligible section on. A checked section
+its assigned Profile, any saved NPC Defaults exception, then Global.
+The built-in default leaves every eligible section on. A checked section
 is included when available. Clearing a checkbox omits it. **Inherit** removes
 the NPC's list, while saving with every box checked keeps an explicit empty
 list. The ordinary **Save** applies the choice to this NPC's dialogue and Rechat.
@@ -641,7 +644,7 @@ See [`api/v1/tts/README.md`](../api/v1/tts/README.md).
 Under Chat models, Configuration shows Active chat mode and the four default
 profile slots. The profile editor uses those same fields. Choose an active
 mode for new dialogue or set a connector for one slot. Inherit clears a slot
-and lets the resolver use the matching legacy fallback profile or Standard fallback.
+and lets the resolver use the Global or Standard fallback.
 
 Background models shows the Default background model and the Default model
 for Decisions and Characters & World. Task connectors also has a Size group
@@ -652,7 +655,7 @@ An explicit task connector or Off setting takes precedence over a group default.
 
 Settings > Connectors has one Decisions card. Its Decisions connector,
 `llm.decisions_connector_id`, is the global decision model used by Director orders and NPC
-action decisions; empty is Off. Director text keeps its Director chat model under
+action decisions. An empty or failed decision model uses Small background. Director text keeps its Director chat model under
 Task connectors. A collapsed Overrides disclosure holds the per-feature pickers:
 Scene classification and its connector (empty uses the Decisions connector),
 Quest Engine (Off saves an explicit 0; empty uses the Decisions connector once
@@ -678,7 +681,7 @@ Playthroughs entity editor for the full paged list. See [evidence and limits](ev
 
 Narrators is the narrator directory; its URLs keep `tab=narration`.
 `?tab=narration` opens the newest playthrough's directory, `&playthrough=<uuid>` names one, `&entity=<uuid>` opens
-a narrator's own page (or a talking object's read-only page) and `&entity=new`
+a narrator's own page and `&entity=new`
 starts a new narrator, each with Narrators marked in the Roleplay menu. Unknown or malformed
 IDs show "not found" instead of another record. The directory has cards only;
 the editor is a full page with General (name, profile, voice, the
@@ -712,7 +715,7 @@ makes a narrator without a pending change mirror that checkpoint.
 The narrator the last reported checkpoint had selected carries "Selected in
 last load" and is named in "Choose who narrates"; selection is saved per save
 and changed in CHIM Chat, never here. Before any load is reported the
-built-in narrator carries "Starting narrator". Retire… (asked first; not for
+built-in narrator carries "Lead Voice". Retire… (asked first; not for
 the built-in narrator) hides a narrator, frees its place in the 32-narrator
 cap, and leaves it out of the branch at the next load; older saves keep it.
 Retired narrators are hidden unless "Show retired" is ticked, and open
@@ -837,7 +840,10 @@ The former Latency tab is retired. Its bookmarks
 
 Roleplay opens Events (`?section=roleplay&tab=events`) with the active playthrough selected.
 Old bookmarks redirect to Events with their filters and selected record intact. Choose another
-playthrough to inspect its own events. View includes the full record; names are
+playthrough to inspect its own events. **Hide event type** excludes a type from
+paged and live results across saves in this browser. Use **Show** to restore a
+type or **Show all types** to clear several. Recording, AI history, direct links
+and Delete latest are unaffected. View includes the full record; names are
 current catalog labels and game time uses the server formatter. Other Roleplay
 destinations and unsupported event operations remain explicit gaps. See
 [evidence and action mapping](evidence/roleplay-events.md).
@@ -941,7 +947,7 @@ game flag and migration IDs sit in a collapsed **Technical** fold.
 A switched-on action that another setting still holds back (`ActionCatalog::needs()`:
 Soulgaze, a music service, the per-NPC Background Life travel and return-home
 settings) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
-line with a link. When neither a decision connector nor an action fallback is
+line with a link. When no dedicated model, Small background or action fallback is
 usable, or decisions are switched off (`ActionCatalog::choosing()`), a notice at the
 top says no actions will be chosen. Settings and connector rows are read; no
 connector is called. The Narrator group links to the Narrators page.
@@ -1064,7 +1070,7 @@ State), the newest Background Life letter, Soulgaze picture and bard song.
 opening Home calls no AI provider and asks nothing of the game. Service status is one
 ribbon under the cards; shortcuts moved into "More stats & tools".
 
-**Test LLM** sends an empty JSON object to `POST health/llm` with the
+**Test Reply Models** sends an empty JSON object to `POST health/llm` with the
 `reply-models` request marker. It checks the global dialogue mode, rotation,
 backup and enabled decision routes in parallel. Shared connectors run once.
 Reopening the report costs no requests. The single-model GET is unchanged.

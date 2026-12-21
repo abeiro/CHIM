@@ -106,7 +106,7 @@ namespace chim {
         send(std::move(body));
     }
 
-    void NamedPlaces::update(std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags,
+    void NamedPlaces::update(std::int64_t argPlaceId, const std::string& argName, double argRadius, const std::vector<std::string>& argTags,
         const std::string& argDescription) {
         // Only a place the server named in an earlier answer can be updated. An empty name keeps the current one.
         const auto name = trimmed(argName);
@@ -121,10 +121,19 @@ namespace chim {
             report();
             return;
         }
+        const bool setsRadius = argRadius != 0.0;
+        if (setsRadius && (!std::isfinite(argRadius) || argRadius < MIN_RADIUS || argRadius > MAX_RADIUS)) {
+            state.message = "Pick a size for the place first.";
+            report();
+            return;
+        }
         nlohmann::json body{{"action", "update"}, {"location_id", argPlaceId}, {"tags", tagsOf(argTags)},
             {"description", description.empty() ? nlohmann::json() : nlohmann::json(description)}};
         if (!name.empty()) {
             body["name"] = name;
+        }
+        if (setsRadius) {
+            body["radius"] = argRadius;
         }
         send(std::move(body), argPlaceId);
     }

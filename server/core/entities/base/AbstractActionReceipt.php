@@ -4,10 +4,8 @@
  * Maps one terminal report of a marked dialogue.action message.
  *
  * The row's primary key is the queue message it reports, and the database
- * removes the row when that message is deleted. Migration
- * Version20261127102100 creates the table, its checks and that foreign key.
- * The allowed action names live in code (ActionDefinitions::receiptActions()); since
- * Version20261204100000 the database checks only their format.
+ * removes the row when that message is deleted. ActionDefinitions::receiptActions() defines
+ * the allowed actions. The database checks their format.
  * Application code writes rows through ActionReceiptDAO, not through this mapping.
  */
 declare(strict_types=1);
@@ -42,7 +40,7 @@ class AbstractActionReceipt
     #[ORM\Column(name: 'owner_rid', type: 'text')]
     protected string $ownerRid;
 
-    // Null only for a narrator action, which has no NPC (Version20261208120000).
+    // Null only for a narrator action, which has no NPC.
     #[ORM\Column(name: 'character_id', type: 'integer', nullable: true)]
     protected ?int $characterId;
 

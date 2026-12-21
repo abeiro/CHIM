@@ -159,7 +159,7 @@ final class ActionOptionPruning
         if ($resolution === 'give_item_to' && $target !== '' && $item !== '') {
             return ['target' => $person($target, self::RECIPIENT_FLOOR), 'item' => $stack($item, self::STACK_FLOOR)];
         }
-        if (in_array($resolution, ['gear', 'consume'], true) && $item !== '') {
+        if (in_array($resolution, ['gear', 'ungear', 'consume'], true) && $item !== '') {
             return ['item' => $stack($item, self::ITEM_FLOOR)];
         }
         if ($resolution === null && ContentActions::find($leaf) !== null) {

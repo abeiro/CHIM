@@ -12,6 +12,8 @@
 #include "features/assistant/AssistantDialogue.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ContextEvents.h"
+#include "features/saves/SaveState.h"
 #include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/ConversationManners.h"
@@ -21,7 +23,6 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
-#include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -84,6 +85,9 @@ namespace chim {
             }
         };
         ObjectOpeningLifetime objectLifetime;
+
+        // The API worker checks this before spending a model call on a queued preview.
+        std::atomic<std::uint64_t> suggestionGeneration{0};
 
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
@@ -206,7 +210,6 @@ namespace chim {
         // The item aimed at when the chat opened, whatever the narrator allows: the CHIM menu's Make this an NPC is
         // handed it when the chat's title opens the menu, since the crosshair pick is gone by then. Game thread only.
         std::optional<NarratorObjectSelection> menuObject;
-        std::string openingObjectReason;
         std::uint64_t objectEpoch = 0;
         std::uint64_t objectPage = 0;
         std::uint64_t objectOpening = 0;
@@ -222,11 +225,6 @@ namespace chim {
         // It needs no NPC, only Soulgaze itself and a location to describe.
         std::string captureProblem;
 
-        // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
-        const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
-            const auto entry = argManifest.narrators.find(argId);
-            return entry != argManifest.narrators.end() && entry->is_object() && entry->contains("object") ? &*entry : nullptr;
-        }
         thread_local HANDLE foregroundStopEvent = nullptr;
 
         // Disable before stopping the pump. Invalidation, speaker cancellation and Prisma stay separately ordered.
@@ -541,6 +539,7 @@ namespace chim {
         pageCompatible = false;
         pageChecked = false;
         domGeneration = argGeneration;
+        ++suggestionGeneration;
         domPageId.clear();
         openingObject.reset();
         api(prisma)->Hide(view);
@@ -829,13 +828,13 @@ namespace chim {
         open();
     }
 
-    bool ChatView::openFromMenu() {
+    bool ChatView::openFromMenu(bool argNarrators) {
         // The menu closes first, so two CHIM windows never hold the keyboard together. If the chat then
         // cannot open, the game simply goes on: the menu is not brought back.
         if (isOpen || !MasterMenuView::releaseFocus()) {
             return false;
         }
-        open();
+        open(argNarrators);
         return true;
     }
 
@@ -929,7 +928,7 @@ namespace chim {
         }
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         if (session && (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
-            setStatus("Continue Speaking is for the NPCs. Choose Talk to NPCs first.");
+            setStatus("Continue Speaking is for NPCs. Switch back to the NPCs first.");
             return;
         }
         // A push-to-talk take still being transcribed would answer after this turn, so it ends first.
@@ -1234,7 +1233,7 @@ namespace chim {
                                                  .dump());
     }
 
-    void ChatView::open() {
+    void ChatView::open(bool argNarrators) {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
         if (!prisma || !view) {
@@ -1262,7 +1261,7 @@ namespace chim {
         clear.dispatch();
         // Only a real opening notes who is looked at; the chat's own refreshes keep that choice.
         DialogueRequests::noteChatOpening();
-        prepareOpening();
+        prepareOpening(argNarrators);
         if (!api(prisma)->Focus(view, true, false)) {
             close();
             spdlog::warn("chat_open_failed reason=focus_refused");
@@ -1278,7 +1277,7 @@ namespace chim {
         }
     }
 
-    void ChatView::prepareOpening() {
+    void ChatView::prepareOpening(bool argNarrators) {
         // The token tells the page which load its draft belongs to: the newest local epoch, confirmed or
         // not, so a draft survives a temporary suspension of the same load and every real load (even
         // between two unconfirmed ones) clears it. It never makes a send acceptable: readiness is checked
@@ -1313,7 +1312,8 @@ namespace chim {
         std::uint32_t targetHandle = 0;
         std::string targetRid;
         const auto label = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
-        nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
+        const auto playerImage = AutoPortraits::get().playerImage();
+        nlohmann::json target{{"playerPortrait", playerImage.empty() ? "" : BrowserView::portraitUrl({{"portrait_image_id", playerImage}}, {})}, {"narrators", argNarrators}, {"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
                              {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
@@ -1329,6 +1329,7 @@ namespace chim {
             // Whether the server takes Cheat Mode lines, a hint for the page; onSend decides against the current connection.
             {"playerCompliance", ServerHandshake::get().playerCompliance()},
             // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
+            {"autoChatSuggestions", ServerHandshake::get().autoChatSuggestions()},
             {"autoChat", ServerHandshake::get().autoChat()}};
         // Smart Wait is offered only by a server that takes the scene, and only where the game would let the player wait.
         const auto smartWaitProblem = readySession ? SmartWait::problem() : std::string("Load a game before using Smart Wait.");
@@ -1339,8 +1340,8 @@ namespace chim {
             NarratorDialogue::dropMissingTarget(*session);
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
-                // "selected" is null when only bound objects exist; "object" names the addressed object, or the
-                // unselected narrator talked to, if any.
+                // "selected" is null when no narrator is selected; "object" names the unselected narrator talked to,
+                // if any.
                 const bool active = NarratorDialogue::isTarget(*session);
                 narratorAddressed = active;
                 const auto object = NarratorDialogue::targetObject(*session);
@@ -1416,11 +1417,11 @@ namespace chim {
             soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
-        openingObjectReason.clear();
         objectLifetimeAtOpen = objectLifetime.generation.load();
         menuObject.reset();
         NarratorObjectSelection selection;
-        if (!NarratorObject::capture(openingObjectReason, &selection).is_null()) {
+        std::string openingReason;
+        if (!NarratorObject::capture(openingReason, &selection).is_null()) {
             menuObject = selection;
             if (narratorAdmission() != 0) {
                 openingObject = std::move(selection);
@@ -1439,7 +1440,6 @@ namespace chim {
 
     void ChatView::close() {
         openingObject.reset();
-        openingObjectReason.clear();
         soulgazeListener.reset();
         soulgazeProblem.clear();
         captureProblem.clear();
@@ -1451,6 +1451,7 @@ namespace chim {
             api(prisma)->Unfocus(view);
         }
         isOpen = false;
+        ++suggestionGeneration;
         // Queued after the opening's own hold task, so a chat closed at once still lets its NPC go.
         GameTask::add(SKSE::GetTaskInterface(), []() { ConversationManners::onChatClosed(); });
         std::lock_guard lock(cuePage.mutex);
@@ -1522,7 +1523,7 @@ namespace chim {
             }
             const auto text = readText("text");
             if (action == "standingNoteSave" && (text.empty() || text.size() > 500)) {
-                setStatus("Write a scene note of up to 500 bytes first.");
+                setStatus("Write a short scene note first.");
                 return;
             }
             sendStandingNote(action == "standingNoteSave" ? "scene.note.save" : "scene.note.clear", action == "standingNoteSave" ? text : std::string());
@@ -1573,7 +1574,7 @@ namespace chim {
             }
             if (action == "narratorPick") {
                 // The Narrator tab: talk to the chosen narrator. Another than the selected one is talked to in
-                // private and stays unselected, like a bound object; Make active is the separate narratorSelect.
+                // private and stays unselected; Make active is the separate narratorSelect.
                 // The chat stays open either way.
                 const auto narrator = readText("narrator");
                 const auto view = NarratorCheckpoint::view(*session);
@@ -1592,7 +1593,7 @@ namespace chim {
                     return;
                 }
                 const auto entry = view && !narrator.empty() ? view->narrators.find(narrator) : nlohmann::json::const_iterator{};
-                const bool ordinary = view && !narrator.empty() && entry != view->narrators.end() && entry->is_object() && !entry->contains("object");
+                const bool ordinary = view && !narrator.empty() && entry != view->narrators.end() && entry->is_object();
                 if (!ordinary) {
                     setStatus("Choose a narrator first.");
                     return;
@@ -1611,39 +1612,18 @@ namespace chim {
                 return;
             }
             if (action == "narratorTarget") {
-                // "object" addresses one bound entry and leaves the selected narrator unchanged.
-                const auto choice = readText("target");
-                const bool narrator = choice == "narrator" || choice == "object";
+                const bool narrator = readText("target") == "narrator";
                 const auto view = NarratorCheckpoint::view(*session);
                 if (narrator && !view) {
                     setStatus("Create or select a ready narrator first.");
                     NarratorDialogue::onLoad(*session);
                     return;
                 }
-                std::string object;
-                if (choice == "object") {
-                    if (view->token != readText("checkpoint")) {
-                        setStatus("The object definitions changed. Reopen chat and choose again.");
-                        return;
-                    }
-                    object = readText("narrator");
-                    const auto* entry = boundEntry(*view, object);
-                    if (!entry) {
-                        setStatus("Choose an object definition first.");
-                        return;
-                    }
-                    if (!NarratorObject::locate(entry->at("object"), objectSelection())) {
-                        setStatus("Look at the object or hold it, then choose Talk to this object.");
-                        return;
-                    }
-                } else if (narrator && view->narratorId.empty()) {
+                if (narrator && view->narratorId.empty()) {
                     setStatus("Create or select a ready narrator first.");
                     return;
                 }
-                switchTarget(*session, narrator ? TalkTarget::NARRATOR : TalkTarget::NPC, object);
-                if (!object.empty()) {
-                    NarratorDialogue::refreshObjectHistory(*session, object, view->token);
-                }
+                switchTarget(*session, narrator ? TalkTarget::NARRATOR : TalkTarget::NPC, {});
                 // The chat stays open on the new target; only sending a line closes it.
                 prepareOpening();
                 return;
@@ -1667,39 +1647,7 @@ namespace chim {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
                     const auto narrator = readText("narrator");
-                    const auto bind = command.find("bindObject");
-                    nlohmann::json object = nullptr;
-                    if (bind != command.end() && bind->is_boolean() && bind->get<bool>()) {
-                        // Only a new definition is bound, once, to the object under the crosshair now.
-                        std::string reason = "Only a new definition can be bound to an object.";
-                        if (narrator.empty()) {
-                            const auto* selection = objectSelection();
-                            if (selection && NarratorObject::revalidate(*selection)) {
-                                object = selection->binding;
-                            } else {
-                                reason = openingObjectReason.empty() ? "The original object is no longer available. Reopen chat while aiming at it." : openingObjectReason;
-                            }
-                        }
-                        if (object.is_null()) {
-                            setStatus(reason);
-                            return;
-                        }
-                        if (ObjectNpcs::isBound(object)) {
-                            setStatus("This object is already an NPC.");
-                            return;
-                        }
-                        // The server refuses a duplicate too; asking here explains it before anything is sent.
-                        if (const auto view = NarratorCheckpoint::view(*session)) {
-                            for (const auto& entry : view->narrators) {
-                                if (entry.is_object() && entry.contains("object") && entry["object"] == object) {
-                                    setStatus("This object already has its own definition.");
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"),
-                        std::move(object));
+                    queued = NarratorDialogue::edit(*session, narrator.empty() ? Uuid::random() : narrator, *settings, readText("checkpoint"));
                 }
             } else {
                 const auto expected = readText("target");
@@ -1741,6 +1689,16 @@ namespace chim {
             if (token == argOriginEpoch && LoadEpoch::isReady(argOriginEpoch)) {
                 publishGroup(argOriginEpoch, true);
             }
+        } else if (action == "cancelSuggestions") {
+            ++suggestionGeneration;
+        } else if (action == "suggest") {
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            const auto request = readText("request");
+            if (session && token == argOriginEpoch && LoadEpoch::isReady(token) && holdsChatPause() && readText("page") == domPageId &&
+                LoadEpoch::parseToken(request) && ServerHandshake::get().autoChatSuggestions() &&
+                !NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session)) {
+                requestSuggestions(*session, readText("rid"), request, readText("role"), readText("previous"));
+            }
         } else if (action == "chooseTarget") {
             // The Scene drawer's NPC list: "" goes back to the NPC looked at, then the nearest. Only for this game.
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
@@ -1765,7 +1723,7 @@ namespace chim {
             }
             if (action != "query") {
                 onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
-                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1");
+                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1", readText("suggestedRid"));
             } else {
                 onQuery(page, request);
             }
@@ -1884,6 +1842,48 @@ namespace chim {
         }
     }
 
+    // Preview only. No dialogue turn, player speech or history entry until the player chooses a line.
+    void ChatView::requestSuggestions(const LoadSession& argSession, const std::string& argRid, const std::string& argRequest,
+        const std::string& argRole, const std::string& argPrevious) {
+        std::uint32_t handle = 0;
+        std::string rid;
+        const auto name = describeTarget ? describeTarget(handle, rid) : std::string();
+        if (rid.empty() || rid != argRid || name.empty() || argPrevious.size() > 1024 || argRole.size() > 256) {
+            return;
+        }
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        const auto location = place ? Text::limit(Text::from(place->GetFullName()), MAX_LABEL_LENGTH) : std::string();
+        const nlohmann::json body{{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid},
+            {"listener", Text::limit(name, MAX_LABEL_LENGTH)}, {"role", argRole}, {"location", location}, {"previous", argPrevious}};
+        const auto show = [page = domGeneration, opening = openingSequence, epoch = argSession.localEpoch, rid, argRequest]
+            (const nlohmann::json& argReplies) {
+            if (page == domGeneration && opening == openingSequence && isOpen && LoadEpoch::isReady(epoch)) {
+                callPage("chim4ChatSuggestions", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(opening)},
+                    {"request", argRequest}, {"rid", rid}, {"replies", argReplies}}.dump());
+            }
+        };
+        const auto generation = ++suggestionGeneration;
+        const bool queued = ApiClient::get().post("/api/v1/dialogue/suggestions", body, [show](const ApiResponse& argResponse) {
+            const auto& answer = argResponse.body;
+            auto replies = answer.is_object() ? answer.value("replies", nlohmann::json()) : nlohmann::json();
+            if (argResponse.status != 200 || !replies.is_array() || replies.size() != 2 ||
+                !std::all_of(replies.begin(), replies.end(), [](const nlohmann::json& line) {
+                    const auto* text = line.get_ptr<const std::string*>();
+                    return text && !text->empty() && text->size() <= 480;
+                })) {
+                spdlog::info("chat_suggestions_failed status={}", argResponse.status);
+                replies = nullptr;
+            }
+            ViewSupport::onGameThread([show, replies = std::move(replies)]() { show(replies); });
+        }, argSession.localEpoch, [generation]() { return generation == suggestionGeneration.load(); });
+        if (!queued) {
+            spdlog::info("chat_suggestions_failed reason=queue");
+            show(nullptr);
+        }
+    }
+
     void ChatView::sendStandingNote(const char* argType, const std::string& argText) {
         // One note per playthrough, kept until cleared. The page shows "loading" until the answer, and the answer
         // counts only for this opening of this page load; a refusal keeps what the page holds.
@@ -1932,7 +1932,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat, const std::string& argSuggestedRid) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1957,7 +1957,15 @@ namespace chim {
             // A Cheat Mode line is only an ordinary line to the NPCs, and only for a server that takes it. Otherwise
             // it is not sent at all, so the player never gets an ordinary answer to what was meant as an order.
             const bool compliance = argCompliance && !argDirector && argTarget == "npc";
-            if (compliance && !ServerHandshake::get().playerCompliance()) {
+            std::string currentRid;
+            if (!argSuggestedRid.empty() && describeTarget) {
+                std::uint32_t handle = 0;
+                describeTarget(handle, currentRid);
+            }
+            if (!argSuggestedRid.empty() && (currentRid != argSuggestedRid || !session || !holdsChatPause() ||
+                    NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
+                refusal = "The listener changed. Choose a new reply.";
+            } else if (compliance && !ServerHandshake::get().playerCompliance()) {
                 refusal = "This CHIM server does not offer Cheat Mode yet. Your line was kept.";
             } else if (!text.empty() && session) {
                 // Set for every line, so an earlier Cheat Mode mark never reaches this one.
@@ -2015,7 +2023,7 @@ namespace chim {
                             outcome = "accepted";
                         }
                     } else if (!NarratorDialogue::targetObject(*session).empty()) {
-                        // An object out of reach says why; the line itself stays in the box.
+                        // A refused line to an addressed narrator says why; the line itself stays in the box.
                         refusal = NarratorDialogue::status(*session);
                     }
                 }
@@ -2172,7 +2180,7 @@ namespace chim {
         if (argOutcome == "posted") {
             addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
         } else if (argOutcome == "unconfirmed") {
-            addLine({}, "The server did not confirm the scene note; it may or may not have been posted.", "system");
+            addLine({}, "Not sure the note arrived. Reopen chat to check.", "system");
         } else if (argOutcome != "other_game") {
             addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
         }

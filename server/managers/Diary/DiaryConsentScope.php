@@ -5,7 +5,6 @@
  *
  * party_wait follows ConfigManager::DIARY_AUTO_WAIT; nearby_wait and nearby_sleep follow DIARY_AUTO_NEARBY;
  * all three also need DIARY_AUTO_ENABLED (WaitDiaries::settingConsent()). Each scope has its own consent digest.
- * core_wait_diary_consent still stores the per-playthrough grants of each scope, but the writer no longer reads them.
  */
 declare(strict_types=1);
 

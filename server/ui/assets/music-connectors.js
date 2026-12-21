@@ -44,7 +44,7 @@
         fields.duration.closest('.field-block').hidden = fields.duration.disabled;
         fields.duration.max = driver === 'eleven' ? '120' : '180';
         find('[data-duration]').textContent = '10–' + fields.duration.max + ' seconds';
-        find('[data-key]').textContent = {eleven:'ElevenLabs',suno:'SunoAPI.org',minimax:'fal.ai',ace:'ACE-Step'}[driver];
+        find('[data-key]').textContent = 'Global default · ' + {eleven:'ElevenLabs',suno:'SunoAPI.org',minimax:'fal.ai',ace:'ACE-Step'}[driver];
     };
     const refresh = () => {
         find('[data-conversion]').hidden = fields.conversion.value !== 'eleven';
@@ -90,9 +90,6 @@
         title.className = 'group-title cp-title';
         title.id = 'cp-title';
         title.textContent = 'Services';
-        const lead = document.createElement('p');
-        lead.className = 'cp-lead';
-        lead.textContent = 'One preset per service. Choose a service to change it.';
         const ul = document.createElement('ul');
         ul.className = 'list-wrap cp-list';
         ul.setAttribute('aria-label','Music services');
@@ -132,7 +129,7 @@
             li.append(card);
             ul.append(li);
         }
-        box.append(title,lead);
+        box.append(title);
         if (services.length) box.append(ul);
         else {
             const none = document.createElement('p');

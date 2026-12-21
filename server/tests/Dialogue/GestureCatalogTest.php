@@ -14,14 +14,11 @@ use Chim\Core\Entities\System\GesturePack;
 use Chim\Core\Entities\System\GestureVariant;
 use Chim\Core\Entities\System\GestureVariantAdmin;
 use Chim\Managers\DialogueManager\ResolvedGesture;
-use Chim\Migrations\Version20261122203000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\Migrations\Exception\AbortMigration;
 use LogicException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
 
@@ -38,11 +35,9 @@ final class GestureCatalogTest extends TestCase
         if ($this->schema === null) {
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        // The schema tool made the table from the mapping; the migration's own table carries the checks.
-        $this->schema->connection->executeStatement('DROP TABLE core_gesture_variant');
-        $this->runMigration('up');
+        // Each test opts in to the clips it exercises.
+        $this->schema->connection->executeStatement('UPDATE core_gesture_variant SET enabled = FALSE');
     }
-
     /**
      * Drops the temporary schema.
      */
@@ -98,11 +93,7 @@ final class GestureCatalogTest extends TestCase
             $byMatch[$variant->getRecordMatch()][] = $variant->getDonorIdentity();
         }
         $this->assertSame(['SarcasticMove', 'HappyDialogue', 'AngryDialogue'], $byMatch[GestureVariant::MATCH_EVENT_ONLY]);
-        $this->assertSame(
-            ['NervousDialogue', 'NervousDialogue1', 'NervousDialogue2', 'NervousDialogue3', 'HandOnChinGesture'],
-            $byMatch[GestureVariant::MATCH_ABSENT]
-        );
-        $this->assertCount(28, $byMatch[GestureVariant::MATCH_EDITOR_ID]);
+        $this->assertCount(33, $byMatch[GestureVariant::MATCH_EDITOR_ID]);
 
         $expressive = GestureVariant::findByDonorIdentity('SarcasticMove');
         $this->assertSame('IdleDialogueExpressiveStart', $expressive->getDonorEvent());
@@ -110,9 +101,9 @@ final class GestureCatalogTest extends TestCase
         $this->assertSame('Skyrim.esm', $expressive->getPlugin());
         $this->assertSame('0002A060', $expressive->getLocalFormId());
         $chin = GestureVariant::findByDonorIdentity('HandOnChinGesture');
-        $this->assertNull($chin->getPlugin());
-        $this->assertNull($chin->getLocalFormId());
-        $this->assertNull($chin->getRecordEditorId());
+        $this->assertSame('Dawnguard.esm', $chin->getPlugin());
+        $this->assertSame('0000D287', $chin->getLocalFormId());
+        $this->assertSame('IdleDialogueHandOnChinGesture', $chin->getRecordEditorId());
     }
 
     /**
@@ -151,13 +142,13 @@ final class GestureCatalogTest extends TestCase
     }
 
     /**
-     * The database refuses to enable a pending variant or one without a stock record.
+     * The database refuses to enable rejected variants.
      */
-    public function testRefusesToEnableAnUntriedOrRecordlessVariant(): void
+    public function testRefusesToEnableRejectedVariants(): void
     {
         $connection = $this->schema->connection;
         foreach (['Applause1', 'HandOnChinGesture'] as $donor) {
-            $status = $donor === 'Applause1' ? 'pending' : 'qualified';
+            $status = 'rejected';
             try {
                 $connection->executeStatement(
                     'UPDATE core_gesture_variant SET enabled = TRUE, qualification_status = :status WHERE donor_identity = :donor',
@@ -236,43 +227,6 @@ final class GestureCatalogTest extends TestCase
     }
 
     /**
-     * Running the migration again keeps authored edits and only restores missing donor variants.
-     */
-    public function testRunningTheMigrationAgainKeepsAuthoredEdits(): void
-    {
-        $connection = $this->schema->connection;
-        $this->qualifyAndEnable(['ArmsRaised']);
-        $connection->executeStatement(
-            "UPDATE core_gesture_variant SET record_match = 'equivalent', record_editor_id = 'IdleChinTest', plugin = 'Skyrim.esm', "
-            . "local_form_id = '00ABCDEF', qualification_note = 'Proven equivalent.' WHERE donor_identity = 'HandOnChinGesture'"
-        );
-        $connection->executeStatement("DELETE FROM core_gesture_variant WHERE donor_identity = 'Laugh'");
-
-        $this->runMigration('up');
-
-        $this->assertSame(36, (int) $connection->fetchOne('SELECT COUNT(*) FROM core_gesture_variant'));
-        $this->assertSame(['hands_up'], GestureVariant::enabledCueKeys());
-        $chin = GestureVariant::findByDonorIdentity('HandOnChinGesture');
-        $this->assertSame(GestureVariant::MATCH_EQUIVALENT, $chin->getRecordMatch());
-        $this->assertSame('00ABCDEF', $chin->getLocalFormId());
-        $this->assertSame('Proven equivalent.', $chin->getQualificationNote());
-        $laugh = GestureVariant::findByDonorIdentity('Laugh');
-        $this->assertFalse($laugh->isEnabled());
-        $this->assertSame('00075C5F', $laugh->getLocalFormId());
-    }
-
-    /**
-     * Undoing the migration is refused once a variant carries in-game qualification.
-     */
-    public function testUndoingTheMigrationIsRefusedAfterQualification(): void
-    {
-        $this->qualifyAndEnable(['Salute']);
-
-        $this->expectException(AbortMigration::class);
-        $this->runMigration('down');
-    }
-
-    /**
      * Marks the given donor variants qualified and enabled, as an author would after trying them in the game.
      *
      * @param list<string> $donors
@@ -288,16 +242,4 @@ final class GestureCatalogTest extends TestCase
         }
     }
 
-    /**
-     * Runs one direction of the catalog migration's SQL on the temporary schema.
-     */
-    private function runMigration(string $direction): void
-    {
-        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261122203000.php';
-        $migration = new Version20261122203000($this->schema->connection, new NullLogger());
-        $migration->{$direction}(new Schema());
-        foreach ($migration->getSql() as $query) {
-            $this->schema->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-        }
-    }
 }

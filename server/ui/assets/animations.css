@@ -111,3 +111,7 @@ body .animations-page .anim-toggle[aria-disabled="true"] { color: #8a8a8a !impor
 .animations-page [data-pack-review] ol { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
 .animations-page [data-pack-review] li { margin-block: .5rem; }
 .animations-page [data-pack-status]:empty { display: none; }
+
+/* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
+body.herika-pilot .content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { body.herika-pilot .content-grid.chim-library-cards { gap: 12px; } }

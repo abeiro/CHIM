@@ -400,7 +400,7 @@ final class PluginDataTest extends TestCase
     }
 
     /**
-     * With the role, plugin SQL writes its own plugins_data key and its own Oghma rows (Version20270224090000), and
+     * With the role, plugin SQL writes its own plugins_data key and its own Oghma rows, and
      * nothing else of those tables.
      */
     public function testPluginSqlWritesOnlyItsOwnExtensionPoints(): void
@@ -414,7 +414,7 @@ final class PluginDataTest extends TestCase
         $characterId = $this->addNpc('Lydia');
         $this->context('other')->setNpcData($characterId, ['seen' => true]);
         $connection?->executeStatement("INSERT INTO core_oghma_custom (topic, kind, source, basic_text) VALUES ('house_rules', 'custom_only', 'manual', 'No blades.')");
-        // A row of the plugin's own content.lore: only the lore file changes it (Version20270225090000).
+        // A row of the plugin's own content.lore: only the lore file changes it.
         $connection?->executeStatement("INSERT INTO core_oghma_custom (topic, kind, source, plugin_id, provenance, basic_text) "
             . "VALUES ('ledger_lore', 'custom_only', 'import', 'ledger', '{\"plugin\": \"ledger\"}', 'From the lore file.')");
         $refused = static function (callable $write, string $message): void {
@@ -485,34 +485,6 @@ final class PluginDataTest extends TestCase
         $this->manager->uninstall('ledger', true);
         self::assertSame([], $oghma->list());
         self::assertSame(['other_topic'], array_column($other->list(), 'topic'));
-    }
-
-    /** Version20270223090000 moves plugin_<snake>__ tables into their plugin's schema; running it again changes nothing. */
-    public function testTheSchemaMigrationMovesPrefixedTables(): void
-    {
-        $connection = $this->schema?->connection;
-        self::assertNotNull($connection);
-        Plugin::create('ledger', 'Ledger', '1.0.0', 'disabled', null, new DateTimeImmutable());
-        $connection->executeStatement('CREATE TABLE plugin_ledger__entries (id serial PRIMARY KEY, note text)');
-        $connection->executeStatement("INSERT INTO plugin_ledger__entries (note) VALUES ('kept')");
-        $connection->executeStatement('CREATE TABLE plugin_ledger_book__entries (id integer)');
-        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20270223090000.php';
-        $run = static function () use ($connection): void {
-            $migration = new \Chim\Migrations\Version20270223090000($connection, new \Psr\Log\NullLogger());
-            $migration->up(new \Doctrine\DBAL\Schema\Schema());
-            $connection->transactional(static function () use ($connection, $migration): void {
-                foreach ($migration->getSql() as $query) {
-                    $connection->executeStatement($query->getStatement());
-                }
-            });
-        };
-
-        $run();
-        $run();
-
-        self::assertSame('kept', $connection->fetchOne('SELECT note FROM plugin_ledger.entries'));
-        self::assertNull($connection->fetchOne("SELECT to_regclass('plugin_ledger__entries')::text"));
-        self::assertSame('plugin_ledger_book__entries', $connection->fetchOne("SELECT to_regclass('plugin_ledger_book__entries')::text"));
     }
 
     /** withSyncLock() takes the sync lock once, nested calls run inside it, and it is free again afterwards. */

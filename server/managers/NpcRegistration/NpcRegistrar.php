@@ -411,12 +411,14 @@ final class NpcRegistrar
      * Marks an object NPC and gives it a random voice when it has none yet.
      *
      * The voice is chosen once: later registrations keep the stored one, so the
-     * object always sounds the same and is never voiced by race or gender.
+     * object always sounds the same and is never voiced by race or gender. A
+     * voice the player picked arrives as voice_id and is stored first, so no
+     * random one is drawn for it.
      */
     private function markObject(int $characterId, bool $created, NpcRegistrationRequest $request): void
     {
         $voiceId = Npc::findVoiceId($characterId) === null ? $this->randomObjectVoice($characterId) : null;
-        Npc::markObject($characterId, $request->bio, $voiceId, $created);
+        Npc::markObject($characterId, $request->bio, $voiceId, $created, $request->isPrivate);
     }
 
     /**

@@ -189,9 +189,7 @@ final class PlaythroughCopyEditorTest extends TestCase
     public function testArchiveReadsFollowTheTimelineLockAndRecoveryStaysOutsideCascade(): void
     {
         $dao = (string) file_get_contents(dirname(__DIR__, 2) . '/core/dbmanager/dao/PlaythroughCopyDAO.php');
-        $migration = (string) file_get_contents(
-            dirname(__DIR__, 2) . '/core/dbmanager/migrations/Version20261128234500.php'
-        );
+        $references = (string) file_get_contents(dirname(__DIR__, 2) . '/core/dbmanager/schema/references.sql');
         $this->assertStringNotContainsString('DriverManager', $dao);
         $this->assertStringNotContainsString('DELETE FROM core_playthrough WHERE', $dao);
         $this->assertStringNotContainsString('DELETE FROM core_playthrough_cleanup', $dao);
@@ -216,12 +214,8 @@ final class PlaythroughCopyEditorTest extends TestCase
         $this->assertStringContainsString('FOR SHARE', $lockBody);
         $this->assertStringNotContainsString('core_playthrough_copy', $lockBody);
 
-        $this->assertStringContainsString('core_playthrough_copy_recovery', $migration);
-        $this->assertStringContainsString('core_playthrough_copy_cleanup_preview', $migration);
-        $this->assertStringContainsString('previews are kept', $migration);
-        $this->assertStringNotContainsString('REFERENCES', $migration);
-        $this->assertStringNotContainsString('ON DELETE CASCADE', $migration);
-        $this->assertStringNotContainsString('DELETE FROM', $migration);
+        $this->assertStringNotContainsString('ALTER TABLE ONLY core_playthrough_copy_recovery', $references);
+        $this->assertStringNotContainsString('ALTER TABLE ONLY core_playthrough_copy_cleanup_preview', $references);
     }
 
     /**

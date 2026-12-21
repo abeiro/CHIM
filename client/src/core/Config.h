@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,8 +83,8 @@ namespace chim {
         // [Npcs] NameSettleSeconds: a loaded NPC is registered only once its display name has not
         // changed for this long (RealNames Extended renames generic NPCs after they load). 0 = no wait.
         float npcNameSettleSeconds = DEFAULT_NPC_NAME_SETTLE_SECONDS;
-        // [Context] ListenDistance: ambient dialogue farther than this from the player (game units,
-        // about 70 per metre) is not reported.
+        // [Context] ListenDistance: how far NPCs hear a line or notice an event, from its speaker or actor
+        // (game units, about 70 per metre); ambient dialogue farther than this from the player is not reported.
         float listenDistance = DEFAULT_LISTEN_DISTANCE;
         // [Context] NearbyDistance: loaded actors within this distance of the player (game units) are
         // listed in a player line's actors.nearby, so the line can name them, such as a giant to attack.
@@ -159,6 +158,9 @@ namespace chim {
         // [Utilities] AutoSyncFactions: after a load, runs Send All Factions when the server says its faction catalog
         // needs it (never fully exported or the load order changed). The MCM option works either way.
         bool utilitiesAutoSyncFactions = true;
+        // [Utilities] AutoInitialize: after a load, runs Initialize CHIM's steps when the server's init-status says
+        // this load order still needs them (locations, factions, missing voice samples). The button works either way.
+        bool utilitiesAutoInitialize = true;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
@@ -176,9 +178,6 @@ namespace chim {
         // (TestInput); empty, the default, turns it off. UTF-8 as written in chim.ini. Read at startup only.
         std::string devTestInputFolder;
 
-        // Explicit values only. Imported once by a compatible server, never used for local decisions.
-        std::map<std::string, std::string> legacyConversation;
-
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
@@ -194,7 +193,9 @@ namespace chim {
             bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
-            bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
+            bool  duckMusic = true;
+            bool  muffle = true;
+            bool  pauseWithMenus = true;     // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
             // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla

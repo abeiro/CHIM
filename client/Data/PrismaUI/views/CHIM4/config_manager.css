@@ -284,7 +284,9 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 .button.primary { border-color: #bd5d13; background: #a9500c; }
 .button.primary:hover { background: #be5c10; }
 .button.danger { border-color: #bd525a; background: var(--danger); }
-.action-bar { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; padding: 10px 0 0; background: linear-gradient(transparent, var(--panel) 35%); }
+.action-bar { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; padding: 10px 0 0; background: none; }
+/* The fade behind Save only shows while the page scrolls under it (config_manager.js sets .page-scrolls). */
+.page.page-scrolls .action-bar { background: linear-gradient(transparent, var(--panel) 35%); }
 .context-options-section { margin-top: 11px; }
 .context-options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .context-bucket { border: 1px solid #3d3d3d; border-radius: 7px; padding: 10px; background: #202020; }
@@ -401,8 +403,7 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 .status-line .button { flex: 0 0 auto; }
 .top-tab, .sub-tab, .editor-tab { color: var(--text); }
 .sub-tabs { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-/* Tab labels are written in sentence case by config_manager.js. */
-.sub-tab { text-transform: none; }
+.sub-tab { text-transform: capitalize; }
 .editor-tabs { grid-template-columns: repeat(clamp(3, var(--chim-editor-columns, 6), 6), minmax(0, 1fr)); }
 .editor-tab:focus-visible, .scope-button:focus-visible, .npc-card:focus-visible, .profile-card:focus-visible, .inherit-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-button:hover { border-color: var(--accent); background: #51321c; }
@@ -453,7 +454,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .action-bar { gap: 9px; align-items: center; }
 .profile-editor-toolbar .save-note { margin: 0 12px 0 auto; text-transform: none; letter-spacing: 0; font-size: .74rem; }
 
-/* NPC cards keep the original's portrait box; CHIM 4 has no portraits, so it holds the initial. */
+/* NPC cards keep the initial when a portrait is unavailable. */
 .npc-card { font: inherit; color: var(--text); }
 .npc-card-portrait { width: 76px; height: 88px; display: grid; place-items: center; border: 1px solid #55545a; border-radius: 4px; background: #18181b; color: #6d6c72; font-size: 1.9rem; font-weight: 700; }
 .editor-identity .npc-card-portrait { width: 48px; height: 48px; font-size: 1.2rem; }
@@ -533,16 +534,20 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .unsaved-more:hover { color: var(--text); }
 .unsaved-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .unsaved-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.button.danger { border-color: #8e3a40; background: #5a2328; }
-.button.danger:hover { border-color: var(--danger); background: #702a30; }
+/* Danger buttons use the theme's shared danger fill, as the other CHIM windows do. */
+.button.danger { border-color: var(--chim-danger-border, #8e3a40); background: var(--chim-danger-fill, #5a2328); }
+.button.danger:hover { border-color: var(--chim-danger-border-hover, var(--danger)); background: var(--chim-danger-fill-hover, #702a30); }
 @media (max-width: 420px) { .unsaved-actions .button { flex: 1 1 100%; } }
 
-/* The NPC's picture from the CHIM server fills its round portrait. */
+/* The NPC's picture from the CHIM server fills its rounded frame. */
 .npc-card-portrait {
+    border-radius: 14.286% / 12.34%;
     overflow: hidden;
 }
 
-.npc-portrait-image {
+.npc-card-portrait .npc-portrait-image {
+    border: 0;
+    border-radius: inherit;
     display: block;
     width: 100%;
     height: 100%;
@@ -551,7 +556,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 
 /* Open the crosshair editor on its own while keeping the normal Settings return path. */
 #settings-shell.direct-editor { display: none; }
-#editor-portrait { width: 62px; height: 68px; flex: none; }
+#editor-portrait { width: 68px; height: 72px; border-radius: 10px; flex: none; }
 #editor-portrait img { width: 100%; height: 100%; object-fit: cover; }
 #editor-title { font-size: 1.5rem; }
 #editor-modal .form-field { gap: 6px; }
@@ -560,8 +565,9 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
     display: grid;
     grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
     align-items: center;
-    gap: 5px 12px;
-    padding-block: clamp(5px, var(--chim-setting-gap, 9px), 16px);
+    gap: 4px 12px;
+    margin-bottom: 4px;
+    padding-block: clamp(3px, calc(var(--chim-setting-gap, 9px) * .45), 8px);
 }
 .mcm-row > small, .mcm-row > p { grid-column: 1 / -1; }
 .mcm-row[data-help] > span { cursor: help; text-decoration: underline dotted; text-underline-offset: 4px; }
@@ -579,8 +585,8 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
 .common-intro > span { color: #e8e3db; font-size: .8rem; font-weight: 600; }
 
-/* UI copy pass: labels in sentence case, compact per-row actions and an opaque sticky profile header. */
-.filter-field { color: #d8d5d1; font-size: .76rem; text-transform: none; letter-spacing: 0; }
+/* UI copy pass: compact per-row actions and an opaque sticky profile header. */
+.filter-field { color: #d8d5d1; font-size: .76rem; text-transform: capitalize; letter-spacing: 0; }
 /* Opaque, and a strip over the page's top padding, so scrolled content never shows around the sticky header. */
 .profile-editor-toolbar { background: #141518; }
 .profile-editor-toolbar::before { content: ""; position: absolute; left: -2px; right: -2px; bottom: 100%; height: 13px; background: #08090b; }
@@ -599,6 +605,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
     border: 1px solid var(--accent-soft); border-radius: 8px; background: var(--panel); color: var(--text); font-size: .85rem; line-height: 1.4;
     box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .66), 0 18px 50px rgba(0, 0, 0, .75);
 }
+#mcm-confirm h2 { margin: 0; font-size: 1rem; }
 #mcm-confirm .mcm-confirm-actions { justify-content: flex-end; gap: 8px; margin-top: 4px; }
 #mcm-confirm .button.compact { min-height: 32px; padding: 6px 11px; font-size: .85rem; }
 
@@ -620,3 +627,17 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .history-panel .history-inject .relation-save { flex-direction: column; align-items: flex-end; gap: 4px; }
 .history-panel .history-inject .relation-save .save-note { flex: 0 1 auto; min-width: 0; max-width: 220px; margin: 0; text-align: right; }
 @media (max-width: 560px) { .history-panel .history-inject { grid-template-columns: 1fr; } }
+/* Header: the web links as one labelled group, set apart from Refresh and Close. */
+.header-web { display: flex; align-items: center; gap: 8px; padding-right: 10px; margin-right: 2px; border-right: 1px solid var(--line); }
+.header-web > span { color: var(--muted); font-size: .76rem; }
+/* Profiles: Save in a footer, kept above the scrolled settings and below the sticky toolbar. */
+#profiles-page .action-bar { z-index: 60; }
+/* Web-edit buttons sit at the right end of their tab's header row. */
+.relation-direction .web-edit, .history-toolbar .web-edit { margin-left: auto; }
+.history-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; }
+.history-toolbar > .form-field { flex: 0 1 260px; min-width: 0; }
+/* CHIM MCM: one column for Unbind, Save or the value, and one for Default, on every row kind. */
+.mcm-control > .mcm-key, .mcm-control > .mcm-slider, .mcm-control > input[type="text"] { flex: 1 1 150px; min-width: 0; }
+.mcm-control > .mcm-toggle { flex: 0 1 180px; }
+.mcm-control > .button:not(:last-child):not(.mcm-key), .mcm-control > .mcm-value { flex: none; width: 84px; min-width: 0; }
+.mcm-control > .button:last-child { flex: none; min-width: 72px; margin-left: auto; }

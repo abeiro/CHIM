@@ -5,7 +5,7 @@
  *
  * Rows are written only by PlayerDiaryDAO's SQL, so the mapping is
  * read-only. A playthrough without a row has every switch off; see
- * migration Version20261126101500 and managers/Diary/PLAYER.md.
+ * managers/Diary/PLAYER.md.
  */
 declare(strict_types=1);
 

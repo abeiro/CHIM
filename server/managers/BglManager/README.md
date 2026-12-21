@@ -48,7 +48,7 @@ settings shape how it lives; they resolve global, then profile, then NPC:
 | `bgl.courier.timeout_seconds` | 30 to 3600 | `180` | Global. Real seconds the game's courier may take to reach the player; after that the letters go without it and without the fee. |
 | `bgl.courier.daily_limit` | 0 to 100 | `0` | Global. Most letters the player may write in one game day (the 24 game hours before the newest position). 0 is no limit. |
 | `bgl.llm_enabled` | boolean | `true` | Global. Off pauses every BGL model request (`bgl-life`) and keeps the connector, the roster and queued Run now tasks. |
-| `bgl.llm_connector_id` | integer | `0` | Global. BGL's own connector; `0` leaves the BGL LLM worker idle. A migration seeds a Gemma 4 26B connector for it and selects it unless a value was already chosen. |
+| `bgl.llm_connector_id` | integer | `0` | Global. BGL's own connector; `0` leaves the BGL LLM worker idle. |
 | `bgl.track.max_age_hours` | 1 to 168 | `24` | Game hours before an observed NPC's position is read again. |
 | `bgl.track.drive_max_age_hours` | 1 to 24 | `1` | The same for a driven NPC. |
 | `bgl.track.hourly` | boolean | `false` | NPC scope only. On, that NPC is read again after at most one game hour. Off uses the age above. On never makes a shorter age longer. |
@@ -1169,7 +1169,6 @@ memory.
 | `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved or the worldspace maps changed (`ends` carries a digest of them, so a route searched while a location export moved a worldspace is never reused). |
 
 Neither table belongs to a playthrough: a graph describes the game files.
-Migration `Version20270128090000` adds both.
 
 **Routes.** `BglDrive::route()` takes two catalog locations, their map points
 (an interior takes the point of the nearest place holding it, as before) and

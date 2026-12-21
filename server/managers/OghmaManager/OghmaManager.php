@@ -33,6 +33,7 @@ use Chim\Core\Entities\System\OghmaArticle;
 use Chim\Core\Entities\System\OghmaAudit;
 use Chim\Core\Entities\System\OghmaCatalogState;
 use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Core\Entities\System\OghmaValues;
 use Chim\Core\Entities\System\Npc;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
@@ -186,6 +187,7 @@ final class OghmaManager implements OghmaManagerInterface
      *
      * An NPC with an article of its own also reads with its own name (articles list the people who know them by
      * name) and that article's reader tags (its holds and factions). They join the tags stored on the NPC.
+     * A stored "!tag" removes that tag from this NPC (the NPC editor writes it when a catalog tag is removed).
      *
      * @return array{topics: list<string>, tags: list<string>}
      */
@@ -193,6 +195,15 @@ final class OghmaManager implements OghmaManagerInterface
     {
         $about = OghmaSubject::about($characterId);
         $tags = OghmaRules::npcTags(implode(',', array_filter([(string) $knowledgeTags, ...$about['tags']], static fn (string $tag): bool => trim($tag) !== '')));
+        $removed = [];
+        foreach (OghmaValues::parseTags($knowledgeTags) as $tag) {
+            if (str_starts_with((string) $tag, '!')) {
+                $removed[substr($tag, 1)] = true;
+            }
+        }
+        if ($removed !== []) {
+            $tags = array_values(array_filter($tags, static fn (string $tag): bool => !isset($removed[$tag])));
+        }
 
         return ['topics' => $about['topics'], 'tags' => $tags];
     }

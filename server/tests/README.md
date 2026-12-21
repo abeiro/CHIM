@@ -37,8 +37,9 @@ run on the live server anyway.
 
 To set one up, give the tests their own PostgreSQL cluster (here on port
 5433) and an empty database owned by a role that may create schemas, with the
-`vector` extension available for the memory search tests (they skip
-themselves without it):
+`vector` extension installed in `public` by the administrator. Every PostgreSQL
+fixture builds the release schema, which requires pgvector. Only the dedicated
+test database should be used for this setup.
 
 ```
 sudo pg_createcluster 17 test --port 5433 --start
@@ -55,8 +56,13 @@ CHIM_TEST_DATABASE_URL='postgresql://chim_test:secret@127.0.0.1:5433/chim_test' 
 
 Percent-encode special characters in the user name and password. Add
 `?sslmode=require` to use SSL; the default is `disable`. To start clean,
-drop and recreate the database:
-`sudo -u postgres dropdb -p 5433 chim_test && sudo -u postgres createdb -p 5433 --owner=chim_test chim_test`.
+drop only the dedicated test database, then recreate it with its extension.
+
+```
+sudo -u postgres dropdb -p 5433 chim_test
+sudo -u postgres createdb -p 5433 --owner=chim_test chim_test
+sudo -u postgres psql -p 5433 -d chim_test -c 'CREATE EXTENSION vector WITH SCHEMA public'
+```
 
 ## Dialogue turn harness
 
@@ -362,8 +368,8 @@ php tests/tts-request-example.php
 
 Shows how to change a stored record: loads TTS connector #4, replaces its
 metadata (toggling `extra_parameters_enabled`) and saves it. **It changes the
-real database**; the original metadata is in the seed migration
-`core/dbmanager/migrations/Version20261027163000.php`. No parameters.
+real database**. The original metadata is in
+`core/dbmanager/schema/defaults.sql`. No parameters.
 
 ```
 php tests/tts-connector-update-example.php

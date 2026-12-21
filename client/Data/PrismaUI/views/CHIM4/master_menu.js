@@ -27,13 +27,15 @@
  *   {"action": "npcTab", "tab": "roleplay", "opening"}  open the wheel NPC's Profile
  *   {"action": "npcBackgroundLife", "opening"}  open Background Life for the wheel NPC
  *   {"action": "contextCorner" | "infoHudCorner", "value": "0".."3", "opening"}  save a HUD position
- *   {"action": "npcActivate", "opening"}  the NPC wheel's Activate: the wheel NPC is made AI-driven
+ *   {"action": "npcActivate" | "npcDeactivate", "opening"}  set AI for the wheel NPC
  *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
- *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
+ *   {"action": "objectNpcCreate", "opening", "item", "name", "bio", "voice", "private"}  Make this an NPC's button:
+ *                                       the item at list position item (a whole number) becomes an NPC; voice is a
+ *                                       vanilla voice type, or empty for a random one; private (a boolean) keeps it
+ *                                       heard by the player only. The menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
  *     "objectNpc": {"items", "reason", "open"}, "npc", "phantasm"}: the names of the items Make this an NPC offers (the aimed one
  *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
@@ -53,7 +55,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 19;
+    window.chim4MasterMenuVersion = 23;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -79,7 +81,10 @@
     var objectMissing = document.getElementById('object-npc-missing');
     var objectName = document.getElementById('object-npc-name');
     var objectBio = document.getElementById('object-npc-bio');
+    var objectVoice = document.getElementById('object-npc-voice');
+    var objectPrivate = document.getElementById('object-npc-private');
     var objectCreate = document.getElementById('object-npc-create');
+    var objectStatus = document.getElementById('object-npc-status');
     var objectState = {items: [], reason: ''};
     // Most items the list shows, as the plugin sends at most this many.
     var MAX_OBJECT_ITEMS = 24;
@@ -116,27 +121,35 @@
             button: document.getElementById('info-hud-button'),
             state: document.getElementById('info-hud-state'),
             help: document.getElementById('info-hud-help'),
-            name: 'CHIM Info HUD'
+            name: 'Info HUD'
         }
     };
 
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
 
-    // NPC wheel. The slots sit clockwise from the top; Talk and Interact always work, Profile and Background Life need an
+    // NPC wheel. The slots sit clockwise from the top. All except Activate, Talk and Interact need an
     // NPC the server manages. Each slot names its help, with the NPC's name put in for {name}.
     var wheel = document.getElementById('npc-wheel');
     var wheelRing = document.getElementById('npc-wheel-ring');
     var wheelSector = document.getElementById('npc-wheel-sector');
     var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
-    var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
-    var slotAngle = 2 * Math.PI / wheelSlots.length;
-    var wheelActivate = document.getElementById('npc-wheel-activate');
+    var allSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
+    var wheelSlots = [], slotAngle, inOther = false;
+    var primarySlot = 'talk';
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
+        npcDeactivate: 'Turn CHIM off for {name}.',
+        npcActivate: 'Turn CHIM on for {name}.',
         talk: 'Open the chat to talk with {name}.',
-        interact: 'Give, show, use or describe an action on {name}.',
+        interact: 'Give, show or do something with {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
+        npcDiary: 'Have {name} write a diary entry now.',
+        other: 'More actions for {name}.',
+        npcUpdate: 'Update {name}’s profile from recent events now.',
+        npcFollow: 'Tell {name} to follow you.',
+        npcWait: 'Tell {name} to wait here.',
+        back: 'Return to the main wheel.',
         npcBackgroundLife: 'Open Background Life for {name}.'
     };
     var wheelNpc = null;
@@ -148,8 +161,17 @@
         return [r * Math.cos(angle), r * Math.sin(angle)];
     }
 
-    // Draws the dividers once and centres each slot on the middle of the ring's band.
-    (function layoutWheel() {
+    // Switch rings without reopening the menu or changing the captured NPC and settings.
+    function layoutWheel(other, selected) {
+        inOther = other;
+        document.getElementById('wheel-escape').textContent = other ? 'Back' : 'Close';
+        wheelSlots = allSlots.filter(function (slot) {
+            var primary = slot.dataset.slot === 'talk' || slot.dataset.slot === 'npcActivate';
+            slot.hidden = slot.hasAttribute('data-other') !== other || (primary && slot.dataset.slot !== primarySlot)
+                || (slot.dataset.slot === 'npcDeactivate' && (!wheelNpc.active || !wheelNpc.settingsId));
+            return !slot.hidden;
+        });
+        slotAngle = 2 * Math.PI / wheelSlots.length;
         var ticks = '';
         for (var i = 0; i < wheelSlots.length; i++) {
             var inner = ringPoint(117, i - 0.5);
@@ -160,10 +182,14 @@
             wheelSlots[i].style.top = (50 + centre[1] / 4) + '%';
         }
         document.getElementById('npc-wheel-ticks').innerHTML = ticks;
-    }());
+        selectSlot(wheelSlots.indexOf(wheel.querySelector('[data-slot="' + selected + '"]')));
+    }
 
     // True when the slot cannot act for this NPC; it still shows why when selected.
     function slotDisabled(slot) {
+        if (slot.dataset.slot === 'npcActivate') { return primarySlot !== 'npcActivate'; }
+        if (slot.dataset.slot === 'back') { return false; }
+        if (slot.dataset.slot === 'npcDiary' || slot.dataset.slot === 'other' || slot.hasAttribute('data-other')) { return !wheelNpc || !wheelNpc.settingsId; }
         var editor = slot.getAttribute('data-slot') !== 'talk' && slot.getAttribute('data-slot') !== 'interact';
         return editor && !(wheelNpc && wheelNpc.managed);
     }
@@ -184,22 +210,35 @@
         });
         document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
         var name = wheelNpc ? wheelNpc.name : '';
-        document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)
-            ? 'CHIM does not manage ' + name + ' yet. Activate them first.'
-            : WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
+        var help = WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
+        if (slotDisabled(slot)) {
+            if (wheelNpc && wheelNpc.dead) {
+                help = 'Not available for dead characters.';
+            } else if (wheelNpc && wheelNpc.managed) {
+                help = 'Not ready yet. Reopen the wheel.';
+            } else {
+                help = 'Activate ' + name + ' first.';
+            }
+        }
+        document.getElementById('npc-wheel-help').textContent = help;
         if (document.activeElement !== slot) { slot.focus(); }
     }
 
     // Asks the plugin for the selected slot's window, once per opening.
     function chooseSlot(slot) {
-        if (slotDisabled(slot)) { return; }
+        if (handedOver || slot.hidden || slotDisabled(slot)) { return; }
         var name = slot.getAttribute('data-slot');
+        if (name === 'other') { layoutWheel(true, 'back'); return; }
+        if (name === 'back') { layoutWheel(false, 'other'); return; }
+        if (name === 'npcActivate' || name === 'npcDeactivate') { handOver(name); return; }
         if (name === 'talk') { handOver('chat'); return; }
         if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
-        if (handedOver) { return; }
         handedOver = true;
         if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
-            window.chim4MasterMenuCommand(JSON.stringify({action: 'npcTab', tab: name, opening: opening}));
+            var command = name === 'npcDiary' || inOther
+                ? {action: inOther ? name : 'diaryWrite', id: wheelNpc.settingsId, opening: opening}
+                : {action: 'npcTab', tab: name, opening: opening};
+            window.chim4MasterMenuCommand(JSON.stringify(command));
         }
     }
 
@@ -298,7 +337,7 @@
         document.getElementById('npc-wheel-detail').textContent = [npc.race, npc.location].filter(Boolean).join(' \u00b7 ');
         var chips = document.getElementById('npc-wheel-chips');
         chips.textContent = '';
-        [[npc.dead, 'Dead', ''], [npc.active, 'CHIM', 'is-good'], [npc.managed && !npc.active, 'CHIM off', ''],
+        [[npc.dead, 'Dead', ''], [npc.active, 'CHIM On', 'is-good'], [npc.managed && !npc.active, 'CHIM Off', ''],
             [!npc.managed, 'Not in CHIM', ''], [npc.follower, 'Follower', 'is-gold']].forEach(function (chip) {
             if (!chip[0]) { return; }
             var item = document.createElement('span');
@@ -306,7 +345,7 @@
             item.textContent = chip[1];
             chips.appendChild(item);
         });
-        wheelActivate.hidden = npc.active || npc.dead;
+        primarySlot = npc.active || npc.dead ? 'talk' : 'npcActivate';
         wheelRefresh.hidden = !npc.canRefresh;
         var portrait = document.getElementById('npc-wheel-portrait');
         portrait.removeAttribute('src');
@@ -319,8 +358,8 @@
                 (this.naturalWidth === 768 || this.naturalWidth === 576) && this.naturalHeight === 768);
         };
         if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
-        wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
-        selectSlot(0);
+        allSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
+        layoutWheel(false, primarySlot);
     }
 
     // Checks the NPC the plugin sent; anything malformed is treated as no NPC.
@@ -334,14 +373,21 @@
             portraitUrl: /^http:\/\/[^\s"'<>]+$/.test(npc.portraitUrl) ? text(npc.portraitUrl, 512) : '', canRefresh: npc.canRefresh === true};
     }
 
-    wheelSlots.forEach(function (slot, i) {
-        slot.addEventListener('mouseenter', function () { selectSlot(i); });
-        slot.addEventListener('focus', function () { if (wheelIndex !== i) { selectSlot(i); } });
+    allSlots.forEach(function (slot) {
+        slot.addEventListener('focus', function () {
+            if (wheelSlots[wheelIndex] !== slot) { selectSlot(wheelSlots.indexOf(slot)); }
+        });
         slot.addEventListener('click', function () { chooseSlot(slot); });
     });
 
     // Pointing anywhere around the ring picks the slot in that direction, as a game wheel does.
     wheel.addEventListener('mousemove', function (event) {
+        // Only real pointer movement should change the selection after switching rings.
+        var hovered = event.target.closest && event.target.closest('.npc-slot');
+        if (hovered) {
+            if (hovered !== wheelSlots[wheelIndex]) { selectSlot(wheelSlots.indexOf(hovered)); }
+            return;
+        }
         var box = wheelRing.getBoundingClientRect();
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
@@ -356,11 +402,6 @@
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
         if (x * x + y * y >= Math.pow(box.width * 0.27, 2)) { chooseSlot(wheelSlots[wheelIndex]); }
-    });
-    wheelActivate.addEventListener('click', function () {
-        if (handedOver) { return; }
-        handedOver = true;
-        sendCommand('npcActivate');
     });
     wheelRefresh.addEventListener('click', function () {
         if (handedOver) { return; }
@@ -460,7 +501,7 @@
     function showDisplayVisible(display, visible) {
         display.button.setAttribute('aria-pressed', visible ? 'true' : 'false');
         display.state.textContent = visible ? 'On' : 'Off';
-        display.help.textContent = (visible ? 'Hide' : 'Show') + ' the ' + display.name;
+        display.help.textContent = (visible ? 'Hide' : 'Show') + ' ' + display.name;
     }
 
     // Finds the element that owns the help of an element: itself, or the nearest element around it.
@@ -489,6 +530,7 @@
     var apiAddress = document.getElementById('startup-api');
     var socketAddress = document.getElementById('startup-url');
     var check = document.getElementById('startup-check');
+    var startupNotice = '';
     document.getElementById('startup-close').onclick = function () { sendCommand('close'); };
     check.onclick = function () { sendCommand('check'); };
     document.getElementById('startup-save-api').onclick = function () { sendCommand('saveApi', apiAddress.value); };
@@ -501,17 +543,17 @@
         var states = {
             checking: ['Checking…', 'Contacting the current server.'],
             offline: ['Offline', 'Start the CHIM server and check the server address.'],
-            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'The server answered. Check the live updates address and server worker.'],
-            mismatch: ['Incompatible', 'Update the client and server to compatible versions.'],
-            malformed: ['Unexpected reply', 'Check that the server address points to the CHIM server.'],
-            legacy: ['Older server', 'The server answered without version details.']
+            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'Live updates are offline. Check the Live Updates address.'],
+            mismatch: ['Incompatible', 'Update the CHIM mod and server to match.'],
+            malformed: ['Unexpected Reply', 'Check that the server address points to the CHIM server.'],
+            legacy: ['Older Server', 'Update CHIM in DwemerDistro.']
         };
         var state = states[data.health] || states.offline;
         modal.hidden = true;
         startup.hidden = false;
-        // The client build only matters when the player has to compare it with the server version.
+        // The mod version only matters when the player has to compare it with the server version.
         var showBuild = data.health === 'mismatch' || data.health === 'legacy';
-        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Client ' + data.build : '';
+        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Mod ' + data.build : '';
         document.getElementById('startup-health').textContent = state[0];
         document.getElementById('startup-health').dataset.state = data.health;
         document.getElementById('startup-socket').dataset.state = data.socket ? 'connected' : 'offline';
@@ -527,15 +569,17 @@
             socketAddress.value = data.socketUrl;
             document.getElementById('startup-close').focus();
         }
-        if (fresh || data.notice) {
-            document.getElementById('startup-notice').textContent = data.notice || 'Load a save to manage characters and playthrough settings.';
-        }
+        if (fresh) { startupNotice = ''; }
+        if (data.notice) { startupNotice = data.notice; }
+        // The load-a-save hint only helps once the server is ready; a native notice always shows.
+        document.getElementById('startup-notice').textContent = startupNotice
+            || (data.health === 'compatible' ? 'Load a save to manage characters.' : '');
     }
 
     // The menu and the overlays use the same corner order as chim.ini.
     var corners = document.querySelectorAll('#hud-layout select');
     corners.forEach(function (select) {
-        ['Top left', 'Top right', 'Bottom left', 'Bottom right'].forEach(function (label, index) {
+        ['Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'].forEach(function (label, index) {
             var option = document.createElement('option');
             option.value = String(index);
             option.textContent = label;
@@ -580,6 +624,9 @@
             handedOver = false;
             objectName.value = '';
             objectBio.value = '';
+            objectVoice.value = '';
+            objectPrivate.checked = false;
+            objectStatus.hidden = true;
             chatButton.focus();
             showObjectNpc(data.objectNpc.open);
             showWheel(data.objectNpc.open ? null : npc);
@@ -601,20 +648,24 @@
 
     document.getElementById('object-npc-button').addEventListener('click', function () { showObjectNpc(true); });
     document.getElementById('object-npc-back').addEventListener('click', function () { showObjectNpc(false); });
+    objectName.addEventListener('input', function () { objectStatus.hidden = true; });
     objectCreate.addEventListener('click', function () {
         var index = Number(objectItem.value);
         if (handedOver || objectState.items.length === 0 || !(index >= 0 && index < objectState.items.length)) {
             return;
         }
         if (objectName.value.trim() === '') {
+            objectStatus.textContent = 'Type a name first.';
+            objectStatus.hidden = false;
             objectName.focus();
             return;
         }
+        objectStatus.hidden = true;
         if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
             return;
         }
         window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
-            name: objectName.value.trim(), bio: objectBio.value.trim()}));
+            name: objectName.value.trim(), bio: objectBio.value.trim(), voice: objectVoice.value, private: objectPrivate.checked}));
     });
 
     chatButton.addEventListener('click', function () {
@@ -645,6 +696,8 @@
     // Settings is a child window, handed over once per opening like the panels above.
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
     document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
+    document.getElementById('player-button').addEventListener('click', function () { handOver('player'); });
+    document.getElementById('narrators-button').addEventListener('click', function () { handOver('narrators'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 
     // The switch waits for the plugin's answer before it shows the new state.
@@ -701,6 +754,7 @@
         }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (!wheel.hidden && inOther) { layoutWheel(false, 'other'); return; }
             if (!creator.hidden) { leaveCreator(); return; }
             sendCommand('close');
         }

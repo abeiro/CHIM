@@ -104,7 +104,7 @@ the request and before a body is read or bounded, and again in the route
 (`VoicePreview::refusal()`).
 The code is `managers/CharacterManager/VoicePreview.php`; the connector is
 chosen by `NpcVoice::connectorFor()`, the same rule as dialogue (the NPC's
-profile, then the legacy fallback profile, then connector #4), and the voice is the
+profile, then Global), and the voice is the
 NPC's stored voice (`Npc::findVoiceId()`). A voice sent with a game dialogue
 request is used only when none is stored; a preview sends none, and applies no
 mood, emotion or reply language. Without a stored voice the preview uses the

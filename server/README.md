@@ -39,7 +39,7 @@ Component documentation lives alongside its code:
 
 ## Recent changes
 
-- **Dynamic profiles no longer evolve from nothing.** The `dynamic-biography` worker skips any update with fewer than `biography.dynamic.min_update_events` (5) new events: a newer version of the NPC’s Recollections (internally middle-term) alone no longer makes an NPC due, and "Update profile now" is refused (`too_few_events`). The NPC editor adds **Force update** (`POST .../biography/dynamic/refresh` with `{"force": true}`), which updates anyway; the prompt then says little happened, and the recent developments may answer `UNCHANGED` to keep the previous note. Each update now also shows how the NPC sees the player (the learned attitude dialogue uses), beside its authored relationships with other NPCs. Migration `Version20261207160000` adds `core_npc_biography_request.forced`. See [`workers/README.md`](workers/README.md#dynamic-biography).
+- **Dynamic profiles no longer evolve from nothing.** The `dynamic-biography` worker skips any update with fewer than `biography.dynamic.min_update_events` (5) new events: a newer version of the NPC’s Recollections (internally middle-term) alone no longer makes an NPC due, and "Update profile now" is refused (`too_few_events`). The NPC editor adds **Force update** (`POST .../biography/dynamic/refresh` with `{"force": true}`), which updates anyway; the prompt then says little happened, and the recent developments may answer `UNCHANGED` to keep the previous note. Each update now also shows how the NPC sees the player (the learned attitude dialogue uses), beside its authored relationships with other NPCs. See [`workers/README.md`](workers/README.md#dynamic-biography).
 
 - **The answering NPC looks at the player at once.** The `202` answer of `POST /api/v1/dialogue/request` now carries `responder_rid` for a typed or spoken player line to an NPC: the NPC that will answer, after plugins and admission. The DLL turns that NPC's head to the player right away, while the player's subtitle shows and the reply is generated. Older clients ignore it. See [`api/v1/dialogue/PLAN.md`](api/v1/dialogue/PLAN.md).
 
@@ -48,14 +48,6 @@ Component documentation lives alongside its code:
   - `POST /api/v1/edit/npc/{character_id}/profile-revisions` with exactly `{"revision_id": <positive integer>, "expected_revision": <integer>, "expected_profile_hash": <64 lowercase hex>}` restores that previous profile when it belongs to this NPC, the profile is unlocked, `expected_revision` is still `revision`, and `expected_profile_hash` is still `profile_hash`. The current allowlisted profile is recorded first, then only those fields are replaced, in one transaction. Same-origin JSON is required: `Content-Type: application/json`, `X-Chim-Request: npc-profile-restore`, and `Origin` or `Referer` of this server (`403 {"error":"invalid_origin"}` otherwise). A locked profile, a stale witness, or a profile hash that no longer matches (including a change that stored no version) is `409` and writes nothing. A version for another NPC is `404`. At most 30 previous versions are kept per NPC; the smallest `revision_id` values are dropped. See [`api/v1/editing/README.md`](api/v1/editing/README.md).
 
 - Local administrators control MCP access with [the MCP access command](managers/McpAdapter/README.md#set-local-access). Upgrades preserve the effective access mode.
-
-- **`server` table renamed to `core_server`.** Migration `Version20261115090000`
-  renames the installation table; rows, IDs, the `server_id_seq` sequence, keys
-  and grants are kept, and the edit API still calls the entity `server`. Run it
-  with Apache, the workers and notify-server stopped, after a `pg_dump`; an older
-  build needs the migration undone first. The relationship and narrator tables
-  also gain read-only Doctrine mappings with no schema change. See
-  [`core/dbmanager/CORE-ENTITY-ALIGNMENT.md`](./core/dbmanager/CORE-ENTITY-ALIGNMENT.md).
 
 - **Companion orders.** The player can ask the NPC they speak to directly to follow them,
   wait where it stands, or end the order. The game offers this per line
@@ -80,7 +72,7 @@ Component documentation lives alongside its code:
   only; private notes never reach it. Not yet tried in the game. See
   [`core/entities/RELATIONSHIP_CONFIG.md`](./core/entities/RELATIONSHIP_CONFIG.md).
 
-- **Physical facts and the archive migration (`Version20261106120000`).**
+- **Physical facts.**
   Item transfers and equipment changes are ordinary `npc.action` context
   events (`payload.action` `items_transferred` or `equipment_changed`) with
   one detail row each in a new `core_physical_observation` keyed by
@@ -88,22 +80,6 @@ Component documentation lives alongside its code:
   server accepts them; the DLL does not send them yet and nothing has been
   tried in the game. See
   [`managers/ContextManager/WIRE-CONTRACT.md`](./managers/ContextManager/WIRE-CONTRACT.md).
-  The same migration moves the retired fence, guarded registration,
-  persona, protocol-2, inventory and conversation tables to schema
-  `chim_retired_20261106` and archives the dropped columns there; its
-  `down()` refuses. **Upgrade steps:**
-  1. back up the database (for example `pg_dump`);
-  2. stop the server, the notify server, every worker and anything else
-     that writes to the database;
-  3. install this server together with the paired DLL release (session ID
-     below); never run the migration under an older server;
-  4. run the migrations once with
-     `php vendor/bin/doctrine-migrations --configuration=core/dbmanager/migrations.php migrations:migrate`;
-     it runs in one transaction and takes `ACCESS EXCLUSIVE` locks on the
-     tables it changes, so it waits (with no timeout) for any writer still
-     running, which is why step 2 matters; an error or a refusal rolls it
-     back and it reports why;
-  5. start the server and workers only after it succeeded.
 - **Session ID instead of load fences (paired release).** The DLL creates a
   `session_id` for every load and new game. `dialogue.request`,
   `user.input` and `npc.add` require it (and `npc.add` a per-attempt
@@ -117,8 +93,7 @@ Component documentation lives alongside its code:
   bindings, and the dialogue load fence; their fields are refused with
   `400`. **Deploy with the paired DLL only:** an older DLL waits on the
   removed `save/state` and sends no `session_id`, and the new DLL drops
-  every result of an older server. The retired tables and columns stay in
-  upgraded databases until the archive migration; nothing reads them. See
+  every result of an older server. See
   [`managers/SaveState/README.md`](./managers/SaveState/README.md),
   "Session ID". Not done here: the player-confirmed playthrough archive
   manager; the player background and relationship settings stay keyed by
@@ -132,9 +107,8 @@ Component documentation lives alongside its code:
   [`api/v1/editing`](./api/v1/editing/README.md).
 - **Oghma knowledge.** An NPC's prompt gets the Skyrim knowledge articles
   that fit the place and the player's line, at the level its stored knowledge
-  tags allow. After the migrations, import the bundled catalog once with
-  `php bin/oghma-catalog.php import --bundled` (then `status`). Until the
-  import, dialogue fails with `oghma_catalog_not_imported` when Oghma is
+  tags allow. The database runner imports the bundled catalog automatically.
+  Missing catalog data blocks dialogue when Oghma is
   enabled for the NPC. The UI shows the supplied articles read-only
   (`oghma-article`) and lets you write your own additions and topics
   (`oghma-custom`). See [`managers/OghmaManager`](./managers/OghmaManager/README.md).
@@ -205,7 +179,8 @@ Component documentation lives alongside its code:
   `metadata.player_aliases` on the profile and the NPC.
 - **TTS failures.** A failed voice no longer drops the line; the game shows
   the text instead.
-- **Fresh install.** The migrations now build an empty database.
+- **Install and update.** Run `php bin/migrate.php` with writers stopped.
+  See [installation](install.txt) and [release updates](SERVER-RELEASES.md#database-changes-after-release).
 
 ## License
 
@@ -213,8 +188,8 @@ Undefined. No project license has been selected yet.
 
 ## Soulgaze
 
-Configure an image-capable chat-completions ITT connector on the NPC profile or the
-legacy fallback profile. Supported drivers are `openrouter`, `openai` and `local`.
+Configure an image-capable chat-completions ITT connector on the NPC profile or in Global settings.
+Supported drivers are `openrouter`, `openai` and `local`.
 Set the full chat-completions URL, a compatible vision model and the API badge
 for a provider that requires authentication. Run Composer autoload generation when
 upgrading an existing installation so the new ITT driver namespace is available.

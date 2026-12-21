@@ -1,3 +1,4 @@
+// Removal uses the same token and proof window, with a separate watch and an unworn inventory read.
 // Equip gear: a direct line may offer equip_gear when it already carries listener_inventory and the
 // live health answer has server.capabilities.equip_gear as JSON true. The dialogue.action names one
 // base from that snapshot. The plugin queues CHIM_Helpers.EquipOwnedItem. That helper accepts a
@@ -40,8 +41,11 @@ namespace chim {
         // expires it. An equip event before that return is not this request.
         static constexpr auto OBSERVATION_WINDOW = std::chrono::seconds(4);
 
-        // The one EquipGear of the plugin.
+        // Equip and remove own independent watches.
         static EquipGear& get();
+        // Removal has its own offer, token and proof window.
+        static EquipGear& remover();
+        static constexpr auto REMOVE = "remove_gear";
 
         // Game thread: true when argActor may be offered the flag for this direct line. Records the
         // actor, chain, load, capability generation and the base identities listener_inventory just
@@ -65,7 +69,7 @@ namespace chim {
 
         // Game thread, from the equip event. Ignored until note() has seen EquipItem return. Only the
         // requested base can prove this request.
-        void onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId);
+        void onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId, bool argEquipped);
 
         // Last check for this one-shot token. True only when EquipItem may be the next call. On the game thread
         // it reads the actor and the live stack again. Off it (a VM thread) it compares only the token, the
@@ -182,7 +186,10 @@ namespace chim {
             std::optional<ActionReceipt> receipt;
         };
 
-        EquipGear() = default;
+        // The mode stays fixed across loads and worker callbacks.
+        explicit EquipGear(bool argRemoving) : removing(argRemoving) {}
+        const bool removing;
+        std::optional<std::uint64_t> connectionGeneration() const;
 
         // Game thread. nullopt is Block: Unavailable when the actor is not usable, Ineligible when the
         // actor is loaded but not alive. argCharacterId 0 accepts whatever character the registry has.
@@ -211,11 +218,11 @@ namespace chim {
         bool proven(const Watch& argWatch, bool& argLost);
 
         // Logs the local unknown label. Does not post a receipt.
-        static void labelUnknown(std::int64_t argMessageId, const char* argReason);
+        void labelUnknown(std::int64_t argMessageId, const char* argReason);
 
-        // Posts argReceipt when it is set. A load uses discard instead. applied uses gear_equipped.
+        // Posts argReceipt when it is set. A load uses discard instead. applied names the observed change.
         // not_game_thread is refused. A stale line stays cancelled.
-        static void finish(Ended argEnded);
+        void finish(Ended argEnded);
 
         std::mutex mutex;
         // True while a watch exists, so the player update can skip the lock when none does.

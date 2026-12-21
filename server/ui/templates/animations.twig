@@ -82,7 +82,7 @@
         <div class="chim-library-toolbar">
             <div class="chim-library-filters">
                 <div class="chim-library-filter">
-                    <strong class="chim-library-filter-label" id="anim-category-label">Filter by Category:</strong>
+                    <strong class="chim-library-filter-label" id="anim-category-label">Filter By Category:</strong>
                     <div class="filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
                         <button type="button" class="alphabet-button" aria-pressed="true" data-anim-category="">All categories</button>
                         {% for g in family_groups %}
@@ -104,17 +104,17 @@
                 <form class="search-container" role="search" data-anim-search>
                     <input type="text" id="anim-q" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mod, gender or ID" aria-label="Search category, variant, event, EditorID, plugin or FormID">
                     <button type="submit" class="action-button">Search</button>
-                    <button type="button" class="action-button" data-anim-reset>Reset</button>
+                    <button type="button" class="action-button" data-anim-reset>Clear</button>
                 </form>
             </div>
         </div>
-        <p class="anim-count" role="status" aria-live="polite" data-anim-count data-categories="{{ family_groups|length }}" data-variants="{{ t.variants }}" data-playable="{{ t.playable }}"><strong>{{ t.variants }}</strong> variants · <strong>{{ family_groups|length }}</strong> categories · <strong>{{ t.playable }}</strong> catalog-eligible</p>
+        <p class="anim-count" role="status" aria-live="polite" data-anim-count data-categories="{{ family_groups|length }}" data-variants="{{ t.variants }}" data-playable="{{ t.playable }}"><strong>{{ t.variants }}</strong> variants · <strong>{{ family_groups|length }}</strong> categories · <strong>{{ t.playable }}</strong> playable</p>
         <p class="anim-status anim-toggle-status" role="status" aria-live="polite" data-anim-toggle-status></p>
         <div class="table-container anim-table-wrap" role="region" aria-label="Gesture variants" tabindex="0" data-anim-table>
             <table class="anim-entries">
                 <caption class="sr-only">Gesture variants, one row each, grouped by category (Unmapped last), then by gesture cue, variants in donor order</caption>
                 <thead>
-                    <tr><th scope="col">Variant</th><th scope="col">Category</th><th scope="col">Event or clip ID</th><th scope="col">Record or required mod</th><th scope="col">Source</th><th scope="col">Enabled</th></tr>
+                    <tr><th scope="col">Variant</th><th scope="col">Category</th><th scope="col">Animation ID</th><th scope="col">Game Record Or Mod</th><th scope="col">Source</th><th scope="col">Enabled</th></tr>
                 </thead>
                 <tbody>
                 {% set cue_index = 0 %}
@@ -130,11 +130,10 @@
                 {% set enable_reason = v.status == 'rejected' ? 'rejected in qualification' : (not has_record or v.match == 'absent' ? 'no mapped idle record' : 'not a valid mapped idle') %}
                 <tr class="{{ cue_index is even ? 'is-alt' : '' }}{{ loop.first ? ' is-group-start' : '' }}{{ loop.first and family_first and cue_index > 1 ? ' is-family-start' : '' }}" data-anim-variant data-source="{{ v.mod is defined ? 'custom' : (v.chosen ? 'manual' : 'stock') }}" data-category="{{ g.key|e('html_attr') }}" data-cue="{{ cue.key|e('html_attr') }}" data-playable="{{ v.playable ? '1' : '0' }}" data-eligible-when-on="{{ can_enable ? '1' : '0' }}" data-search="{{ [g.label, cue.key, label, v.identity, v.name ?? "", v.mod ?? "", v.gender ?? "any", v.event, v.editor_id, v.plugin, v.form_id, has_record ? v.plugin ~ ':' ~ v.form_id : ''] |join('|')|e('html_attr') }}">
                     <th scope="row">
-                        <span class="anim-mono anim-variant-name" id="{{ row_id }}-name">{{ v.name ?? v.identity }}</span>
+                        <span class="anim-variant-name chim-keep-case" id="{{ row_id }}-name">{{ v.name ?? v.identity }}</span>
                     </th>
                     <td>
-                        <span class="anim-cue-label">{{ g.label }}</span>
-                        <code class="anim-cue-key" title="Dialogue cue">{{ cue.key }}</code>
+                        <span class="anim-cue-label" title="Dialogue cue: {{ cue.key|e('html_attr') }}">{{ g.label|title }}</span>
                     </td>
                     <td class="anim-mono">{{ v.event }}</td>
                     <td>
@@ -144,7 +143,7 @@
                         {% elseif has_record %}
                         <span class="anim-mono">{{ v.editor_id ?? '—' }}</span>
                         <span class="anim-sub anim-mono">{{ v.plugin }} · {{ v.form_id }}</span>
-                        {% if v.conditions is not null %}<span class="anim-sub">{{ v.conditions }} record {{ v.conditions == 1 ? 'condition' : 'conditions' }}</span>{% endif %}
+                        {% if v.conditions is not null and v.conditions > 0 %}<span class="anim-sub">{{ v.conditions }} record {{ v.conditions == 1 ? 'condition' : 'conditions' }}</span>{% endif %}
                         {% else %}
                         <span class="anim-none">No game record</span>
                         {% endif %}
@@ -166,7 +165,7 @@
         </div>
         <div class="anim-state" data-anim-none hidden>
             <p data-anim-none-text>No variant matches.</p>
-            <button type="button" class="action-button" data-anim-reset>Reset search and filter</button>
+            <button type="button" class="action-button" data-anim-reset>Clear Search And Filter</button>
         </div>
         <noscript><style>.animations-page .chim-library-toolbar { display: none !important; }</style></noscript>
     {% endif %}

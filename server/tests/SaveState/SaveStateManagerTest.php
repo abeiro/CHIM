@@ -600,7 +600,7 @@ final class SaveStateManagerTest extends TestCase
         $npcScope = $this->messages->enqueue($this->messages->createRequest('npc'), 'npc');
         DialogueRequest::create(
             $player->requestId, new DateTimeImmutable(), 'dialogue.request', 1, 1, 'chain', '00000014', null,
-            null, null, null, [], new DateTimeImmutable()
+            null, null, null, ['type' => 'dialogue.request'], new DateTimeImmutable()
         );
 
         $result = $this->load(1000);

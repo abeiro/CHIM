@@ -1,4 +1,4 @@
-// Binds one private narrator entry to one exact object reference and checks that the player can address it.
+// Binds one Item NPC (ObjectNpcs) to one exact object reference and checks that the player can address it.
 // The binding names the reference and its base by plugin and local ID, or a runtime (FF) reference by its full
 // ID. Matching requires that exact reference; another copy is never chosen by base, name or position.
 #pragma once

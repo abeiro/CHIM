@@ -54,8 +54,8 @@
     const PANEL_OF = (tab) => (tab === 'samples' ? 'samples' : tab === 'fallbacks' ? 'fallbacks' : PROVIDER_KEYS.includes(tab) ? 'provider' : null);
     const MODE_LABEL = { standard: 'standard API', audio_cpp: 'audio.cpp', account: 'account', reference: 'reference audio' };
     const OP_LABEL = {
-        list_speakers: 'List server voices', sync: 'Sync a local sample', resync: 'Resync (upload again)', unsync: 'Forget cached voice ID',
-        delete: 'Remove provider copy', clear_cache: 'Clear voice-ID cache', libraries: 'Language libraries', test: 'Test a voice',
+        list_speakers: 'List server voices', sync: 'Sync a local sample', resync: 'Resync (upload again)', unsync: 'Unlink a voice',
+        delete: 'Remove provider copy', clear_cache: 'Unlink all voices', libraries: 'Language libraries', test: 'Test a voice',
     };
 
     const CLOUD_OP_LABEL = { sync: 'Clone or link a local sample', resync: 'Rebuild from the local sample', delete: 'Delete a clone this server made' };
@@ -352,7 +352,7 @@
 
     const TEXT = {
         local: (label) => ({
-            intro: `Voices are uploaded to the ${label} server from the samples stored on this server (Voice Samples). The local sample and the ${label} copy are separate: removing the ${label} copy keeps the local sample, and replacing a local sample does not change the ${label} copy until you resync it.`,
+            intro: `Voices are uploaded to ${label} from Voice Samples. After changing a local sample, resync it.`,
             cache: `Each local sample, and whether the ${label} server has a copy. Server-only voices are listed too.`,
             batch: `Upload the local samples the ${label} server does not have yet, one at a time.`,
             test: `Speaks the test sentence with the chosen connector. If the server has no copy of the voice, the test uploads the local sample first. Saved pronunciations are not applied.`,
@@ -364,16 +364,16 @@
             batch: 'audio.cpp PocketTTS has no provider copy to fill in.',
         },
         higgs: {
-            intro: 'Higgs TTS 3 reads the local sample with each request (by path on this machine, inline for a remote service), so nothing is uploaded, resynced or deleted. Named voices on the Higgs host appear after Refresh.',
+            intro: 'Higgs TTS 3 reads the local sample with each request, so nothing is uploaded, resynced or deleted. Named voices on the Higgs host appear after Refresh.',
             cache: 'Local samples (spoken by reference) and the named voices of the Higgs host.',
             batch: 'Higgs TTS 3 has no provider copy to fill in.',
             test: 'Speaks the test sentence with the chosen Higgs connector and the voice\'s local sample, or the host\'s named voice. Saved pronunciations are not applied.',
             cost: 'A test is a request to your Higgs TTS 3 service.',
         },
         cloud: (label) => ({
-            intro: `Sync clones a local sample as a ${label} voice and caches its voice ID on this server, or links an account voice that already has the name. Forget drops only the cached ID. Delete removes a cloud voice only when this server created it. The local sample always stays.`,
+            intro: `Sync clones a local sample on ${label}, or links an account voice with the same name. Delete removes only voices CHIM created. The local sample always stays.`,
             cache: `Each local sample, and whether ${label} has a voice for it. Voices in the ${label} account without a local sample are listed too.`,
-            batch: `Clone the local samples that have no ${label} voice yet, one at a time with a 2 second pause, as the donor does.`,
+            batch: `Clone the local samples that have no ${label} voice yet, one at a time with a 2 second pause.`,
             test: `Speaks the test sentence with the voice's cached ${label} ID. A voice without one is cloned or linked first. Saved pronunciations are not applied.`,
             cost: `Every clone, rebuild and test is a ${label} API request on your account and may be billed.`,
         }),
@@ -431,7 +431,7 @@
         p.connector.disabled = choices.length < 2 || state.batch.running;
         p.connectorHelp.replaceChildren();
         if (shared.loaded && choices.length === 0) {
-            p.connectorHelp.append(`No saved TTS connector uses the ${label} driver (${CATALOG[state.key].driver}), so nothing here can reach ${label}. `,
+            p.connectorHelp.append(`No ${label} connector yet. `,
                 make('a', { href: panel.dataset.connectorsUrl, text: 'Add one in Connectors' }), '.');
         } else if (choices.length > 0) {
             const connector = chosenConnector(state);
@@ -439,7 +439,7 @@
             if (connector?.endpointPresent === false && CATALOG[state.key].family !== 'cloud') flags.push('no service address stored');
             if (connector?.credentialPresent === false && CATALOG[state.key].family === 'cloud') flags.push('no API key chosen (Global default may still apply)');
             if (connector?.workspacePresent === false && state.key === 'inworld') flags.push('no workspace stored');
-            p.connectorHelp.textContent = `Every action on this tab uses this connector's saved address and key.${flags.length ? ` Saved record: ${flags.join(', ')}.` : ''}`;
+            p.connectorHelp.textContent = flags.length ? `Saved connector: ${flags.join(', ')}.` : '';
         }
     };
 
@@ -451,9 +451,8 @@
         const parts = [];
         if (state.status && !state.status.error && state.status.message) parts.push(state.status.message);
         if (state.status?.error) parts.push(state.status.error);
-        if (state.key === 'pockettts') parts.push(mode ? `Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.` : 'Protocol not known yet: Check Status or Refresh detects audio.cpp or the standard API.');
+        if (state.key === 'pockettts') if (mode) parts.push(`Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.`);
         if (CATALOG[state.key].family === 'cloud' && state.status && !state.status.error) parts.push(`${CATALOG[state.key].label} is not contacted by Check Status; only the saved connector is read.`);
-        if (!state.status && !state.statusBusy && title && !parts.length) parts.push('Not checked. Check Status asks the service whether it answers.');
         p.statusText.textContent = parts.join(' ');
         p.statusCheck.disabled = !chosenConnector(state) || state.statusBusy || info(state.key).pending;
         p.statusCheck.textContent = state.statusBusy ? 'Checking…' : 'Check Status';
@@ -466,7 +465,7 @@
         const libraries = state.libraries || [];
         const options = libraries.map((library) => make('option', { value: library.id, text: `${library.name} (${library.id})${library.active ? ' · active on the service' : ''}`, selected: library.id === state.library }));
         if (state.library && !libraries.some((library) => library.id === state.library)) options.unshift(make('option', { value: state.library, text: `${state.library} (chosen earlier)`, selected: true }));
-        options.unshift(make('option', { value: '', text: 'Connector\'s saved language', selected: !state.library }));
+        options.unshift(make('option', { value: '', text: 'Saved language', selected: !state.library }));
         p.library.replaceChildren(...options);
         p.library.disabled = state.librariesBusy || state.batch.running || !chosenConnector(state);
         p.librariesLoad.disabled = state.librariesBusy || !chosenConnector(state) || info(state.key).pending;
@@ -480,11 +479,22 @@
         const mode = modeOf(state);
         const pending = info(state.key).pending;
         const ops = mode ? info(state.key).modes[mode] : null;
-        p.ops.replaceChildren(...Object.keys(OP_LABEL).filter((op) => op !== 'libraries' || state.key === 'omnivoice').map((op) => {
-            const on = ops ? Boolean(ops[op]) : null;
-            return make('li', { class: `tts-prov-op ${pending ? 'is-pending' : on === null ? 'is-unknown' : on ? 'is-on' : 'is-off'}` },
-                make('span', { 'aria-hidden': 'true', text: pending ? '…' : on === null ? '?' : on ? '✓' : '—' }), ` ${CATALOG[state.key].family === 'cloud' && CLOUD_OP_LABEL[op] ? CLOUD_OP_LABEL[op] : OP_LABEL[op]}`,
-                make('span', { class: 'tts-visually-hidden', text: pending ? ': pending on the server' : on === null ? ': not known until status is checked' : on ? ': supported' : ': not supported' }));
+        // With no saved connector nothing on the tab can run, so no action shows as available.
+        const noConnector = !chosenConnector(state);
+        const opState = (on) => {
+            if (pending) return ['is-pending', '…', ': pending on the server'];
+            if (noConnector) return ['is-unknown', '○', ': needs a connector'];
+            if (on === null) return ['is-unknown', '○', ': known after Check Status'];
+            if (on) return ['is-on', '✓', ': supported'];
+            return ['is-off', '—', ': not supported'];
+        };
+        // List only the actions some mode of this provider can run, so Higgs never offers Sync or Resync.
+        const offered = Object.values(info(state.key).modes).filter((list) => list && typeof list === 'object');
+        p.ops.replaceChildren(...Object.keys(OP_LABEL).filter((op) => offered.some((list) => Boolean(list[op]))).map((op) => {
+            const [cls, glyph, spoken] = opState(ops ? Boolean(ops[op]) : null);
+            return make('li', { class: `tts-prov-op ${cls}` },
+                make('span', { 'aria-hidden': 'true', text: glyph }), ` ${CATALOG[state.key].family === 'cloud' && CLOUD_OP_LABEL[op] ? CLOUD_OP_LABEL[op] : OP_LABEL[op]}`,
+                make('span', { class: 'tts-visually-hidden', text: spoken }));
         }));
         if (pending) {
             p.ops.append(make('li', { class: 'tts-prov-op is-pending tts-prov-op-note', text: `The ${CATALOG[state.key].label} Studio routes are not on this server yet; the voices below are the local samples only.` }));
@@ -538,7 +548,7 @@
             }
             if (!byReference && row.remote === true) {
                 const linkedOnly = state.key === 'inworld' && row.binding?.managed === false;
-                if (cloud && (row.local || linkedOnly) && supports(state, 'unsync')) buttons.append(tileButton('unsync-btn', '×', `Forget the cached ${label} voice ID of ${row.voice}…`, () => confirmVoice(state, row.voice, 'unsync'), off));
+                if (cloud && (row.local || linkedOnly) && supports(state, 'unsync')) buttons.append(tileButton('unsync-btn', '×', `Unlink ${row.voice} from its ${label} voice…`, () => confirmVoice(state, row.voice, 'unsync'), off));
                 if (supports(state, 'delete') && (!cloud || row.binding?.managed || !state.report?.bindingsKnown)) {
                     buttons.append(tileButton('delete-provider-btn', cloud ? '🗑' : '×', cloud ? `Delete the ${label} voice of ${row.voice}…` : `Remove ${row.voice} from ${label}…`, () => confirmVoice(state, row.voice, 'delete'), off));
                 }
@@ -629,16 +639,16 @@
         const state = current();
         if (!state) { renderBadges(); return; }
         const label = CATALOG[state.key].label;
-        p.title.textContent = state.key === 'higgs' ? 'Higgs TTS 3 Voices' : state.key === 'pockettts' && modeOf(state) ? `PocketTTS (${MODE_LABEL[modeOf(state)]})` : label;
+        p.title.textContent = state.key === 'pockettts' && modeOf(state) ? `PocketTTS (${MODE_LABEL[modeOf(state)]})` : label;
         showError(p.loadError, shared.loadError);
         p.intro.textContent = textFor(state).intro;
-        p.cacheTitle.textContent = state.key === 'omnivoice' ? 'OmniVoice Voice Library' : state.key === 'higgs' ? 'Higgs Voices' : `${label} Voice Cache`;
-        p.cacheIntro.textContent = `${textFor(state).cache}${state.report ? ` Last refreshed ${state.report.at.toLocaleTimeString()}${state.report.truncated ? '; the provider listed more voices than are shown' : ''}.` : ''}`;
+        p.cacheTitle.textContent = state.key === 'omnivoice' ? 'OmniVoice Voice Library' : state.key === 'higgs' ? 'Higgs TTS 3 Voices' : `${label} Voice Cache`;
+        p.cacheIntro.textContent = `${textFor(state).cache}${state.report ? ` Last refreshed ${state.report.at.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}${state.report.truncated ? '; the provider listed more voices than are shown' : ''}.` : ''}`;
         renderConnector(state);
         renderLibrary(state);
         renderStatus(state);
         renderOps(state);
-        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : `Refresh ${label} Server Voices`;
+        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs TTS 3 Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : `Refresh ${label} Server Voices`;
         p.refresh.disabled = !chosenConnector(state) || state.reportBusy || state.batch.running || info(state.key).pending || !supports(state, 'list_speakers') && modeOf(state) !== null;
         p.clearCache.hidden = !(CATALOG[state.key].family === 'cloud');
         p.clearCache.disabled = !chosenConnector(state) || state.busyVoice !== null || state.batch.running || info(state.key).pending || !supports(state, 'clear_cache');
@@ -743,7 +753,7 @@
         state.report.remote = [...remote];
     };
 
-    const VERB = { sync: 'Sync', resync: 'Resync', unsync: 'Forget', delete: 'Removal' };
+    const VERB = { sync: 'Sync', resync: 'Resync', unsync: 'Unlink', delete: 'Removal' };
     const runVoice = async (state, voice, operation) => {
         const connector = chosenConnector(state);
         if (!connector || state.busyVoice !== null) return null;
@@ -788,7 +798,7 @@
             delete: cloud
                 ? [`Delete the ${label} voice of "${voice}" from the account (${where})? Only a voice this server created can be deleted. The local sample stays.`, 'Delete Cloud Voice']
                 : [`Remove "${voice}" from the ${label} server (${where})? The local sample on this server stays and can be synced again.`, 'Remove Provider Copy'],
-            unsync: [`Forget the cached ${label} voice ID of "${voice}"? The ${label} account voice is not deleted; the next sync or in-game line links or clones it again.`, 'Forget Voice ID'],
+            unsync: [`Unlink "${voice}" from its ${label} voice? The ${label} account voice is not deleted; the next sync or in-game line links or clones it again.`, 'Unlink Voice'],
             resync: cloud
                 ? [`Clone "${voice}" again on ${label} from the local sample (${where})? The new voice is tested, then replaces the cached ID; a voice this server created before is deleted. This is a billed request.`, 'Rebuild Voice']
                 : [`Upload the local sample of "${voice}" to the ${label} server again (${where}), replacing its copy?`, 'Upload Again'],
@@ -909,12 +919,12 @@
         const connector = state && chosenConnector(state);
         if (!connector) return;
         const label = CATALOG[state.key].label;
-        askConfirm(`Forget every cached ${label} voice ID of ${connectorText(connector)}? Account voices and local samples are not deleted; voices are linked or cloned again when next used.`, 'Clear Voice ID Cache', async () => {
+        askConfirm(`Unlink every ${label} voice of ${connectorText(connector)}? Account voices and local samples are not deleted; voices are linked or cloned again when next used.`, 'Unlink All Voices', async () => {
             clearMessages();
             try {
                 const body = await api.clearCache(connector.raw);
                 if (state.report) { state.report.remote = []; state.report.bindings = {}; state.report = null; }
-                announce(state, typeof body.message === 'string' && body.message ? body.message : 'Cached voice IDs were forgotten.');
+                announce(state, typeof body.message === 'string' && body.message ? body.message : 'Voices were unlinked.');
             } catch (error) {
                 fail(state, `Cache not cleared: ${errorText(error)}`);
             }
@@ -949,7 +959,8 @@
     const renderFallbacks = () => {
         f.loadStatus.textContent = fallback.loading ? 'Loading fallback voices…' : '';
         f.form.hidden = !fallback.loaded;
-        f.runtime.hidden = fallback.consumed === null || !fallback.loaded;
+        // The normal case repeats the card's own text, so only the not-yet-used warning shows.
+        f.runtime.hidden = fallback.consumed !== false || !fallback.loaded;
         f.runtime.textContent = fallback.consumed === false
             ? 'Saved overrides are kept on this server, but runtime speech does not read them yet; NPCs still use the built-in race voices.'
             : 'Saved overrides apply to NPC speech on every TTS connector at once.';
@@ -970,8 +981,11 @@
             input.classList.toggle('is-changed', changed);
             const hint = f.grid.querySelector(`[data-hint="${CSS.escape(input.dataset.cell)}"]`);
             const parts = [];
-            parts.push(value.trim() === '' ? 'Blank: skips the race voice; the connector fallback applies.' : !shared.samples.includes(value.trim().toLowerCase()) && shared.loaded ? 'No local sample has this ID.' : '');
-            parts.push(cell.source === 'override' ? `Saved override. Built-in: ${cell.builtin || 'none'}.` : `Built-in voice${cell.builtin ? '' : ' (none)'}.`);
+            // A built-in voice left as it is needs no note; only blanks, overrides and edits explain themselves.
+            const custom = cell.source === 'override' || changed;
+            if (value.trim() === '') parts.push('Blank: skips the race voice; the connector fallback applies.');
+            else if (custom && shared.loaded && !shared.samples.includes(value.trim().toLowerCase())) parts.push('No local sample has this ID.');
+            if (cell.source === 'override') parts.push(`Saved override. Built-in: ${cell.builtin || 'none'}.`);
             if (changed) parts.push('Changed, not saved.');
             hint.textContent = parts.filter(Boolean).join(' ');
         });
@@ -982,8 +996,8 @@
     };
     const buildFallbackGrid = () => {
         f.grid.replaceChildren(...fallback.order.map(({ race, label }) => make('section', { class: 'fallback-race-card', 'aria-labelledby': `fallback-${race}-title` },
-            make('h2', { id: `fallback-${race}-title`, text: label }),
-            make('div', { class: 'fallback-race-key', text: race }),
+            // The game's race ID stays available on hover instead of as a line on every card.
+            make('h2', { id: `fallback-${race}-title`, text: label, title: race }),
             make('div', { class: 'fallback-gender-grid' }, ...['male', 'female'].map((gender) => {
                 const id = `fallback-${race}-${gender}`;
                 const key = cellKey(race, gender);

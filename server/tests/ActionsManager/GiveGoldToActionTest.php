@@ -180,28 +180,6 @@ final class GiveGoldToActionTest extends TestCase
     }
 
     /**
-     * The receipt migration keeps consume and every other shipped name, then adds give_gold_to.
-     */
-    public function testTheReceiptMigrationPreservesExistingActions(): void
-    {
-        $source = file_get_contents(__DIR__ . '/../../core/dbmanager/migrations/Version20261128019000.php');
-        $this->assertIsString($source);
-        $this->assertStringContainsString("action = 'give_gold_to'", $source);
-        $this->assertStringContainsString("existing <> 'give_gold_to'", $source);
-        $this->assertStringContainsString("token <> 'give_gold_to'", $source);
-        $this->assertStringContainsString("'consume'", $source);
-        $this->assertStringNotContainsString("existing <> 'consume'", $source);
-        $this->assertStringNotContainsString("token <> 'consume'", $source);
-        $this->assertStringContainsString("array_append(allowed, 'give_gold_to')", $source);
-        $this->assertStringContainsString('GiveGoldTo outcomes prevent action receipt rollback', $source);
-        $this->assertContains(GiveGoldToAction::ACTION, ActionReceipt::actions());
-        $this->assertContains('gold_transferred', GiveGoldToAction::RECEIPT_REASONS);
-        foreach (GiveGoldToAction::RECEIPT_REASONS as $reason) {
-            $this->assertSame(1, preg_match('/^[a-z][a-z0-9_]{0,31}$/', $reason));
-        }
-    }
-
-    /**
      * A direct player line can carry the offer. Rechat cannot.
      *
      * @return array<string, mixed>

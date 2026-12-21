@@ -268,7 +268,7 @@ playthrough, kept as they are; see "Player background".
 ## Implementation status (2026-10-28)
 
 Done, with tests against PostgreSQL in a temporary schema
-(`tests/SaveState`). Migration `Version20261028150000` is applied. DLL
+(`tests/SaveState`). DLL
 contract: `README.md`. Pending: the manual test from the game.
 
 Deviations from the layout above:
@@ -287,7 +287,7 @@ Deviations from the layout above:
 ## Saves and loads without fences (2026-11-06)
 
 Contract for the DLL: `README.md`, "Session ID". This replaces the guarded
-saves and loads of 2026-11-05 (migration `Version20261105160000`), which
+saves and loads of 2026-11-05, which
 kept load fences and receipts on the server (abeiro/chevo issue #38).
 
 - `core_timeline_control` has exactly one row, seeded by the migration. Every
@@ -318,20 +318,12 @@ kept load fences and receipts on the server (abeiro/chevo issue #38).
 - Removed with the paired DLL: `GET /api/v1/save/state`,
   `GET /api/v1/npc/receipt`, guarded `npc.add`, `withCurrentFence()` and the
   receipt code. The fields of the guarded protocol are refused with `400`.
-- The tables and columns of the guarded protocol (`core_save_operation`,
-  `core_registration_operation`, `core_actor_binding`,
-  `core_actor_assignment`, the fence columns of `core_timeline_control` and
-  `core_npc_actor.assignment_*`) stay in upgraded databases, rows included,
-  and are no longer read, written or mapped; a fresh schema built from the
-  mappings does not have them. The later archive migration moves them;
-  earlier migrations are not edited.
-- Known limits: these tests run against PostgreSQL only;
-  `tests/SaveState/Support/PostgresTestSchema.php` builds tables from the
-  mappings, so test suites that save or load must seed the control row.
+- The release schema omits the retired guarded protocol tables and columns.
+- `tests/SaveState/Support/PostgresTestSchema.php` runs the released Doctrine migrations in a temporary PostgreSQL schema.
 
 ## Player background (2026-11-05)
 
-Migration `Version20261105200000` adds three columns to `core_playthrough`:
+The release schema includes three columns on `core_playthrough`.
 `player_background TEXT NOT NULL DEFAULT ''` (at most 4000 characters,
 checked with `char_length`, so the database must use UTF8),
 `background_revision BIGINT NOT NULL DEFAULT 0` and
@@ -340,11 +332,6 @@ is 0 or more. Running it again changes nothing: columns and checks that
 already exist are skipped. The background is not a persona and not an NPC:
 there is no persona or history table.
 
-- It sorts after `Version20261105160000` and before `Version20261105210000`.
-  A database that already ran `210000` runs it afterwards, out of order;
-  Doctrine allows that, and it only alters `core_playthrough`. Its `down()`
-  refuses to run, because dropping the columns would delete what players
-  wrote.
 - Saves, loads and switches never write these columns, so a background
   survives loading an older save and switching back, and a new
   `playthrough_id` starts blank (`''`, revision 0, no time). The mapping
@@ -417,21 +404,6 @@ load. So saves and loads no longer touch the actor map
   (2026-11-06, see "Saves and loads without fences"): registration, the
   editor, saves, loads and switches leave them alone, and the actor-map lock
   is gone. Every actor writer takes only its key's advisory lock.
-- `identity_snapshot_version` is no longer written (new save points leave it
-  null) and nothing reads it; see the next section.
-
-Done by the archive migration `Version20261106120000` (2026-11-06):
-
-- `core_npc_actor_history`, `core_actor_assignment`, `core_actor_binding`
-  and `core_registration_operation` moved, rows included, to schema
-  `chim_retired_20261106`; `core_npc_actor.assignment_*` and
-  `core_save_point.identity_snapshot_version` values are archived there and
-  the columns dropped. `Version20261105170000::down()` stays irreversible
-  and unedited.
-- The mappings `AbstractNpcActorHistory` and
-  `AbstractSavePoint.identity_snapshot_version` are removed, so the schema
-  built from the mappings matches the migrated one. Upgrade steps are in
-  the root README.
 
 ## Narrator and player history retired (2026-11-06)
 
@@ -458,20 +430,15 @@ load or switch (its baseline) is not written either. A load before the first
 save of a playthrough is again logged as older than every kept save; nothing
 else reads `known_point`.
 
-The tables and columns stay in the database, rows included, and are not
-read or written. The later archive migration moves or drops them; earlier
-migrations are not edited.
+The release schema omits those retired tables and columns.
 
 ## Retained relationship checkpoint (2026-11-25)
 
 `relationships.never_clear_data` (global, off by default) follows the donor's
 "Never Clear Relationship Data" for the learned relationship checkpoint only;
 NPC restore, deletion, context events and memories keep their load rules.
-Migration `Version20261125090000` adds
-`core_playthrough.relationship_retained_token`, and the grant's negotiated
-`retention_requested` and `retained_token` on `core_relationship_session`. It
-seeds the pointer from the current native session's applied token when that
-is a stored checkpoint of the same playthrough, never from an offered token.
+`core_playthrough.relationship_retained_token` points to the retained checkpoint. The grant records
+`retention_requested` and `retained_token` on `core_relationship_session`.
 
 The pointer is written in the load transaction (under the control and
 playthrough row locks) and in offer promotion (under the dialogue lock of the
@@ -484,7 +451,7 @@ contract is in `README.md`, "Relationship checkpoint and retention".
 NPC persistent tasks (`core/entities/NPC_TASKS.md`) split into an authored
 definition (`core_npc_task`), which saves, loads and switches never touch,
 and explicit completions (`core_npc_task_progress`), which are save state.
-Migration `Version20261126100000` adds `core_npc_task_save_mark`, one row per
+`core_npc_task_save_mark` stores one row per
 save of a playthrough, keyed by `(playthrough_id, gamets)` with a foreign key
 to `core_playthrough` only. It deliberately has no foreign key to
 `core_save_point`: `activate()` empties that table on every switch, and a
@@ -532,7 +499,7 @@ restores it per playthrough like `middle_term_memory`; the authored columns,
 which saves and loads never rewind and every playthrough shares, are never
 written by it. `core_npc_history` is not involved.
 
-Two tables of its own follow the timeline (migration `Version20261128150000`):
+Two tables of its own follow the timeline:
 
 - `core_npc_dynamic_profile_history (copy_id, playthrough_id, character_id,
   updated_gamets, state_hash, state, created_at)` holds the document each
@@ -570,7 +537,7 @@ nothing waits for the player's answer.
   only the loaded playthrough's own span counts.
 - **Both cut paths.** `restoreRows()` (cause `load`) and `saveRows()` for a
   save earlier than recorded rows (cause `save`, a missed load).
-- **Capture.** Migration `Version20261202090000` adds an `AFTER DELETE`
+- **Capture.** The release schema includes an `AFTER DELETE`
   statement trigger on each timeline table that copies the statement's
   deleted rows into `core_timeline_branch_row` in one insert, only while the
   transaction's `chim.timeline_branch` setting names a branch, which
@@ -600,7 +567,7 @@ nothing waits for the player's answer.
   NPCs recall a kept branch as "another timeline".
 - **Editor deletes (2026-12-03).** Deleting records on the Events page or the
   in-game Chat page reuses the same archive with cause `edit`
-  (`Version20261204090000`, `EditArchiveDAO`). Edit branches start `kept`,
+  (`EditArchiveDAO`). Edit branches start `kept`,
   become `restored` after Undo, may span a single game time, and are left out
   of the Other timelines list, the kept-branch limit and keep/delete answers.
   Their restore (`EditArchiveDAO::restore()`) is the first live-timeline

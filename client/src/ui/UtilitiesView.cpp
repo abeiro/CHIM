@@ -147,6 +147,25 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_MAP_TILES_FUNCTION, json.c_str());
     }
 
+    void UtilitiesView::setInitializeActions(ActionHandler argOnInitialize, ActionHandler argOnStopInitialize) {
+        // Kept apart from init() so each tool wires its own buttons.
+        onInitialize = std::move(argOnInitialize);
+        onStopInitialize = std::move(argOnStopInitialize);
+    }
+
+    void UtilitiesView::setInitialize(const InitializeState& argState) {
+        // Same rule as the exports: nothing is sent before the page is ready.
+        if (!prisma || !view || !domReady || !isOpen) {
+            return;
+        }
+        const auto json = nlohmann::json{{"running", argState.running},
+            {"step", argState.step},
+            {"steps", argState.steps},
+            {"message", Text::limit(argState.message, 1000)}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_INITIALIZE_FUNCTION, json.c_str());
+    }
+
     void UtilitiesView::setPlaceActions(CreatePlaceHandler argOnCreate, RenamePlaceHandler argOnRename, RemovePlaceHandler argOnRemove) {
         // Kept apart from init() so each tool wires its own buttons.
         onCreatePlace = std::move(argOnCreate);
@@ -319,6 +338,14 @@ namespace chim {
             if (onStopMapTiles) {
                 onStopMapTiles();
             }
+        } else if (action == "initialize") {
+            if (onInitialize) {
+                onInitialize();
+            }
+        } else if (action == "stop_initialize") {
+            if (onStopInitialize) {
+                onStopInitialize();
+            }
         } else if (action == "stop_ai_quests") {
             // Stopping quests changes server data, so, like the place commands, it is taken only from the
             // window open now, in the load this opening began in. The page asked for a second press first.
@@ -383,8 +410,11 @@ namespace chim {
                         descriptionText);
                 }
             } else if (action == "update_place") {
+                // The size is optional; without a number the place keeps its current one.
+                const auto radius = command.find("radius");
+                const double radiusValue = radius != command.end() && radius->is_number() ? radius->get<double>() : 0.0;
                 if (onRenamePlace && placeId > 0) {
-                    onRenamePlace(placeId, nameText, tags, descriptionText);
+                    onRenamePlace(placeId, nameText, radiusValue, tags, descriptionText);
                 }
             } else if (onRemovePlace && placeId > 0) {
                 onRemovePlace(placeId);

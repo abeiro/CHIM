@@ -292,6 +292,9 @@ final class LLMFailover
     {
         try {
             $stream = $wrapper->open($request);
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+            // An ambient line that lost its slot must not trigger a second provider.
+            return [null, null];
         } catch (DriverRequestException $exception) {
             // Only a failure of the transport itself means the provider could not be reached;
             // a request that cannot even be encoded would fail the same way on any connector.
@@ -306,6 +309,8 @@ final class LLMFailover
             while (!$stream->isComplete()) {
                 try {
                     $result = $wrapper->process($stream);
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return [null, null];
                 } catch (DriverRequestException | ResponseParseException $exception) {
                     // The driver marks the stream failed for provider failures; anything thrown
                     // after a successful step (such as by the request recorder) is not one.

@@ -30,10 +30,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Chim\Migrations\Version20261128030500;
-use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Schema\Schema;
-use Psr\Log\NullLogger;
 use PHPUnit\Framework\TestCase;
 
 final class RelationshipHistoryTest extends TestCase
@@ -366,19 +363,6 @@ final class RelationshipHistoryTest extends TestCase
             );
             self::assertIsString($tail);
             $db->executeStatement('UPDATE core_relationship_session SET applied_token = ? WHERE playthrough_id = ?', [$tail, self::ACTIVE]);
-            self::assertSame([444, null], array_column($editor->listRelationshipHistory('playthrough', $historyKey, [])['items'], 'game_time'));
-            $migration = new Version20261128030500($db, new NullLogger());
-            $migration->down(new Schema());
-            try {
-                $db->transactional(static function (Connection $db) use ($migration): void {
-                    foreach ($migration->getSql() as $query) {
-                        $db->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
-                    }
-                });
-                self::fail('Rollback erased populated checkpoint lineage.');
-            } catch (Exception $exception) {
-                self::assertStringContainsString('relationship checkpoint lineage is stored', $exception->getMessage());
-            }
             self::assertSame([444, null], array_column($editor->listRelationshipHistory('playthrough', $historyKey, [])['items'], 'game_time'));
             $db->executeStatement('UPDATE core_relationship_session SET applied_token = ? WHERE playthrough_id = ?', [$first, self::ACTIVE]);
 

@@ -33,9 +33,9 @@ final class CommentHistory
      *
      * @return list<string>
      */
-    public static function read(ContextManager $context, ConfigManager $config, string $playthroughId, int $gamets, int $gametm, int $npcId): array
+    public static function read(ContextManager $context, ConfigManager $config, string $playthroughId, int $gamets, int $gametm, int $npcId, bool $short = false): array
     {
-        $limit = min(self::MAX_LINES, (int) $config->getForCharacter(ConfigManager::CONTEXT_MAX_EVENTS, $npcId));
+        $limit = min($short ? 6 : self::MAX_LINES, (int) $config->getForCharacter(ConfigManager::CONTEXT_MAX_EVENTS, $npcId));
         $tokens = (int) $config->getForCharacter(ConfigManager::CONTEXT_MAX_TOKENS, $npcId);
 
         return self::lines($context->recentHistory(new DialogueContextRequest(
@@ -46,7 +46,7 @@ final class CommentHistory
             maxTokens: $tokens,
             npcCharacterId: $npcId,
             withoutIdleActions: true,
-        )), $limit, $tokens);
+        )), $limit, $tokens, $short);
     }
 
     /**
@@ -56,7 +56,7 @@ final class CommentHistory
      * @param int $maxTokens The room for all lines, at the usual four characters per token.
      * @return list<string>
      */
-    public static function lines(array $history, int $limit, int $maxTokens): array
+    public static function lines(array $history, int $limit, int $maxTokens, bool $short = false): array
     {
         $kept = [];
         $characters = 0;
@@ -66,11 +66,21 @@ final class CommentHistory
             if ($text === '' || self::isNoise($type, $text)) {
                 continue;
             }
-            $text = mb_substr($text, 0, self::MAX_LINE_CHARS);
+            $prefix = '';
             if (in_array($type, self::SPOKEN_TYPES, true)) {
                 $listener = is_string($line['listener'] ?? null) ? " (to {$line['listener']})" : '';
-                $text = ($line['speaker'] ?? 'Someone') . $listener . ': ' . $text;
+                $prefix = ($line['speaker'] ?? 'Someone') . $listener . ': ';
             }
+            // Consecutive remarks may be folded into one long line. Keep the newest words with their speaker.
+            $room = $short ? min(200, 4 * $maxTokens - $characters - count($kept)) - mb_strlen($prefix) : self::MAX_LINE_CHARS;
+            if ($room <= 0) {
+                break;
+            }
+            if ($short && $prefix !== '' && $room >= 12 && mb_strlen($text) > $room) {
+                $start = intdiv($room, 3);
+                $text = mb_substr($text, 0, $start) . ' ... ' . mb_substr($text, -($room - $start - 5));
+            }
+            $text = $prefix . mb_substr($text, 0, $room);
             $characters += mb_strlen($text);
             if (count($kept) >= $limit || ($kept !== [] && $characters > 4 * $maxTokens)) {
                 break;

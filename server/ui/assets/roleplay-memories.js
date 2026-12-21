@@ -67,7 +67,7 @@
         const filters = {owner:params.get('owner') ?? 'all',character:params.get('character') ?? '',q:params.get('q') ?? '',source:params.get('source') ?? '',status:params.get('status') ?? 'active'};
         if (!['active','forgotten','all'].includes(filters.status)) filters.status = 'active';
         const knownBy = params.get('known_by') ?? '';
-        if ((!['all','public'].includes(filters.owner) && !validCharacter(filters.owner)) || (filters.character && !validCharacter(filters.character))) throw new Error('Choose a valid private owner or participant character ID.');
+        if ((!['all','public'].includes(filters.owner) && !validCharacter(filters.owner)) || (filters.character && !validCharacter(filters.character))) throw new Error('Enter a valid private owner or participant NPC ID.');
         if (knownBy && !validCharacter(knownBy)) throw new Error('Choose a valid NPC.');
         if (![filters.q,filters.source].every(textLimit)) throw new Error('Search/source filters must be at most 128 characters without NUL.');
         const rawOffset = params.get('offset') ?? '0';
@@ -95,10 +95,9 @@
         const adminFilterCount = [filters.owner !== 'all', filters.character !== '', filters.source !== '', filters.status !== 'active'].filter(Boolean).length;
         const npcChip = () => knownBy
             ? `<span class="memory-npc-chosen"><span data-npc-name>${escape(npcName || 'Character')}</span> <small>#${escape(knownBy)}</small></span><button type="button" class="memory-npc-clear" data-npc-clear>Show all NPCs</button>`
-            : '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(includes private)</small></span>';
+            : '<span class="memory-npc-chosen memory-npc-all">All NPCs</span>';
 
         content.innerHTML = `<div class="memory-overview${layout === 'book' ? ' is-book' : ''}">
-${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC to read what it remembers, in its own hand.</p>' : ''}
 <form class="memory-filters" action="${escape(uiBase + '/')}" method="get" novalidate>
 <input type="hidden" name="section" value="roleplay"><input type="hidden" name="tab" value="memory">
 <input type="hidden" name="known_by" value="${escape(knownBy)}"><input type="hidden" name="npc" value="${escape(npcName)}">
@@ -107,19 +106,19 @@ ${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC
 <button type="button" class="btn-secondary" data-layout="book" aria-pressed="${layout === 'book'}">Book</button><button type="button" class="btn-secondary" data-layout="list" aria-pressed="${layout === 'list'}">List</button></div>
 <button type="button" class="secondary-button" data-memory-export hidden disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button></div>
 <label>Save<select name="playthrough" required>${window.SaveLabel.options(choices, scope)}</select></label>
-<div class="memory-npc" role="group" aria-labelledby="memory-npc-label"><span class="memory-npc-label" id="memory-npc-label">NPC</span><span class="memory-npc-current" data-npc-current>${npcChip()}</span>
+<div class="memory-npc" role="group" aria-labelledby="memory-npc-label"><span class="memory-npc-label" id="memory-npc-label">Showing</span><span class="memory-npc-current" data-npc-current>${npcChip()}</span>
 <div class="memory-npc-search"><input type="search" data-npc-query maxlength="128" autocomplete="off" placeholder="Find an NPC by name" aria-label="Find an NPC by name" aria-controls="memory-npc-results" aria-describedby="memory-npc-hint"><span class="visually-hidden" id="memory-npc-hint">Results appear below as you type. Press Down to move into them.</span>
 <ul class="memory-npc-results" id="memory-npc-results" aria-label="Matching NPCs" hidden></ul></div></div>
 </div>
 <div class="memory-filter-row">
 <label class="memory-search"><input type="search" aria-label="Search text or tags" placeholder="Search text or tags" name="q" maxlength="128" value="${escape(filters.q)}"></label><button type="submit">Search</button>
-<details class="memory-more-filters"${adminFilterCount ? ' open' : ''}><summary>Filters${adminFilterCount ? ` <span class="memory-filter-count">(${adminFilterCount} active)</span>` : ''}</summary><div class="memory-more-body">
-<label>Records<select name="owner_mode"><option value="all">All, including private</option><option value="public"${filters.owner === 'public' ? ' selected' : ''}>Public records only</option><option value="private"${privateOwner ? ' selected' : ''}>One private owner</option></select></label>
-<label data-owner>Private owner character ID<input name="owner_id" type="number" min="1" max="2147483647" value="${privateOwner ? escape(filters.owner) : ''}"></label>
-<label>Participant character ID<input name="character" type="number" min="1" max="2147483647" value="${escape(filters.character)}"></label>
-<label>Source type (exact)<input name="source" maxlength="128" value="${escape(filters.source)}" placeholder="Any source"></label>
+<details class="memory-more-filters"${adminFilterCount ? ' open' : ''}><summary>Filters${adminFilterCount ? ` <span class="memory-filter-count chim-keep-case">(${adminFilterCount} active)</span>` : ''}</summary><div class="memory-more-body">
+<label>Visibility<select name="owner_mode"><option value="all">All, including private</option><option value="public"${filters.owner === 'public' ? ' selected' : ''}>Public records only</option><option value="private"${privateOwner ? ' selected' : ''}>One private owner</option></select></label>
+<label data-owner>Private Owner NPC ID<input name="owner_id" type="number" min="1" max="2147483647" value="${privateOwner ? escape(filters.owner) : ''}"></label>
 <label>Show<select name="status"><option value="active">Remembered</option><option value="forgotten"${filters.status === 'forgotten' ? ' selected' : ''}>Forgotten</option><option value="all"${filters.status === 'all' ? ' selected' : ''}>Remembered and forgotten</option></select></label>
-<p class="memory-filter-note">These administrator filters combine with the NPC choice; all must match.</p></div></details>
+<details class="memory-advanced-filters"${filters.character || filters.source ? ' open' : ''}><summary>Advanced</summary><div class="memory-more-body">
+<label>Involving NPC ID<input name="character" type="number" min="1" max="2147483647" value="${escape(filters.character)}"></label>
+<label>Source Type<input name="source" maxlength="128" value="${escape(filters.source)}" placeholder="Any source"></label></div></details></div></details>
 </div>
 <p role="alert" data-filter-error></p>
 </form></div>
@@ -323,7 +322,7 @@ ${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC
             inspector.innerHTML = '<h2 class="memory-inspector-title" id="memory-inspector-title">Memory details</h2><p class="memory-inspector-empty">Save changed. Press Search to load its memories.</p>';
             timelinePanel.classList.add('memory-stale'); timeline.setAttribute('aria-hidden','true'); tabs.hidden = true; digestPanel.hidden = true; digestNote.hidden = true;
             form.elements.namedItem('known_by').value = ''; form.elements.namedItem('npc').value = '';
-            form.querySelector('[data-npc-current]').innerHTML = '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(includes private)</small></span>';
+            form.querySelector('[data-npc-current]').innerHTML = '<span class="memory-npc-chosen memory-npc-all">All NPCs</span>';
             hideResults();
             status.textContent = 'Save changed. The previous results and NPC were cleared; press Search to load this save.';
         });
@@ -456,7 +455,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
             body.querySelector('[data-text]').textContent = item.text;
             body.querySelector('[data-tags]').textContent = item.tags || '(none)';
             body.querySelector('[data-characters]').textContent = item.character_ids_json ?? '(not recorded)';
-            const facts = [['Memory ID','#' + item.memory_id],['Episode',item.episode],['Source type',item.source_type],['Source key',item.source_key],['Source IDs',item.source_id_from || item.source_id_to ? `${item.source_id_from ?? '?'} – ${item.source_id_to ?? '?'}` : 'not recorded'],['Game time',`${item.gamets} (tick ${item.gametm})`],['Type',item.memory_type],['Emotion',item.emotion || 'none'],['Importance',Number(item.importance).toFixed(2)],['Stored at (UTC)',item.created_at]];
+            const facts = [['Memory ID','#' + item.memory_id],['Episode',item.episode],['Source type',item.source_type],['Source key',item.source_key],['Source IDs',item.source_id_from || item.source_id_to ? `${item.source_id_from ?? '?'} – ${item.source_id_to ?? '?'}` : 'not recorded'],['Game time',`${item.gamets} (tick ${item.gametm})`],['Type',item.memory_type],['Emotion',item.emotion || 'none'],['Importance',Number(item.importance).toFixed(2)],['Stored at',Number.isFinite(Date.parse(item.created_at)) ? new Date(item.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' + new Date(item.created_at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) : item.created_at]];
             body.querySelector('.memory-facts').replaceChildren(...facts.flatMap(([term,value])=>{ const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = term; dd.textContent = String(value ?? ''); return [dt,dd]; }));
             const {text,tags,character_ids_json,...record} = item; body.querySelector('[data-record]').textContent = JSON.stringify(record,null,2);
             const originBox = body.querySelector('[data-origin]'), recallBox = body.querySelector('[data-recalls]');
@@ -497,7 +496,9 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 items = list.items;
                 const who = knownBy ? escape(npcName || 'this NPC') : '';
                 const pages = `<nav class="event-actions activity-pages memory-pages" aria-label="Memory pages">${offset ? `<a href="${escape(url(Math.max(0,offset-PAGE)))}">Previous</a>` : ''}${offset+items.length < list.total ? `<a href="${escape(url(offset+PAGE))}">Next</a>` : ''}<a href="${escape(url(offset))}">Refresh</a></nav>`;
-                const summary = `<p class="memory-summary" role="status">${list.total} record${list.total === 1 ? '' : 's'}${knownBy ? ' known by ' + who : ''} · Page ${Math.floor(offset/PAGE)+1} / ${Math.max(1,Math.ceil(list.total/PAGE))} · newest game time first</p>`;
+                const pageCount = Math.max(1, Math.ceil(list.total / PAGE));
+                const pageNote = pageCount > 1 ? ` · Page ${Math.floor(offset / PAGE) + 1} of ${pageCount}` : '';
+                const summary = `<p class="memory-summary" role="status">${list.total} memor${list.total === 1 ? 'y' : 'ies'}${knownBy ? ' known by ' + who : ''}${pageNote} · newest first</p>`;
                 if (!items.length) {
                     const clear = url(0,{q:'',owner:'all',character:'',source:'',status:'active'});
                     timeline.innerHTML = summary + (list.total > 0

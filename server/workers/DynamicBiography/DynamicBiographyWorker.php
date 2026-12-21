@@ -49,7 +49,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\WorkerUnit;
-use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Managers\DecisionManager\DecisionBatch;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -60,6 +60,7 @@ use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PromptManager\PromptTemplateCatalog;
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\LlmTextCompletion;
@@ -83,10 +84,6 @@ final class DynamicBiographyWorker implements WorkerInterface
 
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
-    // The answer is at most a long paragraph; this leaves room for a model that thinks before it writes.
-    private const MAX_ANSWER_TOKENS = 1500;
-    // Personality is about three paragraphs (NpcDynamicBiography::MAX_PERSONALITY_LENGTH), so its call gets more room.
-    private const MAX_PERSONALITY_TOKENS = 3000;
     // Labels the model reads for each field, in sheet order.
     private const LABELS = [
         'core' => 'Core identity',
@@ -210,6 +207,8 @@ final class DynamicBiographyWorker implements WorkerInterface
                 } else {
                     $report->unitsSkipped++;
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = $capture === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
                     $capture,
@@ -437,7 +436,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             if ($this->config->get(ConfigManager::DECISIONS_ENABLED) !== true) {
                 return $fields;
             }
-            $connectorId = ConfigManager::usableDecisionConnectorId($this->config->get(ConfigManager::LLM_DECISIONS));
+            $connectorId = $this->config->decisionConnectorId();
             if ($connectorId === null || !$this->settings()['enabled']) {
                 return $fields;
             }
@@ -473,10 +472,12 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $answers = LLMWrapper::forDecisionConnectorId($connectorId)->chooseMany($state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
+            $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096, purpose: 'worker.biography');
 
             // A tie keeps the writer's opportunity to decide.
             return array_values(array_filter($fields, static fn (string $field): bool => $answers[$field]['update'] >= 0.5));
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+            throw $busy;
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'DynamicBiographyWorker', 'Reviewing all fields after decision failure: ' . $exception::class);
 
@@ -978,7 +979,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         }
         $connectorId = self::connectorId();
 
-        return $connectorId === null ? $completion : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_PERSONALITY_TOKENS]);
+        return $connectorId === null ? $completion : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_field_personality')]);
     }
 
     /**
@@ -991,7 +992,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         }
         $connectorId = self::connectorId();
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_recent_developments')]);
     }
 
     /**

@@ -512,13 +512,9 @@ final class NpcGreetingDialogue
             // The context sections hook already ran inside the builder; the message hooks still run (API 1.6).
             $prompt = $hooks->messages($request->requestId, $prompt);
         } else {
-            $profile = array_intersect_key(
-                $npc->getProfileTexts(),
-                array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
-            );
             $prompt = [
                 ['role' => 'system', 'content' => "Speak as {$name}. " . $turn['instruction'] . ' ' . $replyInstructions],
-                ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
+                ['role' => 'system', 'content' => PromptManager::shortSpeechContext($npc, $input)],
                 ['role' => 'user', 'content' => '[Game event: The player is here again. Give your brief greeting now.]'],
             ];
             // The every-turn hooks see the greeting as turnKind greeting (API 1.6).

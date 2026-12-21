@@ -429,7 +429,7 @@ namespace chim {
         }
     }
 
-    void NpcRegistration::activateManually(RE::Actor* argActor) {
+    void NpcRegistration::activateManually(RE::Actor* argActor, ManualAction argAction) {
         // Toggle only confirmed state. A retry while waiting repeats the same direction.
         auto agent = readActor(argActor, true);
         if (!agent) {
@@ -443,8 +443,12 @@ namespace chim {
         auto& registry = AgentRegistry::get();
         agent->gamets = SaveState::currentGamets();
         const auto known = registry.find(agent->rid);
-        const bool turnOff = known && known->active && (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
-        agent->activation = turnOff ? MANUAL_OFF : MANUAL_ACTIVATION;
+        const bool toggleOff = argAction == ManualAction::TOGGLE && known && known->active &&
+            (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
+        // A repeated placement uses discovery so it cannot undo a later manual deactivation.
+        if (argAction != ManualAction::CREATOR_RETRY) {
+            agent->activation = argAction == ManualAction::DISABLE || toggleOff ? MANUAL_OFF : MANUAL_ACTIVATION;
+        }
         if (!remember(*agent)) {
             registry.setActivation(agent->rid, agent->activation);
         }
@@ -746,6 +750,9 @@ namespace chim {
             }
             if (!argAgent.bio.empty()) {
                 npc[BIO_FIELD] = argAgent.bio;
+            }
+            if (argAgent.isPrivate) {
+                npc[PRIVATE_FIELD] = true;
             }
         }
         if (!argAgent.voiceId.empty()) {

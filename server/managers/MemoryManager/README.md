@@ -40,20 +40,16 @@ Chat scene episodes are chosen as if the NPC had no summary yet.
 All of it runs after the DLL already has its HTTP answer.
 
 1. Voice input skips MiniMe and uses text search without a query embedding.
-   For typed input, `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
-   `/embed` in parallel, within a 400 ms budget (`/memory-trigger` is not
-   asked: every line searches memories). A
+   For typed input, `intentFor()` sends the player's line to MiniMe's
+   `/memory-trigger` and `/embed` in parallel, within a 400 ms budget. A
    caller may pass a tighter remaining limit or a longer background timeout.
    A call that fails, times out or answers `INVALID` counts as no answer.
    MiniMe is not called while it is off. An embedding must match the bundled
    model’s 384-value format.
-2. The prompt is built. The NPC's memories are searched on every line the
-   player speaks: the `/memory-trigger` answer is not used, because on
-   `tests/memory-eval.php` it said `NO_TRIGGER` for 16 of 39 lines that needed
-   a memory, and lowering the cutoff on `TRIGGER` let unrelated memories in.
-   If `/action-trigger` said `NO_TRIGGER`, the actions section
-   stays empty. No answer still offers actions. The dialogue route still
-   authorizes which actions a line may offer.
+2. The prompt is built. The NPC's memories are searched for the player's
+   line unless `/memory-trigger` said `NO_TRIGGER`. Only lines ending in `.` or `!`
+   without a `?` can skip retrieval. Questions, unpunctuated speech and lines
+   without an answer still search. MiniMe does not decide actions.
    Without an embedding the search uses full-text ranking.
 3. After the reply has reached the game, `recallAfterReply()` searches again
    with the player's line and the reply. Voice uses text search again.
@@ -169,7 +165,7 @@ Stored `memory.recall.weight.*` rows are ignored.
 | reinforcement | 0.10 | One active follow-up window earns half the bonus, two earn 75%, three earn 87.5%. |
 
 A verified follow-up refreshes the age used for recall and ranking. The
-original event date and authored importance stay intact. Multiple episodes from the same source window count once. Migration `Version20261231170000` adds the optional
+original event date and authored importance stay intact. Multiple episodes from the same source window count once. An optional
 `reinforces_id` link on the later episode. Forgetting or rewinding that
 episode removes its contribution. Retrieval itself never writes a link.
 
@@ -218,29 +214,21 @@ is labelled with the time of the last memory it includes. A stored
 
 ## Storage
 
-The migration `Version20261104090000` adds to `core_memory`, needing the
-pgvector extension:
+The `core_memory` table requires pgvector and includes
 
 - `search_fts`, a `tsvector` PostgreSQL generates from `text` and `tags`;
 - `embedding_384` (`vector`), with `embedding_model` and `embedded_at`. The
   `memory-embedding` worker fills `embedding_384` for `minime-384` only,
   from the memory's text followed by a `Tags:` line when it has tags
-  (`Memory::embeddingInput()`; migration `Version20261227090000` makes the
-  older text-only vectors of tagged memories again);
+  (`Memory::embeddingInput()`).
 - a GIN index on `search_fts` and an HNSW index on `embedding_384`.
-  Migration `Version20261231180000` adds a second GIN index for English
-  word forms. It leaves stored embeddings unchanged. The recall benchmark
+  A second GIN index supports English word forms. The recall benchmark
   uses the same text and tag input as the embedding worker by default.
-
-The migration `Version20261228090000` drops the unused `embedding_768` column
-and its index. A memory that had only a 768-number vector is embedded again
-as `minime-384`.
 
 These columns are not mapped on the entity; only `MemoryDAO` reads and writes
 them.
 
-The migration `Version20261120170000` adds `emotion`, `importance` and
-`memory_type`, which are mapped on the entity. It rewrites no row.
+`emotion`, `importance` and `memory_type` are mapped on the entity.
 
 ## Editing and forgetting
 
@@ -248,7 +236,7 @@ The migration `Version20261120170000` adds `emotion`, `importance` and
 (the generic `/edit/memory` entity is read-only). The Memories page and the
 MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
 
-- **Forget** sets `status = 'forgotten'` (migration `Version20261204090500`).
+- **Forget** sets `status = 'forgotten'`.
   `rememberedBy()` and the individual-bank branch of `bankRecallSql()` only
   match active memories, so a forgotten memory is never recalled, carried
   after a reply, read by the Recollections worker or shown in Compact Chat

@@ -333,9 +333,7 @@ options set their own `provider`, the request is sent as usual.
   Losing legs are usually not billed when closed before they answer, but some
   providers bill the prompt anyway; on NanoGPT, choosing a provider bills
   pay-as-you-go outside a subscription.
-- Migration `Version20261229090000` adds the column and turns Turbo on for
-  the OpenRouter chat connectors present at that point; new OpenRouter
-  connectors created from the service tile start with it on.
+- OpenRouter connectors created from the service tile start with Turbo on.
 
 ## 7. Request and response models
 
@@ -620,7 +618,7 @@ The PHP entry includes the calling file and line. Existing per-caller log files 
 
 Every request sent through `LLMWrapper` is stored in `core_llm_request_log`
 (entity `AbstractLlmRequestLog`, DAO `LlmRequestLogDAO`, system class
-`LlmRequestLog`, migration `Version20261030100000`), so it can be analysed and
+`LlmRequestLog`), so it can be analysed and
 replayed later. `LLMWrapper` calls a `LlmRequestRecorder`; the default,
 `DatabaseLlmRequestRecorder`, writes the row when the request is sent
 (`running`) and completes it when it ends (`completed`, `failed` or

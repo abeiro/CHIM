@@ -19,8 +19,6 @@ final class WorkerDatabase
     public const PLAYTHROUGH = '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77';
 
     public readonly Connection $connection;
-    // Whether core_memory has its search columns (pgvector is installed).
-    public readonly bool $hasMemorySearch;
 
     /**
      * Wraps a created schema; use create().
@@ -28,7 +26,6 @@ final class WorkerDatabase
     private function __construct(private readonly PostgresTestSchema $schema)
     {
         $this->connection = $schema->connection;
-        $this->hasMemorySearch = $schema->hasMemorySearch;
     }
 
     /**

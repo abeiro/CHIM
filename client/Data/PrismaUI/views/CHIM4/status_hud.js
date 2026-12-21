@@ -15,10 +15,10 @@
     var MODE_MAX_LENGTH = 64;
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
-        active: 'AI enabled',
-        inactive: 'Registered, AI off',
-        pending: 'Registering with the server...',
-        none: 'Not a CHIM NPC'
+        active: 'CHIM on',
+        inactive: 'CHIM off',
+        pending: 'Activating…',
+        none: 'Not in CHIM'
     };
 
     var opening = '';

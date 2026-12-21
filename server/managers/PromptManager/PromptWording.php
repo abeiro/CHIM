@@ -46,7 +46,6 @@ final class PromptWording
         'rechat_strict_turn' => 'Review the history to follow the topic.',
         'npc_book_summary' => 'As the NPC, summarize it for the player in your own words and in character: its subject, its main points and how it ends.',
         'narrator_checkpoints' => 'Speak as the selected narrator.',
-        'narrator_object' => 'Speak as this object, which the player is addressing directly.',
         'narrated_books' => 'You are reading this book aloud to the player and pause after the passage already heard.',
         'narrated_book_ending' => 'You have just finished reading this book aloud to the player.',
         'smart_wait' => SmartWaitScene::TURN,
@@ -78,7 +77,7 @@ final class PromptWording
         'director_spoken_line' => 'The player has directed what you do next. Follow this direction now, in your own voice and character:',
         'director_scene_line' => 'Play that part as {{npc}} would really say it, in {{npc}}\'s own voice and character and following on from what was just said. Make its point come through.',
         'character_draft' => 'Draft one original NPC who belongs in Skyrim. Follow Elder Scrolls lore.',
-        'npc_hypnosis' => 'You edit character sheets for NPCs in a Skyrim roleplay game. The player has hypnotised this character and given them one instruction. Rewrite only the personality, the speech style and the active goals so the character now follows the instruction from their own point of view, as a lasting change.',
+        'npc_hypnosis' => 'You edit character sheets for NPCs in a fantasy roleplay game. The player has hypnotised this character and given them one instruction. Rewrite the core description, backstory, occupation, personality, speech style and active goals so the character now follows the instruction from their own point of view, as a lasting change.',
         'vision_npc_appearance' => 'In two or three sentences: build, face, hair, clothing and anything they carry.',
         'vision_item' => 'In one or two short sentences describe only what the item looks like: its shape, materials, colours and notable details. Start with "A" or "An", as in: "A long wooden staff topped with a red crystalline orb held in place by curved metal prongs."',
         'background_life_diary' => '{{npc}}\'s diary entry for the day, the only one today: what {{npc}} did, met, earned and felt since the last entry, in three to six sentences. Do not repeat the thought.',
@@ -100,6 +99,11 @@ final class PromptWording
             . 'The instruction says what the player character wants to say or do in this conversation. Write the words they say aloud '
             . 'to the listener, in the first person, in the language of the instruction. Keep its intent, names, references and '
             . 'targets; do not add new facts, promises or requests it does not imply.',
+        'player_auto_chat_suggestions' => 'Write two different things the player character could say aloud to the listener. '
+            . 'Give each a distinct intent, not two phrasings of one idea. Respond to the latest exchange or, if starting '
+            . 'a conversation, use the listener and location for a relevant opening. Match the language of the conversation '
+            . 'and the player’s voice. Use first person, preferably under 20 words per line. Do not invent facts, relationships '
+            . 'or private knowledge. Avoid repeating previous suggestions.',
         'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
     ];
 
@@ -144,6 +148,49 @@ final class PromptWording
         'background_life_inception' => 'BglLife/inception',
         'background_life_conversation' => 'BglLife/conversation',
     ];
+
+    /** Suffix of the stored row that replaces a template's fixed instructions. */
+    public const FIXED_SUFFIX = '__fixed';
+
+    /** Marks where the wording sits inside edited fixed instructions. */
+    public const WORDING_MARKER = '{{wording}}';
+
+    /**
+     * Returns a template's fixed instructions as one editable text, '' when it has none.
+     *
+     * The marker shows where the wording goes; a template whose whole text is fixed has no marker.
+     */
+    public static function fixedText(string $id, string $source): string
+    {
+        // Templates sharing one file each own part of it; editing the rest from one would overwrite the other's wording.
+        $file = self::WORKER_FILES[$id] ?? null;
+        if ($file !== null && count(array_keys(self::WORKER_FILES, $file, true)) > 1) {
+            return '';
+        }
+        [$before, $wording, $after] = self::templateParts($id, $source);
+        if ($before . $after === '') {
+            return '';
+        }
+
+        return $before === '' && $wording === '' ? $after : $before . self::WORDING_MARKER . $after;
+    }
+
+    /** Splits a template like templateParts(), with active saved fixed instructions in place of the shipped ones. */
+    public static function parts(string $id, string $source): array
+    {
+        [$before, $wording, $after] = self::templateParts($id, $source);
+        $fixed = self::fixedText($id, $source);
+        if ($fixed === '') {
+            return [$before, $wording, $after];
+        }
+        $saved = self::resolve($id . self::FIXED_SUFFIX, $fixed);
+        if (!str_contains($fixed, self::WORDING_MARKER)) {
+            return ['', $wording, $saved];
+        }
+        $pieces = explode(self::WORDING_MARKER, $saved);
+
+        return count($pieces) === 2 ? [$pieces[0], $wording, $pieces[1]] : [$before, $wording, $after];
+    }
 
     /** Separates the editable wording from the instructions consumed by the game or parser. */
     public static function templateParts(string $id, string $source): array
@@ -257,7 +304,7 @@ final class PromptWording
     /** Reassembles a worker template, leaving its full runtime data and output rules in place. */
     public static function worker(string $id, string $source, array $values = []): string
     {
-        [$before, $wording, $after] = self::templateParts($id, $source);
+        [$before, $wording, $after] = self::parts($id, $source);
 
         return strtr($before, $values) . self::resolve($id, $wording, $values) . strtr($after, $values);
     }
@@ -265,7 +312,7 @@ final class PromptWording
     /** Displays no extra instruction unless the operator has authored one. */
     public static function renderTemplate(string $id, string $source, array $values): string
     {
-        [$before, $wording, $after] = self::templateParts($id, trim($source));
+        [$before, $wording, $after] = self::parts($id, trim($source));
         $custom = self::resolve($id, $wording, $values, escape: true);
         if ($wording === '' && $custom !== '') {
             $custom .= "\n";

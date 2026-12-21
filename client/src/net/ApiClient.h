@@ -106,6 +106,10 @@ namespace chim {
         bool post(const std::string& argPath, nlohmann::json argBody, Callback argCallback = nullptr, std::uint64_t argOriginEpoch = 0, std::function<bool()> argCanSend = {},
             PrepareBody argPrepareBody = {});
 
+        // Queue a forced profile refresh for the wheel's character and loaded game.
+        bool refreshNpcProfile(std::int64_t argCharacter, const std::string& argPlaythrough, const std::string& argSession,
+            std::uint64_t argOriginEpoch, Callback argCallback);
+
         // Queues a settings update with the same load and send admission checks as POST.
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
@@ -161,12 +165,19 @@ namespace chim {
         // from a worker thread. argStop cancels it as for postWav().
         ApiResponse postVanillaDecision(const std::string& argBody, std::stop_token argStop) const;
 
+        // Reports a dispatched vanilla quest run (POST /api/v1/quests/vanilla-ran) outside the ordered queue,
+        // so the server's hourly run cap counts it. Blocks up to 5 s; call it from a worker thread.
+        ApiResponse postVanillaRan(const std::string& argBody, std::stop_token argStop) const;
+
         // Sends the chat's Hypnosis or its Undo (POST /api/v1/npc/hypnosis) outside the ordered queue, because
         // the server waits for a model to rewrite the profile (chim bounds that call at 90 s, under this timeout).
         // Blocks up to HYPNOSIS_TIMEOUT_SECONDS; call it
         // from a worker thread. argStop cancels it as for postWav().
         ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
+
+        // The wheel previews or submits a requested diary off the ordered gameplay queue.
+        ApiResponse postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const;
 
         // One cancellable model call for an unsaved draft. Only use from a worker.
         ApiResponse postCharacterDraft(const std::string& argBody, std::stop_token argStop) const;
@@ -226,7 +237,7 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
-            // Extra headers of a GET; empty for every other request.
+            // Optional GET or POST headers.
             Headers        headers;
         };
 

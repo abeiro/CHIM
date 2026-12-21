@@ -165,24 +165,15 @@ reviewed identity binding; they do not expose all biography text on every page.
 other query options is refused. Names containing punctuation travel in the query,
 not as actor IDs or path fragments. Writes and unknown paths are refused.
 
-`NpcBiographyCatalog` uses the existing trusted loader and shared database
-connection to create only `pg_temp` tables. It verifies the existing 1,293-row
-catalog digest and the reviewed identity map before answering. No persistent
-catalog copy, schema change, imported NPC, file mutation or name-based live-actor
-lookup is added. The source SQL, identity map and original import rules stay
-unchanged. The loader also loads its bundled translation table; this read API
-returns the base catalog, not translated biography variants.
+The [release catalog](../../data/npc_biographies.md) is verified and installed
+during migration. Catalog requests read the installed stock tables. For an
+editor reset, `GET /biography-catalog?character_id=42` resolves the actual
+registered actor and base. A name-only match is insufficient for reset.
 
 Each result identifies itself as bundled and read-only. A reviewed row carries
 the exact actor/base binding from the fixed map; an unmatched row returns null
 and `unmatched_in_reviewed_map`. The UI must review a copied binding explicitly
 before enabling authored registration rules. Reading the catalog applies nothing.
-
-The existing loader requires UTF-8 server and client encoding; its guard was
-preserved. Each explicit catalog request reads the existing roughly 6 MiB source
-and loads/verifies its temporary tables, with no permanent cache or background
-polling. Isolated requests measured approximately 112–145 ms; a 200-row page was
-about 61 KiB. These are local probe observations, not production-scale guarantees.
 
 ### Catalog validation and isolated harness correction
 

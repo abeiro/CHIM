@@ -5,11 +5,15 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Itt;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\System\IttConnector;
 use Chim\Core\Entities\System\MediaRequestLog;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Exception\ModelDeferred;
+use Chim\Drivers\Llm\ModelSlot;
 use Chim\Lib\Logger;
 use Chim\Lib\SharedKeyUnavailableException;
 use InvalidArgumentException;
@@ -27,8 +31,6 @@ final class SceneDescription
     public const MAX_SIDE = 1280;
     public const MAX_TEXT_BYTES = 1024;
     private const MAX_RESPONSE_BYTES = 32768;
-    // Room for a model that reasons before it answers; was 150, which a reasoning model used up thinking.
-    private const MAX_TOKENS = 1024;
     private const CHAT_TIMEOUT_SECONDS = 20;
     // OpenRouter's reasoning settings: off, or the least a model that must reason allows; never returned.
     private const NO_REASONING = ['enabled' => false, 'exclude' => true];
@@ -121,17 +123,23 @@ final class SceneDescription
      *
      * $instruction replaces the scene instruction; null keeps the one a key-press observation uses.
      */
-    public static function describe(IttConnector $connector, string $jpeg, ?string $instruction = null): string
+    public static function describe(IttConnector $connector, string $jpeg, ?string $instruction = null, bool $background = false): string
     {
         [$url, $model, $key] = self::configuration($connector);
         $driver = $connector->settings()['driver'];
         $text = $instruction ?? PromptWording::owned('vision_scene') . ' ' . self::SCENE_INSTRUCTION;
+        // Only named chat endpoints can share the exact model identity of a text connector.
+        $seconds = (float) self::CHAT_TIMEOUT_SECONDS;
+        $slot = $model === '' ? null : ModelSlot::enter(new DriverSettings($driver, $url, $model),
+            $background ? 'vision.background' : 'vision.scene', $seconds, null);
         $started = microtime(true);
         try {
             $description = match ($driver) {
                 'llamacpp' => self::llamaCpp($url, $key, $jpeg, $text),
-                default => self::chatCompletions($driver, $url, $model, $key, $jpeg, $text),
+                default => self::chatCompletions($driver, $url, $model, $key, $jpeg, $text, $slot, $seconds),
             };
+        } catch (ModelDeferred $busy) {
+            throw $busy;
         } catch (\Throwable $error) {
             // The provider's facts (HTTP status, its error, the finish reason, an excerpt) go into the log row.
             $facts = $error instanceof VisionProviderException ? $error->details() : ['error_class' => $error::class];
@@ -140,6 +148,8 @@ final class SceneDescription
             MediaRequestLog::record(AbstractMediaRequestLog::KIND_VISION, $started, $connector->getId(), $driver, $model,
                 $text, null, ['image_bytes' => strlen($jpeg)] + $facts, $error);
             throw $error;
+        } finally {
+            $slot?->release();
         }
         self::logCall($connector, $driver, $model, strlen($jpeg), $started, 'ok chars=' . mb_strlen($description));
         MediaRequestLog::record(AbstractMediaRequestLog::KIND_VISION, $started, $connector->getId(), $driver, $model,
@@ -161,7 +171,7 @@ final class SceneDescription
     /**
      * An OpenAI-compatible chat-completions call with the image as a data URI.
      */
-    private static function chatCompletions(string $driver, string $url, string $model, ?string $key, string $jpeg, string $text): string
+    private static function chatCompletions(string $driver, string $url, string $model, ?string $key, string $jpeg, string $text, ?ModelSlot $slot, float $seconds): string
     {
         $headers = ['Content-Type: application/json'];
         if ($key !== null) {
@@ -169,7 +179,7 @@ final class SceneDescription
         }
         $request = self::chatBody($driver, $model, $jpeg, $text);
         try {
-            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), self::CHAT_TIMEOUT_SECONDS);
+            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), $seconds, $slot);
         } catch (VisionProviderException $error) {
             // Some models cannot stop reasoning (GLM: "Reasoning is mandatory for this endpoint"):
             // ask once more with the least reasoning they allow instead.
@@ -178,7 +188,7 @@ final class SceneDescription
                 throw $error;
             }
             $request['reasoning'] = self::LEAST_REASONING;
-            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), self::CHAT_TIMEOUT_SECONDS);
+            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), $seconds, $slot);
         }
         $response = self::decode($body);
         $choice = is_array($response['choices'][0] ?? null) ? $response['choices'][0] : [];
@@ -200,7 +210,7 @@ final class SceneDescription
     {
         $body = [
             'model' => $model,
-            'max_tokens' => self::MAX_TOKENS,
+            'max_tokens' => PromptTokenLimits::get('vision_scene'),
             'messages' => [[
                 'role' => 'user',
                 'content' => [
@@ -227,7 +237,7 @@ final class SceneDescription
         }
         $payload = json_encode([
             'prompt' => 'USER: [img-1] ' . $text . "\nASSISTANT:",
-            'n_predict' => 256,
+            'n_predict' => PromptTokenLimits::get('vision_scene', PromptTokenLimits::LLAMA_DEFAULT),
             'temperature' => 0.0,
             'image_data' => [['data' => base64_encode($jpeg), 'id' => 1]],
         ], JSON_THROW_ON_ERROR);
@@ -318,11 +328,12 @@ final class SceneDescription
      *
      * @param list<string> $headers
      */
-    private static function post(string $url, array $headers, string $payload, int $timeout): string
+    private static function post(string $url, array $headers, string $payload, float $timeout, ?ModelSlot $slot = null): string
     {
         // Bound the reply and timeout; redirects could send the badge or image somewhere else.
         $body = '';
         $curl = curl_init();
+        $deferred = null;
         $protocols = defined('CURLOPT_PROTOCOLS_STR')
             ? [CURLOPT_PROTOCOLS_STR => 'http,https']
             : [CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS];
@@ -334,7 +345,18 @@ final class SceneDescription
 
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_TIMEOUT_MS => max(1, (int) ($timeout * 1000)),
+            CURLOPT_NOPROGRESS => $slot === null,
+            CURLOPT_XFERINFOFUNCTION => static function () use ($slot, &$deferred): int {
+                // Abort the transfer here. Throwing through the callback can leave curl waiting for the image.
+                try {
+                    $slot?->yieldIfNeeded();
+                    return 0;
+                } catch (ModelDeferred $busy) {
+                    $deferred = $busy;
+                    return 1;
+                }
+            },
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
                 if (strlen($body) + strlen($chunk) > self::MAX_RESPONSE_BYTES) {
                     return 0;
@@ -347,6 +369,9 @@ final class SceneDescription
             throw new RuntimeException('Vision transport setup failed.');
         }
         $sent = curl_exec($curl);
+        if ($deferred !== null) {
+            throw $deferred;
+        }
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         if ($sent === false || $status !== 200) {
             $curlError = $sent === false ? curl_errno($curl) : 0;

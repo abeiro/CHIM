@@ -5,8 +5,8 @@
  *
  * Every switch of a playthrough is off until the player turns it on: the
  * Player diary itself (enabled), automatic entries after a sleep
- * (after_sleep) and after a wait (after_wait). The only connector is the Diary Connector of the default
- * profile, with no fallback. A manual entry needs the player's fresh consent
+ * (after_sleep) and after a wait (after_wait). The player's Diary Connector defaults to Global.
+ * A manual entry needs the player's fresh consent
  * to the exact sources and destination of a preview. An automatic entry
  * needs the player's standing consent, which binds the destination and the
  * source policy below, and is refused for 120 seconds after the last
@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\Diary;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\PlayerDiary;
@@ -68,7 +69,6 @@ final class PlayerDiaries
 
     private const MANUAL_CONSENT_VERSION = 'player-diary.consent.v1';
     private const STANDING_CONSENT_VERSION = 'player-diary.standing.v1';
-    private const MAX_REPLY_TOKENS = 700;
     // How often a call that is out checks whether it was revoked, in seconds.
     private const REVOKE_CHECK_SECONDS = 1.0;
     // Follows the editable player_diary_style wording.
@@ -86,15 +86,14 @@ final class PlayerDiaries
      * @param Closure(LlmConnector, LlmRequestRecorder): LLMWrapper|null $wrapperFor Builds the wrapper of the checked
      *        connector with the given recorder; tests pass scripted ones. By default it calls the connector over the network.
      * @param string|null $lockDirectory Where the per-playthrough lock files live; the server cache by default.
-     * @param int|null $profileId The legacy fallback profile whose Diary Connector is used first; by default
-     *        ConfigManager::settingsFallbackProfileId(), none on a fresh or migrated install, which uses the Global diary model.
+     * @param int|null $profileId Optional explicit diary profile. The player uses Global by default.
      */
     public function __construct(?Closure $wrapperFor = null, ?string $lockDirectory = null, ?int $profileId = null)
     {
         $this->wrapperFor = $wrapperFor
             ?? static fn (LlmConnector $connector, LlmRequestRecorder $recorder): LLMWrapper => LLMWrapper::fromConnector($connector, null, $recorder);
         $this->lockDirectory = $lockDirectory ?? dirname(__DIR__, 2) . '/cache';
-        $this->profileId = ConfigManager::settingsFallbackProfileId(configured: $profileId);
+        $this->profileId = $profileId;
     }
 
     /**
@@ -149,10 +148,15 @@ final class PlayerDiaries
                 }
 
                 try {
+                    // Reserve before the automatic receipt. A busy model must leave the wait job open.
+                    $slot = \Chim\Drivers\Llm\ModelSlot::reserve($read['plan']['connector']);
                     $written = $this->writeClaimed($capture, $read['plan']);
                 } catch (DomainException $exception) {
                     $code = $exception->getMessage();
 
+                    if ($code === 'model_busy') {
+                        return $result('skipped', $code);
+                    }
                     return $result(in_array($code, ['revoked', 'stale_load'], true) ? 'revoked' : 'failed', $code);
                 }
                 if ($written['receipt'] !== null) {
@@ -161,6 +165,8 @@ final class PlayerDiaries
 
                 return $result($written['created'] ? 'written' : 'duplicate', $written['created'] ? null : 'existing', $written['entry']['id']);
             });
+        } catch (\Chim\Drivers\Llm\Exception\ModelDeferred $busy) {
+            throw $busy;
         } catch (DomainException $exception) {
             // Only the lock refuses here: another Player diary request of this playthrough is running.
             return $result('skipped', $exception->getMessage() === 'busy' ? 'busy' : 'unavailable');
@@ -206,7 +212,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Writes the manual entry for the previewed sources with one call to the legacy fallback profile's Diary Connector, or returns the one already written.
+     * Writes the manual entry for the previewed sources with one call to the player's Diary Connector, or returns the one already written.
      *
      * The call happens only when consent is true, the Player diary is on, and
      * the sources, the destination and the settings revision still give the
@@ -285,7 +291,7 @@ final class PlayerDiaries
      * The settings belong to the playthrough: another playthrough starts with
      * every switch off and no consent, and saves and loads never change them.
      * consent_fingerprint is what the page sends back to grant the standing
-     * consent; it is null when the legacy fallback profile has no Diary Connector.
+     * consent; it is null when no Diary Connector is selected.
      * standing_consent.current is false when the consent was granted for a
      * destination or policy that changed since, and automatic entries are
      * then refused until it is granted again.
@@ -525,7 +531,7 @@ final class PlayerDiaries
         $entry = null;
         $failure = 'provider_failed';
         try {
-            $text = $this->write($plan['connector'], $plan['messages'], $operationId, $revision);
+            $text = $this->write($plan['connector'], $plan['messages'], $operationId, $revision, $plan['receipt']['trigger_kind'] !== PlayerDiary::MANUAL);
             $published = Playthrough::withCurrentWorkerCapture($capture, static function () use ($playthroughId, $scope, $operationId, $revision, $text, $stillAllowed): ?array {
                 $stillAllowed();
 
@@ -544,8 +550,12 @@ final class PlayerDiaries
             throw new RuntimeException('The Player diary entry could not be written.');
         } finally {
             if ($entry === null) {
-                PlayerDiary::release($playthroughId, $scope, $operationId,
-                    in_array($failure, ['revoked', 'stale_load'], true) ? 'revoked' : 'failed', $failure);
+                $outcome = match ($failure) {
+                    'revoked', 'stale_load' => 'revoked',
+                    'model_busy' => 'skipped',
+                    default => 'failed',
+                };
+                PlayerDiary::release($playthroughId, $scope, $operationId, $outcome, $failure);
             }
         }
 
@@ -564,7 +574,7 @@ final class PlayerDiaries
      * @param list<array{role: string, content: string}> $messages
      * @throws DomainException connector_unusable, revoked or provider_failed.
      */
-    private function write(LlmConnector $connector, array $messages, string $operationId, int $revision): string
+    private function write(LlmConnector $connector, array $messages, string $operationId, int $revision, bool $automatic): string
     {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
@@ -589,7 +599,7 @@ final class PlayerDiaries
 
                 return $revoked;
             },
-            options: ['max_tokens' => self::MAX_REPLY_TOKENS],
+            options: ['max_tokens' => PromptTokenLimits::get('player_diary')],
             meta: ['purpose' => self::PURPOSE, 'omit_payload_logs' => true],
         );
 
@@ -602,7 +612,8 @@ final class PlayerDiaries
             throw new DomainException('provider_failed');
         }
         if ($response === null) {
-            throw new DomainException('revoked');
+            // An automatic entry may have yielded its slot without losing consent.
+            throw new DomainException($automatic && !$revoked ? 'model_busy' : 'revoked');
         }
 
         $text = str_replace(["\r\n", "\r"], "\n", trim($response->content));
@@ -717,7 +728,7 @@ final class PlayerDiaries
     }
 
     /**
-     * Returns the legacy fallback profile's Diary Connector and destination, or null when it has none.
+     * Returns the player's Diary Connector and destination, or null when it has none.
      *
      * @return array{profile_id: int, connector_id: int, destination: array<string, mixed>}|null
      */

@@ -1,8 +1,8 @@
 # Object NPCs
 
-Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, choose the item from the list, type a name and a short bio, then press **Make this an NPC**. The list offers the aimed item first, then up to 24 named items within about 15 m that pass the same binding rules, nearest first; items already object NPCs are left out. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
+Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, choose the item from the list, type a name and a short bio, optionally pick a voice or tick **Private**, then press **Make this an NPC**. The list offers the aimed item first, then up to 24 named items within about 15 m that pass the same binding rules, nearest first; items already object NPCs are left out. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
 
-An object NPC is not a talking object. A talking object (`narrators.md`) is a private narrator definition bound to an item; its text never reaches NPC prompts. An object NPC is public, like any NPC. The two refuse each other: an object that is one can never become the other.
+An object NPC is public, like any NPC, unless it is made **Private** (see below). It replaces the retired talking objects, private narrator definitions bound to an item.
 
 ## Talking to it
 
@@ -15,6 +15,17 @@ An object NPC is not a talking object. A talking object (`narrators.md`) is a pr
 - It is offered no action, also in Rechat.
 - It takes part in Rechat like an NPC: see "Rechat" below.
 
+## Private
+
+**Private** keeps the object heard by the player only. Other NPCs never learn it exists:
+
+- It is never listed in another NPC's `actors.present`, so no NPC sees it, hears it or answers it, and Rechat never captures it.
+- A line to it marks every present actor `hears: false` and sends no companions, so the exchange stays out of their histories and out of followers' party view. It opens no Rechat and joins no shared conversation.
+- The server applies the same rule when the listener is a private object NPC (`metadata.private`), whatever the plugin sent.
+- It still sees the actors around it in its own prompt, hears the events around it, and can be named or picked in the Scene drawer by the player.
+
+The choice is made once at creation and cannot be changed.
+
 ## Profile and portrait
 
 The Scene drawer includes objects in hearing range. Choosing one targets typed and spoken lines. An aimed object takes priority over a held one. The biography worker fills missing profile text and one goal on creation, keeping the player's bio. For older objects run `php bin/object-profile.php CHARACTER_ID "item description"` from the server directory.
@@ -23,11 +34,11 @@ The registration check sets the display name on the exact reference with `SetDis
 
 ## Voice
 
-There is no voice picker. When the server first registers the object it chooses one random game voice that the NPC's TTS connector speaks (its voice map or local samples) and stores it as the NPC's `voiceid`, so the object always sounds the same. It is never voiced by race or gender.
+The **Voice** list offers **Random** (the default) and the generic vanilla voice types, such as Male Even-Toned or Female Commander; unique and creature voices are left out. A picked voice is sent as `voice_id` and stored as the NPC's `voiceid` on creation. With **Random**, the server chooses one game voice that the NPC's TTS connector speaks (its voice map or local samples) when it first registers the object. Either way the stored voice is kept, so the object always sounds the same. It is never voiced by race or gender.
 
 ## Name and identity
 
-The name is locked: the plugin always sends the stored name, never the item's display name. The binding is the talking-object binding (`NarratorObject`): `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. A held object counts only as the one count-1 inventory entry that names it. Two identical copies stay two objects; only the bound one answers.
+The name is locked: the plugin always sends the stored name, never the item's display name. The binding (`NarratorObject`) is `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. A held object counts only as the one count-1 inventory entry that names it. Two identical copies stay two objects; only the bound one answers.
 
 On the server the object is an ordinary `core_npc`, linked through `core_npc_actor` by its plugin and refid (or `FF` rid). This deliberately uses the actor link for a non-actor reference: about 40 server files resolve NPCs through `ActorReferenceResolver`, and a separate object type would have to be taught to all of them. The server ReferenceResolver plan records the exception.
 
@@ -39,6 +50,8 @@ On the server the object is an ordinary `core_npc`, linked through `core_npc_act
 |---|---|
 | `kind` | `"object"` |
 | `bio` | The player's short bio, up to 2000 bytes, line breaks allowed. Sent on every registration; the server writes it on creation and later only fills an empty biography. |
+| `private` | `true` for a private object (see "Private"); left out otherwise. Stored as `metadata.private` on every registration. |
+| `voice_id` | The voice the player picked; left out for **Random**. Fills only an empty `voiceid`. |
 
 `rid` is the object reference, `base_rid` its base, `plugin` the reference's plugin (none for `FF`), `name` the chosen name and `activation` `"manual"`. Class carries the base item name. A saved object also sends its character ID to verify its binding.
 
@@ -70,7 +83,7 @@ An object NPC hears and speaks in Rechat like an NPC. With Lydia and a skull NPC
 
 ## Saves
 
-The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id}`, at most 32 entries. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
+The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id, previous_name, private, voice}`, at most 32 entries. An entry without `private` or `voice`, from a save made before they existed, loads as public with the voice the server already stored. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
 
 ## Cancelling
 
@@ -82,5 +95,5 @@ A reply addressed to an object is watched until its first line ends or 120 secon
 - It cannot be a group-conversation member, so it never answers in Rechat while a group conversation is on.
 - NPCs do not turn their heads to an object they speak to; they face the player.
 - Any container change of the object's base, even of another copy, ends a Rechat exchange it is part of (the same rule as its direct reply).
-- Existing talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
+- Retired talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
 - The name cannot be changed.

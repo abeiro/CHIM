@@ -5,7 +5,7 @@
  *
  * pg_dump runs as the application's own database account, which owns the database, so no extra rights are needed.
  * The custom format is compressed and lets a later restore check the dump before it touches anything. pg_dump reads
- * one consistent snapshot, so the game and the workers keep running. Leftover test and retired schemas are left out.
+ * one consistent snapshot, so the game and the workers keep running. Leftover test schemas are left out.
  *
  * A backup counts only when every step passed: pg_dump exited 0, pg_restore --list read the whole archive, the
  * SHA-256 was taken and the manifest was written. Until then it sits in a hidden temporary folder, which is removed on
@@ -29,8 +29,6 @@ final class BackupRunner
     public const COUNTED_TABLES = [
         'core_playthrough', 'core_npc', 'core_memory', 'core_context_event', 'core_npc_diary', 'core_llm_request_log',
     ];
-
-    private const EXCLUDED_SCHEMAS = ['chim_test_*', 'chim_retired_*'];
 
     private const PLAYTHROUGH_LIMIT = 50;
 
@@ -153,9 +151,7 @@ final class BackupRunner
             '--username=' . (string) $this->config['username'], '--dbname=' . (string) $this->config['database'],
             '--file=' . $file,
         ];
-        foreach (self::EXCLUDED_SCHEMAS as $schema) {
-            $command[] = '--exclude-schema=' . $schema;
-        }
+        $command[] = '--exclude-schema=chim_test_*';
         if (!$includeRequestLogs) {
             $command[] = '--exclude-table-data=' . self::REQUEST_LOG_TABLE;
         }

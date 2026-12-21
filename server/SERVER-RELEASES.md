@@ -149,19 +149,42 @@ private snapshot directory and expected release to the lifecycle executable.
 | `prepare` | Install dependencies in the candidate from its lockfile. Attach existing local config, secrets, cache, voices, logs and custom plugins from the shared paths. Preserve ownership and permissions. Keep this phase read-only for live services and database. |
 | `stop` | Fence incoming requests and stop the notification and worker processes. Wait for database writers to exit. This must be safe to repeat. |
 | `backup` | Take a consistent PostgreSQL backup of the chim database in the private snapshot directory. Verify it is readable before returning. |
-| `migrate` | Run the candidate's Doctrine migration command from the candidate directory with its local config and `--no-interaction`. |
+| `migrate` | Run `php bin/migrate.php` from the candidate directory with its local config. |
 | `start` | Start the notification and worker processes using the active symlink and reload PHP if needed. Keep public traffic fenced. This must be safe to repeat. |
 | `verify` | Check the active symlink and running build/product against the expected release. Check the application, database, notification and workers with a bounded startup timeout while traffic is fenced. |
 | `resume` | Reopen traffic only for the verified expected release. This must be safe to repeat. |
 | `restore` | Validate the archive and cluster identity, preserve the migrated database under a quarantine name, and restore the original database name from the archive with its owner and access settings. |
 
-The lifecycle runs the existing migration command from the candidate:
+### Database changes after release
 
-```sh
-php vendor/bin/doctrine-migrations migrate \
-  --configuration=core/dbmanager/migrations.php \
-  --db-configuration=core/dbmanager/migrations-db.php --no-interaction
-```
+The first release starts at `Version00000000000001`. Freeze that class and
+`core/dbmanager/schema/*.sql` together at release. Ship them in every build.
+No development or Chevo database is an upgrade source. Keep one copy of
+each released server and a sanitized backup for upgrade tests.
+
+1. For a schema or stored-data change append one Doctrine migration under
+   `core/dbmanager/migrations/`. Use the next unused 14-digit number in
+   `Chim\Migrations`. Check the target branch again before merging. Renumber
+   unpublished changes if needed. Never edit, reorder or reuse a released ID.
+2. Write transaction-safe SQL using the old schema. Keep it independent of
+   changing entity classes and network services. Preserve user edits, saves,
+   plugin data and permissions. Add columns before enforcing new constraints.
+   Ship changes to existing installations explicitly, including new defaults.
+3. Update bundled catalogs through their importers. Keep stock separate from
+   user overrides. A content-only release also runs `php bin/migrate.php`.
+4. Rehearse an empty install and restore the oldest supported and previous
+   release backups into disposable databases. Update each twice. Compare
+   schema, stock, settings, playthroughs and plugin access. Force a failure
+   and verify recovery with the previous code before promoting the build.
+
+The runner takes a database-specific lock and verifies the applied versions
+are an exact prefix of the packaged history. Missing, unknown or newer
+versions stop the update. Pending migrations, stock sync and readiness
+checks share a transaction. A repeat run applies zero schema changes.
+Never stamp an existing database as current or use a down migration.
+For manual installs follow [install.txt](install.txt).
+
+
 
 A new release can require a newer schema even when the game protocol remains
 compatible. The updater keeps a database snapshot before migration and restores

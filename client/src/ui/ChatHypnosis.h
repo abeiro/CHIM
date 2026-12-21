@@ -1,5 +1,5 @@
 // The chat window's Hypnosis mode, as in the original CHIM chatbox: the player gives the NPC who would answer
-// one instruction, and the server rewrites that NPC's personality, speech style and goals from it as a new profile revision
+// one instruction, and the server rewrites that NPC's profile from it as a new profile revision
 // (POST /api/v1/npc/hypnosis). Undo puts back the revision from before while nothing changed since. ChatView
 // owns the page and the opening; this class owns only the target, the request and the last Undo.
 

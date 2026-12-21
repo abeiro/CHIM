@@ -131,7 +131,7 @@ final class DialogueTurnHarnessTest extends TestCase
      */
     public function testTwoStepActionIsProposed(): void
     {
-        $turn = $this->harness->run(['llm' => self::reply('Sheathe my sword'), 'minime_action' => 'TRIGGER'], [
+        $turn = $this->harness->run(['llm' => self::reply('Sheathe my sword')], [
             DialogueActions::CAPABILITY => 1,
             SheatheWeaponAction::CAPABILITY => 1,
             'routing' => ['target_mode' => 'direct'],
@@ -156,7 +156,7 @@ final class DialogueTurnHarnessTest extends TestCase
     public function testOrderAgreedInWordsOnlyIsSent(): void
     {
         // The third order the line offers is the seat.
-        $turn = $this->harness->run(['llm' => self::reply(), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => 'o3']], [
+        $turn = $this->harness->run(['llm' => self::reply(), 'decision' => ['q1' => 'o3']], [
             DialogueActions::CAPABILITY => 1,
             CompanionOrders::CAPABILITY => 1,
             CompanionOrders::SEAT_CAPABILITY => 1,
@@ -210,7 +210,7 @@ final class DialogueTurnHarnessTest extends TestCase
                 $this->harness->setting(ConfigManager::DIALOGUE_ACTIONS_FAMILY_LINES, true);
             }
             $action = $operation === 'family' ? 'update_schedule' : $written;
-            $turn = $this->harness->run(['llm' => self::reply($written, $item), 'minime_action' => 'TRIGGER', 'decision' => ['q1' => $choice]], [
+            $turn = $this->harness->run(['llm' => self::reply($written, $item), 'decision' => ['q1' => $choice]], [
                 DialogueActions::CAPABILITY => 1,
                 ActionReceipt::CAPABILITY => 1,
                 NpcTaskAction::CAPABILITY => 1,

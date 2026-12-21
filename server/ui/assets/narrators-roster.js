@@ -1,17 +1,17 @@
 /**
- * Settings > Narrators (narration.twig): a directory of narrator and talking-object cards with filters, selection, bulk
+ * Settings > Narrators (narration.twig): a directory of narrator cards with filters, selection, bulk
  * actions, import and export, and an editor window over it for each one.
  *
  * Routes come only from the query string, so every page has a link that survives reload and a new tab:
  *   ?tab=narration[&playthrough=<uuid>]   directory (without playthrough: the first listed one, added by replaceState)
- *   ...&entity=<uuid>                      a narrator's editor, or a talking object's read-only page
+ *   ...&entity=<uuid>                      a narrator's editor
  *   ...&entity=new                         a new narrator; nothing exists until Save succeeds
  *   ?tab=narration&entity=default          the shipped The Narrator: a read-only preview while no playthrough exists,
  *                                          otherwise the first playthrough's built-in record (added by replaceState)
  * A malformed or unknown playthrough or entity shows "not found" and never falls back to another record.
  *
  * Reads GET {api}/narrators[?playthrough_id] => {playthroughs: [{id, name}], items: [{id, revision, settings, origin?,
- * observed_revision?, built_in?}], objects?: [{id, name, voice, profile_id, personality?, background?, style?}], observed?,
+ * observed_revision?, built_in?}], observed?,
  * default_narrator?: {id, revision, settings, built_in: true}}. The unscoped answer's default_narrator is only previewed;
  * in a playthrough the built-in narrator is an ordinary item (built_in: true) edited and saved like any other, and the
  * page never makes one up: a list without it, from an older server, simply has none.
@@ -19,10 +19,9 @@
  * sends null id and revision plus a request_id UUID that an exact retry repeats. A 409 keeps the draft; an unknown
  * outcome locks Save until the user checks again. A saved edit is "Saved in chim": only a narrator the game reported
  * (observed: true) at exactly its current revision, or one whose row mirrors the last reported checkpoint (branch_synced),
- * is shown as "Confirmed by Skyrim". Talking objects are read-only. No transcript and
+ * is shown as "Confirmed by Skyrim". No transcript and
  * no game record IDs are read or shown. selected_id (optional) names the narrator the last reported checkpoint had
- * selected. The conversation action queues a switch and updates optional participants. connectors_global_only says
- * the profile does not choose connectors.
+ * selected. The conversation action queues a switch and updates optional participants.
  *
  * Every ordinary setting is edited here: the base fields and read_all_history, plus the optional welcome, random, bored,
  * quest, book, books-only and narrator actions settings and the seven prompt texts. The Behaviour tab also reads
@@ -35,7 +34,7 @@
  * target_id is an opaque id for the last checkpoint Skyrim reported for the playthrough, or null when none was
  * reported. It is never shown. "Send to the last checkpoint Skyrim reported" is ticked when the editor opens, so a save
  * reaches Skyrim by default; unticking it keeps the save a chim draft. With no checkpoint reported yet, a save applies the
- * next time a save of this playthrough loads (draft_status next_load). items[].draft_status (untargeted, next_load,
+ * next time this save loads (draft_status next_load). items[].draft_status (untargeted, next_load,
  * pending, awaiting_ack, applied, other_branch) is shown as a chip and one sentence. other_branch offers Reapply, which re-sends the current settings
  * with target_id and reapply: true after a confirm. 409 stale_target, different_target, awaiting_ack and no_draft keep
  * the edits, re-read the target, and never tick the box on the user's behalf.
@@ -105,18 +104,18 @@
     // applied has no chip of its own: "Confirmed by Skyrim" already says it.
     const DRAFT_CHIPS = {
         untargeted: ['is-draft', 'Draft, not sent', 'Saved in chim only. Skyrim gets it after you send it to a checkpoint.'],
-        next_load: ['is-pending', 'Next load', 'Skyrim gets it the next time a save of this playthrough loads.'],
+        next_load: ['is-pending', 'Next load', 'Skyrim gets it the next time this save loads.'],
         pending: ['is-pending', 'Waiting for checkpoint', 'Skyrim gets it when it continues from the checkpoint it was sent to.'],
         awaiting_ack: ['is-pending', 'Awaiting Skyrim', 'Sent to Skyrim, which has not confirmed it yet.'],
-        other_branch: ['is-warn', 'Other branch', 'Applied on another branch of this playthrough, not the one Skyrim last reported.'],
+        other_branch: ['is-warn', 'Other branch', 'Applied on another branch of this save, not the one Skyrim last reported.'],
     };
     const DRAFT_TEXT = {
         untargeted: 'Draft in chim. Skyrim does not get it until you send it to a checkpoint.',
-        next_load: 'Saved. Skyrim applies it the next time a save of this playthrough loads.',
+        next_load: 'Saved. Skyrim applies it the next time this save loads.',
         pending: 'Sent to a checkpoint. Skyrim gets it when it continues from there.',
         awaiting_ack: 'Skyrim was sent this change and has not confirmed it yet. New edits can be saved after it confirms.',
         applied: 'Skyrim confirmed this change at the checkpoint it was sent to.',
-        other_branch: 'Applied on another branch of this playthrough. The checkpoint Skyrim last reported does not have it.',
+        other_branch: 'Applied on another branch of this save. The checkpoint Skyrim last reported does not have it.',
     };
     const BRANCH_CODES = ['stale_target', 'different_target', 'awaiting_ack', 'no_draft'];
     const encoder = new TextEncoder();
@@ -179,7 +178,7 @@
     };
     // Server codes are never shown raw; a 400 carries a readable sentence of its own.
     const explain = (error) => {
-        if (error.status === 409 && error.code === 'narrator_limit') return 'This playthrough already has 32 narrators, the most it can hold.';
+        if (error.status === 409 && error.code === 'narrator_limit') return 'This save already has 32 narrators, the most it can hold.';
         if (error.status === 409 && error.code === 'request_conflict') return 'This create request was already used. Try again to start a new request.';
         if (error.status === 409 && error.code === 'stale_target') return 'The checkpoint Skyrim reported changed while this page was open.';
         if (error.status === 409 && error.code === 'different_target') return 'This narrator already has a change waiting for a different checkpoint.';
@@ -188,7 +187,7 @@
         if (error.status === 409 && error.code === 'retired') return 'This narrator is retired, so it cannot be edited.';
         if (error.status === 409 && error.code === 'built_in') return 'The built-in narrator cannot be retired.';
         if (error.status === 409) return 'This narrator changed somewhere else after you opened it.';
-        if (error.status === 404) return 'This narrator or playthrough no longer exists.';
+        if (error.status === 404) return 'This narrator or save no longer exists.';
         // forbidden: the server refused the request. invalid_origin: the request did not come from this page's address.
         if (error.status === 403 && error.code === 'invalid_origin') return 'The server refused this request because it did not come from this page’s own address. Reload the page from the address bar, then try again.';
         if (error.status === 403) return 'This browser is not signed in. Sign in through the web server, or open Chim at localhost on the computer that runs the server.';
@@ -219,20 +218,13 @@
         return {id: item.id, revision: item.revision, settings: s, origin: ['created', 'discovered'].includes(item.origin) ? item.origin : null, observedRevision: observed, builtIn: item.built_in === true, pendingSeed: item.pending_seed === true,
             draftStatus: DRAFT_STATES.includes(item.draft_status) ? item.draft_status : null, branchSynced: item.branch_synced === true, retired: item.retired === true};
     };
-    const readObject = (item) => {
-        if (!item || typeof item !== 'object' || !isId(item.id) || typeof item.name !== 'string' || !isText(item.voice)
-            || !isProfileId(item.profile_id ?? null) || !isText(item.personality) || !isText(item.background) || !isText(item.style)) return null;
-        // Only the allowlisted fields are kept; anything else in the projection is never read.
-        return {id: item.id, name: item.name, voice: item.voice ?? '', profile_id: item.profile_id ?? null,
-            personality: item.personality ?? '', background: item.background ?? '', style: item.style ?? ''};
-    };
     const readList = (data, playthrough) => {
         if (!Array.isArray(data.playthroughs) || !Array.isArray(data.items)
-            || !data.playthroughs.every((p) => p && isId(p.id) && (p.name === undefined || p.name === null || typeof p.name === 'string'))
-            || (data.objects !== undefined && !Array.isArray(data.objects))) throw new Error('The server sent a narrator list this page cannot read.');
+            || !data.playthroughs.every((p) => p && isId(p.id) && (p.name === undefined || p.name === null || typeof p.name === 'string'))) {
+            throw new Error('The server sent a narrator list this page cannot read.');
+        }
         const items = data.items.map(readItem);
-        const objects = (data.objects ?? []).map(readObject);
-        if (items.includes(null) || objects.includes(null)) throw new Error('The server sent a narrator this page cannot read.');
+        if (items.includes(null)) throw new Error('The server sent a narrator this page cannot read.');
         // The shipped narrator's preview: optional, and an unreadable one is left out rather than failing the page.
         const shipped = data.default_narrator == null ? null : readItem(data.default_narrator);
         // The built-in narrator leads the list; everything else keeps the server's order.
@@ -241,10 +233,11 @@
         const targetSupported = playthrough !== null && Object.prototype.hasOwnProperty.call(data, 'target_id');
         const targetId = targetSupported && typeof data.target_id === 'string' && data.target_id !== '' && data.target_id.length <= 128 ? data.target_id : null;
         return {
-            playthroughId: playthrough, observed: data.observed === true, items, objects, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
+            playthroughId: playthrough, observed: data.observed === true, items, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
             prefs: data.preferences,
-            selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null, globalOnly: data.connectors_global_only === true,
-            playthroughs: data.playthroughs.map((p) => ({id: p.id, name: p.name || 'Playthrough'})),
+            selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null,
+            // The server's fallback names ("Current playthrough 1a2b3c4d") read as saves here.
+            playthroughs: data.playthroughs.map((p) => ({id: p.id, name: (p.name || 'Save').replace(/^Current playthrough /, 'Current save ').replace(/^Playthrough /, 'Save ')})),
         };
     };
     const values = (settings = {}) => {
@@ -257,10 +250,10 @@
         for (const key of OPTIONAL) out[key] = typeof settings[key] === typeof DEFAULTS[key] ? settings[key] : DEFAULTS[key];
         return out;
     };
-    const playthroughName = (data = state.data) => data?.playthroughs.find((p) => p.id === data.playthroughId)?.name || 'this playthrough';
-    const builtInChip = (item) => item.builtIn ? chip('is-builtin', 'Built-in', 'Ships with CHIM.') : null;
+    const playthroughName = (data = state.data) => data?.playthroughs.find((p) => p.id === data.playthroughId)?.name || 'this save';
+    const builtInChip = (item) => item.builtIn ? chip('is-builtin', 'Built-In', 'Ships with CHIM.') : null;
     const profileLabel = (id) => {
-        if (id === null) return 'Server default';
+        if (id === null) return 'Global';
         if (state.profiles === null) return state.profileError ? 'Profile ' + id : 'Loading…';
         return state.profiles.find((p) => p.id === id)?.label ?? 'Missing profile';
     };
@@ -336,7 +329,7 @@
         document.title = (kind === 'directory' || kind === 'first-use' ? 'Narrators' : title + ' · Narrators') + ' · CHIM';
         if (focus) root.querySelector('h1')?.focus();
     };
-    // An editor or talking object opens in the window over the directory, which the caller has already drawn.
+    // An editor opens in the window over the directory, which the caller has already drawn.
     const showModal = (kind, title, nodes, {focus = false, dirty, profilesChanged, release, cleanup} = {}) => {
         if (page?.kind !== 'directory') page?.cleanup?.();
         page = {kind, title, url: location.href, dirty, profilesChanged, release, cleanup};
@@ -403,13 +396,18 @@
                 if (error.status === 404) { if (gen === state.gen) { state.data = null; notFound('playthrough', focus); } return; }
                 throw error;
             }
+            // Saves are named as on every other page (save name, else character name); the server's list names them by ID.
+            if (window.SaveLabel) {
+                const saves = await window.SaveLabel.load(API);
+                if (gen !== state.gen) return;
+                for (const p of data.playthroughs) if (saves.has(p.id)) p.name = window.SaveLabel.chip(saves.get(p.id));
+            }
             if (gen !== state.gen) return;
             state.data = data;
             if (entity === null) return directory(focus);
             const builtIn = entity === 'default' ? data.items.find((n) => n.builtIn) : null;
             const item = entity !== 'new' && UUID.test(entity) ? data.items.find((n) => n.id === entity) : null;
-            const object = item || entity === 'new' || entity === 'default' ? null : data.objects.find((o) => o.id === entity);
-            if (entity !== 'new' && !builtIn && !item && !object) return notFound(entity === 'default' ? 'default' : 'entity', focus);
+            if (entity !== 'new' && !builtIn && !item) return notFound(entity === 'default' ? 'default' : 'entity', focus);
             // The editor window opens over the directory.
             directory(false);
             if (entity === 'new') return editor(null, focus);
@@ -418,8 +416,7 @@
                 history.replaceState(null, '', href({playthrough: id, entity: builtIn.id}) + location.hash);
                 return editor(builtIn, focus);
             }
-            if (item) return editor(item, focus);
-            return objectPage(object, focus);
+            return editor(item, focus);
         } catch (error) {
             if (error.name === 'AbortError' || gen !== state.gen) return;
             show('error', 'Narrators', [
@@ -456,8 +453,8 @@
             return show('first-use', 'Narrators', [head,
                 el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
                     el('span', {class: 'narrators-empty-icon', 'aria-hidden': 'true', text: '🗣️'}),
-                    el('h2', {class: 'connector-title', id: 'narrators-empty-title', text: 'No playthroughs yet'}),
-                    el('p', {text: 'Load a save in Skyrim with CHIM running once. Its playthrough then appears here, and you can create narrators for it.'}))], {focus});
+                    el('h2', {class: 'connector-title', id: 'narrators-empty-title', text: 'No Saves Yet'}),
+                    el('p', {text: 'Load a save in Skyrim with CHIM running once. It then appears here, and you can create narrators for it.'}))], {focus});
         }
         show('first-use', 'Narrators', [head,
             el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-list-title'},
@@ -479,7 +476,7 @@
                     el('div', {class: 'narrators-chips'}, builtInChip(item), chip('is-muted', 'Preview')))),
             el('section', {class: 'connector-card narrators-guide', 'aria-labelledby': 'narrators-guide-title'},
                 el('h2', {class: 'connector-title', id: 'narrators-guide-title', text: 'Ships with CHIM'}),
-                el('p', {text: 'Every new playthrough starts with this narrator. Nothing can be changed here yet: once Skyrim loads a save with CHIM running, that playthrough gets its own copy, which you edit and save like any other narrator.'})),
+                el('p', {text: 'Every new save starts with this narrator. Nothing can be changed here yet: once Skyrim loads a save with CHIM running, that save gets its own copy, which you edit and save like any other narrator.'})),
             el('section', {class: 'connector-card narrators-readonly', 'aria-labelledby': 'narrators-ro-title'},
                 el('h2', {class: 'connector-title', id: 'narrators-ro-title', text: 'Character'}),
                 el('dl', {class: 'narration-dl'},
@@ -492,7 +489,7 @@
 
     const notFound = (what, focus) => {
         const back = state.data && what !== 'playthrough' ? href({playthrough: state.data.playthroughId}) : href();
-        const title = what === 'playthrough' ? 'Playthrough not found' : 'Narrator not found';
+        const title = what === 'playthrough' ? 'Save Not Found' : 'Narrator not found';
         show('not-found', title, [
             what !== 'playthrough' ? crumbs('Not found') : null,
             el('section', {class: 'connector-card narrators-empty is-error', 'aria-labelledby': 'narrators-nf-title'},
@@ -500,16 +497,16 @@
                 el('p', {text: what === 'default'
                     ? (state.data ? playthroughName() + ' has no built-in narrator.' : 'This server did not send a built-in narrator.')
                     : what === 'entity'
-                    ? 'This link names no narrator or talking object in ' + playthroughName() + '. It may belong to another playthrough.'
-                    : 'This link names no playthrough on this server.'}),
+                    ? 'This link names no narrator in ' + playthroughName() + '. It may belong to another save.'
+                    : 'This link names no save on this server.'}),
                 navLink(back, 'Back to Narrators', {class: 'button'})),
         ].filter(Boolean), {focus});
     };
 
     // ---- Directory
     // The letter, Show filters, search and selection live in state, so a redraw after a save keeps them.
-    const SHOW_FILTERS = [['active', '★', 'Lead voice'], ['conversation', '💬', 'In the chorus'], ['builtIn', '🏛', 'Built-in'],
-        ['created', '✍', 'Created here'], ['voice', '🔊', 'Own voice'], ['objects', '🗿', 'Talking objects'], ['retired', '🗄', 'Retired']];
+    const SHOW_FILTERS = [['active', '★', 'Lead Voice'], ['conversation', '💬', 'In The Chorus'], ['builtIn', '🏛', 'Built-In'],
+        ['created', '✍', 'Created Here'], ['voice', '🔊', 'Own Voice'], ['retired', '🗄', 'Retired']];
     const EXPORT_FORMAT = 'chim-narrators';
     const IMPORT_BYTES_MAX = 1024 * 1024;
     // The letter a card's portrait shows: the name's first letter, after a leading "The".
@@ -543,7 +540,7 @@
         try { file = JSON.parse(text); } catch { throw new Error('This file is not a narrator export.'); }
         const list = file && typeof file === 'object' && file.format === EXPORT_FORMAT && Array.isArray(file.narrators) ? file.narrators : null;
         if (!list || list.length === 0) throw new Error('This file is not a narrator export.');
-        if (list.length > 32) throw new Error('This file holds more than 32 narrators, more than a playthrough can hold.');
+        if (list.length > 32) throw new Error('This file holds more than 32 narrators, more than a save can hold.');
         return list.map((entry) => {
             if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string' || entry.name.trim() === '') throw new Error('A narrator in this file has no name.');
             const out = {};
@@ -598,15 +595,15 @@
         const importInput = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onChange: (event) => importFile(event.target.files[0])});
         const tools = el('div', {class: 'chim-page-head-actions narrators-head-tools'});
         if (data.playthroughs.length > 1) {
-            const select = el('select', {id: 'narrators-playthrough', 'aria-label': 'Playthrough'},
+            const select = el('select', {id: 'narrators-playthrough', 'aria-label': 'Save'},
                 data.playthroughs.map((p) => el('option', {value: p.id, text: p.name})));
             select.value = data.playthroughId;
             select.addEventListener('change', () => { state.selected.clear(); navigate(new URL(href({playthrough: select.value}), location.href).href); });
-            tools.append(el('label', {for: 'narrators-playthrough', text: 'Playthrough'}), select);
+            tools.append(el('label', {for: 'narrators-playthrough', text: 'Save'}), select);
         } else {
-            tools.append(el('span', {class: 'narrators-playthrough-name'}, el('span', {class: 'narrators-label', text: 'Playthrough'}), ' ', playthroughName()));
+            tools.append(el('span', {class: 'narrators-playthrough-name'}, el('span', {class: 'narrators-label', text: 'Save'}), ' ', playthroughName()));
         }
-        const newLink = () => navLink(href({playthrough: data.playthroughId, entity: 'new'}), '+ New narrator', {class: 'button btn-primary narrators-new'});
+        const newLink = () => navLink(href({playthrough: data.playthroughId, entity: 'new'}), '+ New Narrator', {class: 'button btn-primary narrators-new'});
         tools.append(importInput, el('button', {type: 'button', text: 'Import', title: 'Add narrators from a file exported on this or another server', onClick: () => importInput.click()}), newLink());
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'},
             el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
@@ -657,9 +654,8 @@
             }
         };
 
-        // Filtering: the letter and profile apply to narrators and talking objects; the Show filters narrow the narrators.
-        const narrowing = SHOW_FILTERS.map(([key]) => key).filter((key) => filters.show.has(key) && key !== 'objects' && key !== 'retired');
-        const objectsOnly = filters.show.has('objects') && narrowing.length === 0;
+        // Filtering: the letter, profile and Show filters narrow the narrators.
+        const narrowing = SHOW_FILTERS.map(([key]) => key).filter((key) => filters.show.has(key) && key !== 'retired');
         const query = filters.query.trim().toLowerCase();
         const matches = (name, profileId, fullText) => {
             if (filters.letter && !name.trim().toUpperCase().startsWith(filters.letter)) return false;
@@ -674,7 +670,7 @@
                 created: item.origin === 'created', voice: s.voice.trim() !== ''};
             return narrowing.every((key) => checks[key]);
         };
-        const listed = objectsOnly ? [] : [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
+        const listed = [...data.items.filter(narratorShown)].sort((a, b) => Number(b === primary) - Number(a === primary));
         // A click anywhere on a card opens its editor, except on the card's own controls.
         const openOnClick = (cardNode, url) => {
             cardNode.addEventListener('click', (event) => {
@@ -684,8 +680,6 @@
             });
             return cardNode;
         };
-        const objects = objectsOnly || narrowing.length === 0
-            ? data.objects.filter((o) => matches(o.name, o.profile_id, [o.name, o.voice, o.personality, o.background, o.style].join('\n'))) : [];
         // A selection only ever holds narrators that are still listed.
         for (const id of state.selected) if (!listed.some((n) => n.id === id && !n.retired)) state.selected.delete(id);
         const picked = listed.filter((n) => state.selected.has(n.id));
@@ -701,7 +695,7 @@
             if (item.retired) {
                 foot.append(el('span', {class: 'narrators-card-state is-muted', text: 'Retired'}), navLink(url, 'View', {class: 'button'}));
             } else if (selected) {
-                foot.append(el('span', {class: 'narrators-card-state', text: '★ Lead voice'}), navLink(url, 'Edit', {class: 'button'}));
+                foot.append(el('span', {class: 'narrators-card-state', text: 'Lead Voice'}), navLink(url, 'Edit', {class: 'button'}));
             } else {
                 foot.append(
                     el('label', {class: 'narrators-include'},
@@ -726,44 +720,29 @@
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': s.profile_id ?? '', text: profileLabel(s.profile_id)})),
                             el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), s.voice || 'Connector default'),
                             item.builtIn || sync || item === queued ? el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Status: '}),
-                                [item.builtIn ? 'Built-in' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
+                                [item.builtIn ? 'Built-In' : '', item === queued ? (prefs.pending_elsewhere ? 'Pending on another save' : 'Switching at next load') : '', sync].filter(Boolean).join(' · ')) : null,
                             excerpt ? el('p', {class: 'npc-line narrators-excerpt', text: excerpt}) : null),
                         el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
                     foot), url));
         };
-        const objectCard = (object) => {
-            const url = href({playthrough: data.playthroughId, entity: object.id});
-            const name = object.name || 'Unnamed object';
-            return el('div', {class: 'npc-card-wrap'},
-                openOnClick(el('article', {class: 'npc-card narrators-card is-object is-openable', 'data-entity-id': object.id},
-                    el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, navLink(url, name, {class: 'npc-name narrators-name'}))),
-                    el('div', {class: 'npc-divider'}),
-                    el('div', {class: 'narrators-card-body'},
-                        el('div', {class: 'npc-fields'},
-                            el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': object.profile_id ?? '', text: profileLabel(object.profile_id)})),
-                            el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), object.voice || 'Not set')),
-                        el('span', {class: 'narrators-portrait', 'aria-hidden': 'true', text: initialOf(name)})),
-                    el('div', {class: 'narrators-card-foot'}, el('span', {class: 'narrators-card-state is-muted', text: 'Talking object'}), navLink(url, 'View', {class: 'button'}))), url));
-        };
-
         // Toolbar: Filter by name, Show filters and profile, then bulk selection and search, like CHIM NPCs.
         const letters = el('div', {class: 'npc-alphabet', role: 'group', 'aria-label': 'Filter by first letter'},
             ['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => el('button', {type: 'button', 'data-letter': letter, 'aria-pressed': String(filters.letter === letter), text: letter || 'All',
                 onClick: () => { filters.letter = letter; redraw('[data-letter="' + letter + '"]'); }})));
-        const profileIds = [...new Set([...data.items.map((n) => values(n.settings).profile_id), ...data.objects.map((o) => o.profile_id)].map((id) => String(id ?? 'default')))];
+        const profileIds = [...new Set([...data.items.map((n) => values(n.settings).profile_id)].map((id) => String(id ?? 'default')))];
         const profileSelect = el('select', {id: 'narrators-profile-filter', 'aria-label': 'Profile'},
             el('option', {value: '', text: 'All Profiles'}),
             profileIds.map((id) => el('option', {value: id, 'data-profile-id': id === 'default' ? '' : id, text: profileLabel(id === 'default' ? null : Number(id))})));
         profileSelect.value = profileIds.includes(filters.profile) ? filters.profile : '';
         profileSelect.addEventListener('change', () => { filters.profile = profileSelect.value; redraw('#narrators-profile-filter'); });
         const retiredCount = data.items.length - active.length;
-        const showPills = SHOW_FILTERS.filter(([key]) => (key !== 'retired' || retiredCount) && (key !== 'objects' || data.objects.length)).map(([key, glyph, label]) =>
+        const showPills = SHOW_FILTERS.filter(([key]) => key !== 'retired' || retiredCount).map(([key, , label]) =>
             el('label', {class: 'npc-pill'},
                 el('input', {type: 'checkbox', 'data-show': key, checked: filters.show.has(key), onChange: (e) => {
                     if (e.target.checked) filters.show.add(key); else filters.show.delete(key);
                     redraw('[data-show="' + key + '"]');
                 }}),
-                el('span', {class: 'npc-glyph', 'aria-hidden': 'true', text: glyph}), key === 'retired' ? label + ' (' + retiredCount + ')' : label));
+                key === 'retired' ? label + ' (' + retiredCount + ')' : label));
         const search = el('input', {type: 'search', id: 'narrators-search', placeholder: 'Search narrators…', 'aria-label': 'Search narrators', value: filters.query});
         const everything = el('input', {type: 'checkbox', checked: filters.everything});
         const selectable = listed.filter((n) => !n.retired);
@@ -789,7 +768,7 @@
         const retireMany = async () => {
             const targets = picked.filter((n) => !n.builtIn);
             if (state.saving || targets.length === 0) return;
-            if (!window.confirm('Retire ' + targets.length + (targets.length === 1 ? ' narrator' : ' narrators') + '? They are hidden here, and the next load of this playthrough leaves them out. Older saves keep them.')) return;
+            if (!window.confirm('Retire ' + targets.length + (targets.length === 1 ? ' narrator' : ' narrators') + '? They are hidden here, and the next load of this save leaves them out. Older saves keep them.')) return;
             state.saving = true;
             const failed = [];
             for (const item of targets) {
@@ -814,13 +793,13 @@
             el('button', {type: 'button', text: 'Export', onClick: () => exportNarrators(picked)}),
             el('button', {type: 'button', class: 'btn-danger', text: 'Retire…', disabled: picked.every((n) => n.builtIn), onClick: retireMany}),
             el('button', {type: 'button', class: 'narrators-bulk-clear', text: 'Clear selection', onClick: () => { state.selected.clear(); redraw('#narrators-search'); }})) : null;
-        const total = objectsOnly ? data.objects.length : data.items.filter((n) => !n.retired || filters.show.has('retired')).length;
+        const total = data.items.filter((n) => !n.retired || filters.show.has('retired')).length;
         const status = el('div', {class: 'npc-list-status'},
             el('p', {class: 'npc-list-summary'}, el('span', {class: 'npc-glyph', 'aria-hidden': 'true', text: '🗣️ '}), 'Showing ',
-                el('strong', {text: String(objectsOnly ? objects.length : listed.length)}), ' of ', el('strong', {text: String(total)}), objectsOnly ? ' talking objects' : ' narrators'));
+                el('strong', {text: String(listed.length)}), ' of ', el('strong', {text: String(total)}), ' narrators'));
 
         const sections = [head, notice];
-        if (data.items.length === 0 && data.objects.length === 0) {
+        if (data.items.length === 0) {
             sections.push(el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
                 el('span', {class: 'narrators-empty-icon', 'aria-hidden': 'true', text: '🗣️'}),
                 el('h2', {class: 'connector-title', id: 'narrators-empty-title', text: 'No narrators yet'}),
@@ -829,51 +808,15 @@
                 newLink()));
         } else {
             sections.push(toolbar, bulk ?? status);
-            if (!objectsOnly) {
-                sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-list-title'},
-                    el('h2', {class: 'visually-hidden', id: 'narrators-list-title', text: 'Narrators'}),
-                    listed.length ? el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))
-                        : el('p', {class: 'hint narrators-none', text: 'No narrators match these filters.'})));
-            }
-            if (objects.length) {
-                sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-objects-title'},
-                    el('div', {class: 'narrators-section-head'}, el('h2', {class: 'narrators-section-title', id: 'narrators-objects-title', text: 'Talking objects'}),
-                        el('p', {class: 'hint', text: 'Bound to an object in Skyrim through CHIM Chat. Shown here read-only.'})),
-                    el('div', {class: 'npc-grid narrators-grid'}, objects.map(objectCard))));
-            } else if (objectsOnly) {
-                sections.push(el('p', {class: 'hint narrators-none', text: 'No talking objects match these filters.'}));
-            }
+            sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-list-title'},
+                el('h2', {class: 'visually-hidden', id: 'narrators-list-title', text: 'Narrators'}),
+                listed.length ? el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))
+                    : el('p', {class: 'hint narrators-none', text: 'No narrators match these filters.'})));
         }
-        sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Context History limits apply. Open a narrator to change how often it speaks. Load your save to sync changes.'}));
+        sections.push(el('p', {class: 'hint', text: 'The lead voice and the narrators in the chorus share recent dialogue with their AI providers. Changes reach Skyrim when your save loads.'}));
         show('directory', 'Narrators', sections, {
             focus,
             profilesChanged: refreshProfileLabels,
-        });
-    };
-
-    // ---- Talking object (read-only, in the editor window)
-    const objectPage = (object, focus) => {
-        const name = object.name || 'Unnamed object';
-        const row = (label, value, {profile = false} = {}) => [el('dt', {text: label}),
-            el('dd', profile ? {'data-profile-id': value ?? ''} : {}, profile ? profileLabel(value) : (value.trim() ? value : el('span', {class: 'narrators-unset', text: 'Not set'})))];
-        showModal('object', name, [
-            editorHead({name, eyebrow: 'Talking object', meta: 'Read-only · bound in CHIM Chat'},
-                el('button', {type: 'button', text: 'Close', onClick: () => closeModal()})),
-            el('div', {class: 'npc-sec-cols narrators-dialog-cols'},
-                section('Character', el('dl', {class: 'narration-dl'},
-                    row('Profile', object.profile_id, {profile: true}), row('Voice ID', object.voice),
-                    row('Personality', object.personality), row('Background', object.background), row('Speech style', object.style))),
-                section('Talk to it in Skyrim',
-                    el('ol', {class: 'narrators-guide-steps'},
-                        el('li', {text: 'Aim at the object, or hold it.'}),
-                        el('li', {text: 'Open CHIM Chat and choose Talk to this object. Typed chat and push-to-talk then go to it.'}),
-                        el('li', {text: 'Choose Talk to NPCs to stop. Your selected narrator stays selected.'})),
-                    el('p', {class: 'hint', text: 'Its binding and settings are made in CHIM Chat. This page only shows them, and never shows its conversation.'}))),
-        ], {
-            focus,
-            profilesChanged: () => {
-                for (const dd of dialog.querySelectorAll('dd[data-profile-id]')) dd.textContent = profileLabel(dd.dataset.profileId === '' ? null : Number(dd.dataset.profileId));
-            },
         });
     };
 
@@ -901,7 +844,7 @@
         unknown_voice_filter: 'This preview filter is no longer available.',
         length_required: 'The sample could not be read. Try again.',
         unknown_narrator: 'This narrator is not saved on the server, so it has no voice to preview yet.',
-        unknown_playthrough: 'This playthrough is no longer on the server.',
+        unknown_playthrough: 'This save is no longer on the server.',
         busy: 'Another voice preview is running. Try again in a moment.',
         invalid_input: 'The sample line could not be used. Use 1 to 300 characters on one line.',
         too_large: 'The sample line is too long.',
@@ -909,7 +852,7 @@
         forbidden: 'This browser is not signed in. Sign in through the web server, or open Chim at localhost on the computer that runs the server, to preview this voice.',
     };
     const VOICE_STATUS = {
-        400: VOICE_CODES.invalid_input, 403: VOICE_CODES.forbidden, 404: 'This narrator or playthrough is no longer on the server.',
+        400: VOICE_CODES.invalid_input, 403: VOICE_CODES.forbidden, 404: 'This narrator or save is no longer on the server.',
         409: VOICE_CODES.busy, 413: VOICE_CODES.too_large, 429: 'Voice previews are busy or rate limited. Try again in a moment.',
         502: 'The voice service could not make this preview.', 503: 'Voice preview is not available right now. Check this narrator’s voice connector.',
         504: 'The voice service took too long to answer.',
@@ -952,7 +895,7 @@
         const connectorDd = el('dd', {id: 'narrators-voice-connector'});
         const voiceDd = el('dd', {id: 'narrators-voice-voice'});
         const info = el('dl', {class: 'narration-dl narrators-voice-info', id: 'narrators-voice-info', 'aria-busy': 'false'},
-            el('dt', {text: 'Voice connector'}), connectorDd, el('dt', {text: 'Voice'}), voiceDd);
+            el('dt', {text: 'Voice Connector'}), connectorDd, el('dt', {text: 'Voice'}), voiceDd);
         const readyNote = el('p', {class: 'hint narrators-voice-ready', id: 'narrators-voice-ready', hidden: true});
         const retry = el('button', {type: 'button', id: 'narrators-voice-retry', text: 'Check again', hidden: true, onClick: () => loadReady()});
         const block = el('p', {class: 'hint narrators-voice-block', id: 'narrators-voice-block'});
@@ -961,14 +904,14 @@
         const filter = el('select', {id: 'narrators-voice-filter', 'aria-describedby': 'narrators-voice-filter-hint'});
         const filterHint = el('p', {class: 'hint', id: 'narrators-voice-filter-hint'});
         const filterRow = el('div', {class: 'narrators-field narrators-voice-filter', hidden: true},
-            el('label', {for: 'narrators-voice-filter', text: 'Preview filter'}), filter, filterHint);
+            el('label', {for: 'narrators-voice-filter', text: 'Preview Filter'}), filter, filterHint);
         const audio = el('audio', {id: 'narrators-voice-audio', controls: true, preload: 'none', hidden: true, 'aria-label': 'Voice preview audio'});
         const section = el('section', {class: 'npc-tab-section npc-sec narrators-voice', id: 'narrators-voice', 'aria-labelledby': 'narrators-voice-title'},
-            el('div', {class: 'npc-tab-section-head npc-sec-head'}, el('div', {class: 'npc-sec-name'}, el('h3', {id: 'narrators-voice-title', text: 'Voice preview'}))),
+            el('div', {class: 'npc-tab-section-head npc-sec-head'}, el('div', {class: 'npc-sec-name'}, el('h3', {id: 'narrators-voice-title', text: 'Voice Preview'}))),
             el('div', {class: 'npc-sec-body'},
-                el('p', {class: 'hint', id: 'narrators-voice-cost', text: 'Preview sends only the sample line to the voice service of its profile, which may charge once generation starts, even if you press Stop. Nothing is saved, and Skyrim does not hear it.'}),
+                el('p', {class: 'hint', id: 'narrators-voice-cost', text: 'Plays the sample line. Paid voice services may charge for it, even if you press Stop.'}),
                 info, readyNote, retry,
-                el('div', {class: 'narrators-field'}, el('label', {for: 'narrators-voice-sample', text: 'Sample line'}), sample,
+                el('div', {class: 'narrators-field'}, el('label', {for: 'narrators-voice-sample', text: 'Sample Line'}), sample,
                     el('div', {class: 'narrators-field-foot'}, count)),
                 filterRow,
                 el('div', {class: 'narrators-voice-actions'}, preview, stop),
@@ -979,8 +922,9 @@
         const takeAsked = () => JSON.stringify([sampleText(), chosenFilter()]);
         const describeFilter = () => {
             const f = (v.ready?.presets ?? []).find((p) => p.id === filter.value);
-            filterHint.textContent = (filter.value === 'none' ? 'In game this narrator speaks without a filter.' : 'Only for this preview: in game this narrator speaks without a filter, and nothing is saved.')
-                + (f?.description ? ' ' + f.description : '');
+            // The "none" preset's own description repeats the line above, so it is shown only for a real filter.
+            if (filter.value === 'none') filterHint.textContent = 'In game this narrator speaks without a filter.';
+            else filterHint.textContent = 'Only for this preview: in game this narrator speaks without a filter.' + (f?.description ? ' ' + f.description : '');
         };
         const fillFilters = (presets) => {
             filterRow.hidden = presets === null;
@@ -1004,7 +948,7 @@
         };
         const render = () => {
             const length = [...sampleText()].length;
-            count.textContent = length + ' / ' + VOICE_MAX + ' characters';
+            count.textContent = length + ' / ' + VOICE_MAX;
             count.classList.toggle('is-over', length > VOICE_MAX);
             sample.setAttribute('aria-invalid', length > VOICE_MAX ? 'true' : 'false');
             info.setAttribute('aria-busy', v.readyState === 'loading' ? 'true' : 'false');
@@ -1237,19 +1181,17 @@
                 profile.select.hidden = true;
                 profile.number.hidden = false;
                 profile.number.value = selected === null ? '' : String(selected);
-                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for the server default.' : 'Loading profiles…';
+                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for Global.' : 'Loading profiles…';
                 return;
             }
             profile.select.hidden = false;
             profile.number.hidden = true;
-            const options = [el('option', {value: '', text: 'Server default'})];
+            const options = [el('option', {value: '', text: 'Global'})];
             if (selected !== null && !state.profiles.some((p) => p.id === selected)) options.push(el('option', {value: String(selected), text: 'Missing profile (' + selected + ')'}));
             for (const p of state.profiles) options.push(el('option', {value: String(p.id), text: p.label}));
             profile.select.replaceChildren(...options);
             profile.select.value = selected === null ? '' : String(selected);
-            profile.hint.textContent = data.globalOnly
-                ? 'Global settings supply the AI and voice connectors.'
-                : 'The AI and voice connectors this narrator uses, and its other settings.';
+            profile.hint.textContent = 'The AI and voice connectors this narrator uses, and its other settings.';
         };
         fields.history = el('input', {id: 'narrators-f-history', name: 'read_all_history', type: 'checkbox', role: 'switch', class: 'npc-flag-switch', 'aria-describedby': 'narrators-f-history-hint'});
         fields.history.checked = base0.read_all_history;
@@ -1339,7 +1281,7 @@
                 retire ? el('div', {class: 'chim-more-sep', 'aria-hidden': 'true'}) : null,
                 retire)) : null;
         const meta = el('span');
-        const head = editorHead({name: item ? (base0.name || 'Unnamed narrator') : 'New narrator', eyebrow: item ? 'Edit narrator' : 'New narrator', meta},
+        const head = editorHead({name: item ? (base0.name || 'Unnamed narrator') : 'New Narrator', eyebrow: item ? 'Edit narrator' : 'New narrator', meta},
             saveState, el('button', {type: 'button', text: 'Close', onClick: () => closeModal()}), save, more);
         const notice = el('div', {class: 'narrators-notice', role: 'status', 'aria-live': 'polite', hidden: true});
         const errors = el('div', {class: 'narrators-errors', role: 'alert', tabindex: '-1', hidden: true});
@@ -1356,11 +1298,11 @@
             box: el('input', {id: 'narrators-target-use', type: 'checkbox', class: 'npc-flag-switch', 'aria-describedby': 'narrators-target-hint'}),
             status: el('p', {class: 'narrators-target-status', id: 'narrators-target-status'}),
             hint: el('p', {class: 'hint', id: 'narrators-target-hint'}),
-            reapply: el('button', {type: 'button', id: 'narrators-target-reapply', 'aria-describedby': 'narrators-target-status', text: 'Reapply to last checkpoint…', onClick: () => reapplyHere()}),
+            reapply: el('button', {type: 'button', id: 'narrators-target-reapply', 'aria-describedby': 'narrators-target-status', text: 'Reapply To Last Checkpoint…', onClick: () => reapplyHere()}),
             reapplyNote: el('span', {class: 'hint narrators-target-note', text: 'Save or discard your edits first.'}),
         };
         target.choice = el('label', {class: 'npc-row narrators-target-choice', for: 'narrators-target-use'},
-            el('span', {class: 'npc-row-name', text: 'Send to checkpoint'}), target.box);
+            el('span', {class: 'npc-row-name', text: 'Send To Last Checkpoint'}), target.box);
         target.card = section('Skyrim sync', target.status, target.choice, target.hint,
             el('div', {class: 'narrators-target-actions'}, target.reapply, target.reapplyNote));
         target.card.hidden = true;
@@ -1370,16 +1312,16 @@
         const renderTarget = (isDirty) => {
             target.card.hidden = !ed.targetSupported;
             if (!ed.targetSupported) return;
-            target.status.textContent = DRAFT_TEXT[ed.status] ?? (item ? 'No change is waiting for Skyrim.' : 'Not created yet.');
+            target.status.textContent = DRAFT_TEXT[ed.status] ?? (item ? 'No change is waiting for Skyrim.' : '');
             const none = ed.targetId === null;
             if (none) target.box.checked = false;
             target.choice.hidden = none;
             target.hint.textContent = none
-                ? 'Skyrim has not reported a checkpoint for this playthrough yet. Saving applies the change the next time a save of this playthrough loads.'
+                ? 'Skyrim has not reported a checkpoint for this save yet. Saving applies the change the next time this save loads.'
                 : 'On: the edit applies when Skyrim resumes from the last checkpoint it reported. Off keeps it as a draft in chim.';
             target.box.disabled = state.saving || ed.checking || ed.uncertain || ed.conflict || ed.exact !== null;
             const canReapply = item !== null && ['untargeted', 'other_branch'].includes(ed.status) && !none;
-            target.reapply.textContent = ed.status === 'untargeted' ? 'Send draft to last checkpoint…' : 'Reapply to last checkpoint…';
+            target.reapply.textContent = ed.status === 'untargeted' ? 'Send Draft To Last Checkpoint…' : 'Reapply To Last Checkpoint…';
             target.reapply.hidden = !canReapply;
             target.reapply.disabled = !canReapply || isDirty || state.saving || ed.checking || ed.uncertain || ed.conflict;
             target.reapplyNote.hidden = !canReapply || !isDirty;
@@ -1441,7 +1383,7 @@
                     revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)), chance, limit: Number(group.limit.value),
                     automatic: group.automatic.value}});
                 state.data.prefs = result.preferences;
-                group.status.textContent = 'Saved for every narrator in this playthrough.';
+                group.status.textContent = 'Saved for every narrator in this save.';
             } catch (error) {
                 group.status.textContent = 'Not saved: ' + explain(error);
             } finally {
@@ -1457,7 +1399,7 @@
         // Enter in the chance saves it, never the narrator.
         group.chance.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); group.chance.blur(); } });
         group.card = section('Chorus',
-            el('p', {class: 'hint', text: 'Applies to every narrator in this playthrough. After a narrator replies, another narrator in the chorus may add a line.'}),
+            el('p', {class: 'hint', text: 'Applies to every narrator in this save. After a narrator replies, another narrator in the chorus may add a line.'}),
             el('div', {class: 'npc-field-cell narrators-behaviour-row'},
                 el('label', {class: 'npc-row', for: 'narrators-g-chance'}, el('span', {class: 'npc-row-name'}, 'Chance to join (%)',
                     tip('Chance to join', 'The chance that another narrator in the chorus may add a line after a reply. 0 never.', 'narrators-g-chance-hint')), group.chance)),
@@ -1481,11 +1423,11 @@
             el('div', {class: 'npc-sec-col'},
                 section('Identity', text('name'),
                     el('div', {class: 'npc-field-cell', 'data-field': 'profile'},
-                        el('label', {class: 'npc-row', for: 'narrators-f-profile'}, el('span', {class: 'npc-row-name', text: 'AI profile'}), profile.select, profile.number), profile.hint),
+                        el('label', {class: 'npc-row', for: 'narrators-f-profile'}, el('span', {class: 'npc-row-name', text: 'Profile'}), profile.select, profile.number), profile.hint),
                     text('voice')),
                 voice?.section ?? section('Voice preview', voiceLater)),
             el('div', {class: 'npc-sec-col'},
-                section('In this playthrough',
+                section('In This Save',
                     el('div', {class: 'npc-field-cell', 'data-field': 'read_all_history'},
                         el('label', {class: 'npc-row', for: 'narrators-f-history'},
                             el('span', {class: 'npc-row-name'}, 'Reads all narrators', tip('Reads all narrators', 'Sends recent dialogue from all ordinary narrators in this save to this profile’s AI provider, including those outside the chorus. Context History limits apply.', 'narrators-f-history-hint')),
@@ -1538,9 +1480,9 @@
             saveState.textContent = isDirty ? 'Unsaved changes' + (dirtyTabs.size ? ' · ' + dirtyTabs.size + (dirtyTabs.size === 1 ? ' tab' : ' tabs') : '') : item ? 'No unsaved changes' : 'Not created yet';
             saveState.classList.toggle('is-dirty', isDirty);
             const status = item ? [
-                item.builtIn ? 'Built-in' : item.origin === 'created' ? 'Created here' : item.origin === 'discovered' ? 'Found in save' : '',
+                item.builtIn ? 'Built-In' : item.origin === 'created' ? 'Created here' : item.origin === 'discovered' ? 'Found in save' : '',
                 item.retired ? 'Retired' : '',
-                state.data?.selectedId === item.id ? 'Selected in last load' : item.builtIn && !state.data?.observed ? 'Starting narrator' : '',
+                state.data?.selectedId === item.id ? 'Selected in last load' : item.builtIn && !state.data?.observed ? 'Lead Voice' : '',
                 item.retired ? '' : syncText({...item, draftStatus: ed.status}),
             ] : [];
             meta.textContent = status.filter(Boolean).join(' · ');
@@ -1653,7 +1595,7 @@
         };
         const checkStatusButton = () => el('button', {type: 'button', text: 'Check status', onClick: () => refreshTarget('info', 'Status checked. Your edits are still here.', checkStatusButton)});
         const moveButton = () => (item !== null && ed.targetId !== null && ed.status !== 'awaiting_ack')
-            ? el('button', {type: 'button', text: 'Send to last checkpoint instead…', onClick: () => {
+            ? el('button', {type: 'button', text: 'Send To Last Checkpoint Instead…', onClick: () => {
                 if (ed.conflict || ed.checking || state.saving) return;
                 if (!window.confirm('Send ' + (readForm().name.trim() || 'this narrator') + ', with your edits, to the last checkpoint Skyrim reported instead? The other checkpoint no longer gets this change.')) return;
                 submit({reapply: true});
@@ -1712,7 +1654,7 @@
                 editor(saved, false);
                 const verb = reapply ? 'Reapplied' : item ? 'Saved' : 'Created';
                 let message = verb + ' in chim as a draft. Skyrim does not get it until you send it to a checkpoint.';
-                if (!ed.targetSupported || saved.draftStatus === 'next_load') message = verb + '. Skyrim applies it the next time a save of this playthrough loads.';
+                if (!ed.targetSupported || saved.draftStatus === 'next_load') message = verb + '. Skyrim applies it the next time this save loads.';
                 else if (targeted) message = verb + ' in chim and sent to the last checkpoint Skyrim reported. Skyrim gets it when it continues from there.';
                 page.flash?.('ok', message);
             } catch (error) {
@@ -1750,7 +1692,7 @@
 
         const retireNarrator = async () => {
             if (!retire || retire.disabled || state.saving) return;
-            if (!window.confirm('Retire ' + (ed.base.name || 'this narrator') + '? It is hidden here, and the next load of this playthrough leaves it out. Older saves keep it, and its conversation stays stored.')) return;
+            if (!window.confirm('Retire ' + (ed.base.name || 'this narrator') + '? It is hidden here, and the next load of this save leaves it out. Older saves keep it, and its conversation stays stored.')) return;
             const gen = state.gen;
             state.saving = true;
             update();
@@ -1769,7 +1711,7 @@
                 update();
             }
         };
-        showModal('editor', item ? (base0.name || 'Unnamed narrator') : 'New narrator', [head, notice, errors, form], {
+        showModal('editor', item ? (base0.name || 'Unnamed narrator') : 'New Narrator', [head, notice, errors, form], {
             focus,
             dirty,
             profilesChanged: () => {

@@ -20,12 +20,16 @@
 (function () {
     'use strict';
     window.chim4BglVersion = 8;
-    var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
+    var STATES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at'};
+    // The roster's routine words for the server's schedule, control and relation tokens (its NPC editor's terms).
+    var SCHEDULE_WORDS = {standard: 'Standard schedule', daily: 'Daily schedule'};
+    var CONTROL_WORDS = {observe: 'Observe', drive: 'Drive'};
+    var RELATION_WORDS = {companion: 'Companion', detached: 'Detached'};
     var MESSAGES = {
         error: 'Background Life is unavailable.',
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer the in-game roster yet. Update the server, or use Open on server."
+        unsupported: "This server doesn't offer the in-game roster yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     // The web History's names for each kind of entry.
     // The inception entry is shown as Start; the kind itself stays inception.
@@ -33,7 +37,7 @@
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
         stale: 'The server follows another game. Load the save again, then refresh.',
-        unsupported: "This server doesn't offer History in game yet. Update the server, or use Open on server."
+        unsupported: "This server doesn't offer History in game yet. Update CHIM in DwemerDistro, or press Open On Server."
     };
     var number = /^(0|[1-9][0-9]{0,19})$/;
     var characterId = /^[1-9][0-9]{0,18}$/;
@@ -102,7 +106,11 @@
             return 'To ' + (drive.place || 'an unknown place');
         }
         var words = STAY_WORDS[drive.intent];
-        if (!words) { return place; }
+        if (!words) {
+            // A plain stay at the Last Seen place would show the place twice in the row.
+            if (drive.place && drive.place === npc.place) { return ''; }
+            return place;
+        }
         return words + ' ' + (drive.place || 'an unknown place');
     }
 
@@ -177,26 +185,33 @@
             var title = element('strong', '', npc.name);
             title.title = npc.name;
             title.tabIndex = -1;
+            // Every row keeps the rounded frame; the silhouette shows when there is no picture or it fails.
+            var frame = element('span', 'list-portrait');
+            frame.setAttribute('aria-hidden', 'true');
+            frame.innerHTML = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
             if (typeof npc.portrait === 'string' && npc.portrait.startsWith('http://')) {
                 var portrait = document.createElement('img');
                 portrait.alt = '';
-                portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
                 portrait.addEventListener('error', function () {
                     if (!this.onerror) { this.remove(); }
                 });
                 window.chimPortrait(portrait, npc.livePortrait, npc.portrait);
-                name.appendChild(portrait);
+                frame.appendChild(portrait);
             }
+            name.appendChild(frame);
             name.appendChild(title);
             row.appendChild(name);
 
-            var modes = element('td');
+            var modes = element('td', 'bgl-routine');
             // Every NPC here is on Background Life, so that word is left out of the routine.
             // A routine of only "Background Life" leaves nothing to say, shown as a dash, not a blank cell.
-            modes.textContent = sentence([npc.schedule, npc.control, npc.relation].filter(function (part) {
+            // The relation stays one short word ("Friendly", not "friendly to the player") so rows keep to one line.
+            var relation = RELATION_WORDS[npc.relation] || sentence(String(npc.relation || '').split(' ')[0]);
+            modes.textContent = [SCHEDULE_WORDS[npc.schedule] || sentence(npc.schedule), CONTROL_WORDS[npc.control] || sentence(npc.control),
+                relation].filter(function (part) {
                 return part && String(part).toLowerCase() !== 'background life';
-            }).join(' · ')) || '—';
+            }).join(' · ') || '—';
             row.appendChild(modes);
 
             var state = element('td');
@@ -208,7 +223,11 @@
             var seen = element('td');
             seen.appendChild(element('span', '', npc.seen === null ? 'No position yet' : (npc.place || 'Unknown place')));
             if (npc.seen !== null) {
-                seen.appendChild(element('small', '', when(npc.seen) + (npc.seen.near ? ' · near the player' : '')));
+                // The date and time stay on one line; only "near the player" may wrap after them.
+                var seenWhen = element('small');
+                seenWhen.appendChild(element('span', 'bgl-when', when(npc.seen)));
+                if (npc.seen.near) { seenWhen.appendChild(document.createTextNode(' · near the player')); }
+                seen.appendChild(seenWhen);
             }
             if (now(npc)) { seen.appendChild(element('small', 'bgl-now', now(npc))); }
             row.appendChild(seen);
@@ -217,9 +236,12 @@
             if (npc.lastRun === null) {
                 run.textContent = 'Never';
             } else {
-                var label = npc.lastRun.status === 'done' ? (npc.lastRun.trigger === 'manual' ? 'Done (Run now)' : 'Done') : 'Invalid answer';
+                var label = 'Failed';
+                if (npc.lastRun.status === 'done') {
+                    label = npc.lastRun.trigger === 'manual' ? 'Done (Manual)' : 'Done';
+                }
                 run.appendChild(element('span', '', label));
-                run.appendChild(element('small', '', when(npc.lastRun)));
+                run.appendChild(element('small', 'bgl-when', when(npc.lastRun)));
             }
             row.appendChild(run);
 
@@ -349,18 +371,18 @@
         var loading = history.pending !== '';
         historyMore.hidden = history.nextOffset === null || !!history.status;
         historyMore.disabled = loading;
-        historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load more';
+        historyMore.textContent = loading && history.entries.length > 0 ? 'Loading...' : 'Load More';
         var name = history.name || (npcById(history.id) || {}).name || 'this NPC';
         if (history.status) {
             setHistoryState(HISTORY_MESSAGES[history.status] || HISTORY_MESSAGES.error);
         } else if (loading && history.entries.length === 0) {
             setHistoryState('Loading...');
         } else if (!history.id) {
-            setHistoryState(npcs.length === 0 ? 'No NPC is on the Background Life roster yet.' : 'Choose an NPC to see their History.');
+            setHistoryState(npcs.length === 0 ? 'No NPCs yet. Look at an NPC, then press Enrol.' : 'Choose an NPC to see their history.');
         } else if (history.entries.length === 0) {
             setHistoryState(name + ' has no Background Life entries yet.');
         } else if (history.nextOffset === null && history.capped) {
-            setHistoryState('Only the newest 200 entries can be shown here. Use Open history on server for the rest.');
+            setHistoryState('Showing the newest 200. Press Open On Server for more.');
         } else {
             setHistoryState('');
         }
@@ -426,8 +448,9 @@
             if (on && focus) { tab.focus(); }
         });
         Object.keys(sections).forEach(function (key) { sections[key].hidden = key !== name || !document.getElementById('bgl-message').hidden; });
-        // The History tab has its own Open history on server, so the header's Open on server steps aside there.
-        document.getElementById('bgl-server').hidden = name === 'history';
+        // One header Open On Server button stays in place; on the History tab it opens the server's History.
+        document.getElementById('bgl-server').title = name === 'history'
+            ? "Close this page and open the server's History" : "Close this page and open the server's Background Life page";
         if (name === 'map' && map) { map.show(); }
         // The History tab shows the chosen NPC, else the first on the roster.
         if (name === 'history' && !history.id && npcs.length > 0 && active && !retired) {
@@ -711,8 +734,7 @@
     document.getElementById('bgl-refresh').addEventListener('click', refresh);
     document.getElementById('bgl-retry').addEventListener('click', refresh);
     document.getElementById('bgl-close').addEventListener('click', closePage);
-    document.getElementById('bgl-server').addEventListener('click', function () { openServer(false); });
-    document.getElementById('bgl-history-server').addEventListener('click', function () { openServer(true); });
+    document.getElementById('bgl-server').addEventListener('click', function () { openServer(currentTab === 'history'); });
     enrol.addEventListener('click', function () { startWrite('enrol', null); });
     historyNpc.addEventListener('change', function () {
         if (historyNpc.value) {

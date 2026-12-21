@@ -23,10 +23,7 @@ Use `off` to disable the endpoint or `read-write` to allow the listed edit tools
 In `read-only` mode, write tools are hidden and direct calls to them are refused.
 The endpoint returns 404 when the policy is off or unavailable.
 
-Fresh installs start off. Stop the old server before running the upgrade
-migrations so it cannot continue to write the legacy settings. The migration
-preserves the effective mode and removes the old switches. The endpoint stays
-off until the migration runs. The migration has no automatic rollback.
+Fresh installs start with the endpoint off.
 
 `McpPolicy` owns the `mcp_access_policy` table. The endpoint reads it and the
 local administrator command writes it. Settings, presets and settings imports

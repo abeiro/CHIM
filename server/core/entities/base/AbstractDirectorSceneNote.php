@@ -4,8 +4,7 @@
  * Maps one public scene note the Director wrote for a load of a playthrough.
  *
  * Rows are written only by DirectorSceneNoteDAO's SQL, so the mapping is
- * read-only. The table's checks and keys are created by migration
- * Version20261125180000 and described in api/v1/dialogue/PLAN.md.
+ * read-only. The table's checks and keys are defined in the release schema and described in api/v1/dialogue/PLAN.md.
  */
 declare(strict_types=1);
 

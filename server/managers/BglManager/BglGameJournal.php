@@ -211,8 +211,13 @@ final class BglGameJournal
                     $recipient = (int) $entry['recipient_character_id'];
                     $note = 'To ' . ($names[$recipient] ?? '#' . $recipient);
                 }
-                // The delivery column stays "stored"; a courier receipt is what says a letter arrived in game.
-                $note .= ' · ' . (($entry['courier_state'] ?? null) === 'delivered' ? 'delivered' : (string) ($entry['delivery'] ?? ''));
+                // The delivery column stays "stored" and is never shown; only a courier receipt says where a letter is in game.
+                $courier = $entry['courier_state'] ?? null;
+                if ($courier === 'delivered') {
+                    $note .= ' · delivered';
+                } elseif ($courier === 'queued') {
+                    $note .= ' · on its way';
+                }
                 break;
             case 'deal':
             case 'move':

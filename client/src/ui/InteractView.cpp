@@ -1169,7 +1169,7 @@ namespace chim {
         phase = Phase::Awaiting;
         setPaused(false);
         spdlog::info("interact_plan_requested request={} view={}", attemptId, viewRequestId);
-        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Calculating…"}};
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Finding what you can do…"}};
         if (!targetLabel.empty()) {
             model["targetLabel"] = targetLabel;
         }

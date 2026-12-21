@@ -23,6 +23,7 @@ final class ChoiceResult
     public const REASON_CALL_FAILED = 'call_failed';
     public const REASON_TIMEOUT = 'timeout';
     public const REASON_CANCELLED = 'cancelled';
+    public const REASON_BUSY = 'model_busy';
     public const REASON_INVALID_ANSWER = 'invalid_answer';
     public const REASON_LOW_CONFIDENCE = 'low_confidence';
     /** The question had one option and "none" was not allowed, so no model was asked. */

@@ -5,6 +5,7 @@
 
 #include <spdlog/spdlog.h>
 
+#define XAUDIO2_HELPER_FUNCTIONS
 #include <objbase.h>
 #include <x3daudio.h>
 #include <xaudio2.h>
@@ -150,6 +151,7 @@ namespace chim {
             for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
                 get(i).initialized = false;
             }
+            audibleForeground = false;
             if (monitorsErrors) {
                 engine->UnregisterForCallbacks(&engineCompletion);
                 monitorsErrors = false;
@@ -207,6 +209,8 @@ namespace chim {
             bool                           voicePaused = false;
             bool                           nearby = false;
             float                          appliedVolume = -1.0f;
+            float                          muffle = 0.0f;
+            std::chrono::steady_clock::time_point filterTime{};
             bool                           outputEligible = false;
             bool                           outputWasNonzero = false;
             bool                           previousGain = false;
@@ -219,7 +223,7 @@ namespace chim {
         float lastGain = 1.0f;
         auto lastMix = std::chrono::steady_clock::now();
         const auto tick = [&](AudioManager& argSlot, Playback& argPlayback, Desired wanted) {
-            auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, nearby, appliedVolume, outputEligible,
+            auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, nearby, appliedVolume, muffle, filterTime, outputEligible,
                    outputWasNonzero, previousGain, previousSamples, voiceStarted] = argPlayback;
             const auto release = [&]() {
                 if (voice) {
@@ -253,11 +257,13 @@ namespace chim {
                     buffer.AudioBytes = static_cast<UINT32>(wanted.wav->sampleBytes());
                     buffer.pAudioData = wanted.wav->samples();
                     buffer.Flags = XAUDIO2_END_OF_STREAM;
-                    if (SUCCEEDED(engine->CreateSourceVoice(&voice, waveFormat, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &voiceCompletion)) && SUCCEEDED(voice->SubmitSourceBuffer(&buffer)) &&
+                    if (SUCCEEDED(engine->CreateSourceVoice(&voice, waveFormat, XAUDIO2_VOICE_USEFILTER, XAUDIO2_DEFAULT_FREQ_RATIO, &voiceCompletion)) && SUCCEEDED(voice->SubmitSourceBuffer(&buffer)) &&
                         SUCCEEDED(voice->SetVolume(0.0f)) && SUCCEEDED(voice->Start(0))) {
                         voiceWav = wanted.wav;
                         voicePaused = false;
                         appliedVolume = 0.0f;
+                        muffle = 0.0f;
+                        filterTime = std::chrono::steady_clock::now();
                         voiceStarted = std::chrono::steady_clock::now();
                         wanted.placementChanged = true;
                         argSlot.playing = voiceId;
@@ -284,10 +290,27 @@ namespace chim {
 
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
+            // Ramp over 80 ms, including the return to the transparent filter.
+            const auto filterNow = std::chrono::steady_clock::now();
+            const float step = std::chrono::duration<float>(filterNow - filterTime).count() / 0.08f;
+            filterTime = filterNow;
+            const float target = wanted.placement.muffle;
+            if (target != muffle) {
+                const float next = muffle + std::clamp(target - muffle, -step, step);
+                const float rate = static_cast<float>(voiceWav->sampleRate());
+                const float cutoff = next <= 0.5f ? std::lerp(rate / 6.0f, 2400.0f, next * 2.0f)
+                                                  : std::lerp(2400.0f, 650.0f, next * 2.0f - 1.0f);
+                const XAUDIO2_FILTER_PARAMETERS filter{LowPassFilter, XAudio2CutoffFrequencyToRadians(cutoff, voiceWav->sampleRate()), 1.0f};
+                if (FAILED(voice->SetFilterParameters(&filter))) {
+                    spdlog::warn("voice_filter_failed line={}", voiceId);
+                }
+                muffle = next;
+            }
+            const float environmentGain = 1.0f - 0.292f * std::min(1.0f, 2.0f * muffle);
             // Open mic retains its original foreground gain. Background priority is applied only once.
-            const float volume = wanted.volume * fade * (!nearby && (&argSlot == this || &argSlot == &get(EXTRA_VOICE)) ? duck.load() : background);
+            const float volume = wanted.volume * gameGain.load() * environmentGain * fade * (!nearby && (&argSlot == this || &argSlot == &get(EXTRA_VOICE)) ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
-            if (volume != appliedVolume && (&argSlot != this || std::abs(volume - appliedVolume) > 0.01f)) {
+            if (volume != appliedVolume) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
                 outputEligible = outputEligible && SUCCEEDED(volumeResult);
                 if (SUCCEEDED(volumeResult)) {
@@ -386,6 +409,7 @@ namespace chim {
                     wakeUp.wait(lock, changed);
                 }
                 if (argRecoverOutput && engineCompletion.failed) {
+                    audibleForeground = false;
                     continue;
                 }
                 for (std::size_t i = 0; i < slots.size(); ++i) {
@@ -405,6 +429,10 @@ namespace chim {
             for (std::size_t i = 1; i < slots.size(); ++i) {
                 tick(get(i), slots[i], std::move(lines[i]));
             }
+            // A muted or paused line must not lower the game's music.
+            audibleForeground = std::ranges::any_of(slots, [](const Playback& slot) {
+                return slot.voice && !slot.nearby && !slot.voicePaused && slot.appliedVolume > 0.0f;
+            });
             const auto voices = static_cast<std::size_t>(std::ranges::count_if(slots, [](const auto& slot) {
                 return slot.voice && !slot.voicePaused;
             }));

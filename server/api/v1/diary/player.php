@@ -9,7 +9,7 @@
  *       the source_fingerprint of both; no provider is contacted.
  *   /api/v1/player-diary/request        {"playthrough_id", "session_id",
  *       "source_fingerprint", "operation_id", "consent": true}
- *       one call to the legacy fallback profile's Diary Connector, or the entry
+ *       one call to the player's Diary Connector, or the entry
  *       already written for the same sources or operation.
  *   /api/v1/player-diary/entries        {"playthrough_id", "session_id", "limit"?}
  *   /api/v1/player-diary/settings       {"playthrough_id", "session_id"} the

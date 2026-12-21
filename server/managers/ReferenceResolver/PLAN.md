@@ -299,8 +299,7 @@ Done: steps 1–7 and 10. The DLL-facing contract is in `README.md`.
   to zero: `05001234` → `00001234`, `FE001ABC` → `00000ABC`.
 - Load-order endpoint: `POST /api/v1/load-order` (was `plugins/manifest`).
 - `core_dialogue_request` gained `speaker_character_id` and
-  `listener_character_id` (migration `Version20261028110000`, which also
-  indexes `core_game_files.formid_prefix` and `core_npc_actor (plugin, baseid)`).
+  `listener_character_id`. The schema also indexes `core_game_files.formid_prefix` and `core_npc_actor (plugin, baseid)`.
 
 Decisions taken for the open questions (revisit if they turn out wrong):
 

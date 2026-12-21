@@ -43,12 +43,12 @@
         manifestSequence++;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-mods-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-mods-heading');
-        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">FormID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-mods-heading">Detected Mods</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p>Plugins the game last reported.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">Form ID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
         const current = () => !disposed && !closed;
-        const controls = () => { previous.disabled = reading || offset === 0; next.disabled = reading || offset + 50 >= total; refresh.disabled = reading; };
+        const controls = () => { previous.disabled = reading || offset === 0; next.disabled = reading || offset + 50 >= total; refresh.disabled = reading; previous.hidden = next.hidden = total <= 50; };
         const close = () => {
             if (closed) return;
             closed = true; sequence++; controller?.abort(); dialog.close(); dialog.remove(); retireMods = null;
@@ -56,7 +56,7 @@
             if (!disposed) modButton.focus();
         };
         retireMods = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
+        dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',close));
         dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
         closeOnBackdrop(dialog,close);
         const load = async requested => {
@@ -83,8 +83,9 @@
                     }
                     dialog.querySelector('tbody').innerHTML = value.items.map(item=>'<tr><td>'+escape(item.is_light?'FE:'+item.small_file_compile_index.toString(16).toUpperCase().padStart(3,'0'):item.compile_index.toString(16).toUpperCase().padStart(2,'0'))+'</td><td>'+escape(item.reported_name)+'</td><td>'+escape(item.formid_prefix)+'</td><td>'+(item.is_light?'Light':'Full')+'</td></tr>').join('');
                     offset = value.total ? requested : 0; total = value.total;
-                    dialog.querySelector('[data-counts]').textContent = total + ' recorded plugins; ' + value.retained + ' older plugins excluded.';
-                    status.textContent = total ? (offset+1)+'–'+(offset+value.items.length)+' of '+total : 'No active plugins are recorded.';
+                    // One count line: the plugin total, plus the excluded older plugins only when there are any.
+                    dialog.querySelector('[data-counts]').textContent = total ? total + ' recorded plugins' + (value.retained ? '; ' + value.retained + ' older plugins excluded.' : '.') : '';
+                    status.textContent = total > 50 ? (offset+1)+'–'+(offset+value.items.length)+' of '+total : (total ? '' : 'No active plugins are recorded.');
                     updateManifestCount(value); return;
                 }
             } catch (error) { if (current() && token === sequence && error.name !== 'AbortError') status.textContent = error.message + ' Previous results are kept. Refresh to retry.'; }
@@ -95,13 +96,11 @@
         dialog.showModal(); dialog.querySelector('[data-close]').focus(); load(0);
     });
 
-    // Donor Home dates: PHP date('jS F, Y, H:i') in UTC.
-    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    const utc = value => {
+    // Home dates in the viewer's local time, in the UI's one format: "Dec 21, 2026 1:58 AM".
+    const localTime = value => {
         const date = new Date(value);
         if (!value || !Number.isFinite(date.getTime())) return 'Not recorded';
-        const day = date.getUTCDate(), suffix = day % 100 >= 11 && day % 100 <= 13 ? 'th' : ({1:'st',2:'nd',3:'rd'}[day % 10] || 'th');
-        return day + suffix + ' ' + months[date.getUTCMonth()] + ', ' + date.getUTCFullYear() + ', ' + String(date.getUTCHours()).padStart(2,'0') + ':' + String(date.getUTCMinutes()).padStart(2,'0');
+        return date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
     };
     const gameTime = clock => clock?.date ? clock.date + (clock.time ? ', ' + clock.time : '') : 'Not recorded';
 
@@ -131,23 +130,23 @@
         if (disposed || retireSaves) return;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-saves-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-saves-heading'); dialog.setAttribute('aria-describedby','home-saves-help');
-        dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header>'
-            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Player. The game decides which save is playing; this list cannot switch it.</p>'
-            + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
-            + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created (UTC)</th><th scope="col">Updated (UTC)</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header>'
+            + '<p id="home-saves-help">Newest update first. Load a save in Skyrim to switch to it.</p>'
+            + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
+            + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null, origin = restore?.id ?? null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
         const region = dialog.querySelector('.home-saves-table'), body = dialog.querySelector('tbody');
         const current = () => !disposed && !closed;
-        const controls = () => { previous.disabled = reading || offset === 0; next.disabled = reading || offset + SAVES_PAGE >= total; refresh.disabled = reading; };
+        const controls = () => { previous.disabled = reading || offset === 0; next.disabled = reading || offset + SAVES_PAGE >= total; refresh.disabled = reading; previous.hidden = next.hidden = total <= SAVES_PAGE; };
         const close = () => {
             if (closed) return;
             closed = true; sequence++; controller?.abort(); dialog.close(); dialog.remove(); retireSaves = null; reopenSaves = null;
             if (!disposed) { rememberPicker(null); savesButton.focus(); }
         };
         retireSaves = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
+        dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',close));
         dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
         closeOnBackdrop(dialog,close);
         // Following a row records where it came from; the link itself navigates normally (new tabs included).
@@ -174,6 +173,14 @@
                     .map(item => body.querySelector(`tr[data-save-row="${item.playthrough_id}"]`)).filter(Boolean);
                 emptyToggle.hidden = rows.length === 0;
                 rows.forEach(row => { row.hidden = !showEmpty.checked; });
+                // While empty saves are hidden, a single page names the rows actually shown; a paged list keeps its range.
+                if (reading || status.dataset.base === undefined) return;
+                status.textContent = status.dataset.base;
+                if (rows.length && !showEmpty.checked) {
+                    const shown = items.length - rows.length;
+                    const lead = total > SAVES_PAGE ? status.dataset.base : shown + (shown === 1 ? ' save' : ' saves') + ' shown';
+                    status.textContent = lead + ' · ' + rows.length + ' empty hidden';
+                }
             });
         };
         showEmpty.addEventListener('change', () => hideEmptySaves(shownItems));
@@ -181,7 +188,7 @@
             if (!current() || reading) return;
             const token = ++sequence;
             const pressed = [previous, next, refresh].includes(document.activeElement) ? document.activeElement : null;
-            reading = true; controller?.abort(); controller = new AbortController(); controls(); status.removeAttribute('data-state'); status.textContent = 'Loading saves…';
+            reading = true; controller?.abort(); controller = new AbortController(); controls(); status.removeAttribute('data-state'); delete status.dataset.base; status.textContent = 'Loading saves…';
             try {
                 for (let attempt = 0; attempt < 2; attempt++) {
                     const value = await api('/playthrough?' + new URLSearchParams({limit:String(SAVES_PAGE),offset:String(requested),order:'-updated_at'}),controller.signal);
@@ -198,20 +205,21 @@
                         const open = root.dataset.uiBase + '/configuration?' + new URLSearchParams({tab:'player',playthrough:item.playthrough_id});
                         const classes = [item.active ? 'home-saves-active' : '', item.playthrough_id === origin ? 'home-saves-origin' : ''].filter(Boolean).join(' ');
                         const detail = window.SaveLabel.detail(item);
-                        return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
+                        return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><img loading="lazy" alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="float:left;object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(item.playthrough_id)}?thumbnail=1"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
                             + `<td data-label="Status">${item.active ? '<strong>Playing now</strong>' : ''}</td>`
-                            + `<td data-label="Created (UTC)">${escape(utc(item.created_at))}</td><td data-label="Updated (UTC)">${escape(utc(item.updated_at))}</td>`
-                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Player">Open in Player</a></td></tr>`;
+                            + `<td data-label="Created">${escape(localTime(item.created_at))}</td><td data-label="Updated">${escape(localTime(item.updated_at))}</td>`
+                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Player">Open In Player</a></td></tr>`;
                     }).join('');
                     offset = value.total ? requested : 0; total = value.total;
                     region.hidden = total === 0;
                     status.textContent = total ? (offset + 1) + '–' + (offset + value.items.length) + ' of ' + total + ' saves' : 'No saves yet. Load a game to start one.';
-                    hideEmptySaves(value.items);
                     if (focusOrigin && origin) {
                         const link = body.querySelector(`a[data-save="${origin}"]`);
                         if (link) link.focus();
                         else status.textContent += '. The save you opened is no longer on this page.';
                     }
+                    status.dataset.base = status.textContent;
+                    hideEmptySaves(value.items);
                     return;
                 }
             } catch (error) {
@@ -295,7 +303,7 @@
         const entry = summary.diary?.latest;
         if (typeof entry?.text_preview === 'string' && entry.text_preview.trim()) {
             const diary = root.querySelector('[data-home-diary]');
-            diary.querySelector('[data-home-diary-date]').textContent = utc(entry.written_at);
+            diary.querySelector('[data-home-diary-date]').textContent = localTime(entry.written_at);
             diary.querySelector('[data-home-diary-text]').textContent = entry.text_preview + (entry.text_truncated ? '…' : '');
             diary.hidden = false;
         }
@@ -326,9 +334,10 @@
         // The quests the loaded save tracks: a live journal read, shown only while a playthrough is active.
         const quests = root.querySelector('[data-home-quests]');
         if (quests) window.ChimActiveQuests?.mount(quests, {apiRoot: root.dataset.apiRoot, uiBase: root.dataset.uiBase, compact: true, limit: 3});
-        status.innerHTML = `<span class="save-scope-chip" title="Save ID ${escape(scope)}">${escape(window.SaveLabel.chip(current))}</span>`;
-        const detail = window.SaveLabel.detail(current);
-        if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);
+        status.innerHTML = `<img alt="" class="home-player-photo" data-fallback="${escape(root.dataset.uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" width="42" height="56" style="object-fit:cover;margin-right:.75rem" src="${escape(root.dataset.apiRoot)}/edit/gallery/player/${escape(scope)}?thumbnail=1">`;
+        // The big name and the activity badge (Playing now / Last played) sit below, so the eyebrow carries only race, level and day.
+        const detail = typeof current?.label_detail === 'string' ? current.label_detail.trim() : '';
+        if (detail) status.insertAdjacentHTML('beforeend', `<small title="Save ID ${escape(scope)}">${escape(detail)}</small>`);
         character.textContent = 'Player name not recorded'; character.dataset.source = 'none';
         const eventLog = root.querySelector('[data-event-log]');
         eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'events',playthrough:scope});
@@ -354,7 +363,7 @@
                 // The playthrough ID is in the card head; these are the remaining facts.
                 const fact = (label,value) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`;
                 return '<dl class="home-facts">'
-                    + fact('Last recorded activity (UTC)',utc(lastAt))
+                    + fact('Last recorded activity',localTime(lastAt))
                     + fact('Saved conversation mode',settings.get('llm.conversation_mode') ?? 'Unavailable')
                     + fact('Saved conversation history',settings.get('context.history_mode') ?? 'Unavailable')
                     + '</dl>';
@@ -384,7 +393,7 @@
                     const speaker = row.payload?.speaker_name || 'Speaker not recorded';
                     const chip = row.dialogue_status === 'spoken' ? '' : ` <span class="home-chip">${escape(row.dialogue_status ?? 'no delivery status')}</span>`;
                     return `<li class="hd-chat-line${isPlayer(row) ? ' is-player' : ''}"><span class="hd-avatar" aria-hidden="true">${escape([...speaker][0] ?? '?')}</span>`
-                        + `<div class="hd-bubble"><p class="hd-bubble-head"><b>${escape(speaker)}</b><time title="${escape(utc(row.recorded_at))} UTC">${escape(gameTime(row._display?.clock))}</time></p>`
+                        + `<div class="hd-bubble"><p class="hd-bubble-head"><b>${escape(speaker)}</b><time title="${escape(localTime(row.recorded_at))}">${escape(gameTime(row._display?.clock))}</time></p>`
                         + `<p class="hd-bubble-text">${escape(row.payload?.text ?? 'Text not recorded')}${chip}</p></div></li>`;
                 }).join('')}</ul>`
                     + (unconfirmed ? '<p class="home-footnote">Marked lines are recorded but not confirmed spoken.</p>' : '');

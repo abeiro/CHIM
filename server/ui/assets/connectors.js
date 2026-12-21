@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * LLM, TTS, STT and ITT connector pages: the HerikaServer 47eaae92 list cards, service tiles, On/Off toggles,
  * sliders, provider groups and API badge notices (llm_connectors.php, tts_connectors.php, stt_connectors.php,
@@ -74,14 +96,14 @@
             groups:[['Recommended',['deepgram']],['Other Services',null]],
             keyDrivers:['openai','deepgram','inworld'],
             help:{label:'This label appears in Settings when you choose the connector speech input uses.',driver:'Choose the speech-to-text backend this connector loads.',
-                url:'Used for local or remote STT endpoints such as Local Whisper.',api_badge_id:'Cloud STT services require an API key from the API Keys page.'},
+                url:'Address of your STT server.',api_badge_id:'Cloud STT services require an API key from the API Keys page.'},
             noKey:'No API key selected. Some STT services require one.',empty:'This STT provider does not have connector-level settings to configure here.'},
         'itt-connector': {noun:'ITT',
             names:{openrouter:'OpenRouter',openai:'OpenAI',local:'Custom'},
             groups:[['Recommended',['openrouter']],['Local / Self-Hosted',['local']],['Other Services',null]],
             keyDrivers:['openrouter','openai'],
             help:{label:'This label appears in Settings and profile vision pickers.',driver:'Choose the image-to-text backend this connector loads.',
-                url:'Endpoint used for ITT providers with configurable HTTP URLs.',api_badge_id:'Cloud ITT services require an API key from the API Keys page.'},
+                url:'Chat-completions URL of the service.'},
             noKey:'No API key selected. Some ITT services require one.',empty:'This ITT provider does not have connector-level settings to configure here.'},
     };
     const fam = families[entity];
@@ -98,7 +120,7 @@
 
     // LLM service tiles in donor order. A tile is offered only when its driver runs here.
     const llmServices = [
-        {id:'dwemerdistro',icon:'llm-icon-dwemerdistro.webp',name:'DwemerDistro LLM Studio',driver:'openaijson',url:'http://127.0.0.1:1234/v1/chat/completions',jsonOff:true,
+        {id:'dwemerdistro',icon:'llm-icon-dwemerdistro.webp',name:'DwemerDistro LLM Studio',local:true,driver:'openaijson',url:'http://127.0.0.1:1234/v1/chat/completions',jsonOff:true,
             note:'Type the ID of a model loaded in LLM Studio; no API key is needed.',manager:true},
         // tos: show the donor's terms-of-service warning (updateSignupLink showTosWarning; Google has no driver here).
         {id:'openrouter',icon:'llm-icon-openrouter.jpg',name:'OpenRouter',driver:'openrouterjson',url:'https://openrouter.ai/api/v1/chat/completions',signup:'https://openrouter.ai/keys',tos:true},
@@ -107,9 +129,9 @@
             note:'Groq runs through the OpenAI-compatible driver.'},
         {id:'google',icon:'llm-icon-google.jpg',name:'Google Gemini',driver:'openaijson',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',signup:'https://aistudio.google.com/apikey',tos:true,
             note:'Gemini runs through its OpenAI-compatible endpoint. Type a Gemini model ID and choose the badge that holds your Google AI Studio key.'},
-        {id:'koboldcpp',icon:'llm-icon-koboldcpp.jpg',name:'KoboldCpp',driver:'openaijson',url:'http://127.0.0.1:5001/v1/chat/completions',jsonOff:true,
+        {id:'koboldcpp',icon:'llm-icon-koboldcpp.jpg',name:'KoboldCpp',local:true,driver:'openaijson',url:'http://127.0.0.1:5001/v1/chat/completions',jsonOff:true,
             note:'KoboldCpp runs through its OpenAI-compatible endpoint; no API key is needed. Type the loaded model name.'},
-        {id:'llamacpp',icon:'llm-icon-custom.jpg',name:'llama.cpp',driver:'openaijson',url:'http://127.0.0.1:8080/v1/chat/completions',jsonOff:true,
+        {id:'llamacpp',icon:'llm-icon-custom.jpg',name:'llama.cpp',local:true,driver:'openaijson',url:'http://127.0.0.1:8080/v1/chat/completions',jsonOff:true,
             note:'llama-server runs through its OpenAI-compatible endpoint; no API key is needed. Type the loaded model name.'},
         {id:'nanogpt',icon:'llm-icon-nanogpt.jpg',name:'Nano-GPT',driver:'openaijson',url:'https://api.nano-gpt.com/api/v1/chat/completions',signup:'https://nano-gpt.com/',jsonOff:true},
         {id:'ploofy',icon:'llm-icon-ploofy.png',name:'Ploofy',driver:'openaijson',url:'https://ploofy.ai/llm/v1/chat/completions',signup:'https://ploofy.ai/portal#api-key-card',jsonOff:true},
@@ -157,7 +179,7 @@
         enforce_json:'Force responses to be strict JSON. Non‑JSON output may be rejected or auto‑retried.',
         json_schema:'Guide/validate the JSON structure with a schema. Best used with Enforce JSON.',
         prefill_json:'Send a starter JSON object to steer field names/shape in the response.',
-        turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
+        turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On Nano-GPT, choosing providers bills pay-as-you-go, outside a subscription.'};
     // Same lists as OpenRouterJsonDriver::REASONING_EFFORTS and REASONING_MODES.
     const reasoningEfforts = ['none','minimal','low','medium','high','xhigh'];
     const reasoningTips = {enabled:'On turns reasoning on with the model defaults (medium effort). Off turns it off.',
@@ -204,7 +226,7 @@
     // Decision services with a known decisions URL; the key is the badge chosen on the connector.
     const decisionPresets = [
         {id:'openrouter',name:'OpenRouter',values:{label:'OpenRouter decisions',url:'https://openrouter.ai/api/alpha/decisions',driver:'openrouterjson',service:'openrouter'}},
-        {id:'nanogpt',name:'NanoGPT',values:{label:'NanoGPT decisions',url:'https://api.nano-gpt.com/api/v1/decisions',driver:'openaijson',service:'nanogpt'}},
+        {id:'nanogpt',name:'Nano-GPT',values:{label:'Nano-GPT decisions',url:'https://api.nano-gpt.com/api/v1/decisions',driver:'openaijson',service:'nanogpt'}},
         {id:'other',name:'Other service',values:{label:'Decisions',url:'https://',driver:'openaijson',service:'custom'}},
     ];
     // The donor dwemerdistro_connector.js "Open LLM Studio" link: the DwemerDistro dashboard on port 8081 of this host.
@@ -232,7 +254,6 @@
     window.addEventListener('beforeunload',(event) => { if (dirty || pending || uncertain) event.preventDefault(); });
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
-    // STT has one global choice where 0 is Off; default vision is the server's resolved route (legacy fallback profile, then Settings, else off).
     // Missing (a saved ID that no longer exists), Off and an untouched default are told apart.
     const activeState = (assigned) => {
         if (!assigned) return null;
@@ -244,22 +265,20 @@
             return {off:true,saved};
         }
         if (!entry) return null;
-        // With a legacy fallback profile, its choice wins and the Settings value is not used (NpcVision::connectorFor).
-        if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved,profileOff:validId(value),value};
-        return {id:entry.connector_id,missing:entry.missing === true,fromProfile:entry.source === 'default_profile',saved};
+        if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved};
+        return {id:entry.connector_id,missing:entry.missing === true,saved};
     };
     const renderSummary = (active,activeLabel,failed) => {
         if (!summaryBox) return;
         const lead = isStt ? 'This page edits STT connector records. Settings chooses the one speech input uses.'
-            : 'This page edits ITT connector records. Settings or the legacy fallback profile chooses the one default vision uses.';
+            : 'This page edits ITT connector records. Settings chooses the one default vision uses.';
         const what = isStt ? 'Speech input' : 'Default vision';
         let state;
         if (!active) state = 'The connector in use could not be read.';
-        else if (active.profileOff) state = `<strong>${what}: Off</strong>. The legacy fallback profile chooses no vision connector, so the connector chosen in Settings is not used.`
         else if (active.off) state = active.saved ? `<strong>${what}: Off</strong> (saved in Settings). These connectors stay configured.`
             : `<strong>${what}: Off</strong> (default). Nothing has been chosen in Settings yet.`;
         else if (active.missing) state = `<strong>${what}: missing connector</strong>. That record no longer exists; choose another${isStt ? ' or Off' : ''} in Settings.`;
-        else state = `<strong>${what}: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the legacy fallback profile' : 'in Settings'}.`
+        else state = `<strong>${what}: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen in Settings.`
             + (failed ? ' It could not be opened; select it below or reload.' : '');
         const profiles = isItt ? ` · <a href="${escape(url({tab:'profiles'}))}">Profiles</a>` : '';
         summaryBox.innerHTML = `${escape(lead)}<br>${state} <a href="${escape(settingsUrl)}">Choose in Settings</a>${profiles}`;
@@ -282,7 +301,7 @@
         if (isLlm) {
             return `<div class="conn-li${active ? ' active' : ''}" data-id="${record.id}" data-label="${escape(record.label || '')}">
                 <div class="head"><a class="conn-link title" ${link}>${escape((record.label || (record.model || record.driver ? 'Unnamed · ' + (record.model || record.driver) : 'Unnamed connector')))}</a><div class="badge" data-cw-service data-driver="${escape(record.driver || '')}" data-url="${escape(record.url || '')}" data-known="${known ? 1 : 0}">${escape(record.driver || '')}</div></div>
-                <div class="sub">${escape(record.model || '')}</div>
+                ${record.model && record.model !== record.label ? `<div class="sub">${escape(record.model)}</div>` : ''}
                 ${used ? `<div class="sub conn-usage in-use">Settings: ${escape(used.join(' · '))}</div>` : ''}
             </div>`;
         }
@@ -391,13 +410,14 @@
         dialog.className = 'connector-action-dialog connector-delete-dialog';
         dialog.setAttribute('aria-labelledby','connector-delete-title');
         dialog.innerHTML = '<form><h2 id="connector-delete-title">Delete connector</h2><p data-question></p><p>Deletion cannot be undone. A connector still referenced by a profile or setting cannot be deleted.</p><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-danger">Delete connector</button></div></form>';
-        dialog.querySelector('[data-question]').textContent = `Are you sure you want to delete “${label || 'Connector'}” (#${targetId})?${draftNote ? ' Unsaved edits will be discarded only if deletion succeeds.' : ''}`;
+        dialog.querySelector('[data-question]').textContent = `Are you sure you want to delete “${label || 'Connector #' + targetId}”?${draftNote ? ' Unsaved edits will be discarded only if deletion succeeds.' : ''}`;
         const cancel = dialog.querySelector('.btn-cancel');
         const submit = dialog.querySelector('[type=submit]');
         const status = dialog.querySelector('[role=status]');
         let deleted = false;
         const dismiss = () => { if (!pending) dialog.close(); };
         cancel.addEventListener('click',dismiss);
+        chimFrameDialog(dialog,{foot:dialog.querySelector('.btn-row'),cancel});
         dialog.addEventListener('cancel',(event) => { event.preventDefault(); dismiss(); });
         dialog.addEventListener('close',() => { dialog.remove(); if (!deleted && opener?.isConnected) opener.focus(); },{once:true});
         dialog.querySelector('form').addEventListener('submit',async (event) => {
@@ -487,9 +507,7 @@
             return;
         }
         if (!creating && !id) {
-            placeholder('No connector selected',isLlm ? 'Select a connector from the list on the left to view and edit its settings.'
-                : isTts ? 'Select a connector from the left to edit it, or choose New to add another connection.'
-                : `No ${fam.noun} connector is open. Select one from the list, or choose New.`);
+            placeholder('No connector selected','Choose a connector on the left, or New to add one.');
             return;
         }
         bindEditor({schema,setup,item,id});
@@ -527,11 +545,11 @@
             const known = badges.some((badge) => String(badge.id) === stored);
             const option = (badge) => `<option value="${badge.id}" data-empty="${badge.configured ? 0 : 1}"${String(badge.id) === stored ? ' selected' : ''}>${badge.configured ? '🟢 ' + escape(badge.label) : '🔴 ' + escape(badge.label) + ' — No key'}</option>`;
             const empty = badges.filter((badge) => !badge.configured);
-            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice${fam.help?.api_badge_id ? ' help-api_badge_id' : ''}"><option value="">Global default (no badge)</option>`
+            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice${fam.help?.api_badge_id ? ' help-api_badge_id' : ''}"><option value="">Global default</option>`
                 + (!known && stored !== '' ? `<option value="${escape(stored)}" selected>Missing shared key</option>` : '')
                 + badges.filter((badge) => badge.configured).map(option).join('')
                 + (empty.length ? '<option value="" disabled>— Missing Key —</option>' + empty.map(option).join('') : '') + '</select>'
-                + '<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div>';
+                + '<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API Keys</a></div>';
         };
         // Driver/service select; a stored driver this server does not run stays selected and is named as unavailable.
         const driverSelect = (grouped) => {
@@ -619,15 +637,15 @@
                     <div id="service_tos_warning" class="orm-note" hidden>Please be warned that OpenAI, Anthropic and Google have started to enforce stricter terms of service regarding NSFW activities. <a href="https://openrouter.ai/terms#_6_-prohibited-conduct_" target="_blank" rel="noopener noreferrer">More info here</a>.</div>
                     <div class="orm-note" data-service-note hidden><span data-service-note-text></span><a data-studio-link href="${escape(studioUrl())}" target="_blank" rel="noopener noreferrer" hidden> Open LLM Studio</a></div>
                     <div id="custom_note" class="orm-muted" style="font-size:12px;margin:-6px 0 8px 0;" hidden>Custom allows you to build your own connector setting using one of our API drivers to use non-supported services with CHIM. Depending on the service you may not need to fill out all fields. For advanced users only</div>
-                    ${!id && has('url') && has('model') ? `<div class="decision-presets btn-row" role="group" aria-labelledby="decision-presets-label"><span id="decision-presets-label">Decision connector:</span>${decisionPresets.map((preset) => `<button type="button" class="btn-secondary" data-decision-preset="${preset.id}">${escape(preset.name)}</button>`).join('')}</div>` : ''}
+                    ${!id && has('url') && has('model') ? `<div class="decision-presets btn-row" role="group" aria-labelledby="decision-presets-label"><span id="decision-presets-label">Decision Presets</span>${decisionPresets.map((preset) => `<button type="button" class="btn-secondary" data-decision-preset="${preset.id}">${escape(preset.name)}</button>`).join('')}</div>` : ''}
                     ${has('url') ? `<div id="url_row"><label for="c-url">URL</label>${text('url')}</div>` : ''}
                     ${has('model') ? `<div id="model_row"><label for="c-model">Model</label>${text('model','text',' autocomplete="off"')}
                         <datalist id="decision-models">${decisionModels.map((entry) => `<option value="${escape(entry.id)}">${escape(entry.label)}</option>`).join('')}</datalist>
                         <div id="orm_model_info" class="orm-info-box" hidden></div>
                         <div class="orm-muted decision-note" data-decision-note hidden>Decision model: used only by the Decision Connector setting. It answers fixed choices and cannot generate dialogue, so do not assign it to profiles. Max tokens, temperature and JSON options are ignored.
-                            <span data-decision-model-note></span> The key is the API badge chosen below; a global key is used only on OpenRouter’s and NanoGPT’s own decisions URLs.</div>
+                            <span data-decision-model-note></span> The key is the API badge chosen below; a global key is used only on OpenRouter’s and Nano-GPT’s own decisions URLs.</div>
                         <div class="api-key-notice warn" data-decision-problem role="alert" hidden></div></div>` : ''}
-                    ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="(Optional) leave empty to use recommended provider" autocomplete="off"')}</div>` : ''}
+                    ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="Optional" autocomplete="off"')}</div>` : ''}
                     ${has('driver') ? `<div id="driver_row"><label for="c-driver">Driver</label>${driverSelect(false)}</div>` : ''}
                     ${has('api_badge_id') ? `<div id="api_key_row"><label for="api_badge_id">API Key</label>${keySelect()}</div>` : ''}
                     <div id="turbo_row" style="margin-top:12px;">${flag('turbo')}</div>
@@ -652,7 +670,7 @@
                 ${readinessNote}<p class="connector-save-status" data-save-status role="status"></p>
                 ${isItt ? '<div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>' : ''}
                 <div class="editor-grid">
-                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider. Nothing is saved until you choose Create.</div></div>` : ''}
+                    ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite"></div></div>` : ''}
                     ${has('label') ? `<div class="field-block"><label for="c-label">Name</label>${text('label')}${help('label')}</div>` : ''}
                     ${has('driver') ? `<div class="field-block"><label for="c-driver">Service</label>${driverSelect(true)}${help('driver')}</div>` : ''}
                     ${urlBlock}${keyBlock}
@@ -696,14 +714,14 @@
             // A decision connector takes a global key only on OpenRouter's and NanoGPT's decisions URLs (ApiKeyPolicy).
             const decision = isLlm && (decisionIntent || decisionOnly(form.elements.namedItem('model')?.value,form.elements.namedItem('url')?.value));
             if (key.value === '') { notice.className = 'api-key-notice'; notice.textContent = decision
-                ? 'Global keys reach only OpenRouter’s and NanoGPT’s decisions URLs. Any other service needs a badge with its own key.'
+                ? 'Global keys reach only OpenRouter’s and Nano-GPT’s decisions URLs. Any other service needs a badge with its own key.'
                 : 'Uses the matching Global key when available.'; }
             else if (!badge) { notice.className = 'api-key-notice warn'; notice.textContent = 'This key record is missing. Choose another key to replace it.'; }
             else if (!badge.configured) { notice.className = 'api-key-notice warn'; notice.textContent = 'Selected API badge does not have a configured key yet.'; }
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
             const keysLink = form.querySelector('[data-keys-link]');
             keysLink.href = url({tab:'keys',from:tab,...(currentId ? {from_record:String(currentId)} : {})}) + (badge ? '#key-record-' + badge.id : '');
-            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API keys';
+            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API Keys';
         };
         key?.addEventListener('change',updateKeyState);
         updateKeyState();
@@ -785,7 +803,12 @@
                 const custom = current === 'custom' || !definition || !offered;
                 for (const tile of tiles) { const on = tile.dataset.service === current; tile.classList.toggle('active',on); tile.setAttribute('aria-pressed',String(on)); }
                 const label = form.querySelector('#service_label');
-                if (label) label.textContent = 'Service: ' + (definition ? definition.name : current ? current + ' (not available on this server)' : '');
+                if (label) {
+                    let serviceName = 'none selected';
+                    if (definition) serviceName = definition.name;
+                    else if (current) serviceName = current + ' (not available on this server)';
+                    label.textContent = 'Service: ' + serviceName;
+                }
                 // Donor rows hide for fixed services; a stored value that differs from the service default keeps its row visible.
                 show('#url_row',custom || (urlInput && urlInput.value !== definition.url));
                 show('#provider_row',custom || current === 'openrouter' || Boolean(form.elements.namedItem('provider')?.value));
@@ -1041,7 +1064,7 @@
                     metadata.dispatchEvent(new Event('change',{bubbles:true}));
                 } catch { note += ' Metadata JSON is invalid, so its provider values were not filled.'; }
             }
-            presetNote.textContent = note + ' Nothing is saved until you choose Create.';
+            presetNote.textContent = note;
         });
 
         // Clone and Delete act on the open saved connector (the workbench header shows them).

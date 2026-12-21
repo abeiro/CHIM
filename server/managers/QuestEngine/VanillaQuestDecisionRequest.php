@@ -16,7 +16,7 @@
  *      "quest": {"plugin", "form_id", "editor_id", "name", "type", "stage"},
  *      "prompt": text, "response"?: text,
  *      "speech_check": "none"|"persuade"|"bribe"|"intimidate",
- *      "fragment": "none"|"resolved"|"missing_function"|"unresolved",
+ *      "fragment": "none"|"link"|"resolved"|"missing_function"|"unresolved",
  *      "sets_stages": [0..16 x {"quest": {"plugin", "form_id", "editor_id"}, "stage": int|null, "when": "begin"|"end"}]}]}
  *
  * A form is named by the plugin that first defines it and its local form ID
@@ -29,7 +29,7 @@
  * decision model. sets_stages lists the stages the info's fragment sets, read
  * from the fragment script's property values; a null stage means the script
  * names that quest but no stage value can be read, and the quest still counts
- * for the cross-quest rules. "fragment"
+ * for the cross-quest rules. "link" opens follow-up choices without a script. "fragment"
  * says whether the fragment was found ("missing_function": it names a function
  * its script lacks, so running it changes nothing). Every key is required
  * except response, no other key is allowed, a key may not repeat, and two
@@ -63,7 +63,7 @@ final class VanillaQuestDecisionRequest
         'misc', 'daedric', 'side', 'civil_war', 'dawnguard', 'dragonborn',
     ];
     public const SPEECH_CHECKS = ['none', 'persuade', 'bribe', 'intimidate'];
-    public const FRAGMENTS = ['none', 'resolved', 'missing_function', 'unresolved'];
+    public const FRAGMENTS = ['none', 'link', 'resolved', 'missing_function', 'unresolved'];
     public const WHEN = ['begin', 'end'];
 
     // Request, speaker, option, its forms and stage sets nest five objects deep.
@@ -213,6 +213,7 @@ final class VanillaQuestDecisionRequest
 
         if (!is_string($option['speech_check']) || !in_array($option['speech_check'], self::SPEECH_CHECKS, true)
             || !is_string($option['fragment']) || !in_array($option['fragment'], self::FRAGMENTS, true)
+            || ($option['fragment'] === 'link' && $option['speech_check'] !== 'none')
             // Only a found fragment can set a stage; any other one listing stages contradicts itself.
             || ($sets !== [] && $option['fragment'] !== 'resolved')
         ) {

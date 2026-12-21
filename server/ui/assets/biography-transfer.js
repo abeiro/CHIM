@@ -3,11 +3,11 @@ window.ChimBiographyTransfer = (() => {
     'use strict';
     const FORMAT = 'chim-npc-biography-templates-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
     const COLUMNS = ['npc_name','core','oghma_knowledge_tags','npc_static_bio','personality','appearance','relationships','occupation','skills','speechstyle','goals','voiceid','gender','race','refid'];
-    const CSV_WARNING = 'CSV does not preserve actor/base bindings, enabled state, voice filters, goal IDs/status, or null versus empty values. Reimported goals become active; CSV cannot reliably preserve multiline goal boundaries. Legacy CHIM may skip rows without a core description. Use native JSON for complete transfer.';
+    const CSV_WARNING = 'CSV leaves out some fields, such as which NPC a biography is set for, whether it is enabled, voice filters and goal status. Use JSON for a full backup.';
     const goalId = () => 'goal-' + [...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
     const size = text => new TextEncoder().encode(text).length;
     const bound = text => { if (size(text) > MAX_BYTES) throw new Error('Transfer exceeds 4 MiB.'); return text; };
-    const checkRows = items => { if (!Array.isArray(items) || items.length > MAX_ROWS) throw new Error('Transfer supports at most 2000 templates.'); };
+    const checkRows = items => { if (!Array.isArray(items) || items.length > MAX_ROWS) throw new Error('Transfer supports at most 2000 biographies.'); };
 
     // Match the donor's encodings, but expose the detected choice in the preview.
     function decodeBytes(buffer) {
@@ -35,11 +35,11 @@ window.ChimBiographyTransfer = (() => {
         const value = JSON.parse(bound(text));
         if (!value || value.format !== FORMAT || Object.keys(value).some(key=>!['format','items'].includes(key))) throw new Error('Not a native CHIM 4 biography transfer.');
         checkRows(value.items);
-        if (!value.items.length) throw new Error('This transfer has no templates.');
+        if (!value.items.length) throw new Error('This transfer has no biographies.');
         for (const item of value.items) {
-            if (!item || Array.isArray(item) || typeof item !== 'object' || Object.keys(item).some(key=>!['name','target','fields','enabled'].includes(key))) throw new Error('Native templates must contain documents, without local IDs or revisions.');
+            if (!item || Array.isArray(item) || typeof item !== 'object' || Object.keys(item).some(key=>!['name','target','fields','enabled'].includes(key))) throw new Error('Native biographies must contain documents, without local IDs or revisions.');
             if (typeof item.name !== 'string' || typeof item.enabled !== 'boolean' || !item.fields || typeof item.fields !== 'object'
-                || (Array.isArray(item.fields) && item.fields.length) || (item.target !== null && (!item.target || typeof item.target !== 'object' || Array.isArray(item.target)))) throw new Error('Native templates need name, target, fields and boolean enabled state.');
+                || (Array.isArray(item.fields) && item.fields.length) || (item.target !== null && (!item.target || typeof item.target !== 'object' || Array.isArray(item.target)))) throw new Error('Native biographies need name, target, fields and boolean enabled state.');
         }
         return {kind:'native',items:structuredClone(value.items),warnings:[]};
     }
@@ -116,7 +116,7 @@ window.ChimBiographyTransfer = (() => {
         const dialog = document.createElement('dialog');
         dialog.className = 'modal-backdrop bio-modal' + (wide ? ' bio-modal-wide' : '');
         dialog.setAttribute('aria-labelledby',id + '-title');
-        dialog.innerHTML = '<div class="modal-container"><div class="modal-header"><h2 class="modal-title" id="' + id + '-title"></h2></div><div class="modal-body"><div data-modal-content></div><div class="modal-footer"></div></div></div>';
+        dialog.innerHTML = '<div class="modal-container"><div class="modal-header chim-dialog-head"><h2 class="modal-title" id="' + id + '-title"></h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><div class="modal-body"><div data-modal-content></div><div class="modal-footer chim-dialog-foot"></div></div></div>';
         const heading = dialog.querySelector('.modal-title'); heading.textContent = title;
         let finished = false;
         const finish = () => {
@@ -131,6 +131,7 @@ window.ChimBiographyTransfer = (() => {
             finish(); return true;
         };
         dialog.addEventListener('cancel',event=>{ event.preventDefault(); close(); });
+        dialog.querySelector('[data-dialog-close]').addEventListener('click',()=>close());
         // The donor closed a modal on a click outside its container.
         dialog.addEventListener('click',event=>{ if (event.target === dialog) close(); });
         // A browser-forced close must still detach the dialog, or reopen it while its work cannot be left.
@@ -159,8 +160,8 @@ window.ChimBiographyTransfer = (() => {
         const makeDialog = (title,opener,canClose=()=>true,onClose=()=>{}) => {
             const opened = modal({title,mount:root,opener,canClose,wide:true,onClose:()=>{ onClose(); if (active === opened) active = null; if (!left) { refresh(); onClosed(); } }});
             active = opened; refresh();
-            const cancel = button('Cancel','btn-base btn-cancel',{'data-close':''}); cancel.addEventListener('click',()=>opened.close());
-            opened.footer.append(cancel);
+            const cancel = button('Cancel','btn-cancel',{'data-close':''}); cancel.addEventListener('click',()=>opened.close());
+            opened.footer.prepend(cancel);
             return {dialog:opened.dialog,body:opened.content,footer:opened.footer,cancel,close:()=>opened.close()};
         };
         const add = (name,action) => {
@@ -178,23 +179,24 @@ window.ChimBiographyTransfer = (() => {
             if (left) return;
             if (saved.format !== FORMAT) throw new Error('Unknown native export format.');
             const transfer = csv ? encodeCsv(saved.items) : {text:encodeNative(saved.items)};
-            const {body,footer,cancel} = makeDialog(csv ? 'Export Custom NPCs (CSV)' : 'Export Custom NPCs (JSON)',opener);
-            const description = document.createElement('p'); description.textContent = saved.items.length + ' saved, undeleted Custom and Manual templates. Current page and search filters do not limit this export.'; body.append(description);
+            const {body,footer,cancel} = makeDialog(csv ? 'Export Biographies (CSV)' : 'Export Biographies (JSON)',opener);
+            const description = document.createElement('p'); description.textContent = saved.items.length ? saved.items.length + ' Custom and Manual biographies. Search and filters do not limit this export.' : 'There are no Custom or Manual biographies to export.'; body.append(description);
             const info = document.createElement('p');
-            info.textContent = csv ? transfer.warning : 'Native JSON preserves bindings, enabled state, exact text and structured goals. Import creates new templates and refuses conflicts.';
+            info.textContent = csv ? transfer.warning : 'JSON keeps everything: which NPC each biography is set for, whether it is enabled, the exact text and goals. Importing it creates new biographies.';
             body.append(info);
-            const save = button(csv ? 'Download CSV with these limits' : 'Download JSON','btn-save');
+            const save = button(csv ? 'Download CSV' : 'Download JSON','btn-secondary');
             save.addEventListener('click',()=>{ download(transfer.text,csv ? 'CHIM-biographies.csv' : 'CHIM-biographies.json',csv ? 'text/csv;charset=utf-8' : 'application/json'); save.disabled = true; cancel.textContent = 'Close'; refocus(cancel); });
-            footer.prepend(save); save.focus();
+            save.disabled = !saved.items.length;
+            footer.append(save); refocus(save,cancel);
         };
         const openImport = (decoded,encoding,opener) => {
             let inFlight = false, unknown = false, applied = false, preview = null, page = 0;
             const drafts = structuredClone(decoded.items);
             setDirty(true);
             const {body,footer,cancel,close} = makeDialog('Review Biography Upload',opener,()=>!inFlight,()=>setDirty(false));
-            body.innerHTML = '<p data-summary></p><div data-warnings></div><label class="bio-check" data-enabled><input type="checkbox"> Keep enabled registration rules from the native file</label><p>Review every name and binding. This creates new templates only; existing names or enabled target conflicts refuse the whole batch. No existing NPC is edited.</p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous preview page</button><button type="button" class="action-button" data-next>Next preview page</button><span data-page></span></div><div data-rows class="bio-review-rows"></div><p role="status" class="bio-status"></p>';
-            footer.insertAdjacentHTML('afterbegin','<button type="button" class="action-button" data-preview>Validate preview</button><button type="button" class="action-button" data-edit>Edit preview</button><button type="button" class="btn-save" data-apply>Import reviewed templates</button>');
-            body.querySelector('[data-summary]').textContent = drafts.length + ' templates · ' + decoded.kind + ' · decoded as ' + encoding;
+            body.innerHTML = '<p data-summary></p><div data-warnings></div><label class="bio-check chim-keep-case" data-enabled><input type="checkbox"> Keep enabled registration rules from the native file</label><p>Review every name and binding. This creates new biographies only; existing names or enabled target conflicts refuse the whole batch. No existing NPC is edited.</p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous preview page</button><button type="button" class="action-button" data-next>Next preview page</button><span data-page></span></div><div data-rows class="bio-review-rows"></div><p role="status" class="bio-status"></p>';
+            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-preview>Validate preview</button><button type="button" class="action-button" data-edit>Edit preview</button><button type="button" class="btn-save" data-apply>Import reviewed biographies</button>');
+            body.querySelector('[data-summary]').textContent = drafts.length + ' biographies · ' + decoded.kind + ' · decoded as ' + encoding;
             for (const warning of decoded.warnings) { const p = document.createElement('p'); p.textContent = warning; body.querySelector('[data-warnings]').append(p); }
             const keep = body.querySelector('[data-enabled] input'); body.querySelector('[data-enabled]').hidden = decoded.kind !== 'native';
             const status = body.querySelector('[role=status]');
@@ -217,7 +219,7 @@ window.ChimBiographyTransfer = (() => {
                 body.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.ceil(items.length/50);
                 for (let index=page*50;index<Math.min(items.length,(page+1)*50);index++) {
                     const item = items[index]; const section = document.createElement('section'); section.className = 'bio-review-row';
-                    const label = document.createElement('label'); label.append(document.createTextNode('Template name'));
+                    const label = document.createElement('label'); label.append(document.createTextNode('Biography name'));
                     const input = document.createElement('input'); input.type = 'text'; input.dataset.name = String(index); input.value = item.name; input.maxLength = 128; label.append(input);
                     input.addEventListener('input',()=>{ drafts[index].name = input.value; });
                     const enabled = preview ? item.enabled : decoded.kind === 'native' && keep.checked && item.enabled;
@@ -240,7 +242,7 @@ window.ChimBiographyTransfer = (() => {
                     const result = await api('/biography-template/import/preview','POST',{items});
                     if (left) return;
                     if (!Array.isArray(result.items) || result.items.length !== drafts.length || !/^[0-9a-f]{64}$/.test(result.preview_digest)) throw new Error('The server returned an incomplete preview.');
-                    preview = result; status.textContent = 'Validated ' + result.items.length + ' templates. Review the normalized values, then import. This preview reserves no names or targets.';
+                    preview = result; status.textContent = 'Validated ' + result.items.length + ' biographies. Review the normalized values, then import. This preview reserves no names or targets.';
                 } catch (error) { status.textContent = error.message; }
                 finally { inFlight = false; setPending(false); if (!left) { renderRows(); refocus(apply,validate,cancel); } }
             });
@@ -253,12 +255,12 @@ window.ChimBiographyTransfer = (() => {
                     const result = await api('/biography-template/import','POST',payload);
                     if (left) return;
                     if (!Array.isArray(result.items) || result.items.length !== preview.items.length) throw new Error('The import answer is incomplete.');
-                    applied = true; setDirty(false); onChanged('Imported ' + result.items.length + ' templates (listed as Custom).'); status.textContent = 'Imported ' + result.items.length + ' templates. ';
-                    const link = document.createElement('a'); link.textContent = 'Show Custom templates'; link.href = root.dataset.uiBase + '/configuration?tab=npcbio&source=custom'; link.addEventListener('click',()=>close()); status.append(link);
+                    applied = true; setDirty(false); onChanged('Imported ' + result.items.length + ' biographies (listed as Custom).'); status.textContent = 'Imported ' + result.items.length + ' biographies. ';
+                    const link = document.createElement('a'); link.textContent = 'Show Custom biographies'; link.href = root.dataset.uiBase + '/configuration?tab=npcbio&source=custom'; link.addEventListener('click',()=>close()); status.append(link);
                     cancel.textContent = 'Close';
                 } catch (error) {
                     if (!error.status || error.status >= 500) {
-                        unknown = true; setUncertain(true); status.textContent = 'Import outcome unknown. Inspect saved templates before retrying. Automatic retries are blocked.'; notice.textContent = status.textContent;
+                        unknown = true; setUncertain(true); status.textContent = 'Import outcome unknown. Inspect saved biographies before retrying. Automatic retries are blocked.'; notice.textContent = status.textContent;
                     } else status.textContent = error.message + ' No batch rows were created. Edit and validate again.';
                 } finally { inFlight = false; setPending(false); if (!left) { controlState(); refocus(status.querySelector('a'),edit,cancel); } }
             });
@@ -269,16 +271,16 @@ window.ChimBiographyTransfer = (() => {
             let inFlight = false, unknown = false, applied = false, preview = null, page = 0;
             const restore = operation === 'restore';
             setDirty(true);
-            const {body,footer,cancel,close} = makeDialog(restore ? 'Restore all deleted templates' : 'Delete all custom & manual templates',opener,()=>!inFlight,()=>setDirty(false));
-            body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous review page</button><button type="button" class="action-button" data-next>Next review page</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
-            footer.insertAdjacentHTML('afterbegin','<button type="button" class="action-button" data-refresh>Refresh review</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
+            const {body,footer,cancel,close} = makeDialog(restore ? 'Restore All Deleted Biographies' : 'Delete All Custom & Manual Biographies',opener,()=>!inFlight,()=>setDirty(false));
+            body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check chim-keep-case"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
+            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Check Again</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore
-                ? 'Restores every deleted Custom and Manual template, including older deletions, under its original ID and saved enabled state. Enabled rules can apply to future NPC registrations. Conflicts refuse the whole batch.'
-                : 'Moves every undeleted Custom and Manual template to Recently deleted. Saved text, IDs and enabled states remain recoverable. Future registrations stop using these templates.';
+                ? 'Restores every deleted Custom and Manual biography. If one clashes with a current biography, nothing is restored.'
+                : 'Moves every Custom and Manual biography to Recently Deleted, where Restore can bring them back. New NPCs stop using them.';
             const status = body.querySelector('[role=status]'), confirm = body.querySelector('[data-confirm]'), apply = footer.querySelector('[data-apply]');
             const [previous,next] = ['previous','next'].map(name=>body.querySelector('[data-' + name + ']'));
             const refreshReview = footer.querySelector('[data-refresh]');
-            apply.textContent = restore ? 'Restore reviewed templates' : 'Move reviewed templates to Deleted';
+            apply.textContent = restore ? 'Restore Biographies' : 'Move To Deleted';
             const controlState = () => {
                 cancel.disabled = inFlight;
                 apply.disabled = inFlight || unknown || applied || !preview?.items.length || !confirm.checked;
@@ -290,8 +292,12 @@ window.ChimBiographyTransfer = (() => {
             const render = () => {
                 const rows = body.querySelector('[data-rows]'); rows.replaceChildren();
                 const items = preview?.items ?? [];
-                body.querySelector('[data-summary]').textContent = items.length + ' templates · ' + items.filter(item=>item.enabled).length + ' saved as enabled. Current search and page filters do not limit this action.';
+                // An empty set says so once, in the status line, so the count line stays blank.
+                body.querySelector('[data-summary]').textContent = items.length ? items.length + ' biographies · ' + items.filter(item=>item.enabled).length + ' saved as enabled. Current search and page filters do not limit this action.' : '';
                 body.querySelector('[data-page]').textContent = 'Page ' + (page+1) + ' / ' + Math.max(1,Math.ceil(items.length/50));
+                // Paging shows only past one page, and the review tick only once there is something to review.
+                body.querySelector('.bio-pager').hidden = items.length <= 50;
+                confirm.closest('label').hidden = !items.length;
                 for (const item of items.slice(page*50,(page+1)*50)) {
                     const row = document.createElement('li'), link = document.createElement('a');
                     link.href = root.dataset.uiBase + '/configuration?' + new URLSearchParams({tab:'npcbio',view:restore ? 'deleted' : 'custom',id:item.id});
@@ -307,7 +313,7 @@ window.ChimBiographyTransfer = (() => {
                     const result = await api('/biography-template/bulk/preview','POST',{operation});
                     if (left) return;
                     if (result.operation !== operation || !Array.isArray(result.items) || !/^[0-9a-f]{64}$/.test(result.preview_digest)) throw new Error('The server returned an invalid bulk review.');
-                    preview = result; status.textContent = result.items.length ? 'Review the complete set before applying. Any change to this set requires a new preview.' : (restore ? 'There are no deleted templates to restore.' : 'There are no Custom or Manual templates to delete.');
+                    preview = result; status.textContent = result.items.length ? 'Review the complete set before applying. Any change to this set requires a new preview.' : (restore ? 'There are no deleted biographies to restore.' : 'There are no Custom or Manual biographies to delete.');
                 } catch (error) { status.textContent = error.message; }
                 finally { inFlight = false; setPending(false); if (!left) { render(); refocus(confirm,refreshReview,cancel); } }
             };
@@ -322,13 +328,13 @@ window.ChimBiographyTransfer = (() => {
                     const result = await api('/biography-template/bulk','POST',{operation,preview_digest:preview.preview_digest});
                     if (left) return;
                     if (result.operation !== operation || result.changed !== preview.items.length) throw new Error('The bulk answer is incomplete.');
-                    applied = true; setDirty(false); status.textContent = result.changed + (restore ? ' templates restored. ' : ' templates moved to Deleted. ');
+                    applied = true; setDirty(false); status.textContent = result.changed + (restore ? ' biographies restored. ' : ' biographies moved to Deleted. ');
                     onChanged(status.textContent.trim());
                     const link = document.createElement('a'); link.textContent = 'Open updated list'; link.href = root.dataset.uiBase + '/configuration?tab=npcbio&view=' + (restore ? 'custom' : 'deleted'); link.addEventListener('click',()=>close()); status.append(link);
                     cancel.textContent = 'Close';
                 } catch (error) {
                     if (!error.status || error.status >= 500) {
-                        unknown = true; setUncertain(true); status.textContent = 'Bulk outcome unknown. Inspect saved templates before retrying. Automatic retries are blocked.'; notice.textContent = status.textContent;
+                        unknown = true; setUncertain(true); status.textContent = 'Bulk outcome unknown. Inspect saved biographies before retrying. Automatic retries are blocked.'; notice.textContent = status.textContent;
                     } else { preview = null; confirm.checked = false; status.textContent = error.message + ' Refresh the review before retrying.'; }
                 } finally { inFlight = false; setPending(false); if (!left) { controlState(); refocus(status.querySelector('a'),refreshReview,cancel); } }
             });

@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 namespace Chim\Managers\BookManager;
 
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\PromptManager\PromptManager;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
@@ -28,7 +30,7 @@ final class ReadingSpeech
         $voice = $speech['voice'];
         $filterId = $speech['filter'];
         $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
-        $text = $line['comment'] === null ? $line['text'] : self::comment($line);
+        $text = $line['comment'] === null ? $line['text'] : self::comment($line, $input);
         $audio = null;
         try {
             $reader = $line['reader'] ?? null;
@@ -76,7 +78,7 @@ final class ReadingSpeech
     }
 
     /** Comments on a confirmed excerpt only. No action or future text is supplied. */
-    private static function comment(array $line): string
+    private static function comment(array $line, array $input): string
     {
         $connectorId = $line['speech']['llm_connector_id'] ?? NpcDialogueModel::COMPATIBILITY_CONNECTOR_ID;
         try {
@@ -87,6 +89,12 @@ final class ReadingSpeech
                     JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
                 )],
             ];
+            // The confirmed excerpt is this turn's history. Never add unrelated events or unread pages.
+            $reader = Npc::findByCharacterId($line['character_id']);
+            if ($reader !== null) {
+                array_splice($messages, 1, 0, [['role' => 'system', 'content' =>
+                    PromptManager::shortSpeechContext($reader, $input, includeHistory: false)]]);
+            }
             $answer = LLMWrapper::forDialogue(
                 $connectorId,
                 new DatabaseLlmRequestRecorder(),

@@ -16,8 +16,8 @@
  * - none: a pending rumor is suppressed, an active one stays with its witnesses
  *   (minor);
  * - an unsure answer (below the confidence floor) keeps the rule severity.
- * Only a decision connector is asked (llm.decisions_connector_id), never a
- * chat model. With the judge or Decisions off, no usable connector, or
+ * The global decision model can fall back to Small background.
+ * With the judge or Decisions off, no usable connector, or
  * rumors not spreading (oghma.gameplay.rumors.enabled off, so no verdict would
  * be used), every rumor is published at once by its score (judge source
  * "score"). A failed
@@ -30,7 +30,7 @@ namespace Chim\Workers\RumorJudge;
 
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
-use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Managers\DecisionManager\DecisionBatch;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ActionsManager\GroupDecisionBatch;
@@ -135,6 +135,8 @@ final class RumorJudgeWorker implements WorkerInterface
             if ($ask !== []) {
                 try {
                     $verdicts += self::fromAnswers($ask, $decide(...self::questions($ask)));
+                } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                    return $report->deferred();
                 } catch (Throwable $exception) {
                     // The rumors stay undecided and are asked again on the next run, until the retry window ends.
                     Logger::log(Logger::WARN, 'RumorJudgeWorker', 'The rumor judge could not be asked (' . $exception::class . '); retrying later.');
@@ -175,13 +177,12 @@ final class RumorJudgeWorker implements WorkerInterface
     private function decider(): ?Closure
     {
         $config = new ConfigManager();
-        $connectorId = $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_JUDGE) ? $config->decisionConnectorId(ConfigManager::LLM_DECISIONS) : null;
+        $connectorId = $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_JUDGE) ? $config->decisionConnectorId() : null;
         if ($connectorId === null) {
             return null;
         }
 
-        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => LLMWrapper::forDecisionConnectorId($connectorId)
-            ->chooseMany($stateJson, $questions, $seconds, self::MAX_RESPONSE_BYTES);
+        return $this->decide ?? static fn (string $stateJson, array $questions, float $seconds): array => DecisionBatch::chooseMany($connectorId, $stateJson, $questions, $seconds, self::MAX_RESPONSE_BYTES, purpose: 'worker.rumors');
     }
 
     /**

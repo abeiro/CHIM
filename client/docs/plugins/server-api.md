@@ -803,7 +803,8 @@ if ($answer['chosen'] === 'bless' && $answer['source'] === 'model') { /* ... */ 
   or `fallback` with a `reason` such as `disabled`, `no_connector`, `timeout` or `low_confidence`.
   Options: `allow_none` (`"none"` becomes a possible answer and fallback), `none_description` (one line
   saying when nothing should happen; it sharpens the answer a lot) and `timeout_ms` (200 to 10000,
-  default 1500). The Global Decisions switch and confidence floor apply. A chat connector is never asked.
+  default 1500). The global Decisions switch and confidence floor apply. Small background handles
+  missing or failed decision calls.
 - `tts()->synthesize($speaker, $text)` voices a line with the speaker's own voice.
   `tts()->synthesizeWith($setting, $voice, $text)` uses the connector you choose and its voice id `$voice`
   (`''` for the connector's default voice). Both return `{file, path, bytes}`, or null. `tts()->speak()`

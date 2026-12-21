@@ -81,7 +81,7 @@ namespace chim {
                 reference && !reference->IsDeleted() && reference->GetBaseObject() && reference->GetBaseObject()->GetFormID() == shot.itemBase :
                 actor && reference == actor.get() && actor->GetFormID() == shot.actor;
             if (argStill->ok && current && !Soulgaze::inputBlocked() &&
-                (!REL::Module::IsVR() || Crosshair::target(RE::CrosshairPickData::GetSingleton()).get() == actor.get()) &&
+                (!REL::Module::IsVR() || (actor && actor->IsPlayerRef()) || Crosshair::target(RE::CrosshairPickData::GetSingleton()).get() == actor.get()) &&
                 argStill->rgba && argStill->width && argStill->height && argStill->width <= 768 && argStill->height <= 1024) {
                 try {
                     if (const auto* race = actor ? actor->GetRace() : nullptr; race && reportedPortraitRaces.insert(race->GetFormID()).second) {
@@ -411,7 +411,7 @@ namespace chim {
         }
     }
 
-    bool ManualCapture::startHeadshot(RE::TESObjectREFR& argSubject, bool argRefresh, HeadshotDone argDone) {
+    bool ManualCapture::startHeadshot(RE::TESObjectREFR& argSubject, bool argRefresh, HeadshotDone argDone, const std::string& argPlayerSignature) {
         // Shares the one-capture-at-a-time rule with the Soulgaze actions; nothing is shown to the player here, so
         // the caller decides what to say.
         const auto* renderer = actorRenderer();
@@ -429,12 +429,16 @@ namespace chim {
             busy.store(false);
             return false;
         }
-        const ApiClient::Headers headers{
+        ApiClient::Headers headers{
             {"X-Chim-Vision-Mode", HEADSHOT_MODE},
             {"X-Chim-Playthrough-Id", session->playthroughId},
             {"X-Chim-Subject-Rid", ReferenceResolver::toRid(formId)},
             {"X-Chim-Portrait-Refresh", argRefresh ? "1" : "0"},
         };
+        if (!argPlayerSignature.empty()) {
+            headers = {{"X-Chim-Vision-Mode", "player-portrait"}, {"X-Chim-Playthrough-Id", session->playthroughId},
+                {"X-Chim-Session-Id", session->sessionId}, {"X-Chim-Player-Signature", argPlayerSignature}};
+        }
         std::stop_token token;
         {
             std::lock_guard lock(stopMutex);

@@ -17,11 +17,55 @@
 #include <limits>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace chim {
     namespace {
+        // A delayed VM reply cannot establish who was detecting the player when the crime occurred.
+        constexpr auto STAT_READ_TIMEOUT = std::chrono::milliseconds(1500);
+
+        // Player updates pause in menus. A wall-clock deadline alone can expire in the console.
+        constexpr auto MURDER_CHECK_INTERVAL = std::chrono::milliseconds(500);
+        constexpr int MAX_MURDER_CHECKS = 10;
+
         // Above this many remembered repeats, entries older than the repeat window are dropped.
         constexpr std::size_t MAX_REMEMBERED_REPEATS = 64;
+
+        // Lab only. Compare the game's knowledge lists with detection, without assigning an
+        // unverified record to the current crime or sending any of these actors to the server.
+        void traceCrimeKnowledge(RE::PackageNS::CRIME_TYPE argType, std::string_view argStage) {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            auto* records = lists ? lists->globalCrimes[argType] : nullptr;
+            std::size_t count = 0;
+            if (records) {
+                for (const auto* crime : *records) {
+                    if (!crime || count == CrimeEvents::MAX_PENDING) {
+                        break;
+                    }
+                    // Copy only handles while locked. Resolve them after releasing the record.
+                    std::array<RE::ActorHandle, CrimeEvents::WITNESS_LIMIT> handles{};
+                    std::size_t size = 0;
+                    {
+                        const RE::BSReadLockGuard guard(crime->lock);
+                        for (const auto& actor : crime->actorsKnowOfCrime) {
+                            if (size == handles.size()) {
+                                break;
+                            }
+                            handles[size++] = actor;
+                        }
+                    }
+                    std::string ids;
+                    for (std::size_t i = 0; i < size; ++i) {
+                        const auto actor = handles[i].get();
+                        ids += actor ? std::format(" {:08X}", actor->GetFormID()) : " unloaded";
+                    }
+                    spdlog::info("crime_knowledge stage={} type={} record={} known={}", argStage, static_cast<int>(argType), count++, ids);
+                }
+            }
+            if (!count) {
+                spdlog::info("crime_knowledge stage={} type={} records=0", argStage, static_cast<int>(argType));
+            }
+        }
 
         // True when argSighting is from load argEpoch and happened at most argWindow before argMoment.
         // A sighting after argMoment (within the settle delay) also counts, because the game may
@@ -39,19 +83,38 @@ namespace chim {
     }
 
     void CrimeEvents::onHit(RE::Actor* argAggressor, RE::Actor* argTarget) {
-        // Only the player hitting someone else can be an assault. The bounty is snapshotted before
-        // the first hit on a new target, so a long fight does not move the base after the crime.
+        // The hit notification can arrive after the game has charged the player for assault.
         if (!argAggressor || !argTarget || !argAggressor->IsPlayerRef() || argTarget->IsPlayerRef()) {
             return;
         }
         const auto now = std::chrono::steady_clock::now();
         const auto epoch = LoadEpoch::ready();
+        if (!epoch) {
+            return;
+        }
         const auto target = argTarget->GetHandle();
         const bool sameFight = lastHit.reference.native_handle() == target.native_handle() && lastHit.epoch == epoch && now - lastHit.seenAt < ASSAULT_WINDOW;
         if (!sameFight) {
+            // Keep the post-hit total as the baseline for a subsequent murder.
             snapshotBounties();
+            lastHit = {target, 0, now, epoch};
         }
-        lastHit = {target, 0, now, epoch};
+        lastHit.seenAt = now;
+        if (const auto* faction = argTarget->GetCrimeFaction()) {
+            // Consume the change once. Further blows before the stat reply retain the first charge.
+            auto& before = violentBounties[faction->GetFormID()];
+            const auto current = faction->GetCrimeGoldViolent();
+            if (current > before) {
+                lastHit.assaultDelta = current - before;
+            }
+            before = current;
+        }
+        // Query after the game finishes processing the hit. Legal combat leaves the count unchanged.
+        GameTask::add(SKSE::GetTaskInterface(), [epoch]() {
+            if (LoadEpoch::isReady(epoch)) {
+                CrimeEvents::get().checkStat(CrimeKind::ASSAULT);
+            }
+        });
     }
 
     void CrimeEvents::onKill(RE::Actor* argKiller, RE::Actor* argVictim) {
@@ -59,7 +122,68 @@ namespace chim {
         if (!argKiller || !argVictim || !argKiller->IsPlayerRef() || argVictim->IsPlayerRef()) {
             return;
         }
-        lastKill = {argVictim->GetHandle(), 0, std::chrono::steady_clock::now(), LoadEpoch::ready()};
+        const auto epoch = LoadEpoch::ready();
+        const auto victim = argVictim->GetHandle();
+        // Read detection once on the game thread. A later counter rise must not add newcomers.
+        if (!GameTask::add(SKSE::GetTaskInterface(), [this, epoch, victim]() {
+            if (!LoadEpoch::isReady(epoch)) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            lastKill = {victim, 0, now, epoch};
+            killWitnesses = detectingActors();
+            murderChecksLeft = MAX_MURDER_CHECKS;
+            nextMurderCheck = now + MURDER_CHECK_INTERVAL;
+            if (!Config::get().devTestInputFolder.empty()) {
+                traceCrimeKnowledge(RE::PackageNS::CRIME_TYPE::kMurder, "death");
+            }
+            checkStat(CrimeKind::MURDER);
+        })) {
+            spdlog::warn("crime_stat_failed reason=death_task_rejected");
+        }
+    }
+
+    void CrimeEvents::sampleViolentBounties() {
+        // Only visit factions already tracked by the game. Keep theft and other nonviolent
+        // charges out of the assault comparison, including when a bounty is paid or cleared.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return;
+        }
+        for (const auto& entry : crimeValue(*player).crimeGoldMap) {
+            if (const auto* faction = entry.first) {
+                violentBounties[faction->GetFormID()] = faction->GetCrimeGoldViolent();
+            }
+        }
+    }
+
+    void CrimeEvents::pollCrimeStats() {
+        // The next hit needs a reading taken before the game updates the hold's bounty.
+        if (LoadEpoch::ready()) {
+            sampleViolentBounties();
+        }
+        // A dying actor can already be dead while Murders still has its old value.
+        if (!lastKill.epoch || !LoadEpoch::isReady(lastKill.epoch)) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        auto* ui = RE::UI::GetSingleton();
+        if (now < nextMurderCheck || !ui || ui->GameIsPaused()) {
+            return;
+        }
+        // Never exhaust the retry budget behind a single in-flight VM call.
+        const auto& counter = counters[static_cast<std::size_t>(CrimeKind::MURDER)];
+        if (counter.started != std::chrono::steady_clock::time_point{} && now - counter.started <= STAT_READ_TIMEOUT) {
+            return;
+        }
+        if (!murderChecksLeft) {
+            lastKill = {};
+            killWitnesses.clear();
+            return;
+        }
+        --murderChecksLeft;
+        nextMurderCheck = now + MURDER_CHECK_INTERVAL;
+        checkStat(CrimeKind::MURDER);
     }
 
     void CrimeEvents::onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated) {
@@ -77,35 +201,214 @@ namespace chim {
         lastActivated = {argActivated->GetHandle(), owner ? owner->GetFormID() : 0, std::chrono::steady_clock::now(), LoadEpoch::ready()};
     }
 
-    void CrimeEvents::onTrackedStat(std::string_view argStat) {
-        // The engine's statistic names, the same in every game language. Witnesses are read now, the
-        // moment the game counted the crime; everything else waits for SETTLE_DELAY.
-        CrimeKind kind;
-        if (argStat == "Murders") {
-            kind = CrimeKind::MURDER;
-        } else if (argStat == "Assaults") {
-            kind = CrimeKind::ASSAULT;
-        } else if (argStat == "Items Stolen") {
-            kind = CrimeKind::THEFT;
-        } else if (argStat == "Pockets Picked") {
-            kind = CrimeKind::PICKPOCKET;
-        } else {
+    void CrimeEvents::onContainerMenu(bool argOpening) {
+        // A failed attempt transfers nothing. Compare the target hold's nonviolent bounty
+        // across the paused pickpocket menu, ignoring trades, looting and ordinary exits.
+        const auto epoch = LoadEpoch::ready();
+        if (argOpening) {
+            pocket = {};
+            pocketBounty = -1;
+            auto* ui = RE::UI::GetSingleton();
+            if (!epoch || !ui || !ui->IsMenuOpen(RE::ContainerMenu::MENU_NAME) ||
+                RE::ContainerMenu::GetContainerMode() != RE::ContainerMenu::ContainerMode::kPickpocket) {
+                return;
+            }
+            auto handle = RE::ContainerMenu::GetTargetRefHandle();
+            RE::NiPointer<RE::TESObjectREFR> ref;
+            if (!handle || !RE::LookupReferenceByHandle(handle, ref) || !ref) {
+                return;
+            }
+            auto* actor = ref->As<RE::Actor>();
+            if (!actor || actor->IsDead()) {
+                return;
+            }
+            pocket = {actor->GetHandle(), 0, std::chrono::steady_clock::now(), epoch};
+            lastActivated = pocket;
+            if (auto* faction = actor->GetCrimeFaction()) {
+                pocketBounty = faction->GetCrimeGoldNonViolent();
+            }
             return;
         }
+        if (pocketBounty < 0 || !epoch || pocket.epoch != epoch) {
+            return;
+        }
+        const auto before = std::exchange(pocketBounty, -1);
+        const auto ref = pocket.reference.get();
+        auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+        auto* faction = actor ? actor->GetCrimeFaction() : nullptr;
+        if (faction && faction->GetCrimeGoldNonViolent() > before && pickedAt != pocket.seenAt) {
+            lastActivated = pocket;
+            recordCrime(CrimeKind::PICKPOCKET, true);
+        }
+    }
+
+    // The VM returns a number on its own thread. Only the game thread touches crime state.
+    class CrimeEvents::StatResult final : public RE::BSScript::IStackCallbackFunctor {
+    public:
+        // Bind this read to the save that requested it.
+        StatResult(CrimeKind argKind, std::uint64_t argEpoch, std::chrono::steady_clock::time_point argStart) :
+            kind(argKind), epoch(argEpoch), start(argStart) {}
+
+        void operator()(RE::BSScript::Variable argValue) override {
+            // Never compare counters across loads or treat a failed read as zero.
+            const auto count = argValue.IsInt() ? argValue.GetSInt() : -1;
+            if (!GameTask::add(SKSE::GetTaskInterface(), [stat = kind, loaded = epoch, requested = start, count]() {
+                if (!LoadEpoch::isReady(loaded)) {
+                    return;
+                }
+                auto& crimes = CrimeEvents::get();
+                auto& counter = crimes.counters[static_cast<std::size_t>(stat)];
+                if (counter.started != requested) {
+                    return;
+                }
+                counter.started = {};
+                if (count < 0) {
+                    counter.value = -1;
+                    spdlog::warn("crime_stat_failed reason=invalid_result");
+                } else {
+                    const auto previous = counter.value;
+                    counter.value = count;
+                    // Only a kill already has its own detection sample if a menu delays the reply.
+                    const bool capturedKill = stat == CrimeKind::MURDER && crimes.lastKill.epoch == loaded;
+                    if (!capturedKill && std::chrono::steady_clock::now() - requested > STAT_READ_TIMEOUT) {
+                        spdlog::warn("crime_stat_failed reason=late_result");
+                    } else if (previous >= 0 && count > previous) {
+                        crimes.recordCrime(stat);
+                    }
+                }
+                if (counter.recheck) {
+                    crimes.checkStat(stat);
+                }
+            })) {
+                spdlog::warn("crime_stat_failed reason=task_rejected");
+            }
+        }
+
+        // A global function has no bound object.
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        CrimeKind kind;
+        std::uint64_t epoch;
+        std::chrono::steady_clock::time_point start;
+    };
+
+    void CrimeEvents::onLoad() {
+        // Counters are save-specific. Old callbacks carry their original load epoch.
+        counters = {};
+        lastHit = {};
+        violentBounties.clear();
+        sampleViolentBounties();
+        murderChecksLeft = 0;
+        lastKill = {};
+        killWitnesses.clear();
+        lastSent.clear();
+        pocketBounty = -1;
+        pickedAt = {};
+        checkStat(CrimeKind::THEFT);
+        checkStat(CrimeKind::ASSAULT);
+        checkStat(CrimeKind::MURDER);
+    }
+
+    void CrimeEvents::checkStolenItems() {
+        // Inventory gains and tracked notifications share a single baseline.
+        checkStat(CrimeKind::THEFT);
+    }
+
+    void CrimeEvents::checkStat(CrimeKind argKind) {
+        // Pockets Picked is reported directly. It has no counter slot.
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || argKind == CrimeKind::PICKPOCKET) {
+            return;
+        }
+        auto& counter = counters[static_cast<std::size_t>(argKind)];
+        const char* name = argKind == CrimeKind::MURDER ? "Murders" : argKind == CrimeKind::ASSAULT ? "Assaults" : "Items Stolen";
+        // A lost callback must not disable this statistic for the rest of the save.
+        const auto now = std::chrono::steady_clock::now();
+        if (counter.started != std::chrono::steady_clock::time_point{} && now - counter.started <= STAT_READ_TIMEOUT) {
+            counter.recheck = true;
+            return;
+        }
+        if (counter.started != std::chrono::steady_clock::time_point{}) {
+            counter.value = -1;
+            spdlog::warn("crime_stat_failed reason=timeout");
+        }
+        counter.started = now;
+        counter.recheck = false;
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> result{new StatResult(argKind, epoch, now)};
+        if (!vm || !vm->DispatchStaticCall("Game", "QueryStat",
+            RE::MakeFunctionArguments(RE::BSFixedString(name)), result)) {
+            counter.started = {};
+            counter.value = -1;
+            spdlog::warn("crime_stat_failed reason=dispatch");
+        }
+    }
+
+    void CrimeEvents::onTrackedStat(std::string_view argStat) {
+        // Interned statistic names can retain the casing of the first caller.
+        const auto stat = Text::folded(argStat);
+        if (stat == "murders") {
+            checkStat(CrimeKind::MURDER);
+        } else if (stat == "assaults") {
+            checkStat(CrimeKind::ASSAULT);
+        } else if (stat == "items stolen") {
+            checkStolenItems();
+        } else if (stat == "pockets picked") {
+            recordCrime(CrimeKind::PICKPOCKET);
+        }
+    }
+
+    void CrimeEvents::recordCrime(CrimeKind kind, bool argAttempt) {
+        // Use the saved detection sample for a kill even if the player has since moved away.
         const auto epoch = LoadEpoch::ready();
         if (epoch == 0) {
             return;
         }
+        if (kind == CrimeKind::MURDER) {
+            murderChecksLeft = 0;
+        }
+        if (!Config::get().devTestInputFolder.empty()) {
+            using Type = RE::PackageNS::CRIME_TYPE;
+            const auto type = kind == CrimeKind::MURDER ? Type::kMurder : kind == CrimeKind::ASSAULT ? Type::kAttack :
+                kind == CrimeKind::PICKPOCKET ? Type::kPickpocket : Type::kSteal;
+            // Leave the tracked-stat callback before taking a crime record's read lock.
+            if (!GameTask::add(SKSE::GetTaskInterface(), [epoch, type, kind]() {
+                if (LoadEpoch::isReady(epoch)) {
+                    traceCrimeKnowledge(type, kindName(kind));
+                }
+            })) {
+                spdlog::warn("crime_knowledge reason=task_rejected");
+            }
+        }
+        // Both counters rise for one successful pickpocket. Prefer the specific signal
+        // even when nobody saw it, whichever notification arrives first.
+        const auto subject = kind == CrimeKind::MURDER ? lastKill : kind == CrimeKind::ASSAULT ? lastHit : lastActivated;
+        if (kind == CrimeKind::PICKPOCKET && !argAttempt && subject.epoch == epoch) {
+            pickedAt = subject.seenAt;
+            std::erase_if(pending, [&](const PendingCrime& crime) {
+                return crime.epoch == epoch && crime.subject.seenAt == pickedAt &&
+                    (crime.kind == CrimeKind::THEFT || crime.attempt);
+            });
+        } else if (kind == CrimeKind::THEFT && subject.epoch == epoch && subject.seenAt == pickedAt) {
+            return;
+        }
         // Taking several items counts each one; a theft or pickpocket already waiting covers them.
         const bool perItem = kind == CrimeKind::THEFT || kind == CrimeKind::PICKPOCKET;
-        if (perItem && std::ranges::any_of(pending, [kind](const PendingCrime& argCrime) { return argCrime.kind == kind; })) {
+        if (perItem && std::ranges::any_of(pending, [kind, epoch, &subject](const PendingCrime& argCrime) {
+            return argCrime.epoch == epoch && argCrime.kind == kind && argCrime.subject.seenAt == subject.seenAt;
+        })) {
             return;
         }
         if (pending.size() >= MAX_PENDING) {
             spdlog::warn("crime_event_dropped reason=queue_full kind={}", kindName(kind));
             return;
         }
-        auto witnesses = detectingActors();
+        if (kind == CrimeKind::ASSAULT) {
+            // The pending event owns its copy even when another hit arrives during settlement.
+            lastHit.assaultDelta = 0;
+        }
+        auto witnesses = kind == CrimeKind::MURDER && subject.epoch == epoch ? std::move(killWitnesses) : detectingActors();
         if (witnesses.empty()) {
             spdlog::info("crime_event_dropped reason=unwitnessed kind={}", kindName(kind));
             return;
@@ -115,7 +418,8 @@ namespace chim {
             snapshotBounties();
         }
         const auto now = std::chrono::steady_clock::now();
-        pending.push_back({kind, now, now + SETTLE_DELAY, epoch, ContextEvents::currentGametm(), std::move(witnesses)});
+        const auto moment = kind == CrimeKind::MURDER && subject.epoch == epoch ? subject.seenAt : now;
+        pending.push_back({kind, moment, now + SETTLE_DELAY, epoch, ContextEvents::currentGametm(), std::move(witnesses), subject, argAttempt});
         nextSendAt = pending.front().sendAt.time_since_epoch().count();
         if (!startWaiter()) {
             // Without a waiter the crime is sent now, with whatever bounty the game has added so far.
@@ -142,8 +446,7 @@ namespace chim {
     }
 
     void CrimeEvents::sendCrime(const PendingCrime& argCrime) {
-        // The load must still be the one the crime happened in; the victim is resolved now, so a
-        // sighting that arrived just after the statistic still counts.
+        // Never resolve a captured reference against another save.
         if (!LoadEpoch::isReady(argCrime.epoch)) {
             spdlog::info("crime_event_dropped reason=load_changed kind={}", kindName(argCrime.kind));
             return;
@@ -176,13 +479,13 @@ namespace chim {
             return;
         }
 
-        // One theft or pickpocket per victim within the repeat window, however many items were taken.
+        // Keep a caught attempt distinct from a successful take.
         const auto now = std::chrono::steady_clock::now();
         if ((argCrime.kind == CrimeKind::THEFT || argCrime.kind == CrimeKind::PICKPOCKET) && !victim.key.empty()) {
             if (lastSent.size() > MAX_REMEMBERED_REPEATS) {
                 std::erase_if(lastSent, [now](const auto& argEntry) { return now - argEntry.second > REPEAT_WINDOW; });
             }
-            const auto key = std::string(kindName(argCrime.kind)) + "|" + victim.key;
+            const auto key = std::string(kindName(argCrime.kind)) + (argCrime.attempt ? "|attempt|" : "|") + victim.key;
             const auto found = lastSent.find(key);
             if (found != lastSent.end() && now - found->second < REPEAT_WINDOW) {
                 spdlog::info("crime_event_dropped reason=repeat kind={} victim={}", kindName(argCrime.kind), victim.key);
@@ -192,14 +495,23 @@ namespace chim {
         }
 
         const auto* faction = findCrimeFaction(victim.actor, argCrime.epoch);
+        // Use the settled delta for charges posted after the hit. A charge already observed
+        // at impact belongs to this assault even if the victim has since died.
+        const auto impactDelta = argCrime.kind == CrimeKind::ASSAULT ? argCrime.subject.assaultDelta : 0;
+        const auto delta = impactDelta > 0 ? impactDelta : bountyDelta(faction, argCrime.epoch);
         nlohmann::json payload = {
             {"action", "crime"},
             {"kind", kindName(argCrime.kind)},
-            {"bounty_delta", faction ? bountyDelta(faction, argCrime.epoch) : 0},
+            {"bounty_delta", delta},
             {"crime_faction", faction ? Text::from(faction->GetFormEditorID()) : std::string()},
             {"victim_witnessed", victimSaw},
             {"description", describe(argCrime.kind, victim.name)},
         };
+        if (argCrime.attempt) {
+            payload["attempt"] = true;
+            payload["description"] = victim.name.empty() ? "The player was caught trying to pick a pocket." :
+                std::format("The player was caught trying to pick {}'s pocket.", victim.name);
+        }
         // Editor IDs are often not kept in memory by the game, so the faction's rid goes along too.
         if (faction) {
             payload["crime_faction_rid"] = ReferenceResolver::toRid(faction->GetFormID());
@@ -211,19 +523,23 @@ namespace chim {
         spdlog::info("crime_event kind={} victim={} witnesses={} victim_saw={} bounty_delta={}", kindName(argCrime.kind),
             victim.key.empty() ? "none" : victim.key, witnessCount, victimSaw, payload["bounty_delta"].get<std::int32_t>());
         ContextEvents::sendCaptured("player.action", std::move(characters), ContextEvents::party(), std::move(payload), argCrime.epoch, argCrime.gametm);
-        // The next crime's bounty is measured from here, not from before this one.
-        snapshotBounties();
+        // An assault priced at impact already has its baseline. Preserve any later murder charge.
+        if (!impactDelta) {
+            snapshotBounties();
+        }
     }
 
     CrimeEvents::Victim CrimeEvents::findVictim(const PendingCrime& argCrime) {
         // Murder and assault use the actor the player last killed or hit; theft uses the owner of what
         // the player last activated, and a pickpocket the actor whose pocket was opened.
         Victim victim;
+        // Keep the target stable if another hit or activation occurs while the bounty settles.
         const auto moment = argCrime.committedAt;
+        const auto& subject = argCrime.subject;
         switch (argCrime.kind) {
             case CrimeKind::MURDER:
-                if (sightingFits(lastKill.reference, lastKill.seenAt, lastKill.epoch, argCrime.epoch, moment, MURDER_WINDOW)) {
-                    victim.actor = lastKill.reference.get() ? lastKill.reference.get()->As<RE::Actor>() : nullptr;
+                if (sightingFits(subject.reference, subject.seenAt, subject.epoch, argCrime.epoch, moment, MURDER_WINDOW)) {
+                    victim.actor = subject.reference.get() ? subject.reference.get()->As<RE::Actor>() : nullptr;
                 }
                 // The death event may be missed (a kill by a spell's lingering effect); a dead hit target is next best.
                 if (!victim.actor && sightingFits(lastHit.reference, lastHit.seenAt, lastHit.epoch, argCrime.epoch, moment, MURDER_WINDOW)) {
@@ -232,23 +548,23 @@ namespace chim {
                 }
                 break;
             case CrimeKind::ASSAULT:
-                if (sightingFits(lastHit.reference, lastHit.seenAt, lastHit.epoch, argCrime.epoch, moment, ASSAULT_WINDOW)) {
-                    victim.actor = lastHit.reference.get() ? lastHit.reference.get()->As<RE::Actor>() : nullptr;
+                if (sightingFits(subject.reference, subject.seenAt, subject.epoch, argCrime.epoch, moment, ASSAULT_WINDOW)) {
+                    victim.actor = subject.reference.get() ? subject.reference.get()->As<RE::Actor>() : nullptr;
                 }
                 break;
             case CrimeKind::PICKPOCKET:
-                if (sightingFits(lastActivated.reference, lastActivated.seenAt, lastActivated.epoch, argCrime.epoch, moment, THEFT_WINDOW)) {
-                    victim.actor = lastActivated.reference.get() ? lastActivated.reference.get()->As<RE::Actor>() : nullptr;
+                if (sightingFits(subject.reference, subject.seenAt, subject.epoch, argCrime.epoch, moment, THEFT_WINDOW)) {
+                    victim.actor = subject.reference.get() ? subject.reference.get()->As<RE::Actor>() : nullptr;
                 }
                 break;
             case CrimeKind::THEFT:
-                if (lastActivated.ownerId != 0 &&
-                    sightingFits(lastActivated.reference, lastActivated.seenAt, lastActivated.epoch, argCrime.epoch, moment, THEFT_WINDOW)) {
-                    victim.actor = findOwnerActor(lastActivated.ownerId);
+                if (subject.ownerId != 0 &&
+                    sightingFits(subject.reference, subject.seenAt, subject.epoch, argCrime.epoch, moment, THEFT_WINDOW)) {
+                    victim.actor = findOwnerActor(subject.ownerId);
                     // A faction or an absent owner still names the theft, so repeats can be recognised.
-                    victim.key = std::format("owner:{:08X}", lastActivated.ownerId);
+                    victim.key = std::format("owner:{:08X}", subject.ownerId);
                     if (!victim.actor) {
-                        const auto* owner = RE::TESForm::LookupByID(lastActivated.ownerId);
+                        const auto* owner = RE::TESForm::LookupByID(subject.ownerId);
                         victim.name = owner ? Text::from(owner->GetName()) : std::string();
                     }
                 }

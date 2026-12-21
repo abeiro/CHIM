@@ -223,7 +223,7 @@ $configurationPages = [
     'keys' => ['template' => 'keys.twig', 'no_store' => true],
     'serverplugins' => ['template' => 'plugins.twig'],
     'automations' => ['template' => 'automations.twig'],
-    'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Configure Language Model connectors for AI dialogue generation']],
+    'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Language model connectors for NPC replies and tasks']],
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-speech connectors for NPC voices']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connectors', 'description' => 'Speech-to-text connectors for the player\'s microphone']],
     'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connectors', 'description' => 'Image-to-text connectors for Soulgaze and vision']],
@@ -573,6 +573,7 @@ $render = static function (
         // Dynamic Oghma's list: what was learned (the default) or the rumors made, one per happening.
         'knowledge_rumors_list' => ($query['view'] ?? null) === 'gameplay' && ($query['list'] ?? null) === 'rumors',
         'player_page' => $onConfiguration && $tab === 'player',
+        'embedded' => $onConfiguration && $tab === 'player' && ($query['ingame'] ?? null) === '1',
         'player_name' => '',
         'music_models' => ($connectorPage['entity'] ?? null) === 'music-connector' ? \Chim\Core\Entities\System\MusicConnector::MODELS : [],
         'connector_entity' => $connectorPage['entity'] ?? null,

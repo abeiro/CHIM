@@ -47,6 +47,11 @@ if (in_array($route, ['dialogue/request', 'dialogue/observe', 'dialogue/director
     return;
 }
 
+if ($route === 'dialogue/suggestions' && $method === 'POST') {
+    require __DIR__ . '/v1/dialogue/suggestions.php';
+    return;
+}
+
 if ($route === 'dialogue/scene-note' && $method === 'POST') {
     require __DIR__ . '/v1/dialogue/scene-note.php';
     return;
@@ -266,6 +271,11 @@ if ($route === 'factions/sync-status' && $method === 'GET') {
     return;
 }
 
+if ($route === 'init-status' && $method === 'GET') {
+    require __DIR__ . '/v1/init-status.php';
+    return;
+}
+
 if ($route === 'locations/place' && $method === 'POST') {
     require __DIR__ . '/v1/locations/place.php';
     return;
@@ -339,6 +349,11 @@ if ($route === 'tts/voice-sample' && $method === 'POST') {
 
 if ($route === 'tts/voice-samples' && $method === 'GET') {
     require __DIR__ . '/v1/tts/voice-samples.php';
+    return;
+}
+
+if ($route === 'tts/voice-types' && $method === 'POST') {
+    require __DIR__ . '/v1/tts/voice-types.php';
     return;
 }
 

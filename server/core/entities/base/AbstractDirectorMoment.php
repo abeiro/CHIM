@@ -5,7 +5,7 @@
  *
  * An offered moment names a roster and a direction the game may turn into a
  * scene once; a declined one records a model judgement that chose nothing.
- * Rows are written only by DirectorMomentDAO's SQL. Migration Version20261208230000
+ * Rows are written only by DirectorMomentDAO's SQL. The release schema
  * creates the table with its checks.
  */
 declare(strict_types=1);

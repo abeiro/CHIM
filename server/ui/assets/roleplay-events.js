@@ -80,9 +80,12 @@
         const scope = explicit ?? active.items[0]?.playthrough_id ?? null;
         const known = scope === null || choices.some(item => item.playthrough_id === scope);
         if (requests.signal.aborted) return null;
+        const filtered = /<(label|select)\b/.test(fields);
         form.innerHTML = `<input type="hidden" name="section" value="roleplay">${routeInputs}
             <label>Save<select name="playthrough"${allowNoScope ? '' : ' required'}>${window.SaveLabel.options(choices, known ? scope : null)}</select></label>
-            ${fields}<button type="submit">Apply</button>`;
+            ${fields}${filtered ? '<button type="submit">Apply</button>' : ''}`;
+        // With no visible filter besides the save (Adventure) there is nothing to apply, so choosing a save opens it directly.
+        if (!filtered) form.elements.namedItem('playthrough').addEventListener('change', () => form.requestSubmit());
         // The chosen save shows as a chip; "Switch save" reveals the select (save-label.js).
         window.SaveLabel.collapse(form.elements.namedItem('playthrough'), choices, {apiBase:root.dataset.apiBase});
         form.hidden = false;
@@ -131,9 +134,10 @@
                 ? `<span aria-current="page"><span class="visually-hidden">Page </span>${page}</span>`
                 : `<a href="${escape(pageUrl((page - 1) * limit))}" aria-label="Page ${page}">${page}</a>`);
         }).join('');
+        const paging = last > 1 ? `${numbered}${current < last ? `<a href="${escape(pageUrl(offset + limit))}">Next</a>` : ''}
+            <span class="activity-page-count">Page ${current} of ${last}</span>` : '';
         return `<nav class="event-actions activity-pages" aria-label="${escape(label)}">${current > 1 ? `<a href="${escape(pageUrl(offset - limit))}">Previous</a>` : ''}
-            ${numbered}${current < last ? `<a href="${escape(pageUrl(offset + limit))}">Next</a>` : ''}
-            <span class="activity-page-count">Page ${current} of ${last}</span><a href="${escape(pageUrl(offset))}">Refresh</a></nav>`;
+            ${paging}<a href="${escape(pageUrl(offset))}">Refresh</a></nav>`;
     };
 
     // A failed view offers the same request again or a clean start; an abandoned page shows nothing.
@@ -163,7 +167,7 @@
         dialog = current;
         current.className = 'event-dialog';
         current.setAttribute('aria-labelledby', 'activity-detail-title');
-        current.innerHTML = '<header><h2 id="activity-detail-title"></h2><div class="event-actions"><button type="button">Close</button></div></header><p role="status"></p><pre></pre>';
+        current.innerHTML = '<header class="chim-dialog-head"><h2 id="activity-detail-title"></h2><div class="event-actions"></div><button type="button" class="chim-dialog-close" aria-label="Close">&times;</button></header><p role="status"></p><pre></pre>';
         const heading = current.querySelector('h2');
         const status = current.querySelector('[role=status]');
         heading.textContent = title;
@@ -175,7 +179,7 @@
             syncRecord(null, scope);
             (opener?.isConnected ? opener : root).focus();
         };
-        current.querySelector('button').addEventListener('click', dismiss);
+        current.querySelector('.chim-dialog-close').addEventListener('click', dismiss);
         current.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
         // Only a pointer press and release that both land outside the dialog box count as a backdrop click, so the
         // dialog's own padding and a text selection dragged past its edge never dismiss it.
@@ -227,15 +231,33 @@
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no events were requested. Reload this page.</p>';
         return;
     }
-    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
+    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, url, signal} = window.ChimRoleplayActivity;
     const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
     let scope = null;
     // Deleting is done by roleplay-event-edits.js on the paged view (select rows, Delete latest, Recently deleted).
-    // The donor's saved type hiding stays named here with its reason.
-    const missing = unavailable('Hide event type: not available', [
-        ['Hide event type (saved)', 'No saved display preference with its own ownership exists. Use the exact event type filter to include one type instead.'],
-        ['Delete all', 'Not offered: Delete latest 100 at a time keeps every delete previewed and undoable.'],
-    ]);
+    const preferenceKey = document.querySelector('.roleplay-page').dataset.uiBase + ':event-log:hidden-types';
+    let hidden = [];
+    try {
+        const saved = JSON.parse(localStorage.getItem(preferenceKey));
+        if (Array.isArray(saved)) hidden = [...new Set(saved.filter(name => typeof name === 'string' && name.trim()))];
+    } catch { /* Storage can be disabled. Keep the log readable. */ }
+
+    // Restart at the newest page so live polling, totals and row selection all use the same filter.
+    const changeHidden = names => {
+        try {
+            if (names.length) localStorage.setItem(preferenceKey, JSON.stringify(names));
+            else localStorage.removeItem(preferenceKey);
+        } catch {
+            document.querySelector('[data-hide-error]').textContent = 'Allow browser storage to save hidden event types.';
+            return;
+        }
+        const next = new URL(location.href);
+        next.searchParams.set('playthrough', scope);
+        next.searchParams.delete('offset');
+        next.searchParams.delete('record');
+        if (names.includes(next.searchParams.get('event_type'))) next.searchParams.delete('event_type');
+        location.replace(next);
+    };
 
     // Filter the detail read itself by both event ID and timeline; never fetch an unscoped record first.
     const openEvent = async (id, opener = null) => {
@@ -247,8 +269,16 @@
             if (!view.live()) return;
             const item = result.items?.[0];
             if (!item || item.playthrough_id !== scope || Number(item.id) !== Number(id)) throw new Error('Event not found in the selected playthrough.');
+            view.status.textContent = '';
+            view.node.classList.add('event-detail-dialog');
+            view.body.before(eventSummary(item));
+            const raw = document.createElement('details');
+            raw.className = 'event-raw';
+            raw.innerHTML = '<summary>Raw Data</summary>';
+            view.body.before(raw);
+            raw.append(view.body);
             view.body.textContent = JSON.stringify(item, null, 2);
-            view.status.textContent = 'Recorded event and payload. People and location labels are current catalog names, not historical snapshots.';
+            view.raw = raw;
             showThought(view, item, scope);
         } catch (error) { view.fail(error); }
     };
@@ -279,14 +309,15 @@
         text.style.cssText = 'margin:0;white-space:pre-wrap;overflow-wrap:anywhere';
         text.textContent = thought.text;
         block.append(title, text);
-        view.body.before(block);
+        (view.raw ?? view.body).before(block);
     };
 
     // What the server worked out for the event: whether prompts are offered it, and the reason when they are not.
     const STATUS_LABELS = {stored:'Stored', filtered:'Filtered', expired:'Expired'};
     const statusCell = item => {
         const status = item._display?.status;
-        return `<strong>${escape(STATUS_LABELS[status?.state] ?? 'Unknown')}</strong><br><small>${escape(status?.reason ?? 'The server sent no status for this event.')}</small>`;
+        // The reason is a tooltip so the column stays narrow; View shows it in full.
+        return `<strong title="${escape(status?.reason ?? 'The server sent no status for this event.')}">${escape(STATUS_LABELS[status?.state] ?? 'Unknown')}</strong>`;
     };
 
     // The donor's Events column: a payload's own text when it has one (with its speaker), otherwise the start of the
@@ -301,24 +332,62 @@
         return {text:(JSON.stringify(payload, null, 2) ?? '').slice(0, 400), json:true};
     };
 
+    // The readable part of the event dialog: the same facts as its table row, as labelled values.
+    // The viewer's local date and time in the UI's one format, ["Dec 20, 2026", "11:44 PM"], or the stored value when it does not parse.
+    const timeParts = value => {
+        const date = new Date(Date.parse(value));
+        if (!Number.isFinite(date.getTime())) return [value, ''];
+        return [date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}), date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'})];
+    };
+    const timeText = value => timeParts(value).filter(Boolean).join(' ');
+    const eventSummary = item => {
+        const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
+        const names = people.map(person => person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id)).join(', ');
+        const clock = [item._display?.clock?.date, item._display?.clock?.time].filter(Boolean).join(', ');
+        const facts = [
+            ['Type', item.event_type],
+            ['Text', payloadPreview(item.payload).text],
+            ['People Present', names || 'None'],
+            ['Tamrielic Time', clock || 'Not recorded'],
+            ['Time', timeText(item.recorded_at)],
+            ['Location', item._display?.location || 'Not recorded'],
+            ['Prompt Status', [STATUS_LABELS[item._display?.status?.state] ?? 'Unknown', item._display?.status?.reason].filter(Boolean).join(': ')],
+        ];
+        const list = document.createElement('dl');
+        list.className = 'response-facts';
+        list.style.marginBottom = '12px';
+        list.innerHTML = facts.map(([term, value]) => `<div><dt>${escape(term)}</dt><dd>${escape(value ?? '')}</dd></div>`).join('');
+        return list;
+    };
+
+    const {apiRoot, uiBase} = document.querySelector('.roleplay-page').dataset;
+    const personRow = person => {
+        const name = person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id);
+        const id = person?.portrait_image_id;
+        const fallback = uiBase + '/assets/npc-default.png';
+        const src = /^[0-9a-f-]{36}$/i.test(id) ? apiRoot + '/gallery/file/' + id : fallback;
+        return `<span class="event-person"><img src="${escape(src)}" alt="" width="22" height="22" onload="this.classList.toggle('saved-headshot',(this.naturalWidth===768 || this.naturalWidth===576) &amp;&amp; this.naturalHeight===768)" loading="lazy" decoding="async" data-fallback="${escape(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback"><span>${escape(name)}</span></span>`;
+    };
+
     // Missing optional display fields degrade to their stored IDs instead of failing the whole page.
     const row = (item, fresh, selectable) => {
         const people = [item._display?.people, item.characters_present].find(Array.isArray) ?? [];
         const preview = payloadPreview(item.payload);
+        const [utcDate, utcTime] = timeParts(item.recorded_at);
         const select = selectable ? `<td class="event-select">${validId(item.id) ? `<input type="checkbox" data-select="${Number(item.id)}" aria-label="Select event #${Number(item.id)}">` : ''}</td>` : '';
         return `<tr${fresh ? ' class="activity-fresh"' : ''} data-row="${escape(item.id)}">${select}<td>${fresh ? '<strong class="activity-new">New</strong><br>' : ''}<span class="activity-tag">${escape(item.event_type)}</span><br><small class="muted">${escape(item.dialogue_status)}</small></td>
             <td>${preview.json ? `<pre>${escape(preview.text)}</pre>` : `<span class="activity-text">${escape(preview.text)}</span>`}</td>
-            <td>${people.map(person => escape(person?.name || (person?.player ? 'Player' : 'NPC #' + person?.character_id)) + ' (' + escape(person?.role) + ')').join('<br>')}</td>
-            <td>${escape(item._display?.clock?.date)}<br><small class="muted">${escape(item._display?.clock?.time)} · gamets ${escape(item.gamets)}</small></td><td>${escape(item.recorded_at)}</td>
+            <td>${people.map(personRow).join('')}</td>
+            <td class="event-clock">${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td class="event-utc" title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
             <td>${escape(item._display?.location || (item.location_id === null ? 'Not recorded' : '#' + item.location_id))}</td>
             <td>${statusCell(item)}</td>
-            <td>#${escape(item.id)}<br>${validId(item.id) ? `<button type="button" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</td></tr>`;
+            <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" class="btn-linklike" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;
     };
 
     // The table of one page of events in the donor's column order; a row the live view sees for the first time is marked New.
     // The paged view adds a selection column for deleting; the live view never offers it.
     const table = (items, emptyText, fresh = () => false, selectable = false) => items.length
-        ? `<div class="table-container" tabindex="0" role="region" aria-label="Events"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Event','Events','People present','Tamrielic time','Time (UTC)','Location','Prompt status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
+        ? `<div class="table-container" tabindex="0" role="region" aria-label="Events"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Type','Text','People Present','Tamrielic Time','Time','Location','Prompt Status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
         : `<p class="activity-empty">${escape(emptyText)}</p>`;
 
     // Replaces only the list, so the controls and the open reference stay as they are. Keyboard focus returns to the
@@ -329,6 +398,16 @@
         const region = list.querySelector('.table-container');
         const scroll = region ? [region.scrollTop, region.scrollLeft] : null;
         list.innerHTML = html;
+        // Include historical plugin types and keep Hide usable if the registry is unavailable.
+        const picker = document.querySelector('[data-hide-type]');
+        const known = new Set([...picker.options].map(option => option.value));
+        for (const tag of list.querySelectorAll('.activity-tag')) {
+            const name = tag.textContent;
+            if (name && !known.has(name)) {
+                picker.add(new Option(name, name));
+                known.add(name);
+            }
+        }
         list.querySelectorAll('[data-event]').forEach(button => button.addEventListener('click', () => { openEvent(button.dataset.event, button); }));
         const next = list.querySelector('.table-container');
         if (next && scroll) [next.scrollTop, next.scrollLeft] = scroll;
@@ -352,9 +431,9 @@
     // The exact type filter lists the registered types; an unreadable registry falls back to typing the exact name.
     const typeField = (eventType, reference) => {
         const names = reference ? [...new Set(reference.items.map(type => type?.name).filter(name => typeof name === 'string' && name))].sort() : null;
-        if (!names) return `<label>Event type (exact)<input name="event_type" value="${escape(eventType)}" placeholder="Any type"></label>`;
+        if (!names) return `<label>Type<input name="event_type" value="${escape(eventType)}" placeholder="Any type"></label>`;
         if (eventType && !names.includes(eventType)) names.unshift(eventType);
-        return `<label>Event type (exact)<select name="event_type"><option value="">All types</option>${names.map(name => `<option value="${escape(name)}"${name === eventType ? ' selected' : ''}>${escape(name)}</option>`).join('')}</select></label>`;
+        return `<label>Type<select name="event_type"><option value="">All types</option>${names.map(name => `<option value="${escape(name)}"${name === eventType ? ' selected' : ''}>${escape(name)}</option>`).join('')}</select></label>`;
     };
     const loadReference = async panel => {
         const body = panel.querySelector('div');
@@ -370,12 +449,13 @@
             body.innerHTML = `<p class="error" role="alert">${escape(error.message)}</p>`;
         }
     };
-    const referencePanel = '<details class="activity-note" data-event-reference><summary>Event type reference</summary><div><p role="status">Loading event types…</p></div></details>';
+    const referencePanel = '<details class="activity-note" data-event-reference><summary>Event Type Reference</summary><div><p role="status">Loading event types…</p></div></details>';
 
     // Reads one page of the selected playthrough; the live view asks for the most recently recorded events instead of a page of the log.
     const readEvents = async (q, eventType, order) => {
         const query = new URLSearchParams({limit:'50', 'filter[playthrough_id]':scope, q, ...order});
         if (eventType) query.set('filter[event_type]', eventType);
+        for (const name of hidden) query.append('hide_type[]', name);
         const result = await api('/context-event?' + query);
         if (!Array.isArray(result.items) || result.items.some(item => item?.playthrough_id !== scope)) throw new Error('The API returned an event outside the selected playthrough.');
         return result;
@@ -425,7 +505,7 @@
                 if (read === generation && !waiting()) {
                     for (const item of result.items) if (!firstSeen.has(item.id)) firstSeen.set(item.id, tick);
                     // A row stays marked for three reads after it first appeared; nothing is marked on the first read.
-                    const html = table(result.items, q || eventType ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough yet.',
+                    const html = table(result.items, q || eventType || hidden.length ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough yet.',
                         item => firstSeen.get(item.id) > 0 && tick - firstSeen.get(item.id) < 3);
                     if (html !== shown) { showList(list, html); shown = html; }
                     announce(`Live · ${result.total} events · newest ${result.items.length} by recording order`, ` · updated ${new Date().toLocaleTimeString()}`);
@@ -460,24 +540,42 @@
         const live = params.get('live') === '1';
         const types = await readRegistry().catch(() => null);
         if (signal.aborted) return;
-        scope = await loadFilters(`${typeField(eventType, types)}<label>Search text fields<input name="q" type="search" value="${escape(q)}" placeholder="Recorded text, not payload"></label>${live ? '<input type="hidden" name="live" value="1">' : ''}`);
+        scope = await loadFilters(`${typeField(eventType, types)}<label>Search<input name="q" type="search" value="${escape(q)}"></label>${live ? '<input type="hidden" name="live" value="1">' : ''}`);
         if (signal.aborted || !scope) return;
         const pageUrl = (offset, record) => url({playthrough:scope, q, event_type:eventType, offset:String(offset), ...(record ? {record} : {})});
         // The donor toolbar starts with Auto Refresh, or Stop Live and the LIVE marker while it runs; Pause sits by the pages.
         addTools(live
-            ? `<a class="button btn-secondary activity-button" href="${escape(pageUrl(0))}">Stop live</a><span class="activity-live-indicator">Live</span>`
-            : `<a class="button btn-secondary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto refresh</a>`, true);
-        const footer = '<p class="muted">Event text and payload previews stop at 400 characters. An event the server refused, or a plugin dropped, was never stored and is not listed.</p>';
+            ? `<a class="button btn-secondary activity-button" href="${escape(pageUrl(0))}">Stop Live</a><span class="activity-live-indicator">Live</span>`
+            : `<a class="button btn-secondary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto Refresh</a>`, true);
+        const form = document.querySelector('#activity-filters');
+        const options = [...(form.elements.event_type.options ?? [])].filter(option => option.value && !hidden.includes(option.value));
+        // Hide Type sits beside Type, so both type filters stay on the first toolbar row.
+        const typeLabel = form.elements.event_type?.closest('label');
+        (typeLabel ?? form).insertAdjacentHTML(typeLabel ? 'afterend' : 'beforeend', `
+            <label>Hide Type<select data-hide-type><option value="">None</option>${options.map(option => `<option>${escape(option.value)}</option>`).join('')}</select></label>
+            ${hidden.map(name => `<button type="button" data-show-type="${escape(name)}">Show <span class="chim-keep-case">${escape(name)}</span></button>`).join('')}
+            ${hidden.length > 1 ? '<button type="button" data-clear-hidden>Show all types</button>' : ''}
+            <span role="alert" data-hide-error></span>`);
+        const picker = form.querySelector('[data-hide-type]');
+        picker.addEventListener('change', () => {
+            if (picker.value) changeHidden([...hidden, picker.value]);
+            picker.value = '';
+        });
+        form.querySelectorAll('[data-show-type]').forEach(button => {
+            button.addEventListener('click', () => changeHidden(hidden.filter(name => name !== button.dataset.showType)));
+        });
+        form.querySelector('[data-clear-hidden]')?.addEventListener('click', () => changeHidden([]));
+        const footer = hidden.length ? '<p class="muted">Hidden types apply to all saves in this browser only.</p>' : '';
         if (live) {
-            content.innerHTML = `<div class="activity-pager"><div class="event-actions"><button type="button" data-live-pause aria-pressed="false">Pause</button></div>${missing}</div>
+            content.innerHTML = `<div class="activity-pager"><div class="event-actions"><button type="button" data-live-pause aria-pressed="false">Pause</button></div></div>
                 <p class="activity-summary"><span role="status" data-live-status>Loading events…</span><span data-live-updated></span></p>${referencePanel}<div data-event-list></div>${footer}`;
         } else {
             const {result:list, offset} = await readPage(50, offset => readEvents(q, eventType, {offset:String(offset), event_order:'log'}),
                 offset => pageUrl(offset, validId(params.get('record')) ? params.get('record') : null));
             if (signal.aborted) return;
-            content.innerHTML = `<div class="activity-pager">${pagination('Event pages', offset, list.total, 50, pageUrl)}${missing}</div>
-                <p class="activity-summary">${list.total} events · newest game time first, then PC clock order, recorded time and event ID</p>${referencePanel}<div data-event-list></div>${footer}`;
-            showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
+            content.innerHTML = `<div class="activity-pager">${pagination('Event pages', offset, list.total, 50, pageUrl)}</div>
+                <p class="activity-summary">${list.total} events, newest first</p>${referencePanel}<div data-event-list></div>${footer}`;
+            showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType || hidden.length ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
             // roleplay-event-edits.js adds the delete controls to this page of events.
             document.dispatchEvent(new CustomEvent('chim:eventlog-page', {detail:{scope, content, list:content.querySelector('[data-event-list]'), total:list.total}}));
         }

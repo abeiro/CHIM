@@ -5,7 +5,7 @@
  *
  * mode_key is what llm.conversation_mode stores; "standard" is Standard, which cannot be deleted and which every
  * other mode falls back to. position orders the list, icon and color are how the game and the UI show it, and
- * in_rotation says whether Rotate may pick it. The table's checks and trigger (Version20261231090000) keep the key
+ * in_rotation says whether Rotate may pick it. The table's checks and trigger keep the key
  * form, at most 8 modes, and Standard.
  */
 declare(strict_types=1);

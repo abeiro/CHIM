@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\QuestAuthoring;
 
+use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
@@ -24,8 +25,6 @@ final class QuestDraftGenerator
 {
     public const PURPOSE = 'quest.draft_generation';
 
-    // A whole eight-step quest, letters included, is longer than a dialogue line.
-    private const MAX_ANSWER_TOKENS = 4000;
     // The longest answer read, in bytes, before decoding.
     private const MAX_ANSWER_BYTES = 32768;
     // Longest author idea and character name sent to the model, in characters.
@@ -43,7 +42,7 @@ final class QuestDraftGenerator
         ?TextCompletion $completion = null
     ) {
         $this->completion = $completion ?? ($connectorId > 0
-            ? new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS])
+            ? new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('quest_draft')])
             : null);
     }
 

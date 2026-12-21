@@ -63,7 +63,8 @@
     // The moment the game was asked, in the browser's own time with the exact UTC value in the tooltip.
     const asOf = iso => {
         const line = element('p', 'As of ', 'muted active-quests-asof');
-        const time = element('time', new Date(iso).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}));
+        const when = new Date(iso);
+        const time = element('time', when.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + when.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}));
         time.dateTime = iso;
         time.title = `${iso} (UTC)`;
         line.append(time);

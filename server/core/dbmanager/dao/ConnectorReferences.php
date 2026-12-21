@@ -51,6 +51,13 @@ final class ConnectorReferences
             foreach ($connection->fetchFirstColumn('SELECT name FROM core_chat_mode WHERE connector_id = ? ORDER BY position, id', [$id]) as $mode) {
                 $references[] = "Chat mode {$mode}";
             }
+            $rows = $connection->fetchAllAssociative(
+                'SELECT profile_id, mode_key FROM core_profile_chat_mode WHERE connector_id = ? ORDER BY profile_id, mode_key LIMIT 5',
+                [$id]
+            );
+            foreach ($rows as $row) {
+                $references[] = "Profile #{$row['profile_id']} (chat mode {$row['mode_key']})";
+            }
         }
         foreach (ConfigManager::connectorSettings() as $key => $connectorType) {
             if ($type === $connectorType && (int) (new ConfigManager())->getLocked($key)[0] === $id) {

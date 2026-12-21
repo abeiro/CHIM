@@ -45,8 +45,7 @@ final class OghmaNarratorKnowledge
         }
 
         $config = new ConfigManager();
-        // Once the settings migration leaves no fallback profile, the NPC defaults profile is the narrator's own level.
-        $profileId ??= ConfigManager::settingsFallbackProfileId() ?? $config->npcDefaultsProfileId();
+        $profileId ??= $config->npcDefaultsProfileId();
         $metadata = match (true) {
             $profileId === null => null,
             $profileId === $config->npcDefaultsProfileId() => Profile::findNpcDefaults()?->getMetadata(),

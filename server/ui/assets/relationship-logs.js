@@ -15,7 +15,6 @@
     const HISTORY_ENDS = ['start', 'earlier_unrecorded', 'limit'];
     const STATUSES = ['current', 'no_active_load'];
     const FAILED = 'Relationship history could not be loaded.';
-    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // Donor type filter: evaluations toward the player and NPC-to-NPC. Authored "Build with AI" edits are not save history.
     const TYPE_FILTERS = [['', 'All types'], ['player', 'Evaluations'], ['npc', 'NPC-to-NPC']];
     const CHANGE_FILTERS = [['', 'All changes'], ['up', 'Affinity increased'], ['down', 'Affinity decreased'], ['type', 'Relationship type changed']];
@@ -36,12 +35,15 @@
     const optionalText = value => value === null || typeof value === 'string';
     const named = value => typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
-    // Recorded UTC time split as the donor shows it: the clock in bold, the date below. Unknown shapes are shown as sent.
+    // Recorded UTC time in the viewer's local time, split as the donor shows it: the clock in bold, the date below.
+    // Unknown shapes are shown as sent.
     const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/;
     const timeParts = value => {
         const match = UTC_TIME.exec(value);
-        if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return {clock: value, date: ''};
-        return {clock: match[4], date: `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}`};
+        const date = match ? new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`) : null;
+        if (!date || Number.isNaN(date.getTime())) return {clock: value, date: ''};
+        return {clock: date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}),
+            date: date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})};
     };
 
     const validItem = item => item !== null && typeof item === 'object'
@@ -126,7 +128,7 @@
             ['Toward', targetLabel(item)],
             ['Affinity', `${item.before_affinity} → ${item.after_affinity} (${signed(deltaOf(item))})`],
             ['Type', typeText],
-            ['Recorded (UTC)', recorded ?? 'Not recorded'],
+            ['Recorded', recorded ? [timeParts(recorded).date, timeParts(recorded).clock].filter(Boolean).join(' ') : 'Not recorded'],
         ];
         const toggle = el('button', {type: 'button', className: 'rel-log-context-toggle', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': id},
             open ? 'Hide context' : 'Show context');
@@ -161,7 +163,7 @@
             el('td', {text: npc}),
             el('td', {className: 'rel-log-changes'}, changeItem(item), contextPanel(item, index)));
     };
-    const COLUMNS = [['Time (UTC)', 'col-time'], ['Type', 'col-type'], ['NPC', 'col-npc'], ['Changes & Context', 'col-changes']];
+    const COLUMNS = [['Time', 'col-time'], ['Type', 'col-type'], ['NPC', 'col-npc'], ['Changes & Context', 'col-changes']];
     const table = rows => el('div', {className: 'table-container', role: 'region', tabindex: '0', 'aria-label': 'Relationship changes'},
         el('table', {className: 'rel-log-table'},
             el('colgroup', {}, COLUMNS.map(([, name]) => el('col', {className: name}))),
@@ -192,7 +194,7 @@
     };
     const render = data => {
         if (data.status === 'no_active_load') {
-            return [el('div', {className: 'empty-state', text: 'Relationship history is unavailable for the current load. Load a save with relationship support, then refresh.'})];
+            return [el('div', {className: 'empty-state', text: 'No relationship history yet. Load a save in the game, then select Refresh.'})];
         }
         const nodes = [stats(data), scopeLine(data)];
         const note = endNote(data, data.items.length);
@@ -226,10 +228,9 @@
     const status = el('p', {className: 'visually-hidden', role: 'status'});
     const results = el('div', {className: 'control-results'});
     content.replaceChildren(
-        el('p', {className: 'meta-line', text: 'Relationship changes CHIM learned from dialogue on the current save timeline.'}),
         // The retention setting decides whether loading an older save returns to that save's history.
-        el('p', {className: 'meta-line'}, 'Loading an older save shows the history up to that save, unless ',
-            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=context-knowledge', text: 'Never clear relationship data'}),
+        el('p', {className: 'meta-line'}, 'Changes CHIM learned from dialogue in this save. Loading an older save shows the history up to that save, unless ',
+            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=context-knowledge', text: 'Never Clear Relationship Data'}),
             ' keeps the newer changes.'),
         el('div', {className: 'control-toolbar'}, filterForm, el('div', {className: 'btn-row'}, refresh)),
         status,
@@ -268,7 +269,7 @@
             latest = data;
             expanded.clear();
             results.replaceChildren(...render(data));
-            status.textContent = data.status === 'no_active_load' ? 'Relationship history is unavailable for the current load.' : `Relationship history loaded: ${data.items.length} ${data.items.length === 1 ? 'change' : 'changes'}.`;
+            status.textContent = data.status === 'no_active_load' ? 'No relationship history yet.' : `Relationship history loaded: ${data.items.length} ${data.items.length === 1 ? 'change' : 'changes'}.`;
         } catch {
             if (disposed || read !== sequence) return;
             latest = null;

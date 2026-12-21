@@ -134,7 +134,7 @@ try {
             return 'The Director scene belongs to an old game or was already received.';
         }
         $config = new ConfigManager();
-        $connectorId = $config->get(ConfigManager::LLM_DIRECTOR);
+        $connectorId = $config->directorConnectorId();
         try {
             LLMWrapper::forDialogue(is_int($connectorId) ? $connectorId : null, new DatabaseLlmRequestRecorder());
         } catch (DriverConfigurationException) {
@@ -306,7 +306,7 @@ try {
         }
         $config = new ConfigManager();
 
-        return $config->get(ConfigManager::LLM_DIRECTOR) === $connectorId;
+        return $config->directorConnectorId() === $connectorId;
     };
     try {
         if (!$current()) {
@@ -459,10 +459,10 @@ try {
                 $spectating,
             );
             if ($plan['actions'] !== []) {
-                $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+                $decision = (new ConfigManager())->decisionConnectorId();
                 $service = $decision === null ? null : TypedChoice::forDecisionConnector($decision);
                 if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
-                    || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
+                    || (new ConfigManager())->decisionConnectorId() !== $decision) {
                     $plan['actions'] = [];
                 }
             }

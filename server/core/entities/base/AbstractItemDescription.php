@@ -42,6 +42,10 @@ class AbstractItemDescription
     #[ORM\Column(type: 'text')]
     protected string $description;
 
+    // Pipe-separated tags the catalog gives the item, such as "alcohol"; empty for most items.
+    #[ORM\Column(type: 'text', options: ['default' => ''])]
+    protected string $tags = '';
+
     #[ORM\Column(name: 'catalog_version', type: 'text')]
     protected string $catalogVersion;
 

@@ -139,7 +139,6 @@ final class VoicePreview
      *
      * @param string|null $directory Where preview audio is written briefly; cache/tts-preview by default.
      * @param string|null $lockFile Held while a preview is generated; cache/tts-preview.lock by default.
-     * @param int|null $defaultProfileId The legacy fallback profile; the recorded one when null.
      * @param array{float, float, float} $timeouts Connect, read and total seconds of the provider call.
      * @param string $ffmpeg The ffmpeg program the voice filter runs.
      */
@@ -148,7 +147,6 @@ final class VoicePreview
         private readonly ?string $lockFile = null,
         private readonly ?TTSHttpTransportInterface $transport = null,
         private readonly ?VoiceSampleCache $voiceSamples = null,
-        private readonly ?int $defaultProfileId = null,
         private readonly array $timeouts = [5.0, 20.0, 45.0],
         private readonly string $ffmpeg = 'ffmpeg',
     ) {
@@ -523,7 +521,7 @@ final class VoicePreview
         $storedVoice = Npc::findVoiceId($characterId);
 
         return [
-            NpcVoice::connectorFor($characterId, $this->defaultProfileId),
+            NpcVoice::connectorFor($characterId),
             $storedVoice,
             $storedVoice === null ? NpcVoice::fallbackCandidate($characterId) : null,
             Npc::findVoiceFilter($characterId),

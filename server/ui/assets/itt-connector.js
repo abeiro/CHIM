@@ -56,9 +56,9 @@
     // Donor ITTConnector maps and conf_schema.json ITT titles, limited to the drivers chim runs.
     // Chim's "local" driver is the donor's "custom" (any OpenAI-compatible vision endpoint).
     const services = {
-        openrouter:{name:'OpenRouter',title:'OpenRouter API',model:'Model to use'},
+        openrouter:{name:'OpenRouter',title:'OpenRouter API',model:''},
         local:{name:'Custom',title:'Custom OpenAI-Compatible Service',model:'Model to use for image analysis.'},
-        openai:{name:'OpenAI',title:'OpenAI/OpenRouter',model:'Model to use'},
+        openai:{name:'OpenAI',title:'OpenAI/OpenRouter',model:''},
         llamacpp:{name:'llama.cpp',title:'llama.cpp server (multimodal /completion)',model:'Not used by llama.cpp; leave empty.'},
     };
     const groups = [['Recommended',['openrouter']],['Local / Self-Hosted',['local','llamacpp']],['Other Services',null]];
@@ -116,26 +116,22 @@
     window.addEventListener('beforeunload',(event) => { if (dirty || pending || uncertain) event.preventDefault(); });
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
-    // Default vision is the server's resolved route: the legacy fallback profile's choice, then Settings, else off.
     const activeState = (assigned) => {
         const entry = assigned?.connectors?.['Default vision'];
         if (!entry) return null;
         const saved = assigned.item?.source !== 'default';
-        const value = assigned.item?.value;
-        if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved,profileOff:validId(value),value};
-        return {id:entry.connector_id,missing:entry.missing === true,fromProfile:entry.source === 'default_profile',saved};
+        if (entry.source === 'disabled' || !validId(entry.connector_id)) return {off:true,saved};
+        return {id:entry.connector_id,missing:entry.missing === true,saved};
     };
-    // Donor .summary-note, worded for records that Settings or the legacy fallback profile choose between.
     const renderSummary = (active,activeLabel,failed) => {
         const lead = 'This page edits ITT connectors: the vision-capable backends CHIM uses for screenshots and image analysis. '
-            + 'Settings or the legacy fallback profile chooses the one default vision uses; Save never changes that choice.';
+            + 'Settings chooses the one default vision uses; Save never changes that choice.';
         let state;
         if (!active) state = 'The connector in use could not be read.';
-        else if (active.profileOff) state = `<strong>Default vision: Off</strong>. The legacy fallback profile chooses no vision connector, so the connector chosen in Settings is not used.`;
         else if (active.off) state = active.saved ? '<strong>Default vision: Off</strong> (saved in Settings). These connectors stay configured.'
             : '<strong>Default vision: Off</strong> (default). Nothing has been chosen in Settings yet.';
         else if (active.missing) state = `<strong>Default vision: missing connector</strong>. That record no longer exists; choose another in Settings.`;
-        else state = `<strong>Default vision: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen ${active.fromProfile ? 'on the legacy fallback profile' : 'in Settings'}.`
+        else state = `<strong>Default vision: ${escape(activeLabel || 'Unnamed connector')}</strong>, chosen in Settings.`
             + (failed ? ' It could not be opened; select it below or reload.' : '');
         summaryBox.innerHTML = `${escape(lead)}<br>${state} <a href="${escape(settingsUrl)}">Choose in Settings</a> · <a href="${escape(url({tab:'profiles'}))}">Profiles</a>`;
     };
@@ -198,7 +194,7 @@
         listBox.removeAttribute('aria-busy');
         listFoot.innerHTML = `<p>${total} ${total === 1 ? 'connector' : 'connectors'}${query ? ' found' : ''}</p>`
             + `<div class="pages">${offset > 0 ? `<a href="${escape(url({...(query ? {q:query} : {}),offset:String(Math.max(0,offset - 50))}))}">Previous</a>` : '<span></span>'}${offset + list.items.length < total ? `<a href="${escape(url({...(query ? {q:query} : {}),offset:String(offset + 50)}))}">Next</a>` : ''}</div>`
-            + `<p><a href="${escape(root.dataset.uiBase)}/entity/${entity}">Open existing editor</a> (Clone and Delete)</p>`;
+            ;
         // The open connector stays visible in the scrolling column (the page itself does not move); card heights
         // change once the MagicCards font loads, so check again then.
         const reveal = () => {
@@ -278,7 +274,7 @@
             // Donor .settings-empty-note when nothing is configured; otherwise the chim catalog prompt.
             if (!list.items.length && !query && !offset) {
                 content.innerHTML = `<div class="settings-empty-note">No ITT connector is configured yet. Choose <a href="${escape(url({new:'1'}))}">New</a> or a service on the left.</div>`;
-            } else placeholder('No connector selected','No ITT connector is open. Select one from the list, or choose New.');
+            } else placeholder('No connector selected','Choose a connector on the left, or New to add one.');
             return;
         }
         // A save before Test keeps the editor open, so refresh the catalog from the returned record.
@@ -307,7 +303,7 @@
             const known = badges.some((badge) => String(badge.id) === stored);
             const option = (badge) => `<option value="${badge.id}" data-empty="${badge.configured ? 0 : 1}"${String(badge.id) === stored ? ' selected' : ''}>${badge.configured ? '🟢 ' + escape(badge.label) : '🔴 ' + escape(badge.label) + ' — No key'}</option>`;
             const empty = badges.filter((badge) => !badge.configured);
-            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice help-api_badge_id"><option value="">Global default (no badge)</option>`
+            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice help-api_badge_id"><option value="">Global default</option>`
                 + (!known && stored !== '' ? `<option value="${escape(stored)}" selected>Missing shared key</option>` : '')
                 + badges.filter((badge) => badge.configured).map(option).join('')
                 + (empty.length ? '<option value="" disabled>— Missing Key —</option>' + empty.map(option).join('') : '') + '</select>';
@@ -331,11 +327,11 @@
             <p class="connector-save-status" data-save-status role="status"></p>
             <div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>
             <div class="editor-grid">
-                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite">A named setup fills the endpoint and service of a known provider. Nothing is saved until you choose Create.</div></div>` : ''}
+                ${setups.length ? `<div class="field-block wide"><label for="c-preset">Named setup</label><select id="c-preset" data-preset aria-describedby="connector-preset-note"><option value="">Custom (fill the fields yourself)</option>${setups.map((preset) => `<option value="${escape(preset.id)}">${escape(preset.name)}</option>`).join('')}</select><div class="field-help" id="connector-preset-note" data-preset-note aria-live="polite"></div></div>` : ''}
                 ${has('label') ? `<div class="field-block"><label for="label">Name</label><input type="text" id="label" name="label" value="${escape(value('label'))}" aria-describedby="help-label"><div class="field-help" id="help-label">This label appears in Settings and profile vision pickers.</div></div>` : ''}
                 ${has('driver') ? `<div class="field-block"><label for="driver">Service</label>${driverSelect()}<div class="field-help" id="help-driver">Choose the image-to-text backend this connector loads.</div></div>` : ''}
-                ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Endpoint used for ITT providers with configurable HTTP URLs.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
-                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="field-help" id="help-api_badge_id">Cloud ITT services require an API key from the API Keys page.</div><div class="key-return"><a data-keys-link href="#">Manage API keys</a></div></div>` : ''}
+                ${has('url') ? `<div class="field-block" id="url_block"><label for="url">URL</label><input type="url" id="url" name="url" value="${escape(value('url'))}" aria-describedby="help-url url-check"><div class="field-help" id="help-url">Chat-completions URL of the service.</div><div class="field-help itt-check" id="url-check" aria-live="polite"></div></div>` : ''}
+                ${has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}<div id="api_key_notice" class="api-key-notice" aria-live="polite"></div><div class="key-return"><a data-keys-link href="#">Manage API Keys</a></div></div>` : ''}
             </div>
             ${has('metadata') ? `<div class="meta-group active" data-driver-fields><h3 data-provider-title></h3><div class="inline-two" data-provider-options></div><div class="field-help itt-unused-note">Max Tokens, Detail, Vision Prompt and Prompt from the original page are not offered here: this server's vision driver does not use them.</div></div>
             <details class="collapsible connector-metadata"><summary class="collapsible-header">Metadata (JSON)</summary><div class="collapsible-content"><div class="field-block"><label for="c-metadata">Metadata JSON</label><textarea id="c-metadata" name="metadata" rows="10" aria-describedby="help-metadata">${escape(metaText)}</textarea><div class="field-help" id="help-metadata">Editing this object replaces the saved metadata. Other fields are saved only when changed.</div></div></div></details>` : ''}
@@ -396,7 +392,7 @@
             else { notice.className = 'api-key-notice ok'; notice.textContent = 'Selected API badge is configured.'; }
             const keysLink = form.querySelector('[data-keys-link]');
             keysLink.href = url({tab:'keys',from:tab,...(currentId ? {from_record:String(currentId)} : {})}) + (badge ? '#key-record-' + badge.id : '');
-            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API keys';
+            keysLink.textContent = badge ? `Open “${badge.label}” in API Keys` : 'Manage API Keys';
         };
 
         // The same draft checks the vision driver applies when it runs (SceneDescription::configuration); they never block Save.
@@ -418,7 +414,8 @@
                 box.classList.toggle('warn',problem !== '');
                 return;
             }
-            if (endpoint === '') problem = 'A full chat-completions URL is required before this connector can describe images.';
+            // An untouched empty field is not an error yet; it is flagged once edited or on a saved connector.
+            if (endpoint === '') problem = urlInput.dataset.touched || currentId ? 'A full chat-completions URL is required before this connector can describe images.' : '';
             else {
                 try {
                     const parsed = new URL(endpoint);
@@ -439,7 +436,7 @@
             if (title) title.textContent = (current ? providerTitle(current) : 'ITT') + ' Settings';
             form.querySelector('#custom_note').hidden = current !== 'local';
             const modelHelp = form.querySelector('#meta-model-help');
-            if (modelHelp) modelHelp.textContent = services[current]?.model || 'Model to use';
+            if (modelHelp) modelHelp.textContent = services[current]?.model || '';
             checkDraft();
         };
         pickService = (next) => {
@@ -494,7 +491,7 @@
                 input.id = controlId;
                 input.value = stored === undefined || stored === null ? '' : typeof stored === 'object' ? JSON.stringify(stored,null,2) : String(stored);
                 block.append(label,input);
-                const helpText = descriptor?.description || (name === 'model' ? services[driver?.value]?.model || 'Model to use' : donorOnly[name] || '');
+                const helpText = descriptor?.description || (name === 'model' ? services[driver?.value]?.model || '' : donorOnly[name] || '');
                 if (helpText) {
                     const note = document.createElement('div');
                     note.className = 'field-help';
@@ -512,11 +509,12 @@
                     input.maxLength = 256;
                     block.append(check);
                     const checkModel = () => {
-                        const empty = input.value.trim() === '';
+                        // Like the URL, an untouched empty model on a new connector is not flagged yet.
+                        const empty = input.value.trim() === '' && (input.dataset.touched || currentId);
                         check.textContent = empty ? 'A model ID is required before this connector can describe images.' : '';
-                        check.classList.toggle('warn',empty);
+                        check.classList.toggle('warn',Boolean(empty));
                     };
-                    input.addEventListener('input',checkModel);
+                    input.addEventListener('input',() => { input.dataset.touched = '1'; checkModel(); });
                     checkModel();
                 }
                 input.addEventListener('input',() => {
@@ -591,12 +589,12 @@
                 setControl(name,next);
             }
             presetLabel = preset.values.label;
-            presetNote.textContent = preset.note + (keyCleared ? ' The API badge was cleared because the endpoint changed.' : '') + ' Nothing is saved until you choose Create.';
+            presetNote.textContent = preset.note + (keyCleared ? ' The API badge was cleared because the endpoint changed.' : '');
         });
 
         key?.addEventListener('change',updateKeyState);
         driver?.addEventListener('change',syncDriver);
-        urlInput?.addEventListener('input',checkDraft);
+        urlInput?.addEventListener('input',() => { urlInput.dataset.touched = '1'; checkDraft(); });
         // Editing the raw JSON rebuilds the fields when the textarea loses focus (change), not on every keystroke.
         metadata?.addEventListener('change',renderProviderOptions);
         form.addEventListener('input',refresh);

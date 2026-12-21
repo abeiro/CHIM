@@ -26,7 +26,6 @@ use Throwable;
 final class NpcVoice
 {
     public const SOURCE_NPC_PROFILE = 'npc_profile';
-    public const SOURCE_DEFAULT_PROFILE = 'default_profile';
     public const SOURCE_FALLBACK = 'fallback';
     // Nothing chose a connector: connector_id is null. Race and voice-name fallbackCandidate() is separate.
     public const SOURCE_UNSET = 'unset';
@@ -34,22 +33,11 @@ final class NpcVoice
     /**
      * Returns the TTS connector that voices an NPC, or null when none is chosen.
      *
-     * The NPC's profile chooses it; an NPC without a profile, or whose profile
-     * chooses none, uses the legacy fallback profile (ConfigManager::legacyFallbackProfileId()) until the
-     * settings migration is applied, then ConfigManager::NPC_TTS_CONNECTOR_ID.
-     * While NpcDialogueModel::globalOnly() is true, only that Global row is
-     * used: profile columns are not overrides. An explicit connector, including
-     * 4, is kept on every other route. When neither level chooses one the
-     * result is null, before and after the migration, and the NPC speaks
-     * without audio. A lookup failure is thrown, so a caller never speaks
-     * with a connector nobody chose. The legacy fallback profile is the recorded
-     * one unless given. Dialogue calls this for every spoken
-     * line, so it makes no query beyond those lookups and whether the
-     * migration row or the fresh marker exists.
+     * The assigned profile can override the Global voice. An unset voice stays silent.
      */
-    public static function connectorId(?int $characterId, ?int $defaultProfileId = null): ?int
+    public static function connectorId(?int $characterId): ?int
     {
-        return self::connectorFor($characterId, $defaultProfileId)['connector_id'];
+        return self::connectorFor($characterId)['connector_id'];
     }
 
     /**
@@ -87,17 +75,11 @@ final class NpcVoice
     /**
      * Returns the connector connectorId() chooses, and which rule chose it, for the voice preview.
      *
-     * Telling the rules apart reads the NPC's profile again; Doctrine usually
-     * returns it from memory, but a profile that does not exist is queried
-     * again, so dialogue uses connectorId() instead.
-     *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
-    public static function connectorFor(?int $characterId, ?int $defaultProfileId = null): array
+    public static function connectorFor(?int $characterId): array
     {
-        [$profileId, $defaultProfileId] = self::profileIds($characterId, $defaultProfileId);
-
-        return self::choose($profileId, $defaultProfileId);
+        return self::forProfile($characterId === null ? null : Npc::findByCharacterId($characterId)?->getProfileId());
     }
 
     /**
@@ -105,34 +87,7 @@ final class NpcVoice
      *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
-    public static function forProfile(?int $profileId, ?int $defaultProfileId = null): array
-    {
-        return self::choose($profileId, ConfigManager::settingsFallbackProfileId(configured: $defaultProfileId));
-    }
-
-    /** @return array{connector_id: int|null, source: string, profile_id: int|null} */
-    private static function choose(?int $profileId, ?int $defaultProfileId): array
-    {
-        // The fresh marker is Global-only, including before the settings migration. Profile columns stay in place for every other database.
-        if (NpcDialogueModel::globalOnly()) {
-            return self::forGlobal(null);
-        }
-        if ($defaultProfileId === null) {
-            return self::forGlobal($profileId);
-        }
-        $connectorId = Profile::findTtsConnectorId($profileId, $defaultProfileId);
-        if ($connectorId === null) {
-            return ['connector_id' => null, 'source' => self::SOURCE_UNSET, 'profile_id' => null];
-        }
-        if ($profileId !== null && Profile::findById($profileId)?->getTtsConnectorId() !== null) {
-            return ['connector_id' => $connectorId, 'source' => self::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
-        }
-
-        return ['connector_id' => $connectorId, 'source' => self::SOURCE_DEFAULT_PROFILE, 'profile_id' => $defaultProfileId];
-    }
-
-    /** The profile's connector, then the Global one. The fresh marker calls this with no profile. Empty stays unset. */
-    private static function forGlobal(?int $profileId): array
+    public static function forProfile(?int $profileId): array
     {
         $connectorId = $profileId === null ? null : Profile::findById($profileId)?->getTtsConnectorId();
         if ($connectorId !== null) {
@@ -195,14 +150,4 @@ final class NpcVoice
         return $found ? $agreed : null;
     }
 
-    /**
-     * Returns the NPC's profile ID (null without one) and the legacy fallback profile ID, null once the settings migration is applied.
-     *
-     * @return array{0: int|null, 1: int|null}
-     */
-    private static function profileIds(?int $characterId, ?int $defaultProfileId): array
-    {
-        $profileId = $characterId === null ? null : Npc::findByCharacterId($characterId)?->getProfileId();
-        return [$profileId, ConfigManager::settingsFallbackProfileId(configured: $defaultProfileId)];
-    }
 }

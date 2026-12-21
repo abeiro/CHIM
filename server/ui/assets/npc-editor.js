@@ -2,14 +2,14 @@
 (() => {
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
-    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
+    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma Map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
     const general = new Set(['canonical_name','profile_id','lock_profile','npc_favorite','base','oghma_knowledge_tags','voiceid','voicefilter','dynamic_profile','individual_memory_enabled','prompt_head']);
     // HerikaServer's per-NPC Background Life Goals: one ordinary NPC field, read only by Background Life decisions,
     // so it sits in the Background Life tab and never joins the Roleplay Goals field.
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Extra Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -25,9 +25,9 @@
     // behaves differently (base text, Oghma tags, emote moods), the hint says what this server does.
     const fieldNotes = {
         canonical_name:'The character\'s name, as it appears in Skyrim.',
-        lock_profile:'Stops biography imports and templates from changing this NPC.',
+        lock_profile:'Stops biography imports from changing this NPC.',
         base:'A short description such as "Nord, male". Generate biography reads it.',
-        oghma_knowledge_tags:'Separate tags with commas. Editing these tags leaves automatic catalog tags in place.',
+        oghma_knowledge_tags:'Includes catalog tags. Remove a tag with × or type one and press Enter.',
         voiceid:'Voice ID for TTS.',
         voicefilter:'Audio effect applied to everything this NPC says. Presets are fixed and cannot be edited.',
         dynamic_profile:'Yes updates the picked profile fields of this NPC from what it lived and keeps a short "recent developments" note in its prompt; the Backstory is never changed. Inherit follows "Dynamic profile for NPCs" of its Profile, then NPC defaults, then Global (off unless set).',
@@ -47,12 +47,12 @@
     const labelIcons = {dynamic_profile:'♻️',individual_memory_enabled:'\u{1F9E0}',canonical_name:'\u{1FAAA}',base:'\u{1F4DD}',lock_profile:'\u{1F512}',
         voiceid:'\u{1F50A}',voicefilter:'\u{1F39A}\u{FE0F}',oghma_knowledge_tags:'\u{1F3F7}\u{FE0F}'};
     // Donor placeholders, set only where the field has none of its own.
-    const fieldPlaceholders = {background_life_goals:'Goals, plans, or production rules for this NPC\'s Background Life.'};
+    const fieldPlaceholders = {background_life_goals:'Goals or plans for this NPC\'s Background Life.'};
     // Background Life answers of /bgl/run and /bgl/inception (the Roleplay > Background Life page's wording).
     const BGL_ERRORS = {
-        no_playthrough:'There is no active playthrough. Load a save in the game first.',
+        no_playthrough:'There is no active save. Load a save in the game first.',
         not_on_roster:'This NPC is not on the Background Life roster.',
-        no_game_time:'The playthrough has no game time yet. Play a little and try again.',
+        no_game_time:'The save has no game time yet. Play a little and try again.',
         invalid_origin:'This request must be sent from this page.',
     };
     // Error codes of POST /bgl/position-refresh (Update Location, BglPositionRefresh); none of them stored a position.
@@ -61,7 +61,7 @@
         game_unavailable:'The game is not connected. Start the game with a save loaded, then try again.',
         game_timeout:'The game did not answer in time (it may be paused or in the background). Nothing was updated.',
         not_in_game:'No save is loaded in the game. Load a save and try again.',
-        inactive_playthrough:'The active playthrough changed. The status below was read again; try again for the new one.',
+        inactive_playthrough:'The active save changed. The status below was read again; try again for the new one.',
         timeline_moved:'The game loaded or saved meanwhile, so the answer was not kept. Nothing was updated.',
         not_on_roster:'This NPC is not on the Background Life roster, so its location is not tracked.',
         no_actor:'This NPC has no game reference, so the game cannot be asked for its position.',
@@ -81,10 +81,10 @@
     const BGL_POSITION_WAIT_MS = 15000;
     // Error codes of POST /bgl/letter (Send Letter); none of them queued a letter.
     const BGL_LETTER_ERRORS = {
-        no_playthrough:'There is no active playthrough, so no letter was queued.',
-        inactive_playthrough:'The active playthrough changed, so no letter was queued. The status below was read again.',
+        no_playthrough:'There is no active save, so no letter was queued.',
+        inactive_playthrough:'The active save changed, so no letter was queued. The status below was read again.',
         not_on_roster:'This NPC is not on the Background Life roster, so no letter was queued.',
-        no_game_time:'The playthrough has no game time yet, so no letter was queued. Play a little and try again.',
+        no_game_time:'The save has no game time yet, so no letter was queued. Play a little and try again.',
         may_not_write:'Letters is Off for this NPC, so no letter was queued.',
         invalid_origin:'This request must be sent from this page. No letter was queued.',
         forbidden:'Send Letter works only from a browser on the server\'s computer. No letter was queued.',
@@ -95,9 +95,9 @@
     // Write a Letter: POST /bgl/letter/write {playthrough_id, character_id, body}. BglLetters::MAX_BODY, and its refusals.
     const BGL_WRITE_MAX = 2000;
     const BGL_WRITE_ERRORS = {
-        inactive_playthrough:'The active playthrough changed, so the letter was not sent. The status below was read again.',
+        inactive_playthrough:'The active save changed, so the letter was not sent. The status below was read again.',
         not_on_roster:'This NPC is not on the Background Life roster, so the letter was not sent.',
-        no_game_time:'The playthrough has no game time yet, so the letter was not sent. Play a little and try again.',
+        no_game_time:'The save has no game time yet, so the letter was not sent. Play a little and try again.',
         letter_pending:'Your last letter to this NPC is still waiting for the courier. Send this one once it has been collected.',
         daily_limit:'The courier takes no more letters today (bgl.courier.daily_limit). Try again tomorrow in game.',
         invalid_origin:'This request must be sent from this page. The letter was not sent.',
@@ -167,15 +167,26 @@
     })();
     // Shows a stored value so unset, blank, false and zero stay distinguishable.
     const literal = value => {
-        if (value === null || value === undefined) return 'Unset';
+        if (value === null || value === undefined) return 'None yet';
         if (value === '') return 'Blank';
         if (typeof value === 'object') return JSON.stringify(value);
         return String(value);
     };
+    // A stored time as every page shows it: "Dec 21, 2026 5:58 PM", in the viewer's zone.
+    const shownDateTime = value => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+' '+date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+    };
+    // A save's name as every page shows it ("Dovahkiin (playing now)"); the short ID only when no label is known.
+    const saveChip = item => {
+        if (window.SaveLabel) return window.SaveLabel.chip(item);
+        const label = typeof item?.label === 'string' ? item.label.trim() : '';
+        return (label || 'Save '+String(item?.playthrough_id ?? '').slice(0,8))+(item?.active === true ? ' (playing now)' : '');
+    };
     const connectorSource = connector => {
         if (connector.source === 'npc_profile') return 'from the NPC profile';
-        if (connector.source === 'default_profile') return 'from the legacy fallback profile';
-        if (connector.source === 'global') return 'from the Global NPC voice connector';
+        if (connector.source === 'global') return 'from Global';
         if (connector.source === 'fallback') return 'built-in fallback connector';
         return 'no profile or Global NPC voice connector chooses one';
     };
@@ -402,7 +413,7 @@
         const dynamicInput = controls.get('dynamic_profile');
         if (dynamicInput && dynamicInput.control.tagName === 'INPUT' && !dynamicInput.control.readOnly && !dynamicInput.control.disabled) {
             const select = document.createElement('select'); select.name = dynamicInput.control.name; select.dataset.npcDynamicChoice = '';
-            for (const [value,text] of [['','Inherit from Profile'],['1','Yes'],['0','No']]) {
+            for (const [value,text] of [['','Inherit from Profile'],['1','On'],['0','Off']]) {
                 const option = document.createElement('option'); option.value = value; option.textContent = text; select.append(option);
             }
             const current = dynamicInput.control.value;
@@ -426,7 +437,7 @@
         if (tagsControl && !/[\r\n]/.test(tagsControl.value)) {
             const tagsLabel = document.createElement('label'); tagsLabel.className = 'npc-meta-tags'; tagsLabel.htmlFor = 'npc-meta-tags'; tagsLabel.textContent = 'My tags:';
             // Not the Oghma Tags in General: these are the user's own labels for the record.
-            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'your own labels, not Oghma';
+            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'Add your own tags';
             tagsInput.autocomplete = 'off'; tagsInput.spellcheck = false; tagsInput.dataset.npcTagsProxy = '';
             tagsInput.title = 'Your own labels for this NPC; stored with the record.';
             tagsInput.value = tagsControl.value;
@@ -691,10 +702,8 @@
                 if (effective.source === 'npc') return 'set for this NPC';
                 if (effective.source === 'profile') {
                     if (!Number.isSafeInteger(id)) return 'from its profile';
-                    // Before the settings migration an NPC without a profile reads the legacy fallback profile.
                     // Named as the saved Profile row names it: the picker's label, else Profile #id.
                     const name = profileName(id);
-                    if (saved.profile_id === null || saved.profile_id === undefined) return 'from the legacy fallback profile ('+(name || '#'+id)+')';
                     return name ? 'from profile '+name : 'from Profile #'+id;
                 }
                 if (effective.source === 'follower_profile') {
@@ -838,7 +847,7 @@
                 // note is its last outcome, kept until the draft or the read changes.
                 let reads = 0, reading = null, note = null;
                 const say = (words,kind = '') => { note = {words,kind}; self.sync(); };
-                const sourceOf = effective => effective.source === 'compat' ? 'from the legacy fallback profile settings kept for this NPC' : sourceText(effective);
+                const sourceOf = sourceText;
                 const inheritedText = () => {
                     const effective = self.settings?.effective;
                     if (!effective) return self.settings === undefined ? 'Loading what it inherits…' : 'What it inherits could not be read.';
@@ -1073,7 +1082,7 @@
                 const savedText = (skipOwn = false) => {
                     const effective = self.settings.effective;
                     const skipped = (Array.isArray(effective.ignored) ? effective.ignored : []).filter(level => !(skipOwn && level === 'npc') && levelNames[level]);
-                    return onOff(effective.value)+' · '+sourceText(effective)+(skipped.length ? ' (an invalid value in '+skipped.map(level => levelNames[level]).join(' and ')+' is skipped)' : '');
+                    return onOff(effective.value)+(effective.source === 'default' ? '' : ' · '+sourceText(effective))+(skipped.length ? ' (an invalid value in '+skipped.map(level => levelNames[level]).join(' and ')+' is skipped)' : '');
                 };
                 // The settings read must describe the metadata this editor holds as saved; otherwise it is out of date.
                 const readMatches = base => {
@@ -1193,7 +1202,7 @@
             };
             toggle({key:autoDiaryKey,name:'Auto Diary',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
                 attrs:{cell:'npcAutoDiarySetting',status:'npcAutoDiarySettingStatus',choice:'npcAutoDiarySettingChoice'},
-                hint:'Lets this NPC write automatic diary entries in every playthrough. On sends its name and up to 30 of its lines to you to the Diary Connector of its profile (Settings > Profiles), or the global Diary model when the profile has none.',
+                hint:'Lets this NPC write automatic diary entries in every save. On sends its name and up to 30 of its lines to you to the Diary Connector of its profile (Settings > Profiles), or the global Diary model when the profile has none.',
                 inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
                 offNote:'Writes no automatic diary, even when its profile is On.',place:beforeGreeting});
             toggle({key:'diary.auto.wait',name:'Auto Diary Wait',icon:'\u{23F3}',uid:'npc-auto-diary-wait',cellClass:'npc-auto-diary-wait-cell',optional:true,
@@ -1220,7 +1229,7 @@
                 }});
             // Private NPC Thoughts (dialogue.private_thoughts.enabled), right after Auto Greeting: this NPC's own choice over
             // its assigned named profile and Global (Settings > Prompt & Rechat > Dialogue), Off by default. The server never
-            // reads NPC Defaults, the legacy fallback profile or compat entries for it, so Inherit names only those two levels.
+            // uses NPC defaults for this setting.
             toggle({key:thoughtsKey,name:'Private NPC Thoughts',icon:'\u{1F4AD}',uid:'npc-private-thoughts',cellClass:'npc-private-thoughts-cell',optional:true,exactBoolean:true,
                 attrs:{cell:'npcPrivateThoughts',status:'npcPrivateThoughtsStatus',choice:'npcPrivateThoughtsChoice'},
                 hint:'Asks for a short private thought during eligible dialogue. The thought is unspoken and can appear in later prompts for this NPC.',
@@ -1623,7 +1632,7 @@
         // Profile LLMs, the donor's one-line strip by the Profile row: the saved connector each chat mode resolves to for
         // this NPC, read-only. It comes from the same settings GET (setSettings): its connectors object as
         // EntityEditor::conversationConnectors reports every user-defined chat mode (keyed by mode key, with mode_name, in
-        // list order) with ConnectorReadiness status. Chat modes are Global, so every NPC shows the same connectors. Only
+        // list order) with ConnectorReadiness status; the NPC's profile may choose its own connector for a mode. Only
         // connector names, their source and readiness are shown; nothing is tested and no key is read or shown. The Diary
         // slot follows the chat modes when the read reports connectors.diary_connector_id: diaries use only the assigned
         // profile's Diary connector, with no dialogue, Global or NPC Defaults fallback. The donor's formatter slot has no
@@ -1636,9 +1645,6 @@
         // The Diary summary from the same read. undefined: loading, or an older read without it (Diary is not shown);
         // null: reported but unusable; else its summary.
         let llmDiary;
-        // What an NPC without a profile slot falls back to, from the same read: 'legacy' (default_profile_id, until the settings
-        // migration), 'global' (default_profile_id null), or null when the read did not say.
-        let llmFallback = null, llmLegacyId = null;
         let llmSync = () => {};
         if (saved && panels.get('general')) {
             const uid = 'npc-llms-'+Math.random().toString(36).slice(2,8);
@@ -1689,10 +1695,6 @@
                     const name = Number.isSafeInteger(connector.profile_id) ? profileName(connector.profile_id) : null;
                     return name ? 'profile '+name : Number.isSafeInteger(connector.profile_id) ? 'Profile #'+connector.profile_id : 'its profile';
                 }
-                if (connector.source === 'default_profile') {
-                    const name = Number.isSafeInteger(connector.profile_id) ? profileName(connector.profile_id) : null;
-                    return 'the legacy fallback profile'+(name ? ' ('+name+')' : Number.isSafeInteger(connector.profile_id) ? ' (#'+connector.profile_id+')' : '');
-                }
                 if (connector.source === 'global') return 'Global';
                 return String(connector.source);
             };
@@ -1701,25 +1703,22 @@
                 const connector = llmConnectors[slot];
                 return connector.source !== 'npc_profile' || String(connector.profile_id) === String(saved.profile_id ?? '');
             }) && (!llmDiary || llmDiary.source !== 'npc_profile' || String(llmDiary.profile_id ?? '') === String(saved.profile_id ?? ''));
-            const legacyName = () => 'the legacy fallback profile'+(llmLegacyId === null ? '' : ' ('+(profileName(llmLegacyId) || '#'+llmLegacyId)+')');
-            // The fallback an NPC without a profile slot uses, as this read reported it.
-            const fallbackName = () => llmFallback === 'legacy' ? legacyName() : llmFallback === 'global' ? 'Global' : null;
             const profileLabel = id => profileName(id) ? 'profile '+profileName(id) : 'Profile #'+id;
             const draftNote = () => {
                 const profileControl = controls.get('profile_id')?.control;
                 if (!profileControl || profileControl.value === String(saved.profile_id ?? '')) return '';
                 if (profileControl.value === '') {
-                    const fallback = llmFallback === 'legacy' ? 'the LLMs of '+legacyName() : llmFallback === 'global' ? 'the Global LLMs' : 'the fallback LLMs';
+                    const fallback = 'the Global LLMs';
                     // Diary has no fallback: without an assigned profile there is no Diary connector.
                     return 'Saved profile shown. With no profile chosen, '+fallback+' apply after Save'+(llmDiary ? ', and Diary has no connector.' : '.');
                 }
                 return 'Saved profile shown. With '+profileLabel(profileControl.value)+' chosen, its LLMs apply after Save.';
             };
-            // Where an all-empty read looked: the saved profile (unless it is the legacy fallback itself), then the fallback.
+            // Where an all-empty read looked: the saved profile, then the fallback.
             const emptyNote = () => {
-                const id = saved.profile_id ?? null, fallback = fallbackName();
+                const id = saved.profile_id ?? null, fallback = 'Global';
                 if (!fallback) return 'No dialogue connector is chosen for this NPC.';
-                const own = id === null || id === '' || (llmFallback === 'legacy' && String(id) === String(llmLegacyId)) ? null : profileLabel(id);
+                const own = id === null || id === '' ? null : profileLabel(id);
                 return 'No dialogue connector is chosen in '+(own ? own+' or ' : '')+fallback+'.';
             };
             llmSync = () => {
@@ -1812,20 +1811,88 @@
             }
             promptHead.control.closest('label').after(note);
         }
-        // The catalog's automatic tags as read-only chips above Extra Oghma tags.
+        // The Oghma tag list: the catalog's automatic tags and the NPC's own, each removable, with a box to add more.
+        // The stored text stays the submitted control: own tags as typed, and "!tag" for a catalog tag removed from this NPC.
         const knowledgeTags = controls.get('oghma_knowledge_tags');
         const shell = page.closest('.shell');
-        if (knowledgeTags && catalogTags.length) {
-            const automatic = document.createElement('div');
-            automatic.className = 'npc-catalog-tags';
-            const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = '\u{1F4DA}';
-            automatic.append(glyph,'Automatic Oghma catalog tags');
-            for (const tag of catalogTags) {
-                const chip = document.createElement('span');
-                chip.textContent = tag;
-                automatic.append(chip);
-            }
-            knowledgeTags.control.closest('label').before(automatic);
+        if (knowledgeTags) {
+            const control = knowledgeTags.control, label = control.closest('label');
+            const normalTag = tag => tag.trim().toLowerCase().replace(/\s+/g,'_');
+            const catalogSet = new Set(catalogTags.map(normalTag).filter(Boolean));
+            const readStoredTags = () => {
+                const own = [], removed = new Set();
+                for (const raw of control.value.split(',')) {
+                    const tag = normalTag(raw);
+                    if (tag.startsWith('!')) { if (tag.length > 1) removed.add(tag.slice(1)); }
+                    else if (tag && !own.includes(tag)) own.push(tag);
+                }
+                return {own,removed};
+            };
+            const box = document.createElement('div'); box.className = 'npc-oghma-tag-list'; box.dataset.npcOghmaTags = '';
+            const chips = document.createElement('span'); chips.className = 'npc-oghma-tag-chips'; chips.setAttribute('role','list');
+            const add = document.createElement('input'); add.type = 'text'; add.id = 'npc-oghma-tag-add'; add.placeholder = 'Add a tag and press Enter';
+            add.autocomplete = 'off'; add.spellcheck = false; add.maxLength = 64;
+            const hint = document.createElement('span'); hint.className = 'npc-oghma-tag-hint muted'; hint.setAttribute('role','status');
+            box.append(chips,add,hint);
+            const write = (own,removed) => {
+                const value = [...own,...[...removed].map(tag => '!'+tag)].join(', ');
+                if (control.value === value) return;
+                control.value = value;
+                control.dispatchEvent(new Event('input',{bubbles:true}));
+            };
+            const render = () => {
+                const locked = control.disabled || control.readOnly;
+                add.disabled = locked;
+                chips.replaceChildren();
+                const {own,removed} = readStoredTags();
+                // Tags the NPC reads with, as Oghma combines them: catalog tags not removed, then its own.
+                for (const tag of new Set([...[...catalogSet].filter(value => !removed.has(value)),...own.filter(value => !removed.has(value))])) {
+                    const chip = document.createElement('span'); chip.setAttribute('role','listitem'); chip.textContent = tag;
+                    chip.title = catalogSet.has(tag) ? 'From the Oghma catalog' : 'Added for this NPC';
+                    if (!locked) {
+                        const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×';
+                        remove.setAttribute('aria-label','Remove tag '+tag);
+                        remove.addEventListener('click',event => {
+                            event.preventDefault();
+                            const current = readStoredTags();
+                            if (catalogSet.has(tag)) current.removed.add(tag);
+                            write(current.own.filter(value => value !== tag),current.removed); render(); add.focus();
+                        });
+                        chip.append(remove);
+                    }
+                    chips.append(chip);
+                }
+                if (!chips.childElementCount) chips.append('No tags');
+            };
+            const addTyped = () => {
+                const typed = add.value.split(',').map(value => normalTag(value).replace(/^!+/,'')).filter(Boolean);
+                if (typed.some(tag => !/^[a-z0-9][a-z0-9_]*$/.test(tag))) { hint.textContent = 'Tags use letters a-z, digits and _ only.'; return; }
+                if (typed.some(tag => tag === 'common' || tag === 'esoteric')) { hint.textContent = 'Common and esoteric are reserved tags.'; return; }
+                hint.textContent = ''; add.value = '';
+                if (!typed.length) return;
+                const {own,removed} = readStoredTags();
+                for (const tag of typed) {
+                    removed.delete(tag);
+                    if (!catalogSet.has(tag) && !own.includes(tag)) own.push(tag);
+                }
+                write(own,removed); render();
+            };
+            // Enter or a comma adds the tag; Enter never submits the NPC form from this box.
+            add.addEventListener('keydown',event => {
+                if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTyped(); }
+                else if (event.key === 'Backspace' && add.value === '') {
+                    const last = chips.querySelector('[role=listitem]:last-child button'); if (last) { event.preventDefault(); last.click(); }
+                }
+            });
+            add.addEventListener('input',event => { event.stopPropagation(); hint.textContent = ''; });
+            add.addEventListener('blur',() => { if (add.value.trim()) addTyped(); });
+            control.hidden = true; control.tabIndex = -1; label.htmlFor = add.id;
+            add.setAttribute('aria-describedby',control.getAttribute('aria-describedby') ?? '');
+            control.after(box);
+            render();
+            // A restored draft, template or reload changes the stored text; the list follows it.
+            let shown = control.value;
+            proxySyncs.push(() => { if (control.value !== shown || add.disabled !== (control.disabled || control.readOnly)) { shown = control.value; render(); } });
         }
         // The record's Extended data as loaded; Recent Middle Term Memory (Relationships) reads it below.
         const stored = typeof item?.extended_data === 'string' ? (() => { try { return JSON.parse(item.extended_data); } catch { return null; } })() : item?.extended_data;
@@ -1857,17 +1924,16 @@
                 const parts = [];
                 const sources = {profile:'its Profile',follower_profile:'the follower profile',npc_defaults:'NPC defaults',global:'Global',default:'the default'};
                 const inherited = state.inherited ? (state.inherited.value ? 'on' : 'off')+' from '+(sources[state.inherited.source] || state.inherited.source) : 'unknown';
-                parts.push('Dynamic profile is '+(state.dynamic_profile ? 'on' : 'off')+(state.dynamic_own === null ? ' (inherited: '+inherited+').' : ' (this NPC\'s own choice; Inherit would be '+inherited+').'));
-                parts.push(state.updated_game_time ? 'Last updated on '+state.updated_game_time+' (game time).' : 'Not updated yet in this playthrough.');
+                parts.push('Dynamic profile is '+(state.dynamic_profile ? 'on' : 'off')+(state.dynamic_own === null ? '.' :' (this NPC\'s own choice; Inherit would be '+inherited+').'));
+                parts.push(state.updated_game_time ? 'Last updated on '+state.updated_game_time+' (game time).' : 'Not updated yet in this save.');
                 if (state.queued_at) {
                     const queued = new Date(state.queued_at);
-                    parts.push((state.queued_forced ? 'Forced update queued since ' : 'Queued since ')+(Number.isNaN(queued.getTime()) ? state.queued_at : queued.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'.');
+                    parts.push((state.queued_forced ? 'Forced update queued since ' : 'Queued since ')+(Number.isNaN(queued.getTime()) ? state.queued_at : queued.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))+'.');
                 }
-                parts.push('It follows saves and loads of this playthrough; the Backstory is never changed.');
                 summary.textContent = parts.join(' ');
                 for (const [key,value] of Object.entries(state.profile || {})) {
                     const block = document.createElement('div'); block.className = 'npc-dynamic-value'; block.dataset.npcDynamicField = key;
-                    const head = document.createElement('strong'); head.textContent = (fieldTitles[key] || key)+' (evolved, used in the prompt while Dynamic Profile is 1)';
+                    const head = document.createElement('strong'); head.textContent = (fieldTitles[key] || key)+' (evolved, used in the prompt while Dynamic Profile is on)';
                     const now = document.createElement('p'); now.style.whiteSpace = 'pre-wrap'; now.textContent = key === 'goals' ? goalsText(value) : String(value);
                     const authoredValue = saved[key];
                     const authored = document.createElement('p'); authored.className = 'muted'; authored.style.whiteSpace = 'pre-wrap';
@@ -1927,10 +1993,13 @@
                 revert.disabled = busy || !state.can_revert;
                 const counted = Number.isInteger(state.pending_events) && Number.isInteger(state.min_update_events) && state.min_update_events > 0
                     ? ' New events since the last update: '+(state.pending_events >= state.min_update_events ? state.min_update_events+' or more' : state.pending_events)+' (an update needs '+state.min_update_events+').' : '';
-                why.textContent = (state.can_refresh ? 'Updates the picked fields and recent developments at the next worker run, before any other NPC, ignoring the event thresholds and the hours between updates. One model call per field.'
-                    : 'Update profile now is not available: '+(state.message || state.reason || 'unknown reason'))
+                // With dynamic profiles off, the summary already says why the buttons are off, so no reason repeats it.
+                let reason = '';
+                if (state.can_refresh) reason = 'Updates the picked fields and recent developments at the next worker run, before any other NPC, ignoring the event thresholds and the hours between updates. One model call per field.';
+                else if (state.dynamic_profile) reason = 'Update Profile Now is off: '+String(state.message || state.reason || 'unknown reason').replace(/\s*\([a-z_]+(?:\.[a-z_]+)+\)/g,'');
+                why.textContent = (reason
                     + counted
-                    + (state.can_force && !state.can_refresh ? ' Force update updates anyway, even with few new events.' : '');
+                    + (state.can_force && !state.can_refresh ? ' Force update updates anyway, even with few new events.' : '')).trim();
             };
             const call = async (method,suffix,body) => {
                 busy = true; render();
@@ -2055,9 +2124,9 @@
                 delete status.dataset.blocked;
                 dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
                 dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-note');
-                dialog.innerHTML = '<form method="dialog"><h2 id="npc-bio-generate-title">Generate biography</h2><p class="muted" data-name></p>'
+                dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><p class="muted" data-name></p>'
                     +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
-                    +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="Make her a former Thalmor spy who hates magic"></textarea>'
+                    +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="For example: a former Thalmor spy who hates magic"></textarea>'
                     +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
                     +'<fieldset class="npc-bio-generate-overwrite"><legend>Overwrite</legend>'
                     +'<label class="npc-bio-generate-check"><input type="checkbox" data-force> Force update: rewrite the chosen fields even if they have text</label>'
@@ -2066,7 +2135,7 @@
                     +'<label class="npc-bio-generate-check"><input type="checkbox" data-dialogue> Include recent dialogue of this NPC in the loaded game</label>'
                     +'<p class="muted" data-dialogue-status hidden></p><ol class="npc-bio-generate-dialogue" data-dialogue-lines hidden></ol></fieldset>'
                     +'<p class="muted" id="npc-bio-generate-note"></p>'
-                    +'<div class="npc-bio-generate-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
+                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
                 dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
                 const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
                 const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
@@ -2089,8 +2158,8 @@
                     const fields = chosen();
                     submit.textContent = force ? 'Rewrite' : 'Generate';
                     submit.disabled = force && !fields.length;
-                    note.textContent = !force ? 'This sends one model request. It only fills an empty biography.'
-                        : fields.length ? 'This sends one model request. It replaces '+fields.map(name => labels[name] || name).join(', ')
+                    note.textContent = !force ? 'Uses one AI request. It only fills an empty biography.'
+                        : fields.length ? 'Uses one AI request. It replaces '+fields.map(name => labels[name] || name).join(', ')
                             +' using the current profile and your instructions as context. The profile from before is kept in Profile versions.'
                         : 'Choose at least one field to rewrite.';
                 };
@@ -2142,6 +2211,7 @@
                 observer.observe(document.body,{childList:true,subtree:true});
                 window.addEventListener('pagehide',close);
                 dialog.querySelector('[data-cancel]').addEventListener('click',close);
+                dialog.querySelector('[data-dialog-close]').addEventListener('click',close);
                 dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
                 // Escape closes only this dialog, never the editor around it.
                 dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
@@ -2182,7 +2252,7 @@
         let oghmaMap = null;
         if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcOghmaMap) {
             const group = document.createElement('div'); group.id = 'npc-editor-oghma-map-extra';
-            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma map');
+            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma Map');
             (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
             buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
             oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase,portrait:soulgazePortrait});
@@ -2241,7 +2311,7 @@
         // NPC's saved character ID, so the open draft here stays as it is. Only an ID the diaries page accepts is used.
         if (saved && mode === 'edit' && characterId !== null && characterId <= 2147483647 && typeof uiBase === 'string' && pageHeading) {
             const diaryUrl = uiBase+'/?'+new URLSearchParams({section:'roleplay',tab:'diaries',character:String(characterId)});
-            const diaryButton = make('button',{type:'button',class:'secondary','data-npc-view-diary':'',title:'Open this NPC\'s diary in CHIM Diaries (new tab)',text:'View diary'});
+            const diaryButton = make('button',{type:'button',class:'secondary','data-npc-view-diary':'',title:'Open this NPC\'s diary in Diaries (new tab)',text:'View Diary'});
             diaryButton.addEventListener('click',() => { window.open(diaryUrl,'_blank','noopener'); });
             const diaryBefore = pageHeading.querySelector('[data-npc-biography-generate]') || pageHeading.querySelector('.npc-editor-actions #cancel-form');
             if (diaryBefore) diaryBefore.before(diaryButton);
@@ -2475,18 +2545,18 @@
                 input.click();
             });
 
-            // Donor Reset NPC ("Reimport bio template fields"): reads the bundled biography named like this NPC with
-            // GET /biography-catalog?name= (the donor key: lower case, spaces as "_"). Its reviewed actor/base binding must
+            // Reset NPC looks up the registered actor, even if the NPC was renamed.
+            // GET /biography-catalog?character_id= resolves quest variants. The reviewed binding must
             // be this NPC's own registered actor (GET /npc-actor/{refid}/{plugin}), as the server's biography import
             // requires, or nothing is offered. On confirmation only the nonblank biography texts go into the draft through
             // the same field wiring as Import Bio; blank template fields leave the draft alone, and voice, gender, race,
             // refid, Oghma tags, relationships, IDs, registrations, profile and lock are never touched. Save is the only write.
             const apiBase = shell?.dataset.apiBase;
             if (typeof apiBase === 'string' && characterId !== null) {
-                const resetButton = make('button',{type:'button',class:'secondary','data-npc-bio-reset':'',title:'Reimport bio template fields',text:'Reset NPC'});
+                const resetButton = make('button',{type:'button',class:'secondary','data-npc-bio-reset':'',title:'Reimport the biography fields',text:'Reset NPC'});
                 importButton.after(resetButton);
                 const RESET_TEXT = ['core','npc_static_bio','personality','occupation','appearance','speechstyle'];
-                // Template values a name lookup must never apply here, named in the confirmation when the row has them.
+                // Template values a reset must never apply here, named in the confirmation when the row has them.
                 const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',relationships:'Relationships',tts_filter_preset:'Voice Filter'};
                 const filled = value => typeof value === 'string' && value.trim() !== '';
                 const getJson = async path => {
@@ -2516,17 +2586,17 @@
                     if (reason) { say(reason); return; }
                     const record = saved;
                     const name = typeof record.canonical_name === 'string' ? record.canonical_name.trim() : '';
-                    const key = name.toLowerCase().replace(/\s+/g,'_');
-                    if (!key || Array.from(key).length > 128) { say('Reset NPC: this NPC needs a saved NPC Name of at most 128 characters to find its bundled biography. Nothing was changed.'); return; }
+                    let key = '';
                     const hadFocus = document.activeElement === resetButton;
                     resetting = true; resetButton.disabled = true; resetButton.setAttribute('aria-busy','true');
-                    say('Reset NPC: reading the bundled biography "'+key+'"…');
+                    say('Reset NPC: checking the registered actor and base…');
                     let message = '', row = null;
                     try {
-                        const {response,result} = await getJson('/biography-catalog?'+new URLSearchParams({name:key}));
+                        const {response,result} = await getJson('/biography-catalog?'+new URLSearchParams({character_id:String(characterId)}));
                         const item = result?.item;
-                        if (response?.status === 404) message = 'Reset NPC: no bundled biography is named "'+key+'" (from NPC Name "'+name+'"). Nothing was changed.';
-                        else if (!response?.ok || result?.source !== 'bundled' || !item || typeof item !== 'object' || item.npc_name !== key) message = failure(response,result,'the bundled biography');
+                        key = typeof item?.npc_name === 'string' ? item.npc_name : '';
+                        if (response?.status === 404) message = 'Reset NPC: no unique bundled biography matches this registered actor and base. Nothing was changed.';
+                        else if (!response?.ok || result?.source !== 'bundled' || !key) message = failure(response,result,'the bundled biography');
                         else if (item.binding_status !== 'reviewed_actor_and_base' || !item.target || typeof item.target !== 'object'
                             || !['plugin','formid','base_plugin','base_formid'].every(part => filled(item.target[part]))) {
                             message = 'Reset NPC: the bundled biography "'+key+'" has no reviewed actor binding, so it cannot be confirmed as this NPC. Nothing was changed.';
@@ -2625,7 +2695,7 @@
                         make('label',{},withTags,' Also apply Oghma Tags'),make('label',{},withVoice,' Also apply Voice ID')),
                     listStatus,list,make('div',{class:'pagination npc-bio-library-pages'},previous,next));
                 const section = make('section',{class:'npc-tab-section npc-bio-library','aria-labelledby':'npc-bio-library-title','data-npc-bio-library':''},
-                    sectionHead('npc-bio-library-title','Biography library','Fill this draft from any NPC Biographies entry. Blank template fields leave this NPC\'s text as it is, and nothing is stored until you press Save.',openButton),
+                    sectionHead('npc-bio-library-title','Biography library','Fill this draft from any biography in NPC Biographies. Blank biography fields leave this NPC\'s text as it is, and nothing is stored until you press Save.',openButton),
                     appliedLine,picker);
                 const roleplayPanel = panels.get('roleplay');
                 const roleplayHeading = roleplayPanel.querySelector(':scope > h2');
@@ -2639,7 +2709,7 @@
                     if (!response?.ok || !result || typeof result !== 'object' || !('item' in result)) { appliedLine.textContent = 'Could not read how this NPC got its biography.'; return; }
                     const item = result.item;
                     if (item === null) {
-                        appliedLine.textContent = 'No custom or manual template was applied when this NPC registered. Stock biographies are not applied automatically: use Reset NPC, or choose one from the library.';
+                        appliedLine.textContent = 'No biography applied. Choose one from the library, or use Reset NPC.';
                         return;
                     }
                     const report = item.report && typeof item.report === 'object' ? item.report : {};
@@ -2773,7 +2843,7 @@
                     const names = changes.map(change => nameOf(change.key));
                     const message = ['Fill this NPC\'s draft from "'+name+'" ('+(SOURCE_NAMES[entry.source] || 'library')+')?','','Replaces in the draft: '+names.join(', ')+'.']
                         .concat(result.notes, result.left.concat(left).length ? ['Not applied: '+result.left.concat(left).join(', ')+'.'] : [])
-                        .concat(['','Blank template fields leave this NPC\'s text as it is. The name, profile, relationships and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
+                        .concat(['','Blank biography fields leave this NPC\'s text as it is. The name, profile, relationships and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
                     if (!window.confirm(message)) { say('Biography library: cancelled. Nothing was changed.'); if (button.isConnected) button.focus(); return; }
                     // The editor may have changed while the confirmation was open.
                     if (!form.isConnected) return;
@@ -2864,7 +2934,7 @@
                 const normalize = value => Array.isArray(value) ? value.map(normalize)
                     : plain(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key,normalize(value[key])])) : value === undefined ? null : value;
                 const same = (left,right) => JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
-                const when = text => { const date = new Date(text); return Number.isNaN(date.getTime()) ? text : date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}); };
+                const when = shownDateTime;
                 const versionName = version => 'the version from '+when(version.createdAt)+' (version #'+version.id+')';
                 const GOAL_NAMES = {active:'Active',completed:'Completed',abandoned:'Abandoned'};
                 // Every value is text in the page (textContent); goals read as a list of text and status.
@@ -2965,11 +3035,11 @@
                 const openVersions = ({check = false} = {}) => {
                     if (open || !page.isConnected || !form.isConnected) return;
                     if (!restoreState) versionsStatus.textContent = '';
-                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC profile versions'});
+                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
-                    const closeButton = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
+                    const closeButton = make('button',{type:'button',class:'chim-dialog-close','data-versions-close':'','aria-label':'Close',text:'×'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
-                        title:'Note: this sends one AI request.',text:'Evolution report (AI request)'});
+                        title:'Note: this sends one AI request.',text:'Evolution Report'});
                     const status = make('p',{class:'npc-versions-status-line',role:'status','aria-live':'polite','data-versions-status':''});
                     const outcomeBox = make('div',{class:'npc-versions-outcome','data-versions-outcome':'',hidden:true});
                     const reportBox = make('section',{class:'npc-versions-report','aria-labelledby':'npc-versions-report-title','data-versions-report-box':'',hidden:true});
@@ -2979,9 +3049,9 @@
                     const detail = make('section',{class:'npc-versions-detail','aria-labelledby':'npc-version-detail-title','data-versions-detail':''},
                         make('p',{class:'npc-version-empty',id:'npc-version-detail-title',text:'Select a version to view details.'}));
                     const dialog = make('dialog',{class:'npc-versions-dialog','aria-labelledby':'npc-versions-title','aria-describedby':'npc-versions-note','data-npc-versions-dialog':''},
-                        make('div',{class:'npc-versions-head'},make('div',{},title,subtitle),
-                            make('div',{class:'npc-versions-head-actions'},closeButton,reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST}))),
-                        make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring writes to the server at once and keeps the current profile as a new version first. Name, voice, lock, profile assignment, settings, the legacy relationships text and playthrough relationships are not part of a version.'}),
+                        make('div',{class:'npc-versions-head chim-dialog-head'},make('div',{class:'npc-versions-titles'},title,subtitle),
+                            make('div',{class:'npc-versions-head-actions'},reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST})),closeButton),
+                        make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring keeps the current profile as a new version first.'}),
                         status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail));
                     page.append(dialog);
                     // State of this window: the list as read, the selection, a pending write, a refusal to show and the
@@ -3205,7 +3275,7 @@
                             confirm.replaceChildren(
                                 make('h4',{id:'npc-version-confirm-title',tabindex:'-1',text:'Restore '+versionName(version)+'?'}),
                                 make('p',{text:replaced.length ? 'Replaces in the stored profile: '+replaced.join(', ')+'.' : 'This version matches the stored profile as the list read it; the server decides whether anything changes.'}),
-                                make('p',{text:'This writes to the server now; it is not a draft. The current profile is kept as a new version first, so you can restore it from this list. Name, voice, lock, profile assignment, settings and playthrough relationships stay as they are.'}),
+                                make('p',{text:'This writes to the server now; it is not a draft. The current profile is kept as a new version first, so you can restore it from this list. Name, voice, lock, profile assignment, settings and save relationships stay as they are.'}),
                                 make('div',{class:'npc-version-confirm-actions'},confirmButton,cancelButton));
                             confirm.hidden = false; view.confirming = true;
                             say('');
@@ -3218,8 +3288,10 @@
                         const data = view.data;
                         list.replaceChildren();
                         const count = listBox.querySelector('[data-versions-count]');
+                        // With no versions there is nothing to select, so the empty detail pane is left out.
+                        dialog.classList.toggle('is-empty',!data.versions.length);
                         if (!data.versions.length) {
-                            count.textContent = 'No previous versions yet. A version is kept each time this NPC\'s biography, profile text or goals change.';
+                            count.textContent = 'No previous versions yet.';
                             return;
                         }
                         count.textContent = data.count+' kept'+(data.retention ? ', up to '+data.retention : '')+(data.count > data.versions.length ? '; showing the newest '+data.versions.length : '')+'. Newest first.';
@@ -3285,7 +3357,7 @@
                         view.data = data;
                         if (!data.versions.some(version => version.id === view.selected)) view.selected = data.versions[0]?.id ?? null;
                         renderList(); renderDetail();
-                        say(notice || (data.versions.length ? '' : 'No previous versions yet.'));
+                        say(notice || '');
                         if (after) after(data); else settleFocus();
                     };
                     // Unknown outcome: a new read settles it only when the stored profile is exactly the one the restore was sent against.
@@ -3588,15 +3660,15 @@
             const events = make('ul',{class:'npc-bgl-events','aria-labelledby':'npc-bgl-activity-title'},make('li',{class:'npc-bgl-empty',text:'Loading activity…'}));
             const refresh = make('button',{type:'button',class:'secondary npc-bgl-refresh',text:'Refresh','aria-label':'Refresh Background Life'});
             const message = make('p',{class:'npc-bgl-message',role:'status','aria-live':'polite'});
-            const historyLink = uiLink({section:'roleplay',tab:'backgroundlife',bgl_tab:'history',character:String(characterId)},'Open the full Background Life history of this NPC');
+            const historyLink = uiLink({section:'roleplay',tab:'backgroundlife',bgl_tab:'history',character:String(characterId)},'Background Life History');
             panel.append(make('div',{class:'npc-bgl','data-npc-bgl':''},
                 make('section',{class:'npc-tab-section','aria-labelledby':'npc-bgl-current-title'},
-                    sectionHead('npc-bgl-current-title','Current Background Life','Live status and most recently recorded activity for this NPC in the active playthrough.',state),
+                    sectionHead('npc-bgl-current-title','Current Background Life','Live status and most recently recorded activity for this NPC in the active save.',state),
                     make('dl',{class:'npc-bgl-summary'},summaryItem('status','Status'),summaryItem('location','Current Location'),summaryItem('activity','Latest Activity')),
                     enrollStatus,
                     make('p',{class:'npc-bgl-note',id:'npc-bgl-enrollment-note',text:editable
-                        ? 'On/Off is this NPC\'s own bgl.enabled setting, for every playthrough. It is saved at once, apart from Save. Status shows the roster of the active playthrough only.'
-                        : 'On/Off is this NPC\'s own bgl.enabled setting, for every playthrough. Read-only here. Status shows the roster of the active playthrough only.'})),
+                        ? 'On/Off is this NPC\'s own bgl.enabled setting, for every save. It is saved at once, apart from Save. Status shows the roster of the active save only.'
+                        : 'On/Off is this NPC\'s own bgl.enabled setting, for every save. Read-only here. Status shows the roster of the active save only.'})),
                 make('section',{class:'npc-tab-section','aria-labelledby':'npc-bgl-rules-title'},
                     sectionHead('npc-bgl-rules-title','Rules','This NPC\'s effective Background Life settings.'),
                     make('dl',{class:'npc-bgl-summary npc-bgl-rules'},autoItem,lettersItem,hourlyItem,...encounterRules.map(rule => rule.item),
@@ -3611,7 +3683,7 @@
                     letterStatus,
                     make('p',{class:'npc-bgl-note',id:'npc-bgl-letter-note',text:'Send Letter queues one letter to the player. The next pass writes it and stores it in Background Life; it is not delivered in game.'}),
                     locationStatus,
-                    make('p',{class:'npc-bgl-note',id:'npc-bgl-location-note',text:'Update Location asks the running game for this NPC\'s position once and shows the place it is stored as. The game must be running with this playthrough\'s save loaded.'}),
+                    make('p',{class:'npc-bgl-note',id:'npc-bgl-location-note',text:'Update Location asks the running game for this NPC\'s position once and shows the place it is stored as. The game must be running with this save loaded.'}),
                     make('span',{class:'visually-hidden',id:'npc-bgl-thought-label',text:'One-time thought'}),
                     make('div',{class:'npc-bgl-inception'},thought,thoughtButton),
                     make('p',{class:'npc-bgl-note',id:'npc-bgl-thought-note',text:'The NPC takes the thought as its own idea; it replaces a thought still waiting and queues a run. At most '+BGL_INCEPTION_MAX+' characters.'}),
@@ -3635,7 +3707,7 @@
             // unusable, else {override:{present,value,valid,revision}, effective:{value,source}}. autoEnroll: the Global
             // bgl.auto_enroll.enabled from the same answer (true, false, or null when not reported).
             // enrollReads numbers settings reads (own and host); only the newest one is shown, and none taken while a write is out.
-            const offRoster = 'This NPC is not on the Background Life roster of the active playthrough, so Run Now, Send Letter, Set Thought and Update Location are off.';
+            const offRoster = 'This NPC is not on the Background Life roster of the active save, so Run Now, Send Letter, Set Thought and Update Location are off.';
             let enrollment, autoEnroll = null, enrolling = false, enrollReading = false, enrollReads = 0, enrollWrites = 0;
             const editBase = shell?.dataset.apiBase;
             // The Save base a write moved away from that could not be followed yet (Refresh tries again), with what to expect.
@@ -3753,7 +3825,7 @@
             // position was read: that only happens on the worker's own pass (or Update Location).
             const hourlyNoteText = () => {
                 const age = rosterAge();
-                const reported = age !== null ? ' The active playthrough\'s roster gives a tracking age of '+hours(age)+'.' : '';
+                const reported = age !== null ? ' The active save\'s roster gives a tracking age of '+hours(age)+'.' : '';
                 if (!hourlySupported) return !enrollment ? '' : 'Hourly Tracking is not offered by this server. For roster NPCs with a linked actor, positions become due after '+offAgeText()+'.'+reported;
                 if (!hourly || tracking || enrollReading) return '';
                 const lead = hourly.effective.value === true
@@ -3870,9 +3942,9 @@
                 const {override,effective} = enrollment;
                 if (override.present && !override.valid) return 'The stored bgl.enabled value is not On or Off, so it is ignored and Background Life is Off for this NPC.'+(editable ? ' Turning it On or Off replaces it.' : '');
                 if (override.present) return effective.value
-                    ? 'On · set for this NPC, in every playthrough where it is active.'
+                    ? 'On · set for this NPC, in every save where it is active.'
                     : 'Off · set for this NPC. Automatic enrollment never turns it back on.';
-                return 'Off · not set for this NPC (built-in default).'+(autoEnroll === true ? ' Background Life may enroll this NPC automatically.' : '');
+                return 'Off by default.'+(autoEnroll === true ? ' Background Life may add this NPC automatically.' : '');
             };
             // One NPC-scope boolean setting of a settings answer: {override, effective}, or null when missing or not usable.
             const settingOf = (response,key) => {
@@ -3941,13 +4013,14 @@
                     }
                     const source = read.override.present && !read.override.valid ? 'stored value ignored'
                         : read.effective.source === 'npc' ? 'set for this NPC' : 'from '+read.effective.source.replace(/_/g,' ');
-                    rule.text.textContent = read.effective.value+' · '+source;
+                    const shownValue = String(read.effective.value).charAt(0).toUpperCase()+String(read.effective.value).slice(1);
+                    rule.text.textContent = shownValue+' · '+source;
                     rule.text.hidden = false;
                     rule.description.textContent = read.description;
                     rule.select.hidden = !editable;
                     if (editable) {
                         rule.select.replaceChildren(
-                            make('option',{value:'',text:'Inherit'+(!read.override.present || !read.override.valid ? ' ('+read.effective.value+')' : '')}),
+                            make('option',{value:'',text:'Inherit'+(!read.override.present || !read.override.valid ? ' ('+shownValue+')' : '')}),
                             ...read.choices.map(choice => make('option',{value:choice,text:choice.charAt(0).toUpperCase()+choice.slice(1)})));
                         rule.select.value = read.override.present && read.override.valid && read.choices.includes(read.override.value) ? read.override.value : '';
                         rule.select.disabled = rule.saving || enrolling || enrollReading || reading || busy;
@@ -4084,7 +4157,7 @@
                     if (roster.letter_consent === false) hint = 'Send Letters is Off for this NPC.';
                     else if (roster.may_write === false) hint = 'This NPC cannot write letters now, so Send Letter is off.';
                     else if (roster.may_write !== true) hint = 'This server does not say whether this NPC may write, so Send Letter is off.';
-                } else if (roster && !uuid(activePlaythrough) && activePlaythrough !== null) hint = 'Background Life did not say which playthrough it read, so Send Letter is off.';
+                } else if (roster && !uuid(activePlaythrough) && activePlaythrough !== null) hint = 'Background Life did not say which save it read, so Send Letter is off.';
                 sayLetter(hint,hint ? 'hint' : '');
             };
             const say = (text,kind = '') => { message.textContent = text; message.dataset.kind = kind; };
@@ -4092,15 +4165,15 @@
             // Why Update Location is off once Background Life is read (nothing while an outcome is shown).
             const locationHint = () => {
                 if (!editable || ['error','warn','done','busy'].includes(locationStatus.dataset.kind)) return;
-                if (activePlaythrough === null) sayLocation('No playthrough is active, so Update Location is off.','hint');
+                if (activePlaythrough === null) sayLocation('No save is active, so Update Location is off.','hint');
                 else if (!roster) sayLocation('');
-                else if (!uuid(activePlaythrough)) sayLocation('Background Life did not say which playthrough it read, so Update Location is off. Use Refresh to try again.','hint');
+                else if (!uuid(activePlaythrough)) sayLocation('Background Life did not say which save it read, so Update Location is off. Use Refresh to try again.','hint');
                 else sayLocation('');
             };
             const when = entry => [entry.date,entry.time].filter(part => typeof part === 'string' && part).join(', ');
             const render = (npc,entries,rosterKnown) => {
                 roster = npc;
-                value('status').textContent = npc ? 'Active' : rosterKnown ? 'Not active' : 'Not active (no playthrough is loaded)';
+                value('status').textContent = npc ? 'Active' : rosterKnown ? 'Not active' : 'Not active (no save is loaded)';
                 value('location').textContent = npc?.place || (npc?.seen ? 'Unknown place' : 'No tracked location');
                 const latest = entries[0];
                 value('activity').textContent = latest && typeof latest.text === 'string' && latest.text ? latest.text : 'No activity recorded';
@@ -4233,9 +4306,9 @@
                     const place = roster && typeof roster.place === 'string' && roster.place ? roster.place : '';
                     // The reread's place counts only when that read was scoped to the playthrough this write named.
                     if (reread !== true) sayLocation('The game reported this NPC\'s position, but Background Life could not be read again. Use Refresh.','error');
-                    else if (activePlaythrough === null) sayLocation('The game reported this NPC\'s position, but no playthrough is active now, so no location is claimed.','error');
-                    else if (!uuid(activePlaythrough)) sayLocation('The game reported this NPC\'s position, but Background Life did not say which playthrough it read again, so no location is claimed. Use Refresh.','error');
-                    else if (activePlaythrough !== playthroughId) sayLocation('The game reported this NPC\'s position for the playthrough that was active, but another playthrough is active now. The location shown is that playthrough\'s, not this update\'s.','error');
+                    else if (activePlaythrough === null) sayLocation('The game reported this NPC\'s position, but no save is active now, so no location is claimed.','error');
+                    else if (!uuid(activePlaythrough)) sayLocation('The game reported this NPC\'s position, but Background Life did not say which save it read again, so no location is claimed. Use Refresh.','error');
+                    else if (activePlaythrough !== playthroughId) sayLocation('The game reported this NPC\'s position for the save that was active, but another save is active now. The location shown is that save\'s, not this update\'s.','error');
                     else if (!roster) sayLocation('The game reported this NPC\'s position, but it is no longer on the roster.','error');
                     // ...and only when the reread's newest sample is the one this answer confirmed (same game time).
                     else if (!Number.isSafeInteger(roster.seen?.gamets) || roster.seen.gamets !== answer.data.gamets)
@@ -4255,7 +4328,7 @@
             const letterFailure = answer => {
                 if (answer.timedOut) return 'No answer within '+Math.round(BGL_LETTER_WAIT_MS / 1000)+' seconds, so whether a letter was queued is unknown. It is not sent again.';
                 if (answer.unknown) return 'No answer from the server, so whether a letter was queued is unknown. It is not sent again.';
-                if (answer.status >= 200 && answer.status < 300) return 'The server did not confirm a letter for this NPC and playthrough, so none is claimed as queued.';
+                if (answer.status >= 200 && answer.status < 300) return 'The server did not confirm a letter for this NPC and save, so none is claimed as queued.';
                 const code = typeof answer.data?.error === 'string' && /^[a-z0-9_]{1,64}$/.test(answer.data.error) ? answer.data.error : '';
                 if (code === 'may_not_write' && (roster?.letter_consent === false || letters?.effective.value === false))
                     return 'Letters is Off for this NPC, so no letter was queued.';
@@ -4306,7 +4379,7 @@
                 if (!form.isConnected) return;
                 // The queued answer is about the playthrough it named; a reread scoped elsewhere does not carry it over.
                 if (queued && reread === true && activePlaythrough !== playthroughId)
-                    sayLetter('The letter was queued for the playthrough that was active, but another playthrough is active now.','warn');
+                    sayLetter('The letter was queued for the save that was active, but another save is active now.','warn');
                 if (reread === true) say('');
             });
             // Background Life On/Off: one PATCH .../settings/bgl.enabled {present:true, value, expected: the override revision
@@ -4425,12 +4498,12 @@
             // What the roster read just now shows for the value saved: the active playthrough only.
             const rosterNote = (value,reread) => {
                 if (reread !== true) return {text:' The roster could not be read again; use Refresh.',kind:'warn'};
-                if (activePlaythrough === null) return {text:' No playthrough is active, so no roster '+(value ? 'lists it yet.' : 'lists it.'),kind:'done'};
-                if (!uuid(activePlaythrough)) return {text:' Background Life did not say which playthrough it read, so no roster is named.',kind:'warn'};
-                if (value) return roster ? {text:' The active playthrough\'s roster lists it.',kind:'done'}
-                    : {text:' The active playthrough\'s roster does not list it, for example because this NPC is not active in that playthrough.',kind:'done'};
-                return roster ? {text:' But the active playthrough\'s roster still lists this NPC. Use Refresh to read it again.',kind:'warn'}
-                    : {text:' The active playthrough\'s roster no longer lists it.',kind:'done'};
+                if (activePlaythrough === null) return {text:' No save is active, so no roster '+(value ? 'lists it yet.' : 'lists it.'),kind:'done'};
+                if (!uuid(activePlaythrough)) return {text:' Background Life did not say which save it read, so no roster is named.',kind:'warn'};
+                if (value) return roster ? {text:' The active save\'s roster lists it.',kind:'done'}
+                    : {text:' The active save\'s roster does not list it, for example because this NPC is not active in that save.',kind:'done'};
+                return roster ? {text:' But the active save\'s roster still lists this NPC. Use Refresh to read it again.',kind:'warn'}
+                    : {text:' The active save\'s roster no longer lists it.',kind:'done'};
             };
             const enrollChanged = () => form.dispatchEvent(new CustomEvent('chim-npc-setting-change',{bubbles:true}));
             const savedText = value => value ? 'Saved: Background Life is On for this NPC.' : 'Saved: Background Life is Off for this NPC. Automatic enrollment never turns it back on.';
@@ -4497,7 +4570,7 @@
                 if (reread !== true) return {text:' The roster could not be read again; use Refresh.',kind:'warn'};
                 if (!roster || !uuid(activePlaythrough)) return {text:'',kind:'done'};
                 if (typeof roster.letter_consent !== 'boolean') return {text:' The roster does not report this rule, so Send Letter may not follow it yet.',kind:'warn'};
-                if (roster.letter_consent !== value) return {text:' But the active playthrough\'s roster still reads it '+(roster.letter_consent ? 'On' : 'Off')+'. Use Refresh to read it again.',kind:'warn'};
+                if (roster.letter_consent !== value) return {text:' But the active save\'s roster still reads it '+(roster.letter_consent ? 'On' : 'Off')+'. Use Refresh to read it again.',kind:'warn'};
                 if (!value && roster.letter_pending === true) return {text:' A letter is still queued. It cannot be written while Send Letters is Off.',kind:'warn'};
                 if (value && roster.may_write === false) return {text:' Send Letter stays off: this NPC cannot write letters now.',kind:'done'};
                 return {text:'',kind:'done'};
@@ -4585,7 +4658,7 @@
                 if (reread !== true) return {text:' The roster could not be read again; use Refresh.',kind:'warn'};
                 const age = rosterAge(), expected = value ? 1 : offAge();
                 if (age === null || expected === null || age === expected) return {text:'',kind:'done'};
-                return {text:' But the active playthrough\'s roster still gives a tracking age of '+hours(age)+'. Use Refresh to read it again.',kind:'warn'};
+                return {text:' But the active save\'s roster still gives a tracking age of '+hours(age)+'. Use Refresh to read it again.',kind:'warn'};
             };
             async function toggleHourly() {
                 if (!hourlyToggle || hourlyToggle.hasAttribute('aria-disabled') || tracking || ruling || enrolling || enrollReading || reading || busy || !hourly) return;
@@ -4798,25 +4871,25 @@
         {
             const panel = panels.get('history');
             const apiBase = shell?.dataset.apiBase;
-            const eventLog = uiLink({section:'roleplay',tab:'events'},'Open Events (every NPC in the selected playthrough)');
-            const bglHistory = characterId ? uiLink({section:'roleplay',tab:'backgroundlife',bgl_tab:'history',character:String(characterId)},'Open this NPC\'s Background Life history') : null;
+            const eventLog = uiLink({section:'roleplay',tab:'events'},'All Events In This Save');
+            const bglHistory = characterId ? uiLink({section:'roleplay',tab:'backgroundlife',bgl_tab:'history',character:String(characterId)},'Background Life History') : null;
             const inject = make('section',{class:'npc-tab-section','aria-labelledby':'npc-history-inject-title','data-npc-history-inject':''},
-                sectionHead('npc-history-inject-title','Inject Event','Add roleplay context directly to this NPC, even while they are outside the current scene.'));
+                sectionHead('npc-history-inject-title','Add Event','Add roleplay context directly to this NPC, even while they are outside the current scene.'));
             const recent = make('section',{class:'npc-tab-section','aria-labelledby':'npc-history-recent-title'},
                 sectionHead('npc-history-recent-title','Recent Events','The latest context events recorded for this NPC, newest first.'));
             panel.append(inject,recent);
             const links = eventLog || bglHistory ? make('ul',{class:'npc-tab-links'},eventLog ? make('li',{},eventLog) : null,bglHistory ? make('li',{},bglHistory) : null) : null;
             if (!characterId || typeof apiBase !== 'string') {
-                inject.append(make('p',{class:'npc-unavailable-note',text:characterId ? 'Inject Event is unavailable in this editor.' : 'Create the NPC first.'}));
+                inject.append(make('p',{class:'npc-unavailable-note',text:characterId ? 'Adding events is off in this editor.' : 'Create the NPC first.'}));
                 recent.append(make('p',{class:'npc-unavailable-note',text:characterId ? 'Recent Events are unavailable in this editor.' : 'Create the NPC first.'}),links);
             } else {
                 const PAGE = 25, TEXT_MAX = 2000, EVENT_MAX = 4000, RECIPIENTS_MAX = 12, FIND_PAGE = 10, EDITOR_EVENT = 'editor.event';
                 const ownerName = typeof saved.canonical_name === 'string' && saved.canonical_name.trim() ? saved.canonical_name.trim() : 'NPC #'+characterId;
                 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
-                const scopeText = make('span',{class:'npc-history-scope',text:'Playthrough: not chosen'});
-                const idInput = make('input',{id:'npc-history-playthrough',autocomplete:'off',spellcheck:'false',placeholder:'Playthrough UUID','aria-describedby':'npc-history-playthrough-help'});
+                const scopeText = make('span',{class:'npc-history-scope',text:'Save: not chosen'});
+                const idInput = make('input',{id:'npc-history-playthrough',autocomplete:'off',spellcheck:'false',placeholder:'Save ID','aria-describedby':'npc-history-playthrough-help'});
                 const showButton = make('button',{type:'button',class:'secondary',text:'Show'});
-                const activeButton = make('button',{type:'button',class:'secondary',text:'Use active playthrough'});
+                const activeButton = make('button',{type:'button',class:'secondary',text:'Use Active Save'});
                 const refresh = make('button',{type:'button',class:'secondary',text:'Refresh'});
                 const previous = make('button',{type:'button',class:'secondary',text:'Newer',disabled:true});
                 const next = make('button',{type:'button',class:'secondary',text:'Older',disabled:true});
@@ -4825,16 +4898,16 @@
                 const list = make('ol',{class:'npc-history-list','aria-labelledby':'npc-history-recent-title',tabindex:'-1'});
                 recent.append(
                     make('div',{class:'npc-history-scope-line'},scopeText,
-                        make('details',{class:'npc-history-choose'},make('summary',{text:'Change playthrough'}),
-                            make('label',{for:'npc-history-playthrough',text:'Playthrough ID'}),idInput,
-                            make('p',{class:'muted',id:'npc-history-playthrough-help',text:'The exact UUID of a saved playthrough.'}),
+                        make('details',{class:'npc-history-choose'},make('summary',{text:'Switch Save'}),
+                            make('label',{for:'npc-history-playthrough',text:'Save ID'}),idInput,
+                            make('p',{class:'muted',id:'npc-history-playthrough-help',text:'The exact ID of a save.'}),
                             make('div',{class:'npc-history-buttons'},showButton,activeButton))),
                     make('div',{class:'npc-history-pages'},refresh,previous,range,next),
                     status,list,links);
 
                 // Inject Event: the donor's recipient chips (this NPC pinned), "Also include another NPC" over the NPC catalog
                 // (GET /npc?q=, 10 a page), the event text and an explicit Inject Event. Shown only once writes are confirmed.
-                const injectNote = make('p',{class:'npc-unavailable-note','data-history-inject-note':'',text:'Choose a playthrough under Recent Events first.'});
+                const injectNote = make('p',{class:'npc-unavailable-note','data-history-inject-note':'',text:'Choose a save under Recent Events first.'});
                 const chips = make('ul',{class:'npc-history-recipients','aria-label':'Recipients of the event','data-history-recipients':''});
                 const findInput = make('input',{type:'search',id:'npc-history-recipient-search',autocomplete:'off',spellcheck:'false',placeholder:'Search NPCs by name',
                     'aria-describedby':'npc-history-recipient-help','aria-controls':'npc-history-recipient-results','data-history-recipient-search':''});
@@ -4846,14 +4919,14 @@
                 const findPages = make('div',{class:'npc-history-find-pages',hidden:true},findPrevious,findRange,findNext);
                 const eventText = make('textarea',{id:'npc-history-event-text',rows:'3',maxlength:String(EVENT_MAX),placeholder:'A gave B a sweetroll.',
                     'aria-describedby':'npc-history-event-help','data-history-event-text':''});
-                const injectButton = make('button',{type:'button',class:'secondary npc-history-inject-button',text:'Inject Event','data-history-inject':''});
+                const injectButton = make('button',{type:'button',class:'btn-save npc-history-inject-button',text:'Add Event','data-history-inject':''});
                 const injectStatus = make('p',{class:'npc-history-status',role:'status','aria-live':'polite','data-history-inject-status':''});
                 const injectScope = make('p',{class:'muted npc-history-help','data-history-inject-scope':''});
                 const injectBox = make('div',{class:'npc-history-inject',hidden:true,'data-history-inject-form':''},
                     chips,
                     make('label',{class:'npc-history-label',for:'npc-history-recipient-search',text:'Also include another NPC'}),findInput,findHelp,results,findPages,
                     make('label',{class:'npc-history-label',for:'npc-history-event-text',text:'Event'}),eventText,
-                    make('p',{class:'muted npc-history-help',id:'npc-history-event-help',text:'Up to '+EVENT_MAX+' characters. Every NPC listed above gets the same event.'}),
+                    make('p',{class:'muted npc-history-help',id:'npc-history-event-help',text:'Up to '+EVENT_MAX.toLocaleString('en-US')+' characters. Every NPC listed above gets the same event.'}),
                     injectScope,
                     make('div',{class:'npc-history-inject-actions'},injectStatus,injectButton));
                 inject.append(injectNote,injectBox);
@@ -4866,7 +4939,7 @@
                 const live = token => form.isConnected && token === generation;
                 const say = (text,kind = '') => { status.textContent = text; status.dataset.kind = kind; };
                 const injectSay = (text,kind = '') => { injectStatus.textContent = text; injectStatus.dataset.kind = kind; };
-                const shortScope = () => scope ? (scope.active ? 'Active playthrough' : 'Saved playthrough')+' · '+scope.playthrough_id.slice(0,8) : '';
+                const shortScope = () => scope ? saveChip(scope) : '';
                 const controls = () => {
                     for (const control of [showButton,activeButton]) control.disabled = reading;
                     refresh.disabled = reading || scope === null;
@@ -4878,10 +4951,10 @@
                 const injectView = () => {
                     const open = scope !== null && writable === true;
                     injectBox.hidden = !open; injectNote.hidden = open;
-                    if (!open) injectNote.textContent = mode === 'view' ? 'View only: open Edit NPC to inject an event.'
-                        : scope === null ? 'Choose a playthrough under Recent Events first.'
+                    if (!open) injectNote.textContent = mode === 'view' ? 'View only: open Edit NPC to add an event.'
+                        : scope === null ? 'Choose a save under Recent Events first.'
                         : writable === false ? 'Not available here: this server lists this NPC\'s events but has no request to add one.'
-                        : pageFailed ? 'Recent Events could not be read. Use Refresh to check whether you can inject events.' : 'Waiting for Recent Events to load.';
+                        : pageFailed ? 'Recent Events could not be read. Use Refresh to check whether you can add events.' : 'Waiting for Recent Events to load.';
                     injectScope.textContent = scope ? 'Adds to: '+shortScope()+'.' : '';
                     injectScope.title = scope ? scope.playthrough_id : '';
                 };
@@ -4907,9 +4980,9 @@
                     const error = answer.data?.error;
                     if (error === 'invalid_origin') return 'This server takes this change only from its own pages.';
                     if (answer.status === 403) return 'This server refused the request.';
-                    if (error === 'no_game_time') return 'This playthrough has no game time yet, so the event has no moment to go at. Play a little and try again.';
+                    if (error === 'no_game_time') return 'This save has no game time yet, so the event has no moment to go at. Play a little and try again.';
                     if (error === 'referenced') return 'A diary, memory or other saved record still points at this event, so it cannot be deleted.';
-                    if (answer.status === 404 || error === 'not_found') return 'The playthrough or an NPC was not found.';
+                    if (answer.status === 404 || error === 'not_found') return 'The save or an NPC was not found.';
                     if (answer.status === 405) return 'This server does not take this request.';
                     return typeof error === 'string' && error ? error : 'The request was refused (HTTP '+answer.status+').';
                 };
@@ -4922,16 +4995,20 @@
                 const bounded = text => [...text].length > TEXT_MAX ? [...text].slice(0,TEXT_MAX).join('')+'…' : text;
                 // Only a server with the events leaf lists editor.event rows, so the row itself offers Remove.
                 const removable = item => writable === true && item.event_type === EDITOR_EVENT && isCount(item.recipient_count) && Number.isSafeInteger(item.id) && item.id > 0;
+                // The event type reads as words ("ambient_dialogue" as "Ambient dialogue"); the raw type stays in the tooltip.
+                const typeWords = type => { const words = String(type).replace(/[_.]+/g,' ').trim(); return words ? words.charAt(0).toUpperCase()+words.slice(1) : 'Event'; };
+                // Recorded times show in the viewer's zone; the stored value stays in the tooltip.
+                const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
-                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? 'Recorded '+item.recorded_at : null].filter(Boolean).join(' · ');
+                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
                         const others = item.event_type === EDITOR_EVENT ? item.recipient_count-1 : 0;
                         const remove = removable(item) ? make('button',{type:'button',class:'secondary npc-history-remove','data-history-remove':String(item.id),
                             'aria-label':'Remove this event from '+ownerName+'\'s history',text:'Remove'}) : null;
                         remove?.addEventListener('click',() => removeEvent(item));
                         return make('li',{class:'npc-history-item','data-history-event':String(item.id)},
-                            make('div',{class:'npc-history-meta'},make('span',{class:'npc-history-type',text:item.event_type === EDITOR_EVENT ? 'Injected event' : bounded(item.event_type) || 'event'}),
-                                when ? make('span',{text:when}) : null,item.gametm !== null ? make('span',{class:'muted',text:'order '+item.gametm}) : null,remove),
+                            make('div',{class:'npc-history-meta'},make('span',{class:'npc-history-type',title:String(item.event_type ?? ''),text:item.event_type === EDITOR_EVENT ? 'Added event' : bounded(typeWords(item.event_type ?? ''))}),
+                                when ? make('span',{text:when,title:[item.recorded_at,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
                             item.text === null ? make('p',{class:'muted npc-history-text',text:'(No presentation text for this event.)'}) : make('p',{class:'npc-history-text',text:bounded(item.text)}),
                             others > 0 ? make('p',{class:'muted npc-history-shared',text:'Also in the history of '+others+(others === 1 ? ' other NPC.' : ' other NPCs.')}) : null);
                     }));
@@ -4954,7 +5031,7 @@
                         offset = requested; total = answer.total;
                         render(answer.items);
                         range.textContent = total ? (offset+1)+'–'+(offset+answer.items.length)+' of '+total : '';
-                        say([note,total ? '' : 'No recent events are recorded for this NPC in this playthrough.'].filter(Boolean).join(' '),noteKind);
+                        say([note,total ? '' : 'No recent events are recorded for this NPC in this save.'].filter(Boolean).join(' '),noteKind);
                     } catch (error) {
                         if (!live(token)) return;
                         pageFailed = true; injectView();
@@ -4965,39 +5042,39 @@
                     pageFailed = false;
                     if (mode !== 'view') writable = null;
                     scope = item; offset = 0; total = 0; list.replaceChildren(); range.textContent = '';
-                    scopeText.textContent = label+' · '+item.playthrough_id.slice(0,8); scopeText.title = item.playthrough_id;
+                    scopeText.textContent = 'Save: '+saveChip(item); scopeText.title = label+' · Save ID '+item.playthrough_id;
                     idInput.value = item.playthrough_id;
                     injectView();
                     load(0);
                 };
                 const useActive = async () => {
                     const token = ++generation;
-                    reading = true; controls(); say('Reading the active playthrough…');
+                    reading = true; controls(); say('Reading the active save…');
                     try {
                         const answer = await get('/playthrough?limit=1&filter[active]=true');
                         if (!live(token)) return;
                         const first = Array.isArray(answer.items) ? answer.items[0] : undefined;
                         reading = false;
-                        if (first === undefined) { scope = null; injectView(); list.replaceChildren(); range.textContent = ''; scopeText.textContent = 'Playthrough: not chosen'; say('No active playthrough. Enter a saved playthrough\'s ID under Change playthrough.'); return; }
-                        if (!uuid(first.playthrough_id) || first.active !== true) throw new Error('the active playthrough could not be verified');
-                        show(first,'Active playthrough');
+                        if (first === undefined) { scope = null; injectView(); list.replaceChildren(); range.textContent = ''; scopeText.textContent = 'Save: not chosen'; say('No active save. Enter a save\'s ID under Switch Save.'); return; }
+                        if (!uuid(first.playthrough_id) || first.active !== true) throw new Error('the active save could not be verified');
+                        show(first,'Active save');
                     } catch (error) {
-                        if (live(token)) say('The active playthrough could not be read ('+error.message+'). Enter a playthrough ID instead.','error');
+                        if (live(token)) say('The active save could not be read ('+error.message+'). Enter a save ID instead.','error');
                     } finally { if (live(token)) { reading = false; controls(); } }
                 };
                 const useChosen = async () => {
                     const chosen = idInput.value.trim().toLowerCase();
-                    if (!uuid(chosen)) { say('Enter the exact UUID of a saved playthrough.','error'); idInput.focus(); return; }
+                    if (!uuid(chosen)) { say('Enter the exact ID of a save.','error'); idInput.focus(); return; }
                     const token = ++generation;
-                    reading = true; controls(); say('Reading the chosen playthrough…');
+                    reading = true; controls(); say('Reading the chosen save…');
                     try {
                         const answer = await get('/playthrough/'+encodeURIComponent(chosen));
                         if (!live(token)) return;
                         if (answer.item?.playthrough_id !== chosen || typeof answer.item.active !== 'boolean') throw new Error('it could not be verified');
                         reading = false;
-                        show(answer.item,answer.item.active ? 'Active playthrough' : 'Saved playthrough');
+                        show(answer.item,answer.item.active ? 'Active save' : 'Save');
                     } catch (error) {
-                        if (live(token)) { say('That playthrough could not be opened ('+error.message+'). The list shown is kept.','error'); idInput.focus(); }
+                        if (live(token)) { say('That save could not be opened ('+error.message+'). The list shown is kept.','error'); idInput.focus(); }
                     } finally { if (live(token)) { reading = false; controls(); } }
                 };
 
@@ -5015,8 +5092,8 @@
                     }));
                     const full = recipients.size >= RECIPIENTS_MAX;
                     findInput.disabled = full;
-                    findHelp.textContent = full ? recipients.size+' of '+RECIPIENTS_MAX+' NPCs: the most one event can have. Remove one to add another.'
-                        : recipients.size+' of '+RECIPIENTS_MAX+' NPCs. Type at least 2 letters of a name.';
+                    findHelp.textContent = full ? recipients.size+' NPCs chosen: the most one event can have. Remove one to add another.'
+                        : recipients.size+' chosen (up to '+RECIPIENTS_MAX+'). Type at least 2 letters of a name.';
                     if (full) closeResults();
                     else for (const button of results.querySelectorAll('[data-history-pick]')) {
                         const added = recipients.has(Number(button.dataset.historyPick));
@@ -5088,29 +5165,29 @@
                     if (writing) { injectSay('A history change is already being sent. Wait for its answer.'); return; }
                     if (scope === null || writable !== true) { injectView(); return; }
                     const text = eventText.value.trim(), ids = [...recipients.keys()];
-                    if (!text) { injectSay('Enter an event before injecting it.','error'); eventText.focus(); return; }
+                    if (!text) { injectSay('Enter an event before adding it.','error'); eventText.focus(); return; }
                     if ([...text].length > EVENT_MAX) { injectSay('An event can be up to '+EVENT_MAX+' characters.','error'); eventText.focus(); return; }
                     if (ids[0] !== characterId || ids.length > RECIPIENTS_MAX) { injectSay('Choose at most '+RECIPIENTS_MAX+' NPCs, this NPC included.','error'); return; }
                     const target = scope, playthroughId = target.playthrough_id, key = JSON.stringify([playthroughId,text,ids]);
-                    if (unclearInject === key && !window.confirm('The last Inject of this same event got no clear answer, so it may already be in this NPC\'s history. Inject it again?')) {
+                    if (unclearInject === key && !window.confirm('The last Add Event of this same event got no clear answer, so it may already be in this NPC\'s history. Inject it again?')) {
                         injectSay('Not sent again. Check Recent Events first.'); return;
                     }
                     writing = true; controls(); injectButton.setAttribute('aria-busy','true');
-                    injectSay('Injecting the event for '+ids.length+(ids.length === 1 ? ' NPC…' : ' NPCs…'));
+                    injectSay('Adding the event for '+ids.length+(ids.length === 1 ? ' NPC…' : ' NPCs…'));
                     const answer = await send('POST','/npc-history/'+encodeURIComponent(playthroughId)+'/'+characterId+'/events',{text,recipient_ids:ids.slice(1)});
                     if (!form.isConnected) return;
                     writing = false; injectButton.removeAttribute('aria-busy'); controls();
                     const here = scope?.playthrough_id === playthroughId;
-                    const where = here ? '' : ' It went to '+(target.active ? 'the active playthrough' : 'playthrough')+' '+playthroughId.slice(0,8)+', not the one shown now.';
+                    const where = here ? '' : ' It went to '+saveChip(target)+', not the save shown now.';
                     if (answer.status >= 200 && answer.status < 300) {
                         unclearInject = null;
                         if (eventText.value.trim() === text) eventText.value = '';
                         const named = Array.isArray(answer.data?.recipients) && answer.data.recipients.length ? answer.data.recipients.length : ids.length;
-                        injectSay('Event injected for '+named+(named === 1 ? ' NPC.' : ' NPCs.')+where,'ok');
-                        if (here) load(offset,offset > 0 ? 'Event injected; it is the newest, so it is on the first page (Newer).' : 'Event injected.','ok');
+                        injectSay('Event added for '+named+(named === 1 ? ' NPC.' : ' NPCs.')+where,'ok');
+                        if (here) load(offset,offset > 0 ? 'Event added; it is the newest, so it is on the first page (Newer).' : 'Event added.','ok');
                     } else if (unclear(answer)) {
                         unclearInject = key;
-                        injectSay('No clear answer from the server, so it is not known whether the event was added. Your text is kept; check Recent Events before injecting it again.'+where,'error');
+                        injectSay('No clear answer from the server, so it is not known whether the event was added. Your text is kept; check Recent Events before adding it again.'+where,'error');
                         if (here) load(offset);
                     } else {
                         if (answer.status === 405) { writable = false; injectView(); }
@@ -5134,7 +5211,7 @@
                     writing = false; controls();
                     if (list.contains(document.activeElement) || document.activeElement === document.body) list.focus({preventScroll:true});
                     if (scope?.playthrough_id !== playthroughId) {
-                        const prior = 'the previous playthrough ('+playthroughId.slice(0,8)+')';
+                        const prior = 'the previous save';
                         if (answer.status >= 200 && answer.status < 300) say('Event removed from '+prior+'.','ok');
                         else if (unclear(answer)) say('Could not confirm removal from '+prior+'.','error');
                         else say(refusal(answer)+' Nothing was removed from '+prior+'.','error');
@@ -5198,7 +5275,7 @@
                 for (const child of [...actorNote.children]) if (child !== actorStatus) child.remove();
                 if (extra) actorNote.append(extra);
             };
-            const OWNER = 'Gender, Race and Ref ID come from the in-game actor the server registered to this NPC. They are shown here only: Save does not change them, and Base description does not choose the actor.';
+            const OWNER = 'Read from the game; Save does not change these.';
             let state = 'idle', controller = null, token = 0;
             const load = async () => {
                 if (!page.isConnected || !form.isConnected) return;
@@ -5232,7 +5309,7 @@
                 }
                 state = 'done';
                 if (result.total === 0) {
-                    show({gender:dim('Not recorded'),race:dim('Not recorded'),refid:dim('Not registered')},'none','No in-game actor is registered to this NPC yet; the game registers one when it meets this NPC. '+OWNER);
+                    show({gender:dim('Not recorded'),race:dim('Not recorded'),refid:dim('Not registered')},'none','Recorded when the game first meets this NPC.');
                 } else if (result.total === 1) {
                     const [actor] = items;
                     show({gender:stored(actor.gender),race:stored(actor.race),refid:where(actor)},'one',OWNER);
@@ -5244,7 +5321,7 @@
                 }
             };
             if (mode === 'create' || !saved) {
-                show({gender:dim('Not recorded'),race:dim('Not recorded'),refid:dim('Not registered')},'none','A new NPC has no registered in-game actor. '+OWNER);
+                show({gender:dim('Not recorded'),race:dim('Not recorded'),refid:dim('Not registered')},'none','Recorded when the game first meets this NPC.');
             } else if (characterId === null || typeof apiBase !== 'string') {
                 show(all('Unavailable'),'error','The registered actor cannot be read in this editor. '+OWNER);
             } else {
@@ -5338,6 +5415,8 @@
                 // Textareas hold CR LF and lone CR as LF, so display and draft comparisons use LF; the raw stored text is kept
                 // for expected_text, and a save is confirmed only by the exact text sent.
                 const lines = text => text.replace(/\r\n?/g,'\n');
+                // The active save read with the last digest, so the scope line can show its name.
+                let memorySave = null;
                 const digestPath = playthroughId => '/playthrough/'+encodeURIComponent(playthroughId)+'/memory-digests/'+encodeURIComponent(String(characterId));
                 let reading = false, started = false, token = 0;
                 // The editor of the digest shown: {playthroughId, base: {gamets, text}, draft, save, phase, op, sent}. base.gamets
@@ -5426,9 +5505,9 @@
                         busy(!ready || reading || !changed || (next === 'create' && draft.value.trim() === ''),save);
                         busy(!ready || reading || !changed,discard);
                         if (memo.clearBlank) { memo.clearBlank.hidden = changed; busy(!ready || reading,memo.clearBlank); }
-                        save.textContent = memo.phase === 'saving' ? 'Saving…' : 'Save memory';
+                        save.textContent = memo.phase === 'saving' ? 'Saving…' : 'Save Memory';
                         state.textContent = {saving:opOf().saving,unknown:opOf().unknown,stale:reading ? 'Reading the stored memory…' : 'Not saved: the memory changed',gone:'Not saved'}[memo.phase]
-                            || (!changed ? '' : next === 'create' ? 'Unsaved new memory' : next === 'clear' ? 'Unsaved: Save memory clears the latest memory' : 'Unsaved memory edit');
+                            || (!changed ? '' : next === 'create' ? 'Unsaved new memory' : next === 'clear' ? 'Unsaved: Save Memory clears the latest memory' : 'Unsaved memory edit');
                         state.dataset.kind = memo.phase === 'ready' ? (changed ? 'dirty' : '') : memo.phase;
                     }
                     if (form.isConnected) form.dispatchEvent(new CustomEvent('chim-npc-memory-change'));
@@ -5437,7 +5516,7 @@
                 const render = (view,{draft:keep = null,focus = false} = {}) => {
                     memo = null;
                     const record = saved;
-                    const scope = make('p',{class:'npc-mtm-scope',title:view.playthroughId,text:'Active playthrough · '+view.playthroughId.slice(0,8)});
+                    const scope = make('p',{class:'npc-mtm-scope',title:view.playthroughId,text:'Save: '+saveChip(memorySave?.playthrough_id === view.playthroughId ? memorySave : {playthrough_id:view.playthroughId,active:true})});
                     const digestsLink = uiLink({section:'roleplay',tab:'memory',playthrough:view.playthroughId,known_by:String(characterId),view:'digests',npc:typeof record?.canonical_name === 'string' ? record.canonical_name.slice(0,200) : ''},'Open every stored version in Memories');
                     const {latest,all} = view;
                     if (!latest && !memoryEditable) {
@@ -5461,11 +5540,11 @@
                         placeholder:latest ? 'The latest stored version is blank.' : 'Write the first summary of this NPC\'s recollections here.','aria-labelledby':'npc-mtm-title npc-mtm-meta','aria-describedby':'npc-mtm-hint'});
                     // The textarea shows LF line ends; base keeps the raw stored text for expected_text.
                     draft.value = keep ?? (latest ? lines(latest.text) : '');
-                    const save = make('button',{type:'button',class:'npc-mtm-primary','data-npc-mtm-save':'',text:'Save memory'});
+                    const save = make('button',{type:'button',class:'npc-mtm-primary btn-save','data-npc-mtm-save':'',text:'Save Memory'});
                     const discard = make('button',{type:'button',class:'secondary','data-npc-mtm-discard':'',text:'Discard changes'});
                     const state = make('span',{class:'npc-mtm-state','data-npc-mtm-state':''});
                     // An exactly empty stored latest has no edit to save, so clearing it is its own explicit action (asks first).
-                    const clearBlank = latest && latest.text === '' ? make('button',{type:'button',class:'secondary','data-npc-mtm-clear-blank':'',text:'Clear blank entry'}) : null;
+                    const clearBlank = latest && latest.text === '' ? make('button',{type:'button',class:'secondary','data-npc-mtm-clear-blank':'',text:'Clear Blank Entry'}) : null;
                     memo = {playthroughId:view.playthroughId,base:latest ? {gamets:latest.gamets,text:latest.text} : {gamets:null,text:''},older:all.length > 1 ? all[all.length-2] : null,
                         draft,save,discard,clearBlank,state,phase:'ready',op:null,sent:null,lost:null};
                     // Typing answers an open Refresh or Clear question: the draft it asked about has changed.
@@ -5474,7 +5553,7 @@
                         if (memo?.save !== save) return;
                         if (!held(save)) { if (intent() === 'clear') askClear(save); else saveMemory(); return; }
                         if (memo.phase !== 'ready' || reading) return;
-                        sayMemory(!changedDraft() ? 'No changes to save.'+(clearBlank ? ' To remove this blank entry, choose Clear blank entry.' : '') : 'Write the memory first. There is nothing to create from a blank draft.',!changedDraft() ? '' : 'error');
+                        sayMemory(!changedDraft() ? 'No changes to save.'+(clearBlank ? ' To remove this blank entry, choose Clear Blank Entry.' : '') : 'Write the memory first. There is nothing to create from a blank draft.',!changedDraft() ? '' : 'error');
                     });
                     discard.addEventListener('click',() => {
                         if (memo?.discard !== discard || held(discard)) return;
@@ -5485,9 +5564,9 @@
                     memoryBody.replaceChildren(...[scope,meta,draft,
                         make('p',{id:'npc-mtm-hint',class:'npc-mtm-hint',text:latest
                             ? 'Manual edits save to the latest version of this NPC\'s recollections. Future auto-generated summaries continue appending after your edit. '
-                        +(clearBlank ? 'This latest entry is blank: write to fill it, or choose Clear blank entry to remove only it.' : 'To clear only this latest entry, empty the text and choose Save memory.')
-                        +' Save memory stores it on its own; the NPC Save does not include it.'
-                            : 'Write a summary and choose Save memory to create the first version of this NPC\'s recollections. Future auto-generated summaries continue appending after it. Save memory stores it on its own; the NPC Save does not include it.'}),
+                        +(clearBlank ? 'This latest entry is blank: write to fill it, or choose Clear Blank Entry to remove only it.' : 'To clear only this latest entry, empty the text and choose Save Memory.')
+                        +' The editor\'s Save does not include it.'
+                            : 'Write a summary and choose Save Memory to create the first version of this NPC\'s recollections. Later summaries are added after it. The editor\'s Save does not include it.'}),
                         make('div',{class:'npc-mtm-actions'},...[save,discard,clearBlank,state].filter(Boolean)),
                         digestsLink && latest ? make('p',{class:'npc-mtm-link'},digestsLink) : null].filter(Boolean));
                     syncMemo();
@@ -5499,7 +5578,7 @@
                     // Refresh stays focusable while reading (aria-disabled), so keyboard focus is not dropped to the page.
                     reading = true; memoryRefresh.setAttribute('aria-disabled','true'); memoryBody.setAttribute('aria-busy','true');
                     notice(null); syncMemo();
-                    sayMemory('Reading the active playthrough…');
+                    sayMemory('Reading the active save…');
                     // No editing unless this read succeeds: the old editor goes before anything is read.
                     const clear = () => { memo = null; memoryBody.replaceChildren(); syncMemo(); };
                     try {
@@ -5508,11 +5587,12 @@
                         const first = Array.isArray(active.items) ? active.items[0] : undefined;
                         if (first === undefined) {
                             clear();
-                            sayMemory('No active playthrough. Recollections are stored on the loaded save\'s NPC record, so they are shown only while a playthrough is active.');
+                            sayMemory('No active save. Recollections are stored on the loaded save\'s NPC record, so they are shown only while a save is active.');
                             return;
                         }
-                        if (!plainObject(first) || first.active !== true || !uuid(first.playthrough_id)) throw new Error('the active playthrough could not be verified');
+                        if (!plainObject(first) || first.active !== true || !uuid(first.playthrough_id)) throw new Error('the active save could not be verified');
                         const playthroughId = first.playthrough_id;
+                        memorySave = first;
                         sayMemory('Reading the latest recollections…');
                         let answer;
                         try { answer = await get(digestPath(playthroughId)); }
@@ -5520,12 +5600,12 @@
                             if (error.status !== 404) throw error;
                             if (!live(mine,record)) return;
                             clear();
-                            sayMemory('The playthrough changed or the NPC is no longer available. Refresh to check again.');
+                            sayMemory('The save changed or the NPC is no longer available. Refresh to check again.');
                             return;
                         }
                         if (!live(mine,record)) return;
                         const view = scoped(answer,playthroughId);
-                        if (!view) throw new Error('the answer was for another playthrough or NPC');
+                        if (!view) throw new Error('the answer was for another save or NPC');
                         render(view);
                         sayMemory('');
                     } catch (error) {
@@ -5541,16 +5621,16 @@
                 const stop = () => {
                     if (!memo || reading || memo.phase === 'saving' || memo.phase === 'ready') return;
                     notice(null); memo = null; memoryBody.replaceChildren(); syncMemo();
-                    sayMemory('Your draft was discarded. The playthrough changed or this NPC is no longer available; use Refresh to check again.');
+                    sayMemory('Your draft was discarded. The save changed or this NPC is no longer available; use Refresh to check again.');
                     memoryRefresh.focus();
                 };
                 // 404 while saving, checking or reading a newer memory: the playthrough or NPC is gone. The phase is kept (an
                 // unknown save stays held) and the draft stays read-only, so it can still be selected and copied.
                 const unavailable = why => {
                     const phase = memo.phase, said = why ? ' ('+why+')' : '', op = opOf();
-                    const lead = phase === 'unknown' ? 'The playthrough changed or this NPC is no longer available'+said+', so the memory '+op.word+' cannot be checked: its outcome stays unknown and Save is held.'
-                        : phase === 'stale' ? 'The playthrough changed or this NPC is no longer available'+said+', so the stored memory cannot be read again. '+op.failed+'.'
-                        : 'Nothing was saved: the playthrough changed or this NPC is no longer available'+said+'.';
+                    const lead = phase === 'unknown' ? 'The save changed or this NPC is no longer available'+said+', so the memory '+op.word+' cannot be checked: its outcome stays unknown and Save is held.'
+                        : phase === 'stale' ? 'The save changed or this NPC is no longer available'+said+', so the stored memory cannot be read again. '+op.failed+'.'
+                        : 'Nothing was saved: the save changed or this NPC is no longer available'+said+'.';
                     memo.lost = () => {
                         notice('gone',lead+' Your draft is kept below; copy it if you need it before you discard it.',null,
                             phase === 'unknown' ? noticeButton('Check again','data-npc-mtm-check',() => checkMemory(),true)
@@ -5566,8 +5646,8 @@
                 const unknown = why => {
                     memo.phase = 'unknown'; memo.lost = null; syncMemo();
                     const word = opOf().word;
-                    notice('unknown','Memory '+word+' outcome unknown ('+why+'). Save memory and the NPC Save are held so the '+opOf().noun+' is not sent twice. Check memory reads the stored memory again; your draft is kept.',null,
-                        noticeButton('Check memory','data-npc-mtm-check',() => checkMemory(),true));
+                    notice('unknown','Memory '+word+' outcome unknown ('+why+'). Save Memory and the NPC Save are held so the '+opOf().noun+' is not sent twice. Check Memory reads the stored memory again; your draft is kept.',null,
+                        noticeButton('Check Memory','data-npc-mtm-check',() => checkMemory(),true));
                     sayMemory('Memory '+word+' outcome unknown.','error');
                     focusNotice();
                 };
@@ -5587,7 +5667,7 @@
                         notice('stale',why+' No recollections are stored now. '+failed+(blank ? '; there is nothing left to clear.' : '. Keep my draft to create it as a new memory, or show the empty memory.'),null,
                             blank ? null : noticeButton('Keep my draft','data-npc-mtm-keep-draft',() => {
                                 notice(null); render(view,{draft:draftText,focus:true});
-                                sayMemory('Your draft is kept as a new memory. Choose Save memory to create it.');
+                                sayMemory('Your draft is kept as a new memory. Choose Save Memory to create it.');
                             }),
                             noticeButton('Show stored memory','data-npc-mtm-use-stored',() => { notice(null); render(view,{focus:true}); sayMemory(blank ? 'No recollections are stored.' : 'Your draft was discarded.'); }));
                         sayMemory(failed+'.','error');
@@ -5606,10 +5686,10 @@
                         noticeButton('Use the stored memory','data-npc-mtm-use-stored',() => { notice(null); render(view,{focus:true}); sayMemory('Your draft was discarded; the stored memory is shown.'); }),
                         noticeButton('Keep my draft','data-npc-mtm-keep-draft',() => {
                             notice(null); render(view,{draft:draftText,focus:true});
-                            sayMemory(lines(draftText) === lines(stored.text) ? 'The stored memory already matches your draft.'+(stored.text === '' ? ' To remove this blank entry, choose Clear blank entry.' : '')
-                                : blank ? 'Your empty draft now targets the stored memory (game time '+stored.gamets+'). Choose Save memory to clear it.'
-                                : sameKey ? 'Your draft now edits the stored memory read just now. Choose Save memory to store it.'
-                                : 'Your draft now edits the newer memory (game time '+stored.gamets+'). Choose Save memory to store it.');
+                            sayMemory(lines(draftText) === lines(stored.text) ? 'The stored memory already matches your draft.'+(stored.text === '' ? ' To remove this blank entry, choose Clear Blank Entry.' : '')
+                                : blank ? 'Your empty draft now targets the stored memory (game time '+stored.gamets+'). Choose Save Memory to clear it.'
+                                : sameKey ? 'Your draft now edits the stored memory read just now. Choose Save Memory to store it.'
+                                : 'Your draft now edits the newer memory (game time '+stored.gamets+'). Choose Save Memory to store it.');
                         }));
                     sayMemory(failed+': the memory changed.','error');
                     focusNotice();
@@ -5714,14 +5794,14 @@
                     let view = null, failure = null;
                     try {
                         view = scoped(await get(digestPath(current.playthroughId)),current.playthroughId);
-                        if (!view) failure = new Error('the answer was for another playthrough or NPC');
+                        if (!view) failure = new Error('the answer was for another save or NPC');
                     } catch (error) { failure = error; }
                     finally { reading = false; busy(false,memoryRefresh,...memoryNotice.querySelectorAll('button')); memoryBody.removeAttribute('aria-busy'); }
                     if (!live(mine,record) || memo !== current) return;
                     if (failure?.status === 404) { unavailable(failure.message); return; }
                     if (failure) {
                         syncMemo();
-                        sayMemory('The check failed ('+reason(failure)+'). The outcome is still unknown; Save memory stays held.','error');
+                        sayMemory('The check failed ('+reason(failure)+'). The outcome is still unknown; Save Memory stays held.','error');
                         return;
                     }
                     // A create is decided by key 0: exactly the sent text stored there is created; nothing stored at all was
@@ -5735,7 +5815,7 @@
                         }
                         if (!view.latest) {
                             notice(null); current.phase = 'ready'; current.lost = null; syncMemo(); if (ownsFocus()) focusClear(current.draft);
-                            sayMemory('Checked: your new memory was not created. Your draft is kept; choose Save memory to send it.');
+                            sayMemory('Checked: your new memory was not created. Your draft is kept; choose Save Memory to send it.');
                             return;
                         }
                         stale(view,'Checked: another memory is stored, not your new one.');
@@ -5752,7 +5832,7 @@
                         }
                         if (kept.text === sent.expected_text && view.latest?.gamets === sent.expected_gamets) {
                             notice(null); current.phase = 'ready'; current.lost = null; syncMemo(); if (ownsFocus()) focusClear(current.draft);
-                            sayMemory('Checked: the latest memory was not cleared. '+(changedDraft() ? 'Your empty draft is kept; choose Save memory to clear it.' : 'Choose Clear blank entry to clear it.'));
+                            sayMemory('Checked: the latest memory was not cleared. '+(changedDraft() ? 'Your empty draft is kept; choose Save Memory to clear it.' : 'Choose Clear Blank Entry to clear it.'));
                             return;
                         }
                         stale(view,'Checked: the stored memory is neither cleared nor the version you emptied.');
@@ -5768,7 +5848,7 @@
                     }
                     if (stored?.text === sent.expected_text && view.latest?.gamets === sent.expected_gamets) {
                         notice(null); current.phase = 'ready'; current.lost = null; syncMemo(); if (ownsFocus()) focusClear(current.draft);
-                        sayMemory('Checked: your edit was not stored. Your draft is kept; choose Save memory to send it.');
+                        sayMemory('Checked: your edit was not stored. Your draft is kept; choose Save Memory to send it.');
                         return;
                     }
                     stale(view,'Checked: the stored memory is neither your edit nor the version you edited.');
@@ -5795,7 +5875,7 @@
 
             // Skills, Current Equipment, Character Stats and Inventory: donor folds over the saved record's stored data.
             const fold = (key,title,hint) => {
-                const count = make('span',{class:'npc-info-count','data-npc-info-count':key});
+                const count = make('span',{class:'npc-info-count chim-keep-case','data-npc-info-count':key});
                 const body = make('div',{class:'npc-info-body'});
                 const details = make('details',{class:'npc-info-data','data-npc-info':key},
                     make('summary',{},make('span',{class:'npc-info-title',text:title}),count),
@@ -5834,7 +5914,7 @@
                         const value = current !== null && base !== null && current !== base ? current+' (base '+base+')' : (current ?? base);
                         return [titleCase(name),value];
                     }).filter(([,value]) => value !== null).sort(([left],[right]) => left.localeCompare(right));
-                set('skills',skillRows.length ? skillRows.length+' stored' : 'None stored',
+                set('skills',skillRows.length ? skillRows.length+' stored' : 'None yet',
                     skillRows.length ? pairs(skillRows.slice(0,ROWS_MAX))
                         : empty(none || unreadable || 'No in-game skills are stored for this NPC yet. They are kept when the player speaks to it.'),
                     controls.get('npc_static_bio') ? make('p',{class:'npc-info-authored','data-npc-info-authored':backstory ? 'present' : 'absent'},
@@ -5845,7 +5925,7 @@
                 const slotRows = (plainObject(equipment.slots) ? Object.entries(equipment.slots) : []).map(([slot,item]) => [titleCase(slot),shownText(item)]).filter(([,item]) => item !== null);
                 const weaponRows = (Array.isArray(equipment.weapons) ? equipment.weapons : []).map(shownText).filter(item => item !== null).map(item => ['Weapon',item]);
                 const equipped = [...slotRows,...weaponRows];
-                set('equipment',equipped.length ? equipped.length+' stored' : 'None stored',
+                set('equipment',equipped.length ? equipped.length+' stored' : 'None yet',
                     equipped.length ? pairs(equipped.slice(0,ROWS_MAX)) : empty(none || unreadable || 'No equipment is stored for this NPC.'),
                     equipped.length > ROWS_MAX ? empty('and '+(equipped.length-ROWS_MAX)+' more') : null);
 
@@ -5857,14 +5937,14 @@
                 if (Number.isSafeInteger(state.level) && state.level > 0) stats.unshift(['Level',String(state.level)]);
                 const activity = shownText(state.activity);
                 if (activity !== null) stats.push(['Activity',activity]);
-                set('stats',stats.length ? stats.length+' stored' : 'None stored',
+                set('stats',stats.length ? stats.length+' stored' : 'None yet',
                     stats.length ? pairs(stats) : empty(none || unreadable || 'No character stats are stored for this NPC.'));
 
                 // Spells: state.known_spells {complete, names}, kept from the last direct player line to this NPC.
                 const known = plainObject(state.known_spells) ? state.known_spells : {};
                 const spellNames = [...new Set((Array.isArray(known.names) ? known.names : []).map(shownText).filter(name => name !== null))]
                     .sort((left,right) => left.localeCompare(right));
-                set('spells',spellNames.length ? spellNames.length+' stored' : 'None stored',
+                set('spells',spellNames.length ? spellNames.length+' stored' : 'None yet',
                     spellNames.length ? make('ul',{class:'npc-info-list'},...spellNames.slice(0,ROWS_MAX).map(name => make('li',{text:name})))
                         : empty(none || unreadable || 'No spells are stored for this NPC yet. They are kept when the player speaks to it.'),
                     spellNames.length > ROWS_MAX ? empty('and '+(spellNames.length-ROWS_MAX)+' more') : null,
@@ -5877,7 +5957,7 @@
                     .sort((left,right) => left.name.localeCompare(right.name));
                 const gold = Number.isSafeInteger(inventory?.gold) && inventory.gold >= 0 ? inventory.gold : null;
                 if (!items.length && gold === null) {
-                    set('inventory','None stored',empty(none || unreadable || 'No inventory is stored for this NPC.'));
+                    set('inventory','None yet',empty(none || unreadable || 'No inventory is stored for this NPC.'));
                     return;
                 }
                 const owner = shownText(inventory.actor?.name);
@@ -6057,7 +6137,7 @@
                         const next = status === 200 ? parse(data) : null;
                         if (next) {
                             reading = next;
-                            readAt = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+                            readAt = new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
                             draw(); paint('ready','Read from the game at '+readAt+'. Not saved on this NPC.');
                             return;
                         }
@@ -6194,12 +6274,11 @@
         }
         // Profile names come only from loaded picker pages; an ID off those pages is shown as unresolved, not missing.
         const pickerSelect = () => page.querySelector('[data-npc-assigned-profiles] select');
-        const profileName = id => [...(pickerSelect()?.options || [])].find(option => option.value === String(id) && !option.hasAttribute('data-current-pinned'))?.textContent || null;
+        const profileName = id => [...(pickerSelect()?.options || [])].find(option => option.value === String(id))?.textContent || null;
         const profileText = id => {
             // No assigned profile reads as Global, as on the NPC cards and the Profile picker.
             if (id === null || id === undefined || id === '') return 'Global';
-            const loaded = pickerSelect()?.querySelector('option:not([value=""]):not([data-current-pinned])');
-            return profileName(id) || 'Selected profile'+(loaded ? ' · name not on loaded profile pages' : '');
+            return profileName(id) || 'Profile #'+id;
         };
         const voiceText = () => {
             let text = saved.voiceid === null || saved.voiceid === undefined ? 'None stored' : saved.voiceid === '' ? 'Blank (none stored)' : saved.voiceid;
@@ -6214,7 +6293,8 @@
             const source = connectorSource(connector);
             if (connector.id === null || connector.id === undefined) return 'None chosen · '+source;
             if (connector.status === 'connector_missing') return 'Missing connector · '+source;
-            const name = (connector.label || 'Unnamed')+(connector.driver ? ' ('+connector.driver+')' : '');
+            // The connector's own name only; its driver id (pockettts, openai…) is an internal value.
+            const name = connector.label || 'Unnamed';
             return name+(connector.status === 'connector_unusable' ? ' · not usable' : '')+' · '+source;
         };
         let last = {changed:[],phase:'ready'};
@@ -6473,7 +6553,6 @@
                     [field('voiceid'),voice.body,fieldRow('voiceid')],
                     [field('voicefilter'),voice.body,fieldRow('voicefilter')],
                     ['[data-npc-voice-preview]',voice.body],
-                    ['.npc-catalog-tags',oghma.body],
                     [field('oghma_knowledge_tags'),oghma.body,fieldRow('oghma_knowledge_tags')],
                     ['[data-npc-memory-toggle]',memory.body],
                     ['[data-npc-compact-history]',memory.body],
@@ -6667,16 +6746,18 @@
                 const factsBox = panel.querySelector(':scope > .npc-info-facts');
                 const chips = make('dl',{class:'npc-chips'});
                 record.body.append(chips);
-                const chipOf = (name,title) => {
+                // showChip false: an id that stays only under Advanced > Record times (its field), not on the Record card.
+                const chipOf = (name,title,showChip = true) => {
                     const control = form.elements.namedItem(name);
                     if (!control || control instanceof RadioNodeList) return null;
+                    if (!showChip) return control.closest('label');
                     const value = make('dd');
-                    const show = () => { value.textContent = control.value === '' ? 'Unset' : control.value; };
+                    const show = () => { value.textContent = control.value === '' ? 'None yet' : control.value; };
                     show(); control.addEventListener('input',show);
                     chips.append(make('div',{class:'npc-chip'},make('dt',{text:title}),value));
                     return control.closest('label');
                 };
-                const recordLabels = [chipOf('character_id','Character ID'),chipOf('created_gamets','Created game time'),chipOf('gamets_last_updated','Last updated game time'),chipOf('portrait_image_id','Portrait ID')];
+                const recordLabels = [chipOf('character_id','Character ID',false),chipOf('created_gamets','Created game time'),chipOf('gamets_last_updated','Last updated game time'),chipOf('portrait_image_id','Portrait ID',false)];
                 if (!chips.children.length) record.section.hidden = true;
                 times.body.append(...recordLabels.filter(Boolean));
                 factsBox?.remove();
@@ -6785,7 +6866,7 @@
             // Saved provenance comes only from the existing voice preview GET (null when it failed).
             setVoiceInfo: info => { voiceInfo = info && typeof info === 'object' ? info : null; refresh(); },
             // The settings GET is being read (again): the saved Middle Term Memory and Auto Greeting status and Profile LLMs show Loading until it answers.
-            setSettingsLoading: () => { for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; bglHostStarted = bglHostRead?.start() ?? null; refresh(); },
+            setSettingsLoading: () => { for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; bglHostStarted = bglHostRead?.start() ?? null; refresh(); },
             // null: the read failed. Middle Term Memory, Auto Greeting and Profile LLMs take their saved values and sources from the same answer.
             setSettings: response => {
                 for (const toggle of settingToggles) {
@@ -6811,9 +6892,6 @@
                 llmConnectors = modesOk ? Object.fromEntries(modeEntries) : null;
                 // Diary is optional: an older read without it shows no Diary.
                 llmDiary = llmConnectors && Object.hasOwn(connectors,diarySlot[0]) ? (summaryOk(connectors[diarySlot[0]]) ? connectors[diarySlot[0]] : null) : undefined;
-                const legacyId = response?.default_profile_id;
-                llmLegacyId = Number.isSafeInteger(legacyId) && legacyId > 0 ? legacyId : null;
-                llmFallback = llmLegacyId !== null ? 'legacy' : response && typeof response === 'object' && legacyId === null ? 'global' : null;
                 // Background Life On/Off takes the same answer unless a newer read or write of its own came after it started.
                 bglHostRead?.done(bglHostStarted,response); bglHostStarted = null;
                 refresh();
@@ -6823,7 +6901,7 @@
             setSaved: (record,voicePending = false) => {
                 if (!saved || !form.isConnected) return;
                 saved = record;
-                if (voicePending) { voiceInfo = undefined; for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; }
+                if (voicePending) { voiceInfo = undefined; for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; }
                 showTitle(); renderInfoData?.(); refresh();
             },
             // A plain-text note under the saved summary, such as a context read that failed; '' hides it.

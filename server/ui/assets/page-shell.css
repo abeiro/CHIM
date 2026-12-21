@@ -4,8 +4,8 @@
   Both shells load this file last, after the page's own styles, so it owns two things and nothing else:
 
   1. The page gutters and top spacing. The scrolling frame (.herika-embed in herika-shell.twig, main.content in
-     shell.twig) carries them, so every page's content starts at the same place: 3% from each side on desktop,
-     10px on narrow screens, and 10px below the frame top. Page roots add no horizontal padding, side margin or
+     shell.twig) carries them, so every page's content starts at the same place: 10% from each side on desktop,
+     4% below 1200px, 10px on narrow screens, and 10px below the frame top. Page roots add no horizontal padding, side margin or
      max-width of their own; the scrollbar stays at the frame edge.
   2. The page header: the one slim bar (components/ui.twig page_head, .chim-page-head) with the page name in the
      title font and a one-line purpose beside it, and optional actions at the right end. The LLM Connectors header is
@@ -14,10 +14,11 @@
   Navigation, the frame border and background, and everything inside a page are left to their own files.
 */
 :root {
-    --chim-page-gutter: 3%;
+    --chim-page-gutter: 10%;
     --chim-page-top: 10px;
     --chim-page-bottom: 24px;
 }
+@media (max-width: 1199px) { :root { --chim-page-gutter: 4%; } }
 @media (max-width: 760px) { :root { --chim-page-gutter: 10px; --chim-page-bottom: 16px; } }
 
 /* The frame owns the gutters (percentages resolve against the frame width). */
@@ -111,3 +112,18 @@ body .chim-page-head .tts-sections .settings-tab { min-height: 30px; padding: 4p
 .save-scope-details summary { cursor: pointer; }
 .save-scope-details .mono { margin-left: 6px; font-family: ui-monospace, monospace; }
 .save-scope-empty { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--chim-text-muted); }
+
+/* Shared dialog frame: one header band (title left in the title font, × right) and one footer row
+   (Cancel/secondary first, primary or danger last). Add the classes to a dialog's own elements. */
+body .chim-dialog-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--chim-border-soft, #343434); }
+body .chim-dialog-head :is(h1, h2, h3, .modal-title, .chim-dialog-title) { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--chim-accent, #f27c11); font-family: 'MagicCards', serif; font-size: 1.3rem; font-weight: normal; line-height: 1.25; word-spacing: 6px; text-shadow: none; overflow-wrap: anywhere; }
+/* !important: page and shell themes restyle every <button> with !important; the × keeps one size everywhere. */
+body .chim-dialog-close { flex: 0 0 auto !important; display: inline-flex !important; align-items: center; justify-content: center; width: 32px !important; min-width: 32px !important; height: 32px !important; min-height: 32px !important; margin: 0 0 0 auto !important; padding: 0 !important; border: 1px solid var(--chim-border, #404040) !important; border-radius: 6px !important; background: transparent !important; box-shadow: none !important; color: var(--chim-text-muted, #aaa69e) !important; font: 400 20px/1 Arial, sans-serif !important; text-transform: none !important; cursor: pointer; }
+body .chim-dialog-close:hover:not(:disabled) { border-color: var(--chim-accent, #f27c11) !important; background: transparent !important; color: var(--chim-text, #f5f1e8) !important; }
+body .chim-dialog-close:focus-visible { outline: 2px solid var(--chim-accent, #f27c11); outline-offset: 2px; }
+body .chim-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--chim-border-soft, #343434); }
+body .chim-dialog-foot > :first-child:not(button) { margin-right: auto; }
+/* herika/chim-theme.css paints .modal-header/.modal-footer as grey bands and forces h2 white with !important; the
+   shared head and foot win over it so every dialog looks the same. */
+body .chim-dialog-head, body .chim-dialog-foot { background: transparent !important; box-shadow: none !important; }
+body .chim-dialog-head :is(h1, h2, h3, .modal-title, .chim-dialog-title) { color: var(--chim-accent, #f27c11) !important; font-family: 'MagicCards', serif !important; }

@@ -4,8 +4,7 @@
  * Reads and writes core_interact_run and core_interact_receipt under the caller's transaction.
  *
  * A repeated insert does not change the first row. PostgreSQL and the SQLite
- * test schema both honor ON CONFLICT. The tables are created by
- * Version20261128050000; this class does not write core_action_receipt.
+ * test schema both honor ON CONFLICT. This class does not write core_action_receipt.
  */
 declare(strict_types=1);
 

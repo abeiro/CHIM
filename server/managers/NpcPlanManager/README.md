@@ -153,7 +153,7 @@ which the assistant reads through `npc_script help`.
 
 ### Storage
 
-Scripts are rows of `core_npc_plan` with `kind = 'script'` (migration `Version20261216230000`): `program` (the checked
+Scripts are rows of `core_npc_plan` with `kind = 'script'`: `program` (the checked
 nodes), `threads`, `vars` (the script's variables, plus its own bookkeeping under keys starting with `$`: placed
 references, log, call counter, player controls it took, cleanup), `checkpoints`, `actors` (every NPC it names, plus
 `actors` from the tool), `name` and `executed`. `character_id` is null for a script. The one active plan per NPC rule
@@ -364,7 +364,7 @@ player what the assistant and plugins set up in the active playthrough, in plain
 - **Running now**: a strip at the top that refreshes every few seconds while the page is visible. Active plans and
   scripts (`NpcPlanStore::active`) with their NPCs, the current step as a sentence (a script's `now` lists the node
   each thread is at), when it started and who started it (the assistant, the player, or a trigger's owner: its plugin,
-  or `added_by`, migration `Version20270219120000`: `player` for a starter, else `assistant`). Stop calls
+  or `added_by`: `player` for a starter, else `assistant`). Stop calls
   `NpcPlans::cancel` or `NpcScripts::cancel` at once.
 - **Triggers**: every trigger (`NpcScriptTriggers::overview`) as a sentence ("When you enter The Bannered Mare → Tavern
   toast runs (Hulda)"). `automations.js` words every event type; an unknown one shows its name and filter values. The
@@ -381,7 +381,7 @@ player what the assistant and plugins set up in the active playthrough, in plain
   `NpcScriptTriggers::edit`): the NPC, place and text arguments, run once, and the rest time (`cooldown_minutes`).
   New arguments are checked as `npc_trigger add` checks them. A plugin's trigger is refused; it only switches. The
   assistant's "Change with assistant" uses the same method through `npc_trigger edit`, which may also change the filter.
-- **Recent runs** on a trigger card: `core_npc_script_trigger.history` (migration `Version20270218090000`), the last
+- **Recent runs** on a trigger card: `core_npc_script_trigger.history`, the last
   `NpcScriptTriggers::HISTORY_KEEP` (10) firings, newest first, written by the worker pass with the trigger row. Each
   has the game time, real time, what matched, started or skipped with the reason, and the script id;
   `overview()` adds how that script ended (`outcome`), read from `core_npc_plan`.

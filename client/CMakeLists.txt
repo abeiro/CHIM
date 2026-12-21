@@ -263,6 +263,7 @@ add_commonlibsse_plugin(
 		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
 		src/features/context/KillDetails.cpp src/features/context/KillDetails.h
 		src/features/context/Reanimations.cpp src/features/context/Reanimations.h
+		src/features/context/DrunkActors.cpp src/features/context/DrunkActors.h
 		src/features/context/FollowerParty.cpp src/features/context/FollowerParty.h
 		src/features/context/Resurrections.cpp src/features/context/Resurrections.h
 		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
@@ -352,6 +353,7 @@ add_commonlibsse_plugin(
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/voices/VoiceArchiveIndex.cpp src/features/voices/VoiceArchiveIndex.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
+		src/features/init/InitializeChim.cpp src/features/init/InitializeChim.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h

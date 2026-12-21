@@ -33,6 +33,7 @@ use Chim\Managers\ActionsManager\TurnActionSet;
 use Chim\Managers\CharacterManager\CharacterManager;
 use Chim\Managers\CharacterManager\CharacterManagerInterface;
 use Chim\Managers\CharacterManager\ConditionObservation;
+use Chim\Managers\CharacterManager\DrunkState;
 use Chim\Managers\CharacterManager\ReanimationState;
 use Chim\Managers\MemoryManager\MemoryManager;
 use Chim\Managers\MemoryManager\MemoryManagerInterface;
@@ -660,6 +661,9 @@ final class ContextManager
         if ($profile !== null && isset($raised[$npcId])) {
             $profile['reanimated'] = ReanimationState::describe($raised[$npcId]);
         }
+        if ($profile !== null && self::isDrunk($request)) {
+            $profile['drunk'] = DrunkState::describe();
+        }
         ['world' => $world, 'hidden' => $hidden] = $this->worldFor($request);
         // Looks stored earlier from background frames or written by an author; reading them calls no provider.
         if ($profile !== null) {
@@ -830,6 +834,9 @@ final class ContextManager
         if ($profile !== null && isset($raised[$npcId])) {
             $profile['reanimated'] = ReanimationState::describe($raised[$npcId]);
         }
+        if ($profile !== null && self::isDrunk($request)) {
+            $profile['drunk'] = DrunkState::describe();
+        }
 
         return [
             'world' => $this->worldFor($request)['world'],
@@ -901,6 +908,22 @@ final class ContextManager
             static fn (int $id): ?string => Npc::findByCharacterId($id)?->getCanonicalName(),
             array_values(array_diff(array_keys($raised), [$npcId]))
         )));
+    }
+
+    /**
+     * Tells whether the answering NPC is drunk at the request's game time; a failed read counts as sober.
+     */
+    private static function isDrunk(DialogueContextRequest $request): bool
+    {
+        if ($request->npcCharacterId === null) {
+            return false;
+        }
+        try {
+            return DrunkState::hoursLeft($request->playthroughId, $request->npcCharacterId, $request->gamets) !== null;
+        } catch (Throwable $exception) {
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading whether the NPC is drunk', $exception);
+            return false;
+        }
     }
 
     /**

@@ -4,7 +4,7 @@
  * Maps one Director scene plan for a load of a playthrough.
  *
  * Rows are written only by DirectorScenePlanDAO, so the mapping is read-only.
- * Migration Version20261128022000 creates the table. The plan document is the
+ * The release schema creates the table. The plan document is the
  * checked scene, not a command list.
  */
 declare(strict_types=1);

@@ -43,8 +43,9 @@ final class GroupWillingness {
         Closure $cancel,
         Closure $loadActive,
         ?Closure $ask = null,
+        ?int $deadline = null,
     ): array {
-        $deadline = hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
+        $deadline ??= hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
         $stop = static fn (): bool => hrtime(true) >= $deadline || $cancel();
         $names = array_column($roster, 'name', 'rid');
         $answers = [];

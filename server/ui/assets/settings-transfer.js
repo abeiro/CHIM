@@ -1,3 +1,25 @@
+// Shared dialog frame (page-shell.css): the title and a × in one head band, the action row as the footer.
+// The × does what the dialog's Cancel button does, or what Escape does when it has none.
+function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
+    const title = dialog.querySelector('h2, h3');
+    if (title && !title.parentElement.classList.contains('chim-dialog-head')) {
+        const head = document.createElement('div');
+        head.className = 'chim-dialog-head';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'chim-dialog-close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '×';
+        close.addEventListener('click', () => {
+            if (cancel) { cancel.click(); return; }
+            if (dialog.dispatchEvent(new Event('cancel', {cancelable: true}))) dialog.close();
+        });
+        title.replaceWith(head);
+        head.append(title, close);
+    }
+    if (foot) foot.classList.add('chim-dialog-foot');
+}
+
 /**
  * Transfers CHIM settings as files, never with credentials or connector IDs. Profiles: Export, Import, Clone (bind).
  * Global Settings and the Player page: Export and Import of saved values, staged as unsaved edits (bindValues).
@@ -246,12 +268,13 @@ window.ChimSettingsTransfer = (() => {
             dialog.setAttribute('aria-labelledby', 'chim-transfer-title');
             dialog.innerHTML = '<form><h2 id="chim-transfer-title"></h2><p data-description></p><div data-preview></div><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-save" data-apply></button></div></form>';
             const form = dialog.querySelector('form');
-            dialog.querySelector('h2').textContent = cloning ? 'Clone profile' : 'Import profile';
-            dialog.querySelector('[data-description]').textContent = 'Creates a new profile from saved name, prompt, active connector selections and behavior overrides. Slot, default flags and other metadata stay local.';
+            dialog.querySelector('h2').textContent = cloning ? 'Clone Profile' : 'Import Profile';
+            dialog.querySelector('[data-description]').textContent = cloning ? 'Copies the name, prompt, connectors and behaviour settings.'
+                : 'Creates a new profile from the name, prompt, connectors and behaviour settings. Slot and other local details are not imported.';
             const preview = dialog.querySelector('[data-preview]');
             const error = dialog.querySelector('[data-error]');
             const apply = dialog.querySelector('[data-apply]');
-            apply.textContent = 'Create profile';
+            apply.textContent = 'Create Profile';
             const fields = [];
             const label = (title, control) => {
                 const element = document.createElement('label');
@@ -300,9 +323,9 @@ window.ChimSettingsTransfer = (() => {
                     offset = result.offset;
                     total = result.total;
                     select.replaceChildren();
-                    select.add(new Option('Choose a connector or inherit', '', false, chosen === ''));
+                    select.add(new Option('Choose a connector or Global', '', false, chosen === ''));
                     select.options[0].disabled = true;
-                    select.add(new Option('Inherit', 'inherit', false, chosen === 'inherit'));
+                    select.add(new Option('Global', 'inherit', false, chosen === 'inherit'));
                     if (chosen && chosen !== 'inherit' && !result.items.some(item => String(item.id) === chosen)) {
                         select.add(new Option(labels.get(chosen) || 'Selected connector', chosen, false, true));
                     }
@@ -312,7 +335,7 @@ window.ChimSettingsTransfer = (() => {
                         select.add(new Option(text,String(item.id),false,String(item.id) === chosen));
                     }
                     select.value = chosen;
-                    notice.textContent = total ? `${offset + 1}–${offset + result.items.length} of ${total} connectors` : 'No connectors. Choose Inherit.';
+                    notice.textContent = total ? `${offset + 1}–${offset + result.items.length} of ${total} connectors` : 'No connectors. Choose Global.';
                 };
                 // Only the shared initial page is cached; later pages load on explicit navigation.
                 if (!choices.has(entity)) choices.set(entity,read(0));
@@ -358,9 +381,13 @@ window.ChimSettingsTransfer = (() => {
                 const value = source.connectors[key];
                 if (value !== null) await mapConnector(key, title, entity, value);
             }
-            const prompt = document.createElement('pre');
-            prompt.textContent = source.prompt;
-            preview.append(prompt);
+            // An empty or unset prompt would show as an empty box, so only a real prompt is previewed.
+            if (source.prompt) {
+                const prompt = document.createElement('pre');
+                prompt.textContent = source.prompt;
+                prompt.className = 'chim-keep-case';
+                preview.append(prompt);
+            }
             if (!isCurrent()) return;
             root.append(dialog);
             let retired = false;
@@ -386,6 +413,7 @@ window.ChimSettingsTransfer = (() => {
                 dialog.close();
             };
             dialog.querySelector('[data-cancel]').addEventListener('click', requestClose);
+            chimFrameDialog(dialog, {foot: form.querySelector(':scope > .transfer-actions'), cancel: dialog.querySelector('[data-cancel]')});
             dialog.addEventListener('cancel', (event) => { event.preventDefault(); requestClose(); });
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();

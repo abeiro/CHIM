@@ -51,8 +51,6 @@ final class NpcViewRead
 
             $profileId = $npc->getProfileId();
             $profile = $profileId === null ? null : Profile::findById($profileId);
-            $fallbackId = ConfigManager::settingsFallbackProfileId();
-            $profile ??= $fallbackId === null ? null : Profile::findById($fallbackId);
             $profileLabel = $profile === null ? null : $db->fetchOne('SELECT label FROM core_profiles WHERE id = ?', [$profile->getId()]);
             $mode = NpcDialogueModel::storedMode();
             $config = new ConfigManager();

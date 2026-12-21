@@ -1798,7 +1798,7 @@ namespace chim {
                         }
                     }
                     const bool bfaAnimating = facial->startedSeen && !facial->terminalSeen;
-                    const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame);
+                    const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame, *state);
                     {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = read;
@@ -1961,15 +1961,38 @@ namespace chim {
     }
 
     bool SpeakerManager::waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
-        if (!Config::get().sceneSafety) {
+        if (!Config::get().sceneSafety || argLine.gameLine || argLine.bardSong || argLine.bardPerformance ||
+            argLine.speakerId == SpeechLine::PLAYER_ID || argLine.speakerId == SpeechLine::NARRATOR_ID) {
             return true;
         }
-        // The actors are read on the game thread. A task that times out counts as not busy, and the start
-        // checks again; the answer is shared because such a task may still run after this wait returned.
-        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong || argLine.bardPerformance]() {
-            auto answer = std::make_shared<std::atomic<const char*>>(nullptr);
-            runOnGameThread([answer, speakerId, listenerId, gameLine, bard]() { answer->store(lineBusyReason(speakerId, listenerId, gameLine, bard)); });
-            return answer->load();
+        const bool volunteered = argLine.commentCurrent || argLine.backgroundConversation || argLine.rechatChild || argLine.extraBark;
+        const bool addressed = !volunteered && argLine.listenerId == SpeechLine::PLAYER_ID;
+        const bool splitReply = addressed && !argLine.requestId.empty() && !argLine.fillerTicket;
+        if (splitReply && std::ranges::any_of(expiredSceneReplies, [&](const ExpiredReply& argReply) {
+                return argReply.epoch == argLine.originEpoch && argReply.speaker == argLine.speakerId && argReply.request == argLine.requestId;
+            })) {
+            spdlog::info("speech_line_skipped reason=scene_reply_expired utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
+            return false;
+        }
+
+        // Keep one outstanding actor check during a game stall. Only a completed check can release the line.
+        const auto limit = addressed ? ADDRESSED_SCENE_HOLD : SCENE_HOLD;
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        std::future<const char*> pending;
+        const auto busyNow = [&]() -> const char* {
+            if (!pending.valid()) {
+                auto answer = std::make_shared<std::promise<const char*>>();
+                pending = answer->get_future();
+                if (!GameTask::add(SKSE::GetTaskInterface(), [answer, speaker = argLine.speakerId, listener = argLine.listenerId,
+                        gameLine = argLine.gameLine, bard = argLine.bardSong || argLine.bardPerformance]() {
+                        answer->set_value(lineBusyReason(speaker, listener, gameLine, bard));
+                    })) {
+                    pending = std::future<const char*>{};
+                    return "game_task_rejected";
+                }
+            }
+            const auto until = std::min(deadline, std::chrono::steady_clock::now() + MOUTH_BUSY_POLL);
+            return pending.wait_until(until) == std::future_status::ready ? pending.get() : "game_thread_timeout";
         };
         const char* reason = busyNow();
         if (!reason) {
@@ -1979,9 +2002,6 @@ namespace chim {
             spdlog::info("speech_dropped_busy reason={} stage=filler utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
             return false;
         }
-        const bool volunteered = argLine.commentCurrent || argLine.backgroundConversation || argLine.rechatChild || argLine.extraBark;
-        const auto limit = (volunteered || argLine.listenerId != SpeechLine::PLAYER_ID) ? SCENE_HOLD : ADDRESSED_SCENE_HOLD;
-        const auto deadline = std::chrono::steady_clock::now() + limit;
         spdlog::info("speech_held reason={} utterance_id={} speaker={:08X} wait_seconds={} {}", reason, argLine.utteranceId, argLine.speakerId,
             limit.count(), playbackIds(argLine));
         while (reason) {
@@ -1995,11 +2015,22 @@ namespace chim {
                 return false;
             }
             if (std::chrono::steady_clock::now() >= deadline) {
+                // A streamed reply can have many message IDs. Do not play its tail after losing the start.
+                if (splitReply) {
+                    if (expiredSceneReplies.size() >= MAX_QUEUED_LINES) {
+                        expiredSceneReplies.pop_front();
+                    }
+                    expiredSceneReplies.push_back({argLine.originEpoch, argLine.speakerId, argLine.requestId});
+                }
                 spdlog::info("speech_dropped_busy reason={} stage=hold utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
                 return false;
             }
-            std::this_thread::sleep_for(MOUTH_BUSY_POLL);
-            reason = busyNow();
+            if (!pending.valid()) {
+                std::this_thread::sleep_for(MOUTH_BUSY_POLL);
+            }
+            if (std::chrono::steady_clock::now() < deadline) {
+                reason = busyNow();
+            }
         }
         spdlog::info("speech_hold_released utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
         return true;
@@ -2357,7 +2388,7 @@ namespace chim {
         return true;
     }
 
-    SpeakerManager::Snapshot SpeakerManager::tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame) {
+    SpeakerManager::Snapshot SpeakerManager::tickOnGameThread(RE::FormID argSpeakerId, bool argMoveMouth, const VisemeFrame& argFrame, TickState& argState) {
         // Mouth frame first, then the positions the worker needs. In VR the listener is the headset
         // (camera root), because the player reference can stay behind the player's real position.
         Snapshot snapshot;
@@ -2400,6 +2431,24 @@ namespace chim {
         auto*       ui = RE::UI::GetSingleton();
         // A book summary is heard while the player keeps reading, like a line heard in an item menu.
         snapshot.gamePaused = ui && ui->GameIsPaused() && !ui->IsItemMenuOpen() && !ui->IsMenuOpen(RE::BookMenu::MENU_NAME);
+        const auto& mix = Config::get().audio;
+        if (mix.spatial && mix.muffle && actor && actor != playerCharacter &&
+            argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
+            // Avoid a visibility query on every lip frame. Submersion takes precedence over walls.
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= argState.nextSightCheck) {
+                bool unused = false;
+                argState.obstructed = !playerCharacter->HasLineOfSight(actor, unused);
+                argState.nextSightCheck = now + std::chrono::milliseconds(250);
+            }
+            const bool submerged = playerCharacter->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kUnderwater) ||
+                actor->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kUnderwater);
+            snapshot.muffle = submerged ? 1.0f : (argState.obstructed ? 0.5f : 0.0f);
+        }
+        if (snapshot.muffle != argState.lastMuffle) {
+            spdlog::info("voice_muffle speaker={:08X} amount={}", argSpeakerId, snapshot.muffle);
+            argState.lastMuffle = snapshot.muffle;
+        }
         snapshot.speakerX = speaker.x;
         snapshot.speakerY = speaker.y;
         snapshot.speakerZ = speaker.z;
@@ -2416,6 +2465,7 @@ namespace chim {
         const float y = argSnapshot.speakerY - argSnapshot.listenerY;
         AudioPlacement placement;
         placement.centered = false;
+        placement.muffle = argSnapshot.muffle;
         placement.x = x * std::cos(argSnapshot.heading) - y * std::sin(argSnapshot.heading);
         if (Config::get().audio.invertHeading) {
             placement.x = -placement.x;

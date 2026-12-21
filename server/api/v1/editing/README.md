@@ -208,10 +208,10 @@ exception class. Nothing calls a provider or the game.
   second run with nothing missing changes nothing.
 - `POST /edit/profile-starters/remove` with `{"expected_revision"}` deletes the
   starter rules, then each starter profile that no NPC, other rule or narrator
-  uses and that is not the legacy fallback profile, and clears the follower
+  uses, and clears the follower
   profile when it pointed at a deleted starter. It answers `rules_removed`,
-  `removed`, `kept` (each with `reason` `npcs`, `rules`, `narrator` or
-  `fallback` and the `npcs` count), `follower_cleared` and the new `preview`.
+  `removed`, `kept` (with reason `npcs`, `rules` or `narrator` and the NPC count),
+  `follower_cleared` and the new `preview`.
 
 ### Listing options
 
@@ -219,6 +219,8 @@ exception class. Nothing calls a provider or the game.
 - `order=column` or `order=-column` for descending order. Default: the key.
 - `q=text`: case-insensitive search in every text column.
 - `filter[column]=value`: exact match; may be repeated for several columns.
+- Context-event lists accept repeated `hide_type[]` names to exclude exact types
+  before counting and paging. This also applies alongside an exact type filter.
 - Context-event lists only: `event_order=log` sorts descending by `gamets`,
   `gametm`, `recorded_at`, then `id`. The Events page uses this to put newer
   native events first when their game timestamps match. It combines with
@@ -481,7 +483,7 @@ The scan supplies the supported protection variants. Placement pins the
 selected local ID and registration verifies the plugin against the saved face.
 Vanilla faces retain their original numeric placement mapping.
 The recipe stores the individual pieces, so it survives changes to outfit labels.
-The creator migration Version20261231190050 stores one versioned starting
+The creator stores one versioned starting
 recipe per character in core_character_creation. After placement Skyrim
 owns the actor's current inventory. A retry only attempts registration.
 
@@ -492,7 +494,7 @@ The full catalog reports excess pack folders in `skippedPacks` and rejected
 items in `itemSkips` (null or a count and up to 32 ID-to-reason examples).
 Inactive authored plugins and invalid light IDs are reported before game lookup. The game
 keeps the resolved FormIDs and checks eligibility again at placement.
-Migration `Version20261231190100` adds a disposable, single-row PostgreSQL
+The release schema includes a disposable, single-row PostgreSQL
 cache for the resolved metadata, keyed by session and scan. Refresh after
 changing Items, changing the load order or losing the cache.
 Descriptions and character inventories remain in their existing stores.
@@ -757,8 +759,9 @@ name is used only in the last instruction, cut at 200 characters. No other
 profile field, setting, private note, relationship or history row is sent.
 
 Fewer than two remaining pairs answers `409` with `reason`
-`insufficient_versions` and does not call a provider. The connector is only
-`memory.middle_term.llm_connector_id`. Zero, a missing connector row, or a
+`insufficient_versions` and does not call a provider. The report uses
+`memory.middle_term.llm_connector_id`. In Single Model Mode an unset value inherits
+Large, then Standard. Zero, a missing connector row, or a
 connector that cannot be built answers `409` with `reason` `no_connector`
 and the message `The Recollections connector is not set, or it cannot be used.
 No other connector is asked.` Characters & World and the default background
@@ -791,9 +794,6 @@ pairs sent, after the empty and duplicate pairs were removed. It is not
 was sent. An unknown NPC is the list's `404`. A non-empty body, a query
 string, or an ID that is not canonical is `400`.
 
-Run migration `Version20261128030200` with the other migrations. `down()`
-drops the table only while it is empty.
-
 ### NPC voice filter
 
 The voice filter that NPC dialogue applies to an NPC's speech is the
@@ -816,12 +816,6 @@ read nor written for the filter, and metadata is written as given.
 - Given together, `voicefilter` and `voice_filter_preset` must name the same
   filter, or the PATCH is a `400`; neither silently wins.
 - `voice_filter_preset` is accepted only in a PATCH; a create refuses it.
-- Migration `Version20261106170000` copied each legacy JSON string
-  `metadata.tts_filter_preset` exactly into a NULL `voicefilter`, of NPCs and
-  of their saved copies in `core_npc_history` (whose `state_hash` is
-  recomputed), keeping every non-NULL value, `''` and `none` included.
-  Because a clear is stored as `none`, never NULL, running it again cannot
-  bring back a cleared filter.
 
 ### Player background
 
@@ -843,11 +837,6 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
   through `Playthrough::readBackground($id, true)`. The style column is private
   to this route: generic list and read of `playthrough` never return, search,
   filter or order on it, and it is not among the described `fields`.
-- Migration `Version20261125113000` adds the style. Its `down()` refuses,
-  under a table lock in the same transaction, while any playthrough holds a
-  non-empty style (whitespace-only included, since the text is kept as
-  written); clear the styles first. Otherwise it drops only the style column
-  and its check.
 - Each playthrough also keeps the background's audience, `bio_known_by_all`
   (column `player_bio_known_by_all`, a `BOOLEAN NOT NULL`, `false` by
   default): `true` (Known by all) means eligible NPCs near the player may know
@@ -862,23 +851,12 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
   `managers/ContextManager/README.md`); a Rechat follow-up never reads it. A
   named narrator still reads it whatever the value, unless its prompt
   selection leaves out either section.
-- Migration `Version20261125115000` adds the audience. New playthroughs start
-  private. Only when the column is first added, existing playthroughs whose
-  background holds a non-whitespace character become `true`, keeping the
-  audience those biographies already had; empty and whitespace-only
-  backgrounds stay `false`. The text, revision and change time are not
-  touched, and running `up()` again changes nothing. Its `down()` refuses,
-  under a table lock in the same transaction, while any audience differs from
-  the one `up()` would derive from its background; otherwise it drops only the
-  audience column.
+- New playthroughs start private.
 - Each playthrough keeps its physical description as `appearance` (column
   `player_appearance`). The same revision covers background, style, audience
   and appearance. The generic playthrough routes exclude the description.
   The Player background descriptor reports its limit as
   `background.appearance_max_length`.
-- Migration `Version20261125174500` adds the column with a blank default.
-  Rollback refuses while any playthrough holds a description, including
-  whitespace-only text.
 - `GET` answers `{"item": {"playthrough_id", "background", "revision",
   "updated_at", "speech_style", "bio_known_by_all", "appearance"}}`. It
   reads all fields from the database in one query. The audience is a JSON
@@ -1175,16 +1153,15 @@ entity of the catalog. Any browser may use it; a POST needs
 - `GET` without a query lists playthroughs and a read-only
   `default_narrator` preview. `GET ?playthrough_id=<uuid>` adds `items`: each
   authored narrator `{id, revision, settings, origin, observed_revision,
-  branch_synced, retired, built_in, draft_status?}`, plus `objects` (bound
-  talking objects, read-only), `observed`, `target_id` (opaque; the last
+  branch_synced, retired, built_in, draft_status?}`, plus `observed`, `target_id` (opaque; the last
   checkpoint Skyrim reported), `selected_id` (the narrator that checkpoint had
-  selected) and `connectors_global_only`. `draft_status` is `untargeted`,
+  selected). `draft_status` is `untargeted`,
   `next_load`, `pending`, `awaiting_ack`, `applied` or `other_branch`.
 - `settings` holds `name`, `personality`, `background`, `style`, `voice`,
   `profile_id` and `read_all_history`, plus any of the optional welcome,
   random, bored, quest, book and books-only settings and the seven prompt
   texts, with the limits of a checkpoint edit. An optional key left out stays
-  as the branch has it. Bound objects never take them.
+  as the branch has it.
 - `POST {playthrough_id, narrator_id: null, expected_revision: null,
   settings, request_id?}` creates; `POST {playthrough_id, narrator_id,
   expected_revision, settings, target_id?, reapply?}` edits. With `target_id`
@@ -1334,12 +1311,9 @@ the exception class is logged.
   returned and server-set: every generic PATCH locks the row and raises it, and
   a PATCH sending back a different `revision` is 409 `stale_revision`.
 - A badge used by any connector cannot be deleted: 409 `in_use: ...`. The
-  connector foreign keys are `ON DELETE RESTRICT` (migration
-  `Version20261123100000`), so a delete racing a connector assignment is a
+  connector foreign keys are `ON DELETE RESTRICT`, so a delete racing a connector assignment is a
   clean 409, never a silently emptied `api_badge_id`.
-- Rolling that migration back on an enrolled database is a DBA step to
-  coordinate with DwemerDistro: once `chim_key_references` is gone, Core's
-  reference guard fails closed instead of treating the badges as unreferenced.
+- Keep `chim_key_references` intact. Without it, the DwemerDistro Core reference guard fails closed.
 - Creating a connector, or changing its `api_badge_id`, `driver`, `url` or
   (LLM) `model`, locks the old and new badges, raises their revisions and, when
   the new badge is linked, checks the same policy and origin rule (409
@@ -1377,8 +1351,8 @@ up Ploofy, a local model or one custom model and the user chooses "Use
 OpenRouter", it fills the decisions, vision and reply backup slots with
 OpenRouter connectors (`openrouterjson` and the `openrouter` vision driver) on
 the OpenRouter key alone, so the chosen provider's key never reaches OpenRouter
-and the OpenRouter key never reaches another host; otherwise those slots stay
-off. Other decision
+and the OpenRouter key never reaches another host. Otherwise Small handles decisions
+and the other slots stay off. Other decision
 connectors (any other host, port or scheme, local) use only the key on their
 own API badge, never a global or another host's key; local
 TTS services and local Whisper have no provider family: they refuse linked
@@ -1419,11 +1393,7 @@ legacy value can survive other edits. Invalid overrides are skipped when
 determining the effective value.
 
 The three active profile connector fields remain ordinary profile columns.
-The legacy fallback profile is the one migration `Version20270221090000`
-recorded (see `managers/ConfigManager/README.md`); `default_profile_id` in
-`config/config.inc.php` is no longer read. NPC and profile settings reads
-keep the key `default_profile_id`, which the game plugin reads: the legacy
-fallback profile's ID while it applies, else null.
+An NPC without a profile inherits its connectors from Global.
 Connector deletion returns HTTP 409 with the references that prevent it.
 This includes profile fields, global connector settings, a book reading
 that has no pinned model (connector 1), and pending book speech. It applies to edits made through
@@ -1437,8 +1407,7 @@ The NPC defaults profile, the hidden Global profile (ID 1; its ID is
 `PATCH /profile/{id}` returns 409. Its one exception is its prompt column,
 which stays stored and is not read into dialogue prompts. Group guidance in
 those prompts comes from an assigned named profile's own prompt.
-`GET /profile/{id}` returns the stored column as `prompt`; the migration adds
-the row with `prompt` null, on a fresh install and on an upgrade alike.
+`GET /profile/{id}` returns the stored column as `prompt`. On a fresh install it is null.
 
 Change it with `PATCH /profile/{id}` and a body of exactly
 `{"prompt": <text or null>, "expected_prompt": <text or null>}`, where
@@ -1455,9 +1424,6 @@ unchanged by this route. A named profile's prompt is the only profile text
 written into an NPC's dialogue group guidance; a null or blank named prompt
 writes none, including when this protected row still holds text.
 
-Undoing migration Version20261125120000 refuses while this prompt is not
-null, blank included; set it to null first.
-
 ### LLM routing
 
 The config collection returns separate conversation and background previews
@@ -1466,11 +1432,7 @@ powerful and experimental. The conversation and background setting PATCHes
 require the previous presence and value in expected. Clear a background
 override by setting present to false.
 
-The four grouped conversation controls edit the legacy fallback profile's
-llm_primary_id, llm_secondary_id, llm_tertiary_id and llm_quaternary_id.
-Send the previous value as expected_ followed by the column name, for example
-expected_llm_secondary_id. Changed legacy fallback profile slots require the previous
-value. An explicitly supplied previous value is checked on any profile. Use
+An assigned profile can override the Global conversation connectors. Use
 JSON null to clear a slot or represent its previous unset value. A stale value
 returns 409. Settings and readiness make no provider requests.
 
@@ -1487,11 +1449,6 @@ connector, and a missing, unconfigured or decision-only connector returns 400.
 Clearing the backup, or keeping a stored one, is not checked again.
 
 The config collection returns `null` for `player_provider_settings`. Supported speech providers use connector settings.
-
-llm_routing.profile is null both after the settings migration and when the
-configured legacy fallback profile row is missing. llm_routing.legacy_fallback_profile_id
-is the configured fallback profile ID until the migration is applied, whether or
-not its row exists, and null afterwards.
 
 ### Quickstart
 
@@ -1544,20 +1501,29 @@ writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll
 `llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
 does not undo them.
 
+The Single Model Mode checkbox defaults on for local and custom models and off for provider presets.
+The optional boolean `single_model` goes to both the plan and apply actions. Applying it sets
+`llm.single_model_mode` globally. If omitted, the saved switch stays unchanged. In this mode the
+local preset keeps existing choices for Background Life generation, automatic enrolment,
+relationship evaluation and rumor scanning, including an explicit Off. Quickstart disables
+Turbo races while the switch is on.
+
 Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and
 Large background, decision and vision connectors always get `turbo` 0. A connector is reused only
 when its URL, driver, model, API key and `turbo` all match; otherwise a new one is added, so
 toggling Turbo back and forth reuses the earlier rows instead of adding more. Existing connectors
 are never edited.
 
-Ploofy, the local provider and "Use one custom model" have no decisions, vision or reply backup of
+Ploofy, the local provider and "Use one custom model" have no dedicated decisions endpoint, vision or reply backup of
 their own. `status` also returns `router`, the OpenRouter key those slots would use (`distro`,
 `saved`, `missing`, or null for OpenRouter itself). `apply` fills the empty slots with OpenRouter's
 decision model, vision model and small background model only when `routerUse` is true; the page
 ticks it by default when an OpenRouter key is found, except for the local provider, where the user
 must tick it. With no key found, `routerSecret` saves one on its own `Quickstart openrouter` badge;
 `routerSource` must match `router`, like `source`. These rows get `turbo` 0 and only the OpenRouter
-key. `apply` returns the filled slots in `openrouter` and the empty ones in `off`.
+key. All presets enable Decisions. Without a dedicated connector, Small background
+handles choices. `apply` returns `decisions`, `dedicated_decisions`, the filled slots
+in `openrouter` and the unavailable vision or reply backup slots in `off`.
 
 ### Event presentation
 
@@ -1675,8 +1641,10 @@ nonblank extended profile fields (out of eight).
 and its reviewed actor/base binding, or an explicit unmatched status. All writes
 are refused. `prefix` is an optional single ASCII letter and also filters
 `/biography-template` lists on the server. Wildcards in `q` are literal text.
-Catalog reads require the existing UTF-8 database/catalog loader; they create
-only session-local temporary tables and never import or update live NPCs.
+`GET /biography-catalog?character_id=42` returns the stock row for that NPC's
+registered placement and base, including its actual variant binding. This
+option is exclusive. Missing or ambiguous matches return 404. Catalog reads
+use the installed stock tables and never import or update live NPCs.
 
 `GET /biography-template/export` returns the complete saved, undeleted authored
 set as `{format:"chim-npc-biography-templates-1",items:[document,...]}`. It uses
@@ -1926,8 +1894,7 @@ dialogue path.
 ## Items
 
 The dashboard keeps the existing `/item-descriptions` routes and JSON format.
-Migration `Version20261231190200` adds optional single-line tags (120 UTF-8 bytes)
-to custom rows. The uploader also accepts CSVs with either `baseid` or
+Custom rows have optional single-line tags (120 UTF-8 bytes). The uploader also accepts CSVs with either `baseid` or
 `form_id`. Local IDs of 1–6 hex digits are padded to eight digits. Eight-digit
 IDs must start with `00`. Import previews
 merge omitted name, description and tags fields with the saved values.
@@ -2502,7 +2469,12 @@ exchange from its own records, asks the Quest Engine's decision connector once a
 stores one decision per played reply in `core_vanilla_quest_decision`. The
 switches are the global settings `quest.vanilla.enabled` (on by default) and
 `quest.vanilla.shadow` (on by default: decisions are only logged); the block
-and allow rules are rows of `core_vanilla_quest_rule`, edited in the table.
+and allow rules are rows of `core_vanilla_quest_rule`, edited in the table. Once the
+game has dispatched a live run, it sends `POST /api/v1/quests/vanilla-ran` with
+`{"type": "vanilla_quest.ran", "version": 1, "playthrough_id", "session_id",
+"message_id", "action_id"}`; the decision's `ran_at` is set, and only such runs count
+against `quest.vanilla.max_runs_per_hour`. A cancelled, refused or replaced run
+is never reported and does not count.
 
 A version 1 definition includes `version: 1`, `title`, `briefing` and one to
 eight ordered `steps`. Each step has a unique slug `id`, `objective`, and a

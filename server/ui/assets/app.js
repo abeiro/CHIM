@@ -49,13 +49,13 @@
     // three are stored columns. Middle-term memory and Auto Greeting keep NPCs whose own setting turns them on (inherited
     // values do not count), as on the donor; Created here keeps NPCs with no registered game actor.
     const npcFilters = [
-        // The fifth entry is old CHIM's glyph for the pill, drawn before the label and hidden from assistive technology.
+        // The fifth entry is old CHIM's glyph for the pill; it is not drawn, as emoji stay in navigation only.
         ['favorite',params => params.set('filter[npc_favorite]','1'),'Favorites','','⭐'],
-        ['dynamic',params => params.set('filter[dynamic_profile]','1'),'Dynamic profile','','♻️'],
+        ['dynamic',params => params.set('filter[dynamic_profile]','1'),'Dynamic Profile','','♻️'],
         ['locked',params => params.set('filter[lock_profile]','1'),'Locked','','🔒'],
         ['middle_term',params => params.append('npc_own[]','middle_term'),'Recollections','NPCs whose own setting turns Recollections on (inherited values do not count)','📃'],
         ['auto_greeting',params => params.append('npc_own[]','auto_greeting'),'Auto Greeting','NPCs whose own setting turns Auto Greeting on (inherited values do not count)','👋'],
-        ['created',params => params.set('npc_unbound','1'),'Created here','NPCs with no game actor: created or imported in this editor','🧬'],
+        ['created',params => params.set('npc_unbound','1'),'Created Here','NPCs with no game actor: created or imported in this editor','🧬'],
     ];
     let playerChoices = [];
     let playerChoicesCapped = false;
@@ -91,6 +91,12 @@
     };
 
     const clearNotification = () => { notifications.innerHTML = ''; };
+    // A stored time as every page shows it: "Dec 21, 2026 5:58 PM", in the viewer's zone.
+    const shownDateTime = (value) => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+    };
 
     const request = async (path = '', options = {}) => {
         const response = await fetch(`${apiBase}${path}`, {
@@ -138,7 +144,7 @@
     const npcProfileText = id => {
         if (id === null || id === undefined || id === '') return 'Global';
         const name = npcProfileNames.get(String(id));
-        return name || 'Selected profile';
+        return name || 'Profile #'+id;
     };
     // Stored card flags as labelled chips, so each state reads as text and not only as a glyph or colour.
     const npcCardFlags = (item, showFavorite) => {
@@ -209,6 +215,18 @@
         for (const label of document.querySelectorAll('.npc-card [data-npc-profile-label]')) label.textContent = npcProfileText(label.dataset.npcProfileLabel);
     };
 
+    // Reads the names of the profiles the shown NPC cards use, so a card never shows a placeholder for its profile.
+    const loadNpcProfileNames = async (items, current) => {
+        const ids = [...new Set(items.map(item => item.profile_id).filter(id => Number.isSafeInteger(Number(id)) && Number(id) > 0).map(String))]
+            .filter(id => !npcProfileNames.has(id));
+        await Promise.all(ids.map(async id => {
+            try {
+                const answer = await request('/profile/'+encodeURIComponent(id));
+                if (answer?.item && String(answer.item.id) === id) npcProfileNames.set(id,profileTitle(answer.item));
+            } catch { /* The card keeps "Profile #id". */ }
+        }));
+        if (current()) showNpcProfileNames();
+    };
     // Profile pages are read only when opened, and never replace the current draft selection.
     const bindNpcProfileChoices = (token, suppliedDetails = null, recordControl = null) => {
         const details = suppliedDetails || page.querySelector('[data-npc-profiles]'), select = details.querySelector('select'), status = details.querySelector('[role="status"]');
@@ -221,11 +239,14 @@
         const syncSelection = () => {
             if (!recordControl || !current()) return;
             const value = recordControl.value;
-            for (const option of select.querySelectorAll('[data-current-pinned]')) if (option.value !== value) option.remove();
+            for (const option of select.querySelectorAll('[data-current-pinned]')) {
+                if (option.value !== value) option.remove();
+                else option.textContent = npcProfileText(value);
+            }
             if (value && ![...select.options].some(option => option.value === value)) {
                 const option = document.createElement('option'); option.value = value;
                 option.setAttribute('data-current-pinned','');
-                option.textContent = 'Selected profile'+' (not verified by this page)'; select.append(option);
+                option.textContent = npcProfileText(value); select.append(option);
             }
             select.value = value;
         };
@@ -245,7 +266,7 @@
                     if (!profile || !Number.isSafeInteger(profile.id) || profile.id > 2147483647 || profile.id <= prior || (profile.label !== null && typeof profile.label !== 'string')) throw new Error('Profile choice identities could not be verified.');
                     prior = profile.id;
                 }
-                const selected = recordControl ? recordControl.value : select.value, label = [...select.options].find(option => option.value === selected)?.textContent || 'Selected profile';
+                const selected = recordControl ? recordControl.value : select.value, label = [...select.options].find(option => option.value === selected)?.textContent || npcProfileText(selected);
                 const pinned = selected !== '' && !result.items.some(profile => String(profile.id) === selected);
                 select.innerHTML = '<option value="">'+emptyLabel+'</option>' + (pinned ? `<option data-current-pinned value="${escapeHtml(selected)}">${escapeHtml(label)}</option>` : '')
                     + result.items.map(profile => `<option value="${profile.id}">${escapeHtml(profileTitle(profile))}</option>`).join('');
@@ -263,6 +284,8 @@
         refresh.addEventListener('click',() => load(0));
         if (recordControl) {
             syncSelection();
+            // A profile off the loaded choice pages is named by its own read, so the picker never shows a placeholder.
+            loadNpcProfileNames([{profile_id: recordControl.value}], current).then(syncSelection);
             recordControl.addEventListener('input',syncSelection);
             select.addEventListener('change',() => {
                 if (!current() || !editable() || !validNpcProfileFilter(select.value)) return;
@@ -298,7 +321,7 @@
         if (entity.name === 'npc') {
             return {
                 label: 'Delete NPC',
-                question: `Delete ${item.canonical_name} (#${item.character_id})? This deletes the NPC record and associated data, including actor links and saved history. The assigned shared profile is not deleted. Lock This NPC does not prevent deletion. This cannot be undone.`
+                question: `Delete ${item.canonical_name || 'this NPC'}? This deletes the NPC record and associated data, including actor links and saved history. The assigned shared profile is not deleted. Lock This NPC does not prevent deletion. This cannot be undone.`
             };
         }
         if (entity.name !== 'oghma-custom') {
@@ -316,13 +339,13 @@
     // (every playthrough). Only this page edits the player.* voice settings; Settings > Connectors no longer shows them.
     const playerVoiceSection = '<section class="panel player-voice-defaults" aria-labelledby="player-voice-title">'
         + '<h2 id="player-voice-title">Voice</h2>'
-        + '<p class="muted player-card-note">Used in every playthrough. Each setting saves on its own.</p>'
+        + '<p class="muted player-card-note">Used in every save. Each setting saves on its own.</p>'
         + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Player Voice</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
     // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).
     const playerHeading = (name = '') => '<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Player</h1>'
-        + '<p class="chim-page-head-note">Your character in each playthrough: stats, diary and voice</p>'
+        + '<p class="chim-page-head-note">Your character in each save: stats, diary and voice</p>'
         + `<p class="player-name" id="player-name"${name ? '' : ' hidden'}>${escapeHtml(name)}</p>`
         + '<div class="chim-page-head-actions" data-player-transfer></div></div>'
         + '<p class="muted player-transfer-status" role="status" data-player-transfer-status></p>';
@@ -520,7 +543,7 @@
     const playerPlaythroughHref = (playthroughId, browse) => `${uiBase}/configuration?${new URLSearchParams({
         tab: 'player', playthrough: playthroughId, browse_offset: String(browse.offset), browse_q: browse.query,
     })}`;
-    const browsePlaythroughsLink = () => `<a href="${escapeHtml(playthroughBrowserHref())}">All saves</a>`;
+    const browsePlaythroughsLink = () => `<a href="${escapeHtml(playthroughBrowserHref())}">Saves</a>`;
 
     // Every save is named by the shared save label (save-label.js): the save name, else the character name, else
     // "New game", with race, level, day and last played as detail.
@@ -544,43 +567,70 @@
     // Times are shown in the viewer's own zone; raw IDs and internal columns stay out of the list.
     const savesListHtml = (items, total) => {
         const browse = { offset: state.offset, query: state.query };
-        const cards = items.map((item) => {
+        // The save you are playing now leads the page; the rest keep the server's newest-first order.
+        const ordered = [...items.filter((item) => item.active === true), ...items.filter((item) => item.active !== true)];
+        const cards = ordered.map((item) => {
             const id = String(item.playthrough_id);
             const played = item.last_played_at ? new Date(item.last_played_at) : null;
             const playedText = played && !Number.isNaN(played.getTime())
-                ? `<span title="${escapeHtml(played.toLocaleString())}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
+                ? `<span title="${escapeHtml(shownDateTime(played))}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
             const place = typeof item.last_location === 'string' && item.last_location.trim()
                 ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
-            return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
+            return `<li class="saves-card${item.active === true ? ' is-active' : ''}" data-save-row="${escapeHtml(id)}">
                 <div class="saves-card-main">
-                    <p class="saves-card-title"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
+                    <p class="saves-card-title"><img class="player-thumbnail" alt="" loading="lazy" data-fallback="${escapeHtml(uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" src="${escapeHtml(apiBase)}/gallery/player/${escapeHtml(item.playthrough_id)}?thumbnail=1"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
                     ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
                     ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
                 </div>
-                <a class="button save-button saves-open" data-save-open="${escapeHtml(id)}" href="${escapeHtml(playerPlaythroughHref(id, browse))}"
+                <a class="button btn-secondary saves-open" data-save-open="${escapeHtml(id)}" href="${escapeHtml(playerPlaythroughHref(id, browse))}"
                     aria-label="Open ${escapeHtml(window.SaveLabel.name(item))}">Open</a>
             </li>`;
         }).join('');
-        return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">All saves</h1>
-                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p></div>
+        return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Saves</h1>
+                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p>
+                <div class="chim-page-head-actions"><a class="button btn-secondary" href="${escapeHtml(uiBase)}/configuration?tab=player">Back To Player</a></div></div>
             <section class="panel saves-panel" aria-label="Saves">
                 <div class="saves-toolbar">
-                    <a class="player-link-button" href="${escapeHtml(uiBase)}/configuration?tab=player">Back to Player</a>
                     <form id="search-form" class="saves-search" role="search">
                         <label><span class="visually-hidden">Search saves</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search by name or place" aria-label="Search saves"></label>
                         <button type="submit" class="secondary">Search</button>
                         ${state.query ? '<button class="secondary" type="button" id="clear-search">Clear</button>' : ''}
                     </form>
+                    <label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label>
                 </div>
                 ${items.length ? `<ul class="saves-list">${cards}</ul>`
                     : `<p class="muted">${state.query ? 'No save matches that search.' : 'No saves yet. Load a game in Skyrim to start one.'}</p>`}
                 <div class="pagination">
                     <button class="secondary" id="previous-page" ${state.offset === 0 ? 'disabled' : ''}>Previous</button>
-                    <span>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
+                    <span data-saves-range>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
                     <button class="secondary" id="next-page" ${(state.offset + items.length >= (total || 0)) ? 'disabled' : ''}>Next</button>
                 </div>
             </section>`;
+    };
+
+    // As on Home, inactive saves with no save point and fewer than 5 events stay hidden behind Show Empty Saves
+    // (save-label.js); a single page then names the saves shown, a paged list keeps its range.
+    const hideEmptySaveCards = (items, total, token) => {
+        const toggle = page.querySelector('[data-empty-toggle]'), range = page.querySelector('[data-saves-range]');
+        if (!toggle || !range || !window.SaveLabel?.emptySaves) return;
+        const showEmpty = toggle.querySelector('input'), base = range.textContent;
+        window.SaveLabel.emptySaves(apiBase).then((empty) => {
+            if (token !== pageToken) return;
+            const cards = items.filter((item) => item.active !== true && empty.has(item.playthrough_id))
+                .map((item) => page.querySelector(`li[data-save-row="${CSS.escape(String(item.playthrough_id))}"]`)).filter(Boolean);
+            toggle.hidden = cards.length === 0;
+            const paint = () => {
+                cards.forEach((card) => { card.hidden = !showEmpty.checked; });
+                range.textContent = base;
+                if (!cards.length || showEmpty.checked) return;
+                const shown = items.length - cards.length;
+                const lead = total > items.length ? base : `${shown} ${shown === 1 ? 'save' : 'saves'} shown`;
+                range.textContent = `${lead} · ${cards.length} empty hidden`;
+            };
+            showEmpty.addEventListener('change', paint);
+            paint();
+        });
     };
 
     // The playthrough bar: one select that opens the chosen playthrough, its state, and the link to every playthrough.
@@ -597,7 +647,7 @@
             <input type="hidden" name="tab" value="player">
             ${browse.offset || browse.query ? `<input type="hidden" name="browse_offset" value="${browse.offset}"><input type="hidden" name="browse_q" value="${escapeHtml(browse.query)}">` : ''}
             ${shown ? `<span class="save-scope-chip">${escapeHtml(window.SaveLabel.chip(shown))}</span>
-                ${choices.length > 1 ? '<button type="button" class="save-scope-switch btn-base" data-switch-save aria-expanded="false">Switch save</button>' : ''}` : ''}
+                ${choices.length > 1 ? '<button type="button" class="save-scope-switch btn-base" data-switch-save aria-expanded="false">Switch Save</button>' : ''}` : ''}
             <label for="player-playthrough"${shown ? ' hidden' : ''}>Save</label>
             <select id="player-playthrough" name="playthrough" required${shown ? ' hidden' : ''}>
                 ${selected ? '' : '<option value="">Choose a save</option>'}
@@ -654,7 +704,7 @@
         // The Player page and its All saves list share the Player styles.
         page.classList.toggle('player-page',entity.name === 'playthrough');
         if (entity.name === 'playthrough' && isPlayerView()) {
-            page.innerHTML = playerHeading() + '<p>Loading playthrough…</p>';
+            page.innerHTML = playerHeading() + '<p>Loading save…</p>';
             try {
                 const [choices,active] = await Promise.all([
                     request('/playthrough?limit=50&order=-updated_at'),request('/playthrough?limit=1&filter[active]=true'),
@@ -739,9 +789,9 @@
             let npcPages = '', npcPage = 1, npcTotalPages = 1;
             if (entity.name === 'playthrough') {
                 // A stale or past-end browser link moves once to the last available page (page 1 when none remain).
-                if (!Number.isSafeInteger(result.total) || result.total < 0) throw new Error('Playthrough page total could not be verified.');
+                if (!Number.isSafeInteger(result.total) || result.total < 0) throw new Error('Save page total could not be verified.');
                 if (state.offset > 0 && state.offset >= result.total) {
-                    if (!reposition) throw new Error('Playthrough pages changed again. Reload playthroughs to review the list.');
+                    if (!reposition) throw new Error('Save pages changed again. Reload saves to review the list.');
                     state.offset = Math.max(0, Math.ceil(result.total / state.limit) - 1) * state.limit;
                     return renderList(false, keep);
                 }
@@ -772,7 +822,10 @@
             const openLabel = operationAllowed(entity, 'update') ? 'Edit' : 'View';
             // As on the original Playthrough Saves list, the live playthrough is marked Active in the browser.
             const activePlaythrough = (item) => entity.name === 'playthrough' && item.active === true;
-            if (entity.name === 'playthrough') page.innerHTML = savesListHtml(items, result.total);
+            if (entity.name === 'playthrough') {
+                page.innerHTML = savesListHtml(items, result.total);
+                hideEmptySaveCards(items, result.total, token);
+            }
             else page.innerHTML = entity.name === 'npc' ? `
                 <div class="page-header chim-page-head npc-page-head"><h1 class="chim-page-head-title" tabindex="-1">CHIM NPCs</h1><p class="chim-page-head-note">Every NPC CHIM knows: biography, profile, voice and memory settings</p></div>
                 <div class="npc-toolbar">
@@ -784,8 +837,8 @@
                         <div class="npc-library-filter">
                             <strong class="npc-library-label" id="npc-show-label">Show:</strong>
                             <div class="npc-library-pills" role="group" aria-labelledby="npc-show-label">
-                                <details data-npc-profiles><summary>${state.npcProfile ? escapeHtml(npcProfileNames.get(String(state.npcProfile)) || 'Selected profile') : 'All Profiles'}</summary><div class="npc-drop-panel"><label>Profile<select name="profile" form="search-form"><option value="">Any profile</option>${state.npcProfile ? `<option selected value="${state.npcProfile}">Selected profile (not on this page)</option>` : ''}</select></label><div class="pagination" aria-label="Profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p role="status">Open to load 50 profile choices. Choosing a profile applies it. Any profile includes unassigned NPCs.</p></div></details>
-                                ${npcFilters.map(([name,,label,hint,glyph]) => `<label class="npc-pill"${hint ? ` title="${escapeHtml(hint)}"` : ''}><input type="checkbox" form="search-form" name="${name}" value="1"${state.npcFilters[name] === '1' ? ' checked' : ''}> <span class="npc-glyph" aria-hidden="true">${glyph}</span> ${label}</label>`).join('')}
+                                <details data-npc-profiles><summary>${state.npcProfile ? escapeHtml(npcProfileText(state.npcProfile)) : 'All Profiles'}</summary><div class="npc-drop-panel"><label>Profile<select name="profile" form="search-form"><option value="">Any profile</option>${state.npcProfile ? `<option selected value="${state.npcProfile}">Selected profile (not on this page)</option>` : ''}</select></label><div class="pagination" aria-label="Profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p role="status">Open to load 50 profile choices. Choosing a profile applies it. Any profile includes unassigned NPCs.</p></div></details>
+                                ${npcFilters.map(([name,,label,hint]) => `<label class="npc-pill"${hint ? ` title="${escapeHtml(hint)}"` : ''}><input type="checkbox" form="search-form" name="${name}" value="1"${state.npcFilters[name] === '1' ? ' checked' : ''}> ${label}</label>`).join('')}
                                 ${Object.keys(state.npcFilters).length || state.npcProfile || state.npcLetter ? '<button type="button" class="secondary" id="clear-npc-filters">Clear Filters</button>' : ''}
                             </div>
                         </div>
@@ -812,8 +865,8 @@
                     <button type="button" class="secondary" data-npc-favorite-reload>Reload NPCs</button>
                 </div>
                 ${items.length ? `<div class="npc-grid">${items.map((item) => `
-                    <div class="npc-card-wrap${operationAllowed(entity,'update') ? ' has-favorite-action' : ''}"><a class="npc-card" data-character-id="${escapeHtml(item.character_id)}" href="#entity/npc/${keyPath(entity, item)}?${escapeHtml(npcListParams())}" aria-label="${openLabel} ${escapeHtml(item.canonical_name)} (#${escapeHtml(item.character_id)})">
-                        <div class="npc-title"><span class="npc-title-left"><span class="npc-name">${escapeHtml(item.canonical_name || 'Unnamed NPC')}</span><span class="npc-id">#${escapeHtml(item.character_id)}</span></span>
+                    <div class="npc-card-wrap${operationAllowed(entity,'update') ? ' has-favorite-action' : ''}"><a class="npc-card" data-character-id="${escapeHtml(item.character_id)}" href="#entity/npc/${keyPath(entity, item)}?${escapeHtml(npcListParams())}" aria-label="${openLabel} ${escapeHtml(item.canonical_name)} (#${escapeHtml(item.character_id)})" title="NPC #${escapeHtml(item.character_id)}">
+                        <div class="npc-title"><span class="npc-title-left"><span class="npc-name">${escapeHtml(item.canonical_name || 'Unnamed NPC')}</span></span>
                             <span class="npc-title-actions"></span>
                         </div>
                         ${npcCardFlags(item, !operationAllowed(entity,'update'))}
@@ -823,7 +876,7 @@
                             ${typeof item.actor_gender === 'string' && item.actor_gender ? `<p class="npc-line"><span class="npc-muted">Gender:</span> ${escapeHtml(item.actor_gender.charAt(0).toUpperCase() + item.actor_gender.slice(1))}</p>` : ''}
                             <p class="npc-line"><span class="npc-muted">Profile:</span> <span data-npc-profile-label="${escapeHtml(item.profile_id ?? '')}">${escapeHtml(npcProfileText(item.profile_id))}</span></p>
                             <p class="npc-line"><span class="npc-muted">Voice:</span> ${escapeHtml(item.voiceid || 'Not set')}</p>
-                            <p class="npc-line"><span class="npc-muted">Oghma:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'No extra tags')}</p>
+                            ${previewValue(item.oghma_knowledge_tags) ? `<p class="npc-line"><span class="npc-muted">Oghma:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags))}</p>` : ''}
                         </div><div class="npc-right">${npcPortrait(item)}</div></div>
                     </a>${operationAllowed(entity,'update') ? `<button type="button" class="npc-favorite-action" data-npc-favorite-id="${escapeHtml(item.character_id)}" aria-label="Favorite NPC #${escapeHtml(item.character_id)}" aria-describedby="npc-favorite-status-${escapeHtml(item.character_id)}" disabled>${Number(item.npc_favorite) === 1 ? '★' : '☆'}</button><p id="npc-favorite-status-${escapeHtml(item.character_id)}" class="npc-favorite-status" data-npc-favorite-status="${escapeHtml(item.character_id)}" role="status" hidden></p>` : ''}</div>`).join('')}</div>` : '<p class="panel">No NPCs found. Clear search or filters, or create an NPC to begin.</p>'}` : `
                 <div class="page-heading generic-page-head">
@@ -849,6 +902,7 @@
             if (entity.name === 'npc') {
                 npcListShown = npcListParams();
                 bindNpcProfileChoices(token);
+                loadNpcProfileNames(items,() => token === pageToken);
                 window.ChimNpcFavorites?.bind(page,{items,api:request,current:() => token === pageToken,editable:operationAllowed(entity,'update')});
                 // Bulk switch profile, unlock and delete unlocked (npc-bulk.js): a change redraws this list.
                 window.ChimNpcBulk?.bind(page,{apiBase,current:() => token === pageToken,done:() => renderList()});
@@ -1130,6 +1184,182 @@
         && (!withAppearance || typeof item.appearance === 'string')
         && Number.isSafeInteger(item.revision) && item.revision >= 0;
 
+    // Share the same picture and editor in the web page and the in-game Player window.
+    const mountPlayerPortrait = (item) => {
+        const host = page.querySelector('#background-container');
+        if (!host?.querySelector('.player-character') || !validPlaythroughId(item.playthrough_id)) return;
+        const id = item.playthrough_id;
+        const endpoint = apiBase + '/gallery/player/' + id;
+        const card = document.createElement('aside');
+        card.className = 'player-picture panel';
+        const name = item.character_name || 'Player';
+        const facts = [item.character_race, item.character_level ? 'Level ' + item.character_level : ''].filter(Boolean).join(' · ');
+        card.innerHTML = `
+            <div class="player-photo">
+                <img alt="" hidden>
+                <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(facts)}</span></div>
+            </div>
+            <p role="status"></p>
+            <div class="player-photo-actions">
+                <button type="button" data-photo="refresh" disabled>Refresh portrait</button>
+                <button type="button" data-photo="pick">Gallery</button>
+                <button type="button" data-photo="copy" disabled>Save a copy</button>
+                <button type="button" data-photo="automatic" hidden>Restore automatic</button>
+                <button type="button" data-photo="describe" disabled>Describe appearance</button>
+            </div>
+            <p class="muted player-photo-hint" hidden>Save A Copy and Describe Appearance need a portrait first.</p>
+            <div class="player-photo-picker" hidden></div>
+            <div class="player-photo-preview" hidden><p></p><button type="button" data-photo="apply">Use in draft</button>
+                <button type="button" data-photo="cancel">Cancel</button></div>`;
+        const layout = document.createElement('div');
+        layout.className = 'player-profile-layout';
+        host.before(layout);
+        const content = document.createElement('div');
+        content.className = 'player-profile-content';
+        layout.append(card, content);
+        const nav = document.createElement('nav');
+        nav.className = 'player-profile-tabs';
+        nav.setAttribute('aria-label', 'Player sections');
+        const sections = [host, page.querySelector('.player-voice-defaults'), page.querySelector('#player-diary-container')];
+        const game = new URLSearchParams(location.search).has('ingame');
+        if (game) {
+            page.classList.add('in-game-player');
+            document.body.classList.add('player-embedded');
+            content.append(nav);
+            const select = index => {
+                sections.forEach((section, i) => { section.hidden = i !== index; });
+                Array.from(nav.children).forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+            };
+            ['Character', 'Voice & dialogue', 'Diary'].forEach((label, i) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                button.onclick = () => select(i);
+                nav.append(button);
+                content.append(sections[i]);
+            });
+            select(new URLSearchParams(location.search).has('diary') ? 2 : 0);
+        } else {
+            content.append(host);
+        }
+        const art = npcRaceArt(item.character_race).match(/src="([^"]+)"/)?.[1] || uiBase + '/assets/npc-default.png';
+        card.querySelector('.player-photo').style.backgroundImage = 'url("' + art + '")';
+        const image = card.querySelector('img');
+        const status = card.querySelector('[role=status]');
+        const picker = card.querySelector('.player-photo-picker');
+        const preview = card.querySelector('.player-photo-preview');
+        const control = action => card.querySelector('[data-photo="' + action + '"]');
+        const appearance = host.querySelector('#background-appearance');
+        let profile, busy = false, timer;
+        const draw = data => {
+            const next = data.image_id;
+            if (!profile || next !== profile.image_id) {
+                image.hidden = true;
+                image.onload = () => { image.hidden = false; };
+                image.onerror = () => { image.hidden = true; };
+                if (next) image.src = apiRoot + '/gallery/file/' + next;
+                else image.removeAttribute('src');
+                preview.hidden = true;
+            }
+            profile = data;
+            status.textContent = data.refresh ? 'Refresh queued. A new portrait is taken in game when you resume play.' :
+                data.pinned ? 'Gallery selection' : next ? 'Automatic portrait' :
+                    data.active ? 'Resume the game to take a portrait in game, or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
+            if (data.pinned && data.refresh) status.textContent += ' Your gallery selection stays pinned.';
+            control('refresh').disabled = !data.active || data.refresh;
+            control('automatic').hidden = !data.pinned;
+            control('copy').disabled = !next;
+            control('describe').disabled = !next || !appearance;
+            // Say why the portrait actions are off instead of leaving two silent greyed buttons.
+            card.querySelector('.player-photo-hint').hidden = Boolean(next);
+            const diary = page.querySelector('#player-diary-container .player-thumbnail');
+            if (diary && next && diary.dataset.portrait !== next) {
+                diary.dataset.portrait = next;
+                diary.src = apiRoot + '/gallery/file/' + next;
+            } else if (diary && !next) {
+                diary.hidden = true;
+                delete diary.dataset.portrait;
+            }
+        };
+        const run = async (action, chosen) => {
+            if (busy || !card.isConnected) return;
+            busy = true;
+            clearTimeout(timer);
+            card.setAttribute('aria-busy', 'true');
+            try {
+                if (action === 'pick') {
+                    picker.hidden = !picker.hidden;
+                    if (picker.hidden) return;
+                    picker.innerHTML = '<p>Loading pictures…</p>';
+                    let offset = 0;
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.textContent = 'More pictures';
+                    const load = async () => {
+                        more.disabled = true;
+                        const result = await request('/gallery?media=image&limit=24&offset=' + offset);
+                        if (!offset) picker.replaceChildren();
+                        for (const entry of result.items) {
+                            const button = document.createElement('button');
+                            button.type = 'button';
+                            button.dataset.photo = 'choose';
+                            button.dataset.id = entry.image_id;
+                            const thumb = document.createElement('img');
+                            thumb.alt = entry.subject_name || entry.description || 'Select picture';
+                            thumb.loading = 'lazy';
+                            thumb.src = apiRoot + '/gallery/file/' + entry.image_id;
+                            button.append(thumb);
+                            picker.append(button);
+                        }
+                        offset += result.items.length;
+                        if (!offset) picker.textContent = 'No pictures yet.';
+                        if (offset < result.total) picker.append(more);
+                        else more.remove();
+                        more.disabled = false;
+                    };
+                    more.onclick = () => load().catch(error => { status.textContent = error.message; more.disabled = false; });
+                    await load();
+                    return;
+                }
+                if (action === 'describe' && !confirm('Send this portrait to your configured vision provider? Charges may apply.')) return;
+                const response = await fetch(endpoint, action ? {
+                    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Chim-Request': 'soulgaze-gallery'},
+                    body: JSON.stringify({action, image_id: chosen || profile?.image_id})
+                } : {cache: 'no-store'});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Portrait unavailable.');
+                if (action === 'describe') {
+                    preview.querySelector('p').textContent = result.appearance;
+                    preview.hidden = false;
+                } else {
+                    draw(result);
+                    if (action === 'choose') picker.hidden = true;
+                    if (action === 'copy') status.textContent = 'Copy saved to Soulgaze uploads.';
+                }
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                busy = false;
+                card.removeAttribute('aria-busy');
+                if (card.isConnected && profile?.active) timer = setTimeout(() => run(), 15000);
+            }
+        };
+        card.onclick = event => {
+            const button = event.target.closest('[data-photo]');
+            if (!button || busy) return;
+            const action = button.dataset.photo;
+            if (action === 'cancel') preview.hidden = true;
+            else if (action === 'apply') {
+                if (appearance.readOnly || appearance.disabled) return;
+                if (appearance.value && !confirm('Replace the appearance in this draft? You still need to save it.')) return;
+                appearance.value = preview.querySelector('p').textContent;
+                appearance.dispatchEvent(new Event('input', {bubbles:true}));
+                preview.hidden = true;
+            } else run(action, button.dataset.id);
+        };
+        run();
+    };
+
     // compact: the Player page's Character card. It edits the same record with the same single revision-checked save,
     // under shorter labels, with the biography beside appearance and speech style.
     const renderBackgroundPanel = (entity, item, container, title = 'Player background', compact = false) => {
@@ -1157,13 +1387,13 @@
             <section class="panel background-panel player-character" aria-labelledby="background-heading">
                 <div class="background-heading"><h2 id="background-heading">Character</h2>
                     <span class="muted player-card-meta" id="background-meta">Loading…</span></div>
-                <p class="muted player-card-note" id="background-help">Saved for this playthrough only.</p>
+                <p class="muted player-card-note" id="background-help">Kept for this save only.</p>
                 <div class="player-character-grid">
                     <div class="player-character-field">
                         <label for="background-text">Biography</label>
                         <textarea id="background-text" class="prose" rows="9" readonly aria-describedby="background-count background-help"></textarea>
                         ${counter('background-count')}
-                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
+                        ${withAudience ? `<label class="checkbox player-audience chim-keep-case" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
                     </div>
                     ${withAppearance || withStyle ? `<div class="player-character-field">
                         ${withAppearance ? `<label for="background-appearance">Appearance</label>
@@ -1187,12 +1417,12 @@
                     ${withAudience ? '<p>Saved audience now: <strong id="background-current-audience"></strong></p>' : ''}
                 </div>
                 <div class="player-card-footer">
+                    <button type="button" class="danger delete-button" id="background-clear" disabled>Clear Biography…</button>
                     <p class="muted player-card-state" id="background-state"></p>
                     <div class="form-actions">
-                        <button type="button" class="danger delete-button" id="background-clear" disabled>Clear biography…</button>
-                        <button type="button" class="secondary" id="background-check" hidden>Check saved text</button>
-                        <button type="button" class="secondary" id="background-load" hidden>Discard mine and load saved</button>
-                        <button type="button" class="danger delete-button" id="background-overwrite" hidden>Save mine over it</button>
+                        <button type="button" class="secondary" id="background-check" hidden>Check Saved Text</button>
+                        <button type="button" class="secondary" id="background-load" hidden>Discard Mine And Load Saved</button>
+                        <button type="button" class="danger delete-button" id="background-overwrite" hidden>Save Mine Over It</button>
                         <button type="button" class="secondary" id="background-revert" disabled>Cancel</button>
                         <button type="button" class="save-button" id="background-save" disabled>${escapeHtml(saveLabel)}</button>
                     </div>
@@ -1280,10 +1510,10 @@
         // Reads and writes cannot overlap; the sequence also rejects any superseded answer.
         let operation = 0;
         const current = (sequence = operation) => token === backgroundToken && view.text.isConnected && sequence === operation;
-        const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? new Date(saved.updated_at).toLocaleString() : 'never'}.`;
-        // The card's meta line: when the saved text last changed; the revision stays in its tooltip and the messages.
+        const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? shownDateTime(saved.updated_at) : 'never'}.`;
+        // The compact card's footer status when nothing is unsaved: when the saved text last changed.
         const describeShort = (saved) => {
-            return saved.updated_at ? `Last saved ${new Date(saved.updated_at).toLocaleString()}` : 'Not saved yet';
+            return saved.updated_at ? `Last saved ${shownDateTime(saved.updated_at)}` : '';
         };
         // A counter appears from 80% of its limit, so the card stays quiet while there is room.
         const paintCount = (node, length, limit) => {
@@ -1305,7 +1535,9 @@
             else if (phase === 'ready' && saved !== null) {
                 const parts = [view.text.value !== asTyped(saved.background) && 'biography', audienceEdited(saved) && 'who knows it',
                     appearanceEdited(saved) && 'appearance', styleEdited(saved) && 'speech style'].filter(Boolean);
-                text = changed && parts.length ? `Unsaved: ${parts.join(', ')}` : 'All saved';
+                if (changed && parts.length) text = `Unsaved: ${parts.join(', ')}`;
+                else if (compact) text = describeShort(saved);
+                else text = 'All saved';
             }
             if (view.state.textContent !== text) view.state.textContent = text;
         };
@@ -1371,8 +1603,8 @@
                 view.currentMeta.textContent = `(${describe(latest)})`;
             }
             if (saved !== null) {
-                view.meta.textContent = compact ? describeShort(saved) : describe(saved);
-                if (compact) view.meta.title = `Revision ${saved.revision}`;
+                // The compact card keeps one status, in its footer; the header meta stays empty.
+                view.meta.textContent = compact ? '' : describe(saved);
             }
             paintState(changed);
         };
@@ -1400,7 +1632,7 @@
             Object.assign(background, { phase: 'missing', latest: null, sent: null });
             refresh();
             view.clear.disabled = true;
-            showError('This playthrough no longer exists, so nothing can be saved. Your text stays in the box so you can copy it.');
+            showError('This save no longer exists, so nothing can be saved. Your text stays in the box so you can copy it.');
         };
 
         // Reads what is saved now, without changing the user's text. It shows the current text and revision;
@@ -1513,7 +1745,7 @@
             const appearanceWarning = !withAppearance ? ''
                 : appearanceEdited(saved) ? ` The saved ${appearanceName} is kept; your unsaved ${appearanceName} edits stay in the box and are not saved.`
                     : ` The saved ${appearanceName} is kept.`;
-            if (!window.confirm(`Clear the saved ${textName} of this playthrough? Any unsaved ${textName} text will also be lost.${styleWarning}${audienceWarning}${appearanceWarning}`)) return;
+            if (!window.confirm(`Clear the saved ${textName} of this save? Any unsaved ${textName} text will also be lost.${styleWarning}${audienceWarning}${appearanceWarning}`)) return;
             // The visible draft must remain the clear request, including after a conflict or a lost answer.
             // Clearing never changes the saved speech style, audience or appearance: each is sent back as stored.
             view.text.value = '';
@@ -1770,13 +2002,13 @@
             }
             if (saved !== null) view.meta.textContent = `Revision ${saved.revision}${saved.stored ? `, last changed ${saved.updated_at ?? 'never'}` : ', never saved'}.`;
             const gone = exists === null ? [] : [
-                !exists.playthrough && 'this playthrough', !exists.source_character && `the source ${label(pair.source)}`,
+                !exists.playthrough && 'this save', !exists.source_character && `the source ${label(pair.source)}`,
                 !exists.target_character && `the target ${label(pair.target)}`,
             ].filter(Boolean);
             view.orphan.hidden = gone.length === 0;
             view.orphan.textContent = gone.length ? `Kept, but ${gone.join(' and ')} no longer exist${gone.length === 1 ? 's' : ''}. `
                 + 'The relationship can still be edited by its exact IDs; it never moves to another character, '
-                + 'and dialogue does not use it while a character or the playthrough is missing.' : '';
+                + 'and dialogue does not use it while a character or the save is missing.' : '';
         };
 
         // Takes a pair just saved or loaded as the one the draft and the next save are checked against.
@@ -2135,19 +2367,19 @@
         const { min, max } = limits.affinity;
         container.innerHTML = `<section class="npc-rel-panel" aria-labelledby="${uid}-heading">
             <h2 id="${uid}-heading" class="npc-rel-title">Relationships</h2>
-            <div class="npc-rel-scope"><span data-scope>Playthrough: not chosen</span><span data-playthrough-status role="status"></span>
-                <details data-playthrough-choices><summary>Change playthrough</summary>
-                    <label>Saved playthroughs<select data-playthrough-list><option value="">Choose a playthrough</option></select></label>
-                    <div class="pagination"><button type="button" class="secondary" data-previous disabled>Previous</button><span data-range role="status">Open to load 50 playthroughs.</span><button type="button" class="secondary" data-next disabled>Next</button><button type="button" class="secondary" data-refresh>Refresh choices</button></div>
-                    <label>Playthrough ID<input data-playthrough-id autocomplete="off" spellcheck="false"></label>
+            <div class="npc-rel-scope"><span data-scope>Save: not chosen</span><span data-playthrough-status role="status"></span>
+                <details data-playthrough-choices><summary>Switch Save</summary>
+                    <label>Saves<select data-playthrough-list><option value="">Choose a save</option></select></label>
+                    <div class="pagination"><button type="button" class="secondary" data-previous disabled>Previous</button><span data-range role="status">Open to load 50 saves.</span><button type="button" class="secondary" data-next disabled>Next</button><button type="button" class="secondary" data-refresh>Refresh choices</button></div>
+                    <label>Save ID<input data-playthrough-id autocomplete="off" spellcheck="false"></label>
                     <button type="button" data-open-playthrough>Show relationships</button>
                 </details></div>
-            <div class="npc-rel-lock-row"><label class="npc-rel-lock" data-lock-label><input type="checkbox" data-source-lock aria-disabled="true" aria-describedby="${uid}-lock-note ${uid}-lock-status"> \u{1F512} Lock these relationships — stop automatic updates from changing them (your manual edits stay put)</label>
+            <div class="npc-rel-lock-row"><label class="npc-rel-lock" data-lock-label><input type="checkbox" data-source-lock aria-disabled="true" aria-describedby="${uid}-lock-note ${uid}-lock-status"> Lock Relationships</label>
                 <button type="button" class="npc-rel-lock-check" data-lock-check hidden>Check saved lock</button></div>
-            <p class="npc-rel-lock-note"><span id="${uid}-lock-note" data-lock-scope>Choose a playthrough to use this lock.</span> <span class="npc-rel-lock-status" id="${uid}-lock-status" data-lock-status role="status" aria-live="polite"></span></p>
+            <p class="npc-rel-lock-note"><span id="${uid}-lock-note" data-lock-scope>Choose a save to use this lock.</span> <span class="npc-rel-lock-status" id="${uid}-lock-status" data-lock-status role="status" aria-live="polite"></span></p>
             ${attitudeCap ? `<section class="npc-rel-player" data-player-attitude aria-labelledby="${uid}-player-title" aria-describedby="${uid}-player-note">
                 <div class="npc-rel-player-head"><div>
-                    <h3 id="${uid}-player-title">\u{1F9CD} Toward the Player</h3>
+                    <h3 id="${uid}-player-title">Toward The Player</h3>
                     <p class="npc-rel-player-note" id="${uid}-player-note">How ${escapeHtml(sourceName)} sees the player now, as learned in the loaded save. Read-only: it changes in play, not here.</p></div>
                     <button type="button" class="npc-rel-player-refresh" data-player-refresh hidden>Refresh</button></div>
                 <dl class="npc-rel-player-state" data-player-state hidden>
@@ -2156,7 +2388,7 @@
                     <div><dt>Type</dt><dd data-player-type></dd></div>
                     <div><dt>Source</dt><dd data-player-source></dd></div>
                 </dl>
-                <p class="npc-rel-player-status" data-player-status role="status" aria-live="polite">Choose a playthrough to see how ${escapeHtml(sourceName)} sees the player.</p>
+                <p class="npc-rel-player-status" data-player-status role="status" aria-live="polite">Choose a save to see how ${escapeHtml(sourceName)} sees the player.</p>
                 <button type="button" class="npc-rel-player-retry" data-player-retry hidden>Try again</button>
             </section>` : ''}
             <div class="npc-rel-table-wrap" data-table-wrap hidden><table class="npc-rel-table">
@@ -2178,26 +2410,26 @@
                 ${buildCap
                     ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">Build with AI</button>`
                     : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">Build with AI</button>'}
-                <button type="button" class="npc-rel-quick-type" data-custom-type>\u{1F3F7}️ Add Custom Type</button>
+                <button type="button" class="npc-rel-quick-type" data-custom-type>Add Custom Type</button>
                 ${canClear
-                    ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">\u{1F5D1}️ Clear All</button>
+                    ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">Clear All</button>
                 <button type="button" class="npc-rel-quick-check" data-clear-check hidden>Check saved relationships</button>`
-                    : '<button type="button" class="npc-rel-quick-clear" data-unsupported="clear" aria-disabled="true">\u{1F5D1}️ Clear All</button>'}
+                    : '<button type="button" class="npc-rel-quick-clear" data-unsupported="clear" aria-disabled="true">Clear All</button>'}
             </div>
-            ${buildCap ? `<p class="visually-hidden" id="${uid}-build-note">Proposes relationships from recent history in the playthrough shown. Nothing is saved until you review the proposals and apply the ones you choose.</p>` : ''}
-            ${canClear ? `<p class="visually-hidden" id="${uid}-clear-note">Removes every relationship of ${escapeHtml(sourceName)} in the playthrough shown, on all pages, after you confirm. It is saved at once, not with Save.</p>` : ''}
+            ${buildCap ? `<p class="visually-hidden" id="${uid}-build-note">Proposes relationships from recent history in the save shown. Nothing is saved until you review the proposals and apply the ones you choose.</p>` : ''}
+            ${canClear ? `<p class="visually-hidden" id="${uid}-clear-note">Removes every relationship of ${escapeHtml(sourceName)} in the save shown, on all pages, after you confirm. It is saved at once, not with Save.</p>` : ''}
             <p class="npc-rel-status" data-rel-status role="status" aria-live="polite"></p>
             <section class="npc-rel-history" data-rel-history aria-labelledby="${uid}-history-title" aria-describedby="${uid}-history-note">
                 <div class="npc-rel-history-head"><div>
                     <h3 id="${uid}-history-title">Recent Relationship Changes</h3>
-                    <p class="npc-rel-history-note" id="${uid}-history-note">Read-only history for this NPC in the playthrough shown. The current relationships above remain editable.</p></div>
+                    <p class="npc-rel-history-note" id="${uid}-history-note">Read-only history for this NPC in the save shown. The current relationships above remain editable.</p></div>
                     <button type="button" class="npc-rel-history-refresh" data-history-refresh hidden>Refresh</button></div>
-                <p class="npc-rel-history-status" data-history-status role="status" aria-live="polite">Choose a playthrough to see its relationship changes.</p>
+                <p class="npc-rel-history-status" data-history-status role="status" aria-live="polite">Choose a save to see its relationship changes.</p>
                 <button type="button" class="npc-rel-history-retry" data-history-retry hidden>Try again</button>
                 <ol class="npc-rel-history-list" data-history-list aria-labelledby="${uid}-history-title" hidden></ol>
             </section>
             <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
-                <h3 id="${uid}-details-title">Details: <span data-details-name></span></h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-details-title">Details: <span data-details-name></span></h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
                 <label for="${uid}-detail">Relationship Detail</label>
                 <div class="npc-rel-detail-line"><input id="${uid}-detail" data-field="relation_detail" placeholder="son, ex-wife, employer" autocomplete="off">
@@ -2229,7 +2461,7 @@
                 </div>
             </dialog>
             <dialog class="npc-rel-dialog" data-type-dialog aria-labelledby="${uid}-type-title">
-                <h3 id="${uid}-type-title">\u{1F3F7}️ Add Custom Relationship Type</h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-type-title">Add Custom Relationship Type</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <p class="npc-rel-dialog-note">Create a type of your own (e.g., "sworn_shield"). It is saved when a relationship uses it. The emoji is shown in this editor only.</p>
                 <label for="${uid}-type-name">Type Name (one word):</label>
                 <input id="${uid}-type-name" data-type-name placeholder="e.g., sworn_shield" autocomplete="off" spellcheck="false" aria-describedby="${uid}-type-help">
@@ -2244,9 +2476,9 @@
                 </div>
             </dialog>
             ${buildCap ? `<dialog class="npc-rel-dialog npc-rel-build" data-build-dialog aria-labelledby="${uid}-build-title" aria-describedby="${uid}-build-intro">
-                <h3 id="${uid}-build-title" tabindex="-1">\u{1F916} Build Relationships with AI</h3>
+                <div class="chim-dialog-head"><h3 id="${uid}-build-title" tabindex="-1">Build Relationships With AI</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <div data-build-step="ask">
-                    <p class="npc-rel-dialog-note npc-rel-build-intro" id="${uid}-build-intro">Uses recent event history involving ${escapeHtml(sourceName)} in the playthrough shown to infer affinity scores and relationship types toward the NPCs it met.</p>
+                    <p class="npc-rel-dialog-note npc-rel-build-intro" id="${uid}-build-intro">Uses recent event history involving ${escapeHtml(sourceName)} in the save shown to infer affinity scores and relationship types toward the NPCs it met.</p>
                     <div class="npc-rel-build-warning" role="note"><strong>Merge warning:</strong> Nothing is saved until you review the proposals and apply the ones you choose. Applying one replaces that relationship's affinity and type; its details, notes, signals and locks stay as they are.</div>
                     <label for="${uid}-build-direction">Direction (optional):</label>
                     <textarea id="${uid}-build-direction" data-build-direction maxlength="${buildCap.directionMax}" aria-describedby="${uid}-build-direction-count" placeholder="e.g., 'Focus on military hierarchy', 'Assume hostility toward Stormcloaks', 'This NPC is suspicious of strangers'"></textarea>
@@ -2268,11 +2500,15 @@
                 <div class="npc-rel-dialog-actions">
                     <button type="button" class="npc-rel-cancel" data-build-cancel>Cancel</button>
                     <button type="button" class="npc-rel-secondary" data-build-back hidden>Back</button>
-                    <button type="button" class="npc-rel-save" data-build-go>\u{1F916} Build</button>
+                    <button type="button" class="npc-rel-save" data-build-go>Build</button>
                     <button type="button" class="npc-rel-save" data-build-apply hidden>Apply selected</button>
                 </div>
             </dialog>` : ''}</section>`;
         const find = selector => container.querySelector(selector);
+        // Each relationship dialog's × does exactly what its own footer Cancel does, including its busy guards.
+        container.querySelectorAll('dialog.npc-rel-dialog [data-dialog-close]').forEach(button => button.addEventListener('click', () => {
+            button.closest('dialog').querySelector('.npc-rel-dialog-actions .npc-rel-cancel')?.click();
+        }));
         const details = find('[data-playthrough-choices]'), list = find('[data-playthrough-list]');
         const id = find('[data-playthrough-id]'), open = find('[data-open-playthrough]');
         const previous = find('[data-previous]'), next = find('[data-next]'), refresh = find('[data-refresh]');
@@ -2298,7 +2534,9 @@
         const customTypes = new Map();
         const typeLabel = type => `${RELATIONSHIP_TYPE_ICONS[type] ?? customTypes.get(type) ?? RELATIONSHIP_CUSTOM_ICON} ${type.charAt(0).toUpperCase()}${type.slice(1)}`;
         const typeNames = () => [...limits.types, ...[...customTypes.keys()].filter(type => !limits.types.includes(type))];
-        const typeOptions = selected => typeNames().map(type => `<option value="${escapeHtml(type)}"${type === selected ? ' selected' : ''}>${escapeHtml(typeLabel(type))}</option>`).join('');
+        // Pickers list the plain name: emoji stay out of form controls (UI conventions); rows and history keep the icon.
+        const typeOptionText = type => `${type.charAt(0).toUpperCase()}${type.slice(1)}`;
+        const typeOptions = selected => typeNames().map(type => `<option value="${escapeHtml(type)}"${type === selected ? ' selected' : ''}>${escapeHtml(typeOptionText(type))}</option>`).join('');
         const anyBusy = () => adding || clearing || [...rowState.values()].some(entry => entry.phase === 'saving');
         const say = (message, kind = '') => { relStatus.textContent = message; relStatus.dataset.kind = kind; };
         const label = entry => entry.name;
@@ -2342,7 +2580,6 @@
         const historyType = value => value === null || (typeof value === 'string' && /^[a-z][a-z0-9_-]{0,49}$/.test(value));
         const historyGameTime = value => (Number.isSafeInteger(value) && value >= 0) || (typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(value));
         const historyStamp = value => typeof value === 'string' && value.length <= 64 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value));
-        const historyUtc = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
         // One entry as the page can show it, or null. Optional fields may be null or missing; an affinity entry needs
         // both affinities and a type entry both types.
         const historyEntry = item => {
@@ -2412,7 +2649,7 @@
                 const when = historyEl('div', 'npc-rel-history-when');
                 if (entry.gameTime !== null) when.append(`Game time ${entry.gameTime}`);
                 if (entry.createdAt !== null) {
-                    const time = historyEl('time', '', `${historyUtc.format(new Date(entry.createdAt))} UTC`);
+                    const time = historyEl('time', '', shownDateTime(entry.createdAt));
                     time.dateTime = entry.createdAt; time.title = entry.createdAt;
                     when.append(entry.gameTime !== null ? ' · ' : '', time);
                 }
@@ -2430,7 +2667,7 @@
             const sequence = ++historySequence;
             if (shown === null) {
                 historyFor = null; historyReading = false; historyIdle(); historyRefresh.hidden = true;
-                historyBox.removeAttribute('aria-busy'); historySay('Choose a playthrough to see its relationship changes.');
+                historyBox.removeAttribute('aria-busy'); historySay('Choose a save to see its relationship changes.');
                 return;
             }
             const playthroughId = shown.playthrough_id;
@@ -2448,7 +2685,7 @@
                     { cache: 'no-store', signal: AbortSignal.timeout(15000) });
                 if (!still()) return;
                 if (!answer || answer.playthrough_id !== playthroughId || answer.source_character_id !== sourceId || !Array.isArray(answer.items)) {
-                    throw new Error('the answer was for another playthrough or NPC, or could not be read');
+                    throw new Error('the answer was for another save or NPC, or could not be read');
                 }
                 const seen = new Set(), entries = [];
                 let skipped = 0;
@@ -2500,7 +2737,7 @@
             if (shown === null) {
                 attitudeReading = false; stateList.hidden = true; refreshButton.hidden = true; retryButton.hidden = true;
                 attitudeBox.removeAttribute('aria-busy');
-                attitudeSay(`Choose a playthrough to see how ${sourceName} sees the player.`);
+                attitudeSay(`Choose a save to see how ${sourceName} sees the player.`);
                 return;
             }
             const playthroughId = shown.playthrough_id;
@@ -2523,11 +2760,11 @@
                         && typeof answer.type === 'string' && /^[a-z][a-z0-9_-]{0,49}$/.test(answer.type))
                         || (status === 'neutral' && answer.affinity === 0 && answer.type === 'neutral')
                         || (status === 'not_loaded' && answer.affinity === null && answer.type === null));
-                if (!valid) throw new Error('the answer was for another playthrough or NPC, or could not be read');
+                if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
                 attitudeBox.dataset.status = status;
                 if (status === 'not_loaded') {
                     stateList.hidden = true;
-                    attitudeSay(`This playthrough is not the loaded save. Load it in the game to see how ${sourceName} sees the player now.`, 'empty');
+                    attitudeSay(`This is not the loaded save. Load it in the game to see how ${sourceName} sees the player now.`, 'empty');
                     return;
                 }
                 const [, tier, colour] = relationshipTier(answer.affinity);
@@ -2579,10 +2816,10 @@
             lockCheck.hidden = !(phase === 'unknown' || phase === 'failed' || (phase === 'checking' && lock.sent !== null));
             lockCheck.textContent = phase === 'failed' ? 'Try again' : 'Check saved lock';
             if (phase === 'checking') lockCheck.setAttribute('aria-disabled', 'true'); else lockCheck.removeAttribute('aria-disabled');
-            lockScope.textContent = phase === 'none' ? 'Choose a playthrough to use this lock.'
+            lockScope.textContent = phase === 'none' ? 'Choose a save to use this lock.'
                 : phase === 'unavailable' ? 'Not available on this server. Each relationship keeps its own lock under ✏️.'
-                : phase === 'missing' ? `Not available: ${sourceName} or this playthrough is not stored on the server. Each relationship keeps its own lock under ✏️.`
-                : `Applies to every relationship of ${sourceName} in the playthrough shown. Each relationship's own lock under ✏️ also applies.`;
+                : phase === 'missing' ? `Not available: ${sourceName} or this save is not stored on the server. Each relationship keeps its own lock under ✏️.`
+                : `Applies to every relationship of ${sourceName} in the save shown. Stops automatic updates from changing them; your manual edits stay. Each relationship's own lock also applies.`;
         };
         const controls = () => {
             list.disabled = reading || opening; id.disabled = opening || clearing; open.disabled = opening || clearing;
@@ -2700,7 +2937,7 @@
             const [, tier, colour] = relationshipTier(values.affinity), tierText = row.querySelector('[data-tier]');
             tierText.textContent = tier; tierText.style.color = colour;
             if (![...select.options].some(option => option.value === values.type)) {
-                const option = document.createElement('option'); option.value = values.type; option.textContent = typeLabel(values.type); select.append(option);
+                const option = document.createElement('option'); option.value = values.type; option.textContent = typeOptionText(values.type); select.append(option);
             }
             select.value = values.type;
             for (const control of [affinity, select, pencil, ...remove]) {
@@ -2874,7 +3111,7 @@
                 if (!still()) return;
                 if (to.target === sourceId) throw Object.assign(new Error(`${sourceName} cannot have a relationship with itself.`), { status: 400 });
                 if (to.target === target) { Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); say(''); return; }
-                if (!window.confirm(`Move the relationship with ${name} to ${to.name} (#${to.target})? Its affinity, type, texts, private notes, lock and signals move with it.`)) {
+                if (!window.confirm(`Move the relationship with ${name} to ${to.name}? Its affinity, type, texts, private notes, lock and signals move with it.`)) {
                     Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); input.focus(); say(''); return;
                 }
                 say(`Moving ${name} to ${to.name}…`);
@@ -2991,16 +3228,16 @@
         };
         const clearAll = async () => {
             if (!current() || clearing) return;
-            if (shown === null) { say('Choose a playthrough first; Clear All works on the playthrough shown.', 'error'); return; }
+            if (shown === null) { say('Choose a save first; Clear All works on the save shown.', 'error'); return; }
             if (opening || rowsReading) { say('Wait for the relationships to load.', 'error'); return; }
             if (anyBusy() || edit.phase !== 'closed') { say('Wait for the relationship save to finish.', 'error'); return; }
-            if (rowsTotal === 0 && !clearUnknown) { say(`${sourceName} has no relationships to clear in this playthrough.`); return; }
+            if (rowsTotal === 0 && !clearUnknown) { say(`${sourceName} has no relationships to clear in this save.`); return; }
             const playthroughId = shown.playthrough_id, count = rowsTotal, onPage = rowState.size;
             const pending = [...rowState.values()].some(entry => entry.phase === 'unknown') || clearUnknown;
-            const message = `Clear ALL relationships of ${sourceName} (#${sourceId})?\n\n`
-                + `Playthrough: ${shownLabel} ${playthroughId}\n`
+            const message = `Clear ALL relationships of ${sourceName}?\n\n`
+                + `Save: ${shownLabel} ${playthroughId}\n`
                 + `Removes all ${count} relationship${count === 1 ? '' : 's'} on every page of this table${count > onPage ? `, not only the ${onPage} shown` : ''}, `
-                + 'with their affinity, type, texts, private notes, locks and signals. Other playthroughs are not changed.\n\n'
+                + 'with their affinity, type, texts, private notes, locks and signals. Other saves are not changed.\n\n'
                 + 'This is saved at once and cannot be undone. It does not wait for Save, and it does not save your other NPC edits.'
                 + (pending ? '\n\nA relationship change here has an unknown outcome; anything it saved is cleared as well.' : '');
             if (!window.confirm(message)) { say('Nothing was cleared.'); return; }
@@ -3137,7 +3374,7 @@
                 Object.assign(lock, { phase: 'ready', locked: item.locked, revision: item.revision, sent: null });
                 drawLock();
                 if (answer.changed === false) { lockSay(`No change: the lock was already ${lockWord(item.locked)}.`); return; }
-                lockSay(item.locked ? `Locked: automatic updates will not change ${sourceName}'s relationships in this playthrough.`
+                lockSay(item.locked ? `Locked: automatic updates will not change ${sourceName}'s relationships in this save.`
                     : `Unlocked: automatic updates may change ${sourceName}'s relationships here, except those locked under ✏️.`, 'ok');
                 return;
             }
@@ -3151,11 +3388,11 @@
         };
         const lockRefusal = () => {
             if (clearing) return 'Wait for Clear All to finish.';
-            if (opening) return 'Wait for the playthrough to open.';
-            return { none: 'Choose a playthrough first; the lock applies to the playthrough shown.', loading: 'Reading the lock…', checking: 'Reading the saved setting…',
+            if (opening) return 'Wait for the save to open.';
+            return { none: 'Choose a save first; the lock applies to the save shown.', loading: 'Reading the lock…', checking: 'Reading the saved setting…',
                 saving: 'Wait for the lock change to finish.', unknown: 'It is not known whether the last lock change was saved. Use Check saved lock first.',
                 failed: 'The lock could not be read. Use Try again.', unavailable: 'Locking all relationships is not available on this server. Each relationship keeps its own lock under ✏️.',
-                missing: `Locking all relationships is not available: ${sourceName} or this playthrough is not stored. Each relationship keeps its own lock under ✏️.` }[lock.phase] ?? '';
+                missing: `Locking all relationships is not available: ${sourceName} or this save is not stored. Each relationship keeps its own lock under ✏️.` }[lock.phase] ?? '';
         };
         // A click while the box is not usable is cancelled, so the box keeps showing the saved setting.
         lockBox.addEventListener('click', event => {
@@ -3410,7 +3647,7 @@
             else if (typeNames().includes(name)) problem = `Type "${name}" already exists.`;
             if (problem) { typeError.textContent = problem; typeError.hidden = false; typeName.focus(); return; }
             customTypes.set(name, typeEmoji);
-            const option = () => { const element = document.createElement('option'); element.value = name; element.textContent = typeLabel(name); return element; };
+            const option = () => { const element = document.createElement('option'); element.value = name; element.textContent = typeOptionText(name); return element; };
             for (const select of container.querySelectorAll('[data-type], [data-new-type]')) select.append(option());
             say(`Added custom type: ${typeLabel(name)}. It is saved when a relationship uses it.`, 'ok');
             closeType();
@@ -3511,7 +3748,7 @@
                 askStep.hidden = reviewing; reviewStep.hidden = !reviewing;
                 direction.readOnly = phase === 'building'; events.readOnly = phase === 'building';
                 buildGo.hidden = reviewing;
-                buildGo.textContent = phase === 'building' ? '⏳ Building…' : '\u{1F916} Build';
+                buildGo.textContent = phase === 'building' ? 'Building…' : 'Build';
                 offOn(buildGo, phase === 'building');
                 buildApply.hidden = !reviewing;
                 const count = chosen().length;
@@ -3531,7 +3768,7 @@
             direction.addEventListener('input', updateCount);
             const openBuild = () => {
                 if (!current()) return;
-                if (shown === null) { say('Choose a playthrough first; Build with AI reads that playthrough\'s recent history.', 'error'); return; }
+                if (shown === null) { say('Choose a save first; Build with AI reads that save\'s recent history.', 'error'); return; }
                 if (opening || rowsReading) { say('Wait for the relationships to finish loading.', 'error'); return; }
                 if (clearing) { say('Wait for Clear All to finish; nothing else is changed meanwhile.', 'error'); return; }
                 if (build.phase !== 'closed') return;
@@ -3599,7 +3836,7 @@
                 const wanted = direction.value.replace(/[\r\n\t\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim();
                 if (/\p{C}/u.test(wanted)) { buildProblem('Direction has an invisible or control character the server refuses. Remove it and try again.', false); direction.focus(); return; }
                 if (characters(wanted) > buildCap.directionMax) { buildProblem(`Direction has ${characters(wanted)} characters; the limit is ${buildCap.directionMax}.`, false); direction.focus(); return; }
-                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The playthrough shown changed. Close and open Build with AI again.'); return; }
+                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The save shown changed. Close and open Build with AI again.'); return; }
                 const sequence = ++build.sequence, abort = new AbortController();
                 Object.assign(build, { phase: 'building', abort });
                 drawBuild();
@@ -3611,7 +3848,7 @@
                         headers: { ...markedHeaders, 'X-Chim-Request': buildCap.marker }, body: JSON.stringify(body) });
                     if (build.sequence !== sequence || !current()) return;
                     if (!answer || answer.playthrough_id !== build.playthroughId || answer.source_character_id !== sourceId || !Array.isArray(answer.proposals)
-                        || !Number.isSafeInteger(answer.event_count) || answer.event_count < 0) throw new Error('The API answered with another NPC, another playthrough or no proposal list.');
+                        || !Number.isSafeInteger(answer.event_count) || answer.event_count < 0) throw new Error('The API answered with another NPC, another save or no proposal list.');
                     const proposals = answer.proposals.map(proposalOf);
                     if (proposals.some(item => item === null) || new Set(proposals.map(item => item.target)).size !== proposals.length) {
                         throw new Error('The API returned a proposal this page cannot use.');
@@ -3622,7 +3859,7 @@
                     buildList.replaceChildren(...build.items.map(itemElement));
                     const eventsText = `${build.eventCount} recent event${build.eventCount === 1 ? '' : 's'}`;
                     buildSummary.textContent = build.items.length
-                        ? `${build.items.length} proposal${build.items.length === 1 ? '' : 's'} from ${eventsText} in ${shownLabel || 'the playthrough shown'}. Choose the ones to apply; each is saved only when you apply it.`
+                        ? `${build.items.length} proposal${build.items.length === 1 ? '' : 's'} from ${eventsText} in ${shownLabel || 'the save shown'}. Choose the ones to apply; each is saved only when you apply it.`
                         : `No relationship was proposed from ${eventsText}. Nothing was stored. Go back to try another direction.`;
                     const sourceLocked = (lock.phase === 'ready' || lock.phase === 'checking') && lock.locked;
                     sourceLockNote.hidden = !sourceLocked;
@@ -3647,7 +3884,7 @@
                 if (build.phase !== 'review' || !current()) return;
                 const batch = chosen();
                 if (batch.length === 0) { buildProblem('Choose at least one proposal to apply.'); return; }
-                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The playthrough shown changed. Nothing was applied; close and build again.'); return; }
+                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The save shown changed. Nothing was applied; close and build again.'); return; }
                 if (anyBusy() || edit.phase === 'saving' || clearUnknown) { buildProblem('Wait for the other relationship change to finish, or check it, before applying.'); return; }
                 const sequence = build.sequence, playthroughId = build.playthroughId;
                 const still = () => build.sequence === sequence && current() && shown?.playthrough_id === playthroughId;
@@ -3735,7 +3972,8 @@
 
         // + Add: the target is a registered NPC, chosen by exact name (or #ID). The pair must not be stored yet; it is
         // then created with the chosen affinity and type, and empty texts.
-        newType.innerHTML = typeOptions('');
+        // A new relationship starts as Neutral, the same type the box returns to after each add.
+        newType.innerHTML = typeOptions(limits.types.includes('neutral') ? 'neutral' : '');
         let nameSearch = 0, nameTimer = null;
         // Name suggestions for the add box and, when targets can move, each row's target box.
         container.addEventListener('input', event => {
@@ -3865,7 +4103,7 @@
             if (clearing) { say('Wait for Clear All to finish.', 'error'); return false; }
             if (anyBusy() || edit.phase === 'saving') { say('Wait for the relationship save to finish.', 'error'); return false; }
             if (lock.phase === 'saving' || (lock.phase === 'checking' && lock.sent !== null)) { say('Wait for the lock change to finish.', 'error'); lockBox.focus(); return false; }
-            if (lock.phase === 'unknown' && !window.confirm('Leave this playthrough? It is not known whether your lock change was saved; it may still finish.')) return false;
+            if (lock.phase === 'unknown' && !window.confirm('Leave this save? It is not known whether your lock change was saved; it may still finish.')) return false;
             if (clearUnknown && !window.confirm('Leave this table? It is not known whether Clear All removed these relationships; it may still finish.')) return false;
             if ([...rowState.values()].some(entry => entry.phase === 'unknown')
                 && !window.confirm('Leave this table? A relationship save has an unknown outcome; it may still finish.')) return false;
@@ -3875,8 +4113,8 @@
         const show = (item, scopeLabel) => {
             shown = item; shownLabel = scopeLabel; rowState.clear(); clearUnknown = false;
             rows.replaceChildren(); tableWrap.hidden = true; empty.hidden = true; tablePages.hidden = true; say('');
-            scope.textContent = `${scopeLabel} · ${item.playthrough_id.slice(0, 8)}`;
-            scope.title = item.playthrough_id;
+            scope.textContent = `Save: ${window.SaveLabel ? window.SaveLabel.chip(item) : `${scopeLabel} · ${item.playthrough_id.slice(0, 8)}`}`;
+            scope.title = `${scopeLabel} · Save ID ${item.playthrough_id}`;
             id.value = item.playthrough_id;
             rowsOffset = 0; rowsTotal = 0;
             loadRows(0);
@@ -3894,29 +4132,29 @@
             || build.phase === 'applying');
         const load = async requested => {
             if (!current() || reading || opening) return;
-            reading = true; controls(); range.textContent = 'Loading playthroughs…';
+            reading = true; controls(); range.textContent = 'Loading saves…';
             try {
                 for (let attempt = 0; attempt < 2; attempt++) {
                     const result = await request('/playthrough?' + new URLSearchParams({limit:'50',offset:String(requested),order:'playthrough_id'}), {cache:'no-store'});
                     if (!current()) return;
                     if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0
                         || result.offset !== requested || result.limit !== 50
-                        || result.items.length !== Math.min(50,Math.max(0,result.total-requested))) throw new Error('Incomplete playthrough page.');
+                        || result.items.length !== Math.min(50,Math.max(0,result.total-requested))) throw new Error('Incomplete save page.');
                     let last = '';
                     for (const item of result.items) {
-                        if (!validId(item.playthrough_id) || item.playthrough_id <= last || typeof item.active !== 'boolean') throw new Error('Invalid playthrough page.');
+                        if (!validId(item.playthrough_id) || item.playthrough_id <= last || typeof item.active !== 'boolean') throw new Error('Invalid save page.');
                         last = item.playthrough_id;
                     }
                     if (result.total > 0 && requested >= result.total) {
-                        if (attempt) throw new Error('Playthrough choices changed. Refresh to restart.');
+                        if (attempt) throw new Error('Save choices changed. Refresh to restart.');
                         requested = Math.floor((result.total-1)/50)*50; continue;
                     }
-                    list.innerHTML = '<option value="">Choose a playthrough</option>' + result.items.map(item => `<option value="${escapeHtml(item.playthrough_id)}">${escapeHtml(item.playthrough_id)}${item.active ? ' · Active' : ''}</option>`).join('');
+                    list.innerHTML = '<option value="">Choose a save</option>' + result.items.map(item => `<option value="${escapeHtml(item.playthrough_id)}">${escapeHtml(item.playthrough_id)}${item.active ? ' · Active' : ''}</option>`).join('');
                     offset = result.total ? requested : 0; total = result.total; listed = true;
-                    range.textContent = total ? `${Math.min(offset+1,total)}–${Math.min(offset+50,total)} of ${total}` : 'No saved playthroughs.';
+                    range.textContent = total ? `${Math.min(offset+1,total)}–${Math.min(offset+50,total)} of ${total}` : 'No saves.';
                     break;
                 }
-            } catch (error) { if (current()) range.textContent = `Playthrough choices could not be loaded (${error.message}). Your typed ID is kept.`; }
+            } catch (error) { if (current()) range.textContent = `Save choices could not be loaded (${error.message}). Your typed ID is kept.`; }
             finally { reading = false; if (current()) controls(); }
         };
         details.addEventListener('toggle', () => { if (details.open && !listed) load(offset); });
@@ -3927,39 +4165,39 @@
         open.addEventListener('click', async () => {
             if (!current() || opening) return;
             const selected = id.value.trim().toLowerCase();
-            if (!validId(selected)) { status.textContent = 'Choose a saved playthrough or enter its UUID.'; id.focus(); return; }
+            if (!validId(selected)) { status.textContent = 'Choose a save or enter its ID.'; id.focus(); return; }
             if (!mayLeaveRows()) return;
-            opening = true; controls(); status.textContent = 'Reading selected playthrough…';
+            opening = true; controls(); status.textContent = 'Reading selected save…';
             let verified = null;
             try {
                 const result = await request('/playthrough/' + encodeURIComponent(selected), {cache:'no-store'});
                 if (!current()) return;
-                if (result.item?.playthrough_id !== selected || typeof result.item.active !== 'boolean') throw new Error('The selected playthrough could not be verified.');
+                if (result.item?.playthrough_id !== selected || typeof result.item.active !== 'boolean') throw new Error('The selected save could not be verified.');
                 verified = result.item;
-            } catch (error) { if (current()) status.textContent = `Playthrough could not be opened (${error.message}). The table shown is kept.`; }
+            } catch (error) { if (current()) status.textContent = `The save could not be opened (${error.message}). The table shown is kept.`; }
             finally { opening = false; if (current()) controls(); }
             if (verified !== null && current()) {
                 details.open = false;
-                show(verified, verified.active ? 'Active playthrough' : 'Saved playthrough');
+                show(verified, verified.active ? 'Active save' : 'Save');
             }
         });
         controls();
         // The first time the tab is shown, the active playthrough is read; without one, saved playthroughs are offered.
         const start = async () => {
-            opening = true; controls(); status.textContent = 'Reading the active playthrough…';
+            opening = true; controls(); status.textContent = 'Reading the active save…';
             let active = null;
             try {
                 const result = await request('/playthrough?limit=1&filter[active]=true', { cache: 'no-store' });
                 if (!current()) return;
                 const first = Array.isArray(result.items) ? result.items[0] : undefined;
-                if (first === undefined) status.textContent = 'No active playthrough. Choose a saved playthrough to show its relationships.';
-                else if (!validId(first?.playthrough_id) || first.active !== true) throw new Error('The active playthrough could not be verified.');
+                if (first === undefined) status.textContent = 'No active save. Choose a save to show its relationships.';
+                else if (!validId(first?.playthrough_id) || first.active !== true) throw new Error('The active save could not be verified.');
                 else active = first;
             } catch (error) {
-                if (current()) status.textContent = `The active playthrough could not be read (${error.message}). Choose a saved playthrough instead.`;
+                if (current()) status.textContent = `The active save could not be read (${error.message}). Choose a save instead.`;
             } finally { opening = false; if (current()) controls(); }
             if (!current()) return;
-            if (active !== null) show(active, 'Active playthrough');
+            if (active !== null) show(active, 'Active save');
             else details.open = true;
         };
         const extra = container.closest('[data-npc-editor-extra]');
@@ -3977,9 +4215,9 @@
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
         if (name === 'Middle-term consolidation') name = 'Recollections';
-        const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Legacy fallback profile',
+        const sources = { profile: 'This profile', npc_profile: 'NPC profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
-            llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
+            standard: 'Standard', small_background: 'Small background', large_background: 'Large background', llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
         // Rotate is not a fallback: outside rotating exchanges it uses Standard by design.
         const fallback = item.requested_mode === 'rotate' ? 'Rotate mode, Standard outside rotating exchanges · '
             : item.requested_mode && item.effective_mode === 'standard' && item.requested_mode !== 'standard'
@@ -4030,7 +4268,7 @@
         })) : response.settings;
         const sources = {
             npc: 'NPC override', profile: 'Profile override', follower_profile: 'Follower profile', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
-            npc_profile: 'Assigned profile', default_profile: 'Legacy fallback profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
+            npc_profile: 'Assigned profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
         };
         const sourceName = (item) => sources[item.source];
         const effectiveText = (entry) => {
@@ -4063,7 +4301,7 @@
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
                     + (missing ? '<option value="invalid" selected disabled>' + (decisionRoute ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
-                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : decisionRoute ? 'Off' : 'Inherit') + '</option>'
+                    + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : decisionRoute ? 'Use Small background' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
                     + '</select>';
@@ -4191,12 +4429,10 @@ ${escapeHtml(value)}</textarea>`;
             + unavailable(['Quest creation', 'Quest authoring', 'Profile updates', 'Relationship updates', 'Director', 'Background Life'])
             + '<h3>Memory</h3><p>Read only here. Managed by existing memory settings.</p><ul>'
             + connectorSummaryHtml(routing.memory) + '</ul></section>' : '';
-        const defaultProfile = response.default_profile_id > 0
-            ? `<p>Legacy fallback profile: <a href="#entity/profile/${response.default_profile_id}">Open legacy fallback profile</a></p>` : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
         container.innerHTML = `${routingHtml}
-            ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
-            ${global ? '' : '<h2>Behavior settings</h2>'}${defaultProfile}${warnings}
+            ${summary ? `<h2>Effective Connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
+            ${global ? '' : '<h2>Behavior settings</h2>'}${warnings}
             ${groups.map((group) => `<details><summary>${escapeHtml(presentation.player && group === 'player' ? 'Voice defaults' : group)}</summary>
                 ${ordinarySettings.filter((entry) => entry.group === group).map((entry) => pairedRow(entry) ?? `
                     <form class="settings-row" data-setting="${escapeHtml(entry.key)}"><fieldset>
@@ -4425,6 +4661,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
+        'player.spectator': ['Spectator mode', 'NPCs act as if you are not there.'],
         'player.auto_chat': ['Auto Chat', 'The chat’s Auto Chat mode (or a ** line) writes your spoken line from a short instruction. Off refuses those lines; nothing is said.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
@@ -4848,7 +5085,7 @@ ${escapeHtml(value)}</textarea>`;
                     // The Player page stays, so another saved playthrough can be opened from the same place.
                     page.innerHTML = `${playerHeading()}
                         ${playerScopeBar(null, { message: `This save could not be opened. ${error.message}`, alert: true,
-                            link: `<a href="${uiBase}/configuration?tab=player">Active playthrough</a> · ${browsePlaythroughsLink()}` })}
+                            link: `<a href="${uiBase}/configuration?tab=player">Active save</a> · ${browsePlaythroughsLink()}` })}
                         ${playerVoiceSection}`;
                     bindPlayerPicker(page);
                     page.querySelector('h1').focus();
@@ -4944,9 +5181,9 @@ ${escapeHtml(value)}</textarea>`;
         const titles = { create: 'Create', edit: 'Edit', view: 'View' };
         const deletion = deleteWording(entity, item);
         // A playthrough returns to the paged playthrough browser; the generic detail also opens it in Settings > Player.
-        const browseLabel = entity.name === 'playthrough' ? 'Browse all playthroughs' : 'Back to list';
+        const browseLabel = entity.name === 'playthrough' ? 'Saves' : 'Back to list';
         const openPlayer = entity.name === 'playthrough' && !playerView && validPlaythroughId(item.playthrough_id)
-            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Player</a>` : '';
+            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open In Player</a>` : '';
         const actions = mode === 'view'
             ? `<button type="button" class="secondary" id="cancel-form">${browseLabel}</button>${openPlayer}`
             : `<button type="submit" class="btn-save">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
@@ -4959,8 +5196,8 @@ ${escapeHtml(value)}</textarea>`;
                 : `<div class="page-heading generic-page-head"><h1 tabindex="-1">${titles[mode] + ' ' + escapeHtml(entity.label || entity.name)}</h1>${!withBackground && entity.description ? `<p class="muted generic-page-head-note">${escapeHtml(entity.description)}</p>` : ''}${withBackground ? `<div class="generic-page-head-actions">${actions}</div>` : ''}</div>`;
         page.innerHTML = `
             ${heading}
-            ${playerView ? playerScopeBar(item, hideRecord ? { link: '<button type="button" class="player-link-button" id="cancel-form">All saves</button>' } : {}) : ''}
-            ${withBackground ? `<div id="background-container"></div>${withRelationships ? '<div id="relationship-container"></div>' : ''}${playerView ? '<div id="player-quests-container"></div><div id="player-diary-container"></div><div id="player-books-container"></div>' + playerVoiceSection + playerGameSection : '<details><summary>Playthrough details (read-only)</summary>'}` : ''}
+            ${playerView ? playerScopeBar(item, hideRecord ? { link: '<button type="button" class="player-link-button" id="cancel-form">Saves</button>' } : {}) : ''}
+            ${withBackground ? `<div id="background-container"></div>${withRelationships ? '<div id="relationship-container"></div>' : ''}${playerView ? '<div id="player-quests-container"></div><div id="player-diary-container"></div><div id="player-books-container"></div>' + playerVoiceSection + playerGameSection : '<details><summary>Save details (read-only)</summary>'}` : ''}
             ${withSettingsPanel ? '<section class="panel" id="settings-container"></section>' : ''}
             ${isConnector ? `<section class="panel"><h2>Shared API key and readiness</h2><p>Select an existing key record below. Keys are stored once in <a href="#entity/api-badge">API badges</a> and reused by connectors. No key is copied or selected automatically.</p>${connectorSetup.connector ? `<ul>${connectorSummaryHtml({ 'Saved connector': connectorSetup.connector })}</ul>` : ''}<p class="muted">Status applies to saved values. Save and reopen to check changes. This check makes no provider calls.</p></section>` : ''}
             ${hideRecord ? '<form id="record-form" hidden></form>' : `<form id="record-form" class="panel">
@@ -4973,7 +5210,7 @@ ${escapeHtml(value)}</textarea>`;
         // The NPC's saved summary reads its provenance from the existing settings and voice preview GETs.
         let npcSummary = null;
         if (withSettingsPanel) renderSettings(`/${entity.name}/${recordKey}/settings`, page.querySelector('#settings-container'), token, null, profileSettings, {});
-        // Info details: the legacy fallback profile (settings GET) and voice connector (voice preview GET), with no panels.
+        // Info details: Global settings and voice connector (voice preview GET), with no panels.
         // Each answers true when its read succeeded; a failed voice read shows the connector as unavailable.
         // Reads may overlap (the opening read and one after a save): each shows Loading, and only the latest answer applies.
         let npcSettingsRead = 0;
@@ -4995,13 +5232,15 @@ ${escapeHtml(value)}</textarea>`;
             .then((info) => { if (token === pageToken) npcSummary?.setVoiceInfo(info); return true; },
                 () => { if (token === pageToken) npcSummary?.setVoiceInfo(null); return false; });
         if (withBackground) renderBackgroundPanel(entity, item, page.querySelector('#background-container'), 'Player background', playerView);
+        if (playerView && withBackground) mountPlayerPortrait(item);
         if (playerView) bindPlayerPicker(page);
         if (playerView) renderPlayerVoice(page.querySelector('#player-voice'),token);
-        if (playerView) renderPlayerGame(page, item, token);
+        const embeddedPlayer = playerView && new URLSearchParams(location.search).has('ingame');
+        if (playerView && !embeddedPlayer) renderPlayerGame(page, item, token);
         // active-quests.js reads the loaded save's journal; another playthrough gets a note instead (the old Active Quests page).
-        if (playerView) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
+        if (playerView && !embeddedPlayer) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
         // player-books.js lists this playthrough's book reads (the old Roleplay > Books tab).
-        if (playerView) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
+        if (playerView && !embeddedPlayer) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
         // player-diary.js shows the full panel only for the active playthrough's current load.
         if (playerView && withBackground) window.ChimPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
@@ -5484,12 +5723,12 @@ ${escapeHtml(value)}</textarea>`;
                 // The form now holds the saved text, so a later change is judged against it.
                 if (customControl) initialCustom = customControl.value;
                 if (voiceFilterControl) { initialVoiceFilter = voiceFilterControl.value; delete voiceFilterControl.dataset.voiceFilterApplied; }
-                const savedNotice = isNpc ? (!sending ? 'No changes to save.' : `${editing ? 'Saved' : 'Created'} ${item.canonical_name} (#${item.character_id}).`) : 'Record saved.';
+                const savedNotice = isNpc ? (!sending ? 'No changes to save.' : `${editing ? 'Saved' : 'Created'} ${item.canonical_name}.`) : 'Record saved.';
                 // The list keeps its page and filters; the card of the saved NPC takes focus there.
                 notify(savedNotice, 'success');
                 if (!isNpc && !genericBrowsable(entity)) state.offset = 0;
                 if (!(await returnToList(savedNotice)) && isNpc && editing && sending && token === pageToken) {
-                    notify(`Saved ${item.canonical_name} (#${item.character_id}). The editor stays open for your other unsaved changes.`, 'success');
+                    notify(`Saved ${item.canonical_name}. The editor stays open for your other unsaved changes.`, 'success');
                     refreshNpcSaved(sent);
                 }
             } catch (error) {

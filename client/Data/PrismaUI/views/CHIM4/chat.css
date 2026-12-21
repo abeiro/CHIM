@@ -96,7 +96,7 @@ body {
 .narrator-cue {
     position: fixed;
     left: 20px;
-    bottom: calc(min(300px, 32vh) + 30px);
+    bottom: calc(19vh + min(300px, 32vh) + 12px);
     z-index: 2002;
     max-width: min(720px, 44vw);
     padding: 8px 14px;
@@ -415,22 +415,6 @@ body {
 
 .narrator-form textarea {
     resize: vertical;
-}
-
-.narrator-form .narrator-bind {
-    display: flex;
-    flex: 1 1 100%;
-    align-items: center;
-    gap: 6px;
-    color: #ddd;
-    font-size: 0.86em;
-}
-
-.narrator-form .narrator-bind input {
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    accent-color: rgb(242, 124, 17);
 }
 
 .narrator-history {
@@ -1095,7 +1079,7 @@ body {
     background: var(--chim-frame-dim, rgba(242, 124, 17, 0.25));
 }
 
-/* Halt is set apart at the right of its row; armed, it is drawn as the stronger stop and says so. */
+/* Armed, Halt is drawn as the stronger stop and says so. */
 .chat-halt {
     margin-left: auto;
 }
@@ -1106,17 +1090,12 @@ body {
     background: var(--chim-stop-fill-hover, rgba(184, 34, 34, 0.6));
 }
 
-/* Delete Events sits before Halt, which keeps the right end. Its tiles open upwards, since the row is at the
-   bottom of the window, and the armed Delete is drawn like the armed Halt. */
+/* Its tiles open upwards, since the row is at the bottom of the window, and the armed Delete is drawn like the armed Halt. */
 .chat-delete-events {
     display: flex;
     gap: 8px;
     align-items: center;
     margin-left: auto;
-}
-
-.chat-delete-events + .chat-halt {
-    margin-left: 0;
 }
 
 .chat-delete-label {
@@ -1787,7 +1766,7 @@ body {
     white-space: nowrap;
 }
 
-/* ON/OFF is spelled out rather than carried by hue alone, so the state still reads for colour-blind players. */
+/* On/Off is spelled out rather than carried by hue alone, so the state still reads for colour-blind players. */
 .capture-background-chat-state {
     min-width: 26px;
     padding: 1px 5px;
@@ -1834,7 +1813,7 @@ body {
     color: #f6b3ac;
 }
 
-/* Waiting on the plugin: no guessed ON/OFF, and the button is not clickable. */
+/* Waiting on the plugin: no guessed On/Off, and the button is not clickable. */
 .focus-btn-capture.is-pending,
 .focus-btn-capture[disabled] {
     opacity: 0.55;
@@ -1918,11 +1897,6 @@ body {
     outline: none;
     border-color: rgb(242, 124, 17);
     box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
-}
-
-.narrator-form .narrator-bind input:focus {
-    outline: 2px solid rgb(242, 124, 17);
-    outline-offset: 1px;
 }
 
 /* The message box has no border, so its focus is a thin inset accent line. */
@@ -2108,7 +2082,7 @@ body {
     }
 
     .narrator-cue {
-        bottom: calc(min(240px, 28vh) + 30px);
+        bottom: calc(19vh + min(240px, 28vh) + 12px);
         max-width: min(520px, calc(100vw - 40px));
     }
 
@@ -2125,7 +2099,7 @@ body {
 /*
  * ===== Page version 31: the streamlined layout =====
  * The composer is the centre: title bar, the conversation (the Recent Context, moved into #chat-log-slot by
- * chat.js), the chips for the next line, the message box with Send, the status line and one quiet action row.
+ * chat.js), the chips for the next line, the message box with Send, optional replies and the status line.
  * The Scene drawer (left) and the Advanced drawer (right) sit beside it and open from the title
  * bar buttons, Ctrl+[ and Ctrl+]. Colours come from the theme tokens: one silver accent, red only for the risky
  * actions. Rules here come last on purpose, so they replace the original chatbox's layout rules above.
@@ -2244,8 +2218,9 @@ body {
     display: flex;
 }
 
-/* The composer: chips, message box with Send, status line, scene note and the quiet action row. */
+/* The mode picker opens above the composer, including on short screens. */
 .chat-a2 .chat-composer {
+    overflow: visible;
     flex: 0 0 auto;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
@@ -2344,6 +2319,44 @@ body {
     bottom: calc(100% + 6px);
 }
 
+#chat-suggestions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+#chat-replies {
+    max-height: 8em;
+    overflow-y: auto;
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 4px;
+    color: var(--chim-text-muted, #bbb);
+}
+
+#focus-chatbox-shell #chat-replies button {
+    display: block;
+    min-width: 0;
+    font: inherit;
+    font-style: italic;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 6px 10px;
+}
+
+#chat-replies button::before { content: '“'; }
+#chat-replies button::after { content: '”'; }
+
+#focus-chatbox-shell #chat-refresh {
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    min-width: 30px;
+}
+
 .chat-input-row {
     display: flex;
     align-items: stretch;
@@ -2368,8 +2381,9 @@ body {
     min-width: 88px;
 }
 
+/* Always room for one status line or the Undo Hypnosis button, so the composer never moves when a status appears. */
 .chat-a2 .focus-chatbox-status-row {
-    min-height: 0;
+    min-height: calc(1.15em + 10px);
     padding: 4px 2px 0;
 }
 
@@ -2487,6 +2501,20 @@ body {
     scrollbar-width: thin;
 }
 
+/* A visible scrollbar, like the target list's, so a long drawer reads as scrollable. */
+.chat-drawer-body::-webkit-scrollbar {
+    width: 8px;
+}
+
+.chat-drawer-body::-webkit-scrollbar-track {
+    background: rgba(20, 20, 25, 0.5);
+}
+
+.chat-drawer-body::-webkit-scrollbar-thumb {
+    background: rgba(242, 124, 17, 0.35);
+    border-radius: 4px;
+}
+
 .chat-drawer-section,
 .chat-fold {
     padding: 8px 0 10px;
@@ -2579,8 +2607,11 @@ body {
     margin-right: 0;
 }
 
+/* Halt spans the fold like the other actions and sits above Delete Events, so it does not read as a delete choice. */
 .chat-fold-body .chat-halt {
-    align-self: flex-start;
+    align-self: stretch;
+    width: 100%;
+    margin-left: 0;
 }
 
 /* The profile menu and the private narrator open inside their drawer instead of floating over the chat. */
@@ -2695,10 +2726,6 @@ body {
     justify-content: center;
     min-width: 18px;
     min-height: 18px;
-}
-
-.chat-chip-icon:empty::before {
-    content: '\2026';
 }
 
 #focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
@@ -2887,7 +2914,7 @@ body {
     color: var(--chim-good-text, #a6e3b6);
 }
 
-/* Vanilla Dialogue: a toggle of the control height; its ON/OFF chip fits inside it. */
+/* Vanilla Dialogue: a toggle of the control height; its On/Off chip fits inside it. */
 #focus-chatbox-shell .focus-btn-capture .capture-background-chat-state {
     min-width: 24px;
     padding: 0 4px;
@@ -2956,6 +2983,8 @@ body {
     justify-content: flex-end;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    /* A soft shade above the footer shows that the drawer scrolls on beneath it. */
+    box-shadow: 0 -10px 12px -8px rgba(0, 0, 0, 0.75);
 }
 
 .chat-drawer-footer .focus-chatbox-position-picker {
@@ -3085,7 +3114,7 @@ body {
     flex: none;
     width: 28px;
     height: 28px;
-    border-radius: 50%;
+    border-radius: 4px;
     overflow: hidden;
 }
 .scene-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -3094,8 +3123,9 @@ body {
 .scene-tag:not(:empty) { font-size: .94em; padding: 0 4px; }
 .scene-role:not(:empty) + .scene-tag:not(:empty) { margin-left: 5px; }
 .scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
-/* Reserve the status line so a change of aim never moves the next control. */
-.scene-detail { display: block; line-height: 1.2; min-height: 2.4em; }
+/* The status line shows only with text, so the name centres beside the avatar; the row's min-height keeps rows steady. */
+.scene-detail { display: block; line-height: 1.2; }
+.scene-detail[hidden] { display: none; }
 .scene-status { display: block; }
 .scene-distance { min-width: 4ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .scene-profile { opacity: 0; padding: 4px; min-width: 24px; }
@@ -3129,6 +3159,11 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
+/* Tighter folds, so Halt AI Actions clears the Position footer at the default height. */
+.chat-fold { padding: 6px 0 8px; }
+.chat-fold-body { gap: 8px; padding-top: 6px; }
+/* No guessed On/Off chip while the plugin has not reported the setting. */
+.capture-background-chat-state:empty { display: none; }
 
 /* The message box and its placeholder use the page font, not the browser's monospace textarea default that the
    theme's control-face rule reverts to. A theme pack's control or body font still applies. */

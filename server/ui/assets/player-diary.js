@@ -48,9 +48,9 @@
         consent_required: 'Tick the box to allow sending these sources first.',
         disabled: 'The Player diary is switched off. Turn it on and save first.',
         no_loaded_game: 'This game is no longer the one loaded. Reload the page.',
-        no_diary_connector: 'The legacy fallback profile has no Diary Connector. Choose one on it first.',
-        no_destination: 'The Diary Connector of the legacy fallback profile has no usable address, so nothing can be sent to it. Fix its URL or choose another one.',
-        connector_unusable: 'The Diary Connector of the legacy fallback profile cannot write text. Choose another one.',
+        no_diary_connector: 'Choose a Diary Connector in Settings first.',
+        no_destination: 'The Diary Connector has no usable address, so nothing can be sent to it. Fix its URL or choose another one.',
+        connector_unusable: 'The Diary Connector cannot write text. Choose another one.',
         no_sources: 'Your character has no conversation a diary may use yet.',
         stale_source: 'The sources, the Diary Connector or the settings changed after the preview. Preview again before sending.',
         stale_consent: 'The Diary Connector or what automatic entries send changed. Check what is shown now, then allow again.',
@@ -104,7 +104,7 @@
     const when = (value) => {
         if (!isText(value) || value === '') return '';
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+        return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     };
 
     // ---- API adapter: one same-origin POST per route; answers are checked here and reduced to what the panel uses ----
@@ -339,7 +339,7 @@
     const paintSettings = (state, keepDraft = false) => {
         const { saved, view } = state;
         if (!keepDraft) state.draft = { ...saved.switches };
-        view.connector.textContent = !saved.connector ? 'None. Choose a Diary Connector on the legacy fallback profile.'
+        view.connector.textContent = !saved.connector ? 'None. Choose a Diary Connector in Settings.'
             : saved.connector.label || 'Unnamed connector';
         view.host.textContent = !saved.connector ? '—' : saved.connector.host || HOST_UNAVAILABLE;
         show(view.destinationNote, saved.connector && !saved.connector.host ? errorText('no_destination') : '');
@@ -674,6 +674,13 @@
             return;
         }
         container.innerHTML = panelHtml(id);
+        const photo = document.createElement('img');
+        photo.className = 'player-thumbnail';
+        photo.alt = '';
+        photo.hidden = true;
+        photo.onload = () => { photo.hidden = false; };
+        photo.src = apiRoot + '/edit/gallery/player/' + encodeURIComponent(playthroughId) + '?thumbnail=1';
+        container.querySelector('h2').prepend(photo);
         const find = (role) => container.querySelector(`[data-role="${role}"]`);
         const check = (name) => container.querySelector(`[data-setting="${name}"]`);
         const state = {

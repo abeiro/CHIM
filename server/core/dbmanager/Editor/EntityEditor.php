@@ -1124,6 +1124,21 @@ final class EntityEditor
                 ->setParameter($parameter, $this->convertQueryText($metadata, $field, $text));
         }
 
+        // Event Log display only. Apply before both the count and the page query.
+        if (array_key_exists('hide_type', $query)) {
+            $hidden = $query['hide_type'];
+            if ($name !== 'context-event' || !is_array($hidden) || !array_is_list($hidden) || $hidden === []) {
+                throw EditError::invalid('hide_type[] requires a list of context-event types.');
+            }
+            foreach ($hidden as $typeName) {
+                if (!is_string($typeName) || trim($typeName) === '') {
+                    throw EditError::invalid('Each hidden event type must be a non-empty string.');
+                }
+            }
+            $builder->andWhere('e.eventType NOT IN (:hiddenTypes)')
+                ->setParameter('hiddenTypes', $hidden);
+        }
+
         // The donor's NPC alphabet strip is a name prefix, not a search across every text field.
         if (array_key_exists('letter', $query)) {
             $letter = $query['letter'];
@@ -1677,6 +1692,51 @@ final class EntityEditor
     }
 
     /**
+     * Sets or clears a named profile's own chat connector for one chat mode.
+     *
+     * The body is {"connector_id": int|null}; null removes the choice so the mode's connector applies. The connector
+     * must be a configured dialogue connector. NPC Defaults hold no chat connectors.
+     *
+     * @param array<mixed> $values
+     * @return array{mode_key: string, connector_id: int|null}
+     */
+    public function updateProfileChatConnector(int $profileId, string $modeKey, array $values): array
+    {
+        if (!array_key_exists('connector_id', $values) || array_diff(array_keys($values), ['connector_id']) !== []) {
+            throw EditError::invalid('Supply only connector_id.');
+        }
+        $connectorId = $values['connector_id'];
+        if ($connectorId !== null && (!is_int($connectorId) || $connectorId < 1)) {
+            throw EditError::invalid('connector_id must be a connector id or null.');
+        }
+
+        return $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($profileId, $modeKey, $connectorId): array {
+            $role = $connection->fetchAssociative('SELECT settings_role FROM core_profiles WHERE id = ?', [$profileId]);
+            if ($role === false) {
+                throw EditError::notFound('Profile not found.');
+            }
+            if ($role['settings_role'] !== null) {
+                throw EditError::invalid('NPC Defaults use the chat modes\' own connectors. Choose a connector on a named profile.');
+            }
+            if ($connection->fetchOne('SELECT 1 FROM core_chat_mode WHERE mode_key = ?', [$modeKey]) === false) {
+                throw EditError::notFound('Chat mode not found.');
+            }
+            if ($connectorId === null) {
+                $connection->executeStatement('DELETE FROM core_profile_chat_mode WHERE profile_id = ? AND mode_key = ?', [$profileId, $modeKey]);
+            } else {
+                $this->validateDialogueConnector($connectorId);
+                $connection->executeStatement(
+                    'INSERT INTO core_profile_chat_mode (profile_id, mode_key, connector_id) VALUES (?, ?, ?) '
+                    . 'ON CONFLICT (profile_id, mode_key) DO UPDATE SET connector_id = EXCLUDED.connector_id',
+                    [$profileId, $modeKey, $connectorId]
+                );
+            }
+
+            return ['mode_key' => $modeKey, 'connector_id' => $connectorId];
+        });
+    }
+
+    /**
      * Replaces both members of one allowlisted boolean pair when each override is still at its revision.
      *
      * The body is the same changes object as a global pair, except each
@@ -1805,12 +1865,10 @@ final class EntityEditor
     /**
      * Lists editable overrides and the configuration checks for the effective connectors.
      *
-     * npc_defaults_profile_id names the NPC defaults profile (null before its
-     * migration). Read for that profile, effective values have source
+     * npc_defaults_profile_id identifies the protected Global row. Its effective values have source
      * npc_defaults or Global, choices is empty and npc_defaults is true: its
      * connector summaries are read-only and show what an NPC whose profile
-     * chooses no connector uses (the legacy fallback profile, or Global once
-     * migrated), as Settings shows them.
+     * chooses no connector uses in Global settings.
      *
      * An NPC read also includes connectors.diary_connector_id. That summary is
      * only the diary_connector_id stored on the ordinary profile assigned to
@@ -1818,17 +1876,14 @@ final class EntityEditor
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
      *
-     * default_profile_id (a key the game plugin reads) names the legacy
-     * fallback profile an NPC without one falls back to, or null when there
-     * is none: once migrated, or on a fresh install. Without it NPCs inherit
-     * the hidden Global profile and Global.
+     * A named profile read also includes chat_modes: every chat mode in list
+     * order with this profile's own connector for it (null when it uses the
+     * mode's connector, mode_connector_id). Other reads list none.
      */
     public function readSettings(string $name, array $key): array
     {
         $record = $this->read($name, $key);
         $manager = new ConfigManager();
-        // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
-        $defaultId = ConfigManager::settingsFallbackProfileId();
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];
@@ -1867,6 +1922,7 @@ final class EntityEditor
         }
 
         $choices = [];
+        $chatModes = [];
         if ($isNpcDefaults) {
             // No connector of its own and no slot to edit: the summaries an NPC without a profile choice gets, read-only.
             $connectors = [
@@ -1878,15 +1934,21 @@ final class EntityEditor
         } elseif ($name === 'profile') {
             $connection = $this->entityManager->getConnection();
             $choices = [
-                // The profile's LLM choices (diary, fallback, formatter); chat models are the Global chat modes.
+                // The profile's LLM choices (chat modes, diary, fallback, formatter).
                 'diary_connector_id' => $connection->fetchAllAssociative('SELECT id, label, model FROM core_llm_connector ORDER BY label, id'),
                 'tts_connector_id' => $connection->fetchAllAssociative('SELECT id, label FROM core_tts_connector ORDER BY label, id'),
                 'itt_connector_id' => $connection->fetchAllAssociative("SELECT id, label, metadata ->> 'model' AS model FROM core_itt_connector ORDER BY label, id"),
             ];
+            // Each chat mode with this profile's own connector for it (null: the mode's connector).
+            $own = NpcDialogueModel::profileConnectors($record['id']);
+            foreach (NpcDialogueModel::modes() as $mode => $definition) {
+                $chatModes[] = ['mode_key' => $mode, 'name' => $definition['name'], 'connector_id' => $own[$mode] ?? null,
+                    'mode_connector_id' => $definition['connector_id']];
+            }
             // Preview the selection an NPC assigned to this profile would use, including inheritance.
             $connectors['Dialogue model'] = $this->activeConversationConnector($record['id']);
             $connectors += $this->conversationConnectors($record['id']);
-            // The profile's own choice, else what an NPC without one inherits (legacy fallback profile, or Global once migrated).
+            // An unset profile connector inherits Global.
             foreach (['NPC voice' => ['tts', NpcVoice::forProfile($record['id'])],
                 'Vision' => ['itt', NpcVision::connectorFor($record['id'])]] as $label => [$type, $choice]) {
                 if ($choice['source'] === NpcVoice::SOURCE_NPC_PROFILE) {
@@ -1902,8 +1964,8 @@ final class EntityEditor
             'settings' => $settings,
             'connectors' => $connectors,
             'choices' => $choices,
+            'chat_modes' => $chatModes,
             'warnings' => $manager->metadataWarnings($name, $record['metadata']),
-            'default_profile_id' => $defaultId,
             'npc_defaults_profile_id' => $npcDefaultsId,
             'npc_defaults' => $isNpcDefaults,
         ];
@@ -2019,7 +2081,7 @@ final class EntityEditor
             + ['requested_mode' => $mode];
     }
 
-    /** Shows which connector each chat mode selects, keyed by mode key. Chat modes are Global, so every profile sees the same. */
+    /** Shows which connector each chat mode selects for the profile, keyed by mode key. */
     private function conversationConnectors(?int $profileId): array
     {
         $connectors = [];
@@ -2038,22 +2100,22 @@ final class EntityEditor
             ...ConfigManager::LLM_ROUTING_KEYS,
             ConfigManager::LLM_BACKGROUND_SMALL,
             ConfigManager::LLM_BACKGROUND_LARGE,
+            ConfigManager::SINGLE_MODEL_MODE,
         ]);
+        $standard = ConfigManager::singleModelDefault($stored[ConfigManager::SINGLE_MODEL_MODE] ?? false);
         $routes = [];
         foreach (ConfigManager::LLM_ROUTING_KEYS as $key) {
             if ($key === ConfigManager::LLM_DECISIONS) {
-                // Empty is off. Never show the default background model in its place.
-                $present = array_key_exists($key, $stored);
-                $id = $stored[$key] ?? null;
-                $valid = is_int($id) && $id > 0 && $id <= 2147483647;
+                $dedicated = ConfigManager::usableDecisionConnectorId($stored[$key] ?? null);
+                $id = $dedicated ?? ConfigManager::smallModelId($stored);
+                $inherited = isset($stored[ConfigManager::LLM_BACKGROUND_SMALL]) ? 'small_background' : 'standard';
                 $routes[$key] = $this->connectorSummary('llm', [
-                    'connector_id' => $valid ? $id : null,
-                    'source' => $present ? 'category' : 'unset',
+                    'connector_id' => $id,
+                    'source' => $id === null ? 'unset' : ($dedicated !== null ? 'category' : $inherited),
                     'profile_id' => null,
-                    'invalid' => $present && !$valid,
-                ], decision: true);
-                if (!$present) {
-                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'NPC actions are paused. Choose a decision connector.', 'provider_tested' => false];
+                ], dialogue: $id !== null && $dedicated === null, decision: $dedicated !== null);
+                if ($id === null) {
+                    $routes[$key]['readiness'] = ['status' => 'unset', 'message' => 'Choose a decision model or Small background.', 'provider_tested' => false];
                 }
                 continue;
             }
@@ -2065,35 +2127,34 @@ final class EntityEditor
                 $chosenKey = array_key_exists($key, $stored) ? $key : ConfigManager::LLM_DEFAULT;
             }
             $present = array_key_exists($chosenKey, $stored);
-            $id = $stored[$chosenKey] ?? null;
+            $id = $present ? $stored[$chosenKey] : $standard;
             $valid = is_int($id) && $id > 0 && $id <= 2147483647;
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $valid ? $id : null,
-                'source' => !$present ? 'unset' : ($chosenKey === ConfigManager::LLM_DEFAULT ? 'llm_global' : 'category'),
+                'source' => !$present ? ($standard === null ? 'unset' : 'standard') : ($chosenKey === ConfigManager::LLM_DEFAULT ? 'llm_global' : 'category'),
                 'profile_id' => null,
                 'invalid' => $present && !$valid,
             ], dialogue: in_array($key, [ConfigManager::LLM_PLAYER_RESPEECH, ConfigManager::LLM_PLAYER_AUTO_CHAT], true));
         }
-        // Size rows show their own settings, including when a group has no default selected.
+        // Preview inherited routes without changing the selectors' saved values.
         foreach ([ConfigManager::LLM_BACKGROUND_SMALL, ConfigManager::LLM_BACKGROUND_LARGE] as $key) {
             $present = array_key_exists($key, $stored);
-            $id = $stored[$key] ?? null;
+            $id = $present ? $stored[$key] : $standard;
             $valid = is_int($id) && $id > 0 && $id <= 2147483647;
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $valid ? $id : null,
-                'source' => $present ? 'category' : 'unset',
+                'source' => $present ? 'category' : ($standard === null ? 'unset' : 'standard'),
                 'profile_id' => null,
                 'invalid' => $present && !$valid,
             ]);
         }
 
-        $defaultId = ConfigManager::settingsFallbackProfileId();
-        $profile = $defaultId === null ? null : Profile::findById($defaultId);
         $manager = new ConfigManager();
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background']],
+                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background',
+                    ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID => [null,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
@@ -2108,11 +2169,11 @@ final class EntityEditor
                     break;
                 }
             }
-            $id = $chosen === null ? null : ConfigManager::connectorIdOf($manager->get($chosen));
+            $id = $chosen === null ? $standard : ConfigManager::connectorIdOf($manager->get($chosen));
             $routes[$key] = $this->connectorSummary('llm', [
                 'connector_id' => $id,
                 'source' => match ($chosen) {
-                    null => 'unset',
+                    null => $standard === null ? 'unset' : 'standard',
                     $key => 'category',
                     ConfigManager::LLM_DEFAULT => 'llm_global',
                     ConfigManager::LLM_BACKGROUND_LARGE => 'large_background',
@@ -2124,6 +2185,8 @@ final class EntityEditor
         }
         $memory = [];
         // A stored legacy row decides; without one the large background model writes the summaries.
+        $large = $routes[ConfigManager::LLM_BACKGROUND_LARGE];
+        $largeSource = $large['source'] === 'standard' ? 'standard' : 'large_background';
         $storedSummaryId = ConfigManager::storedMemorySummaryConnectorId();
         $summaryId = ConfigManager::memorySummaryConnectorId();
         $memory['Event summaries'] = $this->connectorSummary('llm', [
@@ -2131,7 +2194,7 @@ final class EntityEditor
             'source' => match (true) {
                 $summaryId === null => 'disabled',
                 $storedSummaryId !== null => 'global',
-                default => 'large_background',
+                default => $largeSource,
             },
             'profile_id' => null,
         ]);
@@ -2146,13 +2209,13 @@ final class EntityEditor
         ] as $label => $key) {
             $setting = $manager->explain($key);
             $inherited = $setting['source'] === ConfigManager::SOURCE_DEFAULT
-                ? ConfigManager::connectorIdOf($stored[ConfigManager::LLM_BACKGROUND_LARGE] ?? null)
+                ? $large['connector_id']
                 : null;
             $id = $inherited ?? $setting['value'];
             $valid = is_int($id) && $id >= 0 && $id <= 2147483647;
             $memory[$label] = $this->connectorSummary('llm', [
                 'connector_id' => $valid && $id > 0 ? $id : null,
-                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : 'large_background'),
+                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : $largeSource),
                 'profile_id' => null,
                 'invalid' => !$valid,
             ]);
@@ -2172,14 +2235,8 @@ final class EntityEditor
 
         return [
             'background' => $routes,
-            'profile' => $profile === null ? null : ['id' => $defaultId],
-            // The configured legacy fallback profile ID until the settings migration is applied, then null; null too
-            // when that profile row does not exist, as on a fresh install.
-            'legacy_fallback_profile_id' => $defaultId,
             'conversation' => $this->conversationConnectors(null),
             'memory' => $memory,
-            // Fresh installs store the marker. Absent is false, so existing databases keep the profile slot rows.
-            'dialogue_global_only' => NpcDialogueModel::globalOnly(),
         ];
     }
 
@@ -2266,7 +2323,7 @@ final class EntityEditor
             $summary['readiness'] = ['status' => 'disabled', 'message' => 'Off.', 'provider_tested' => false];
         } elseif ($id === null) {
             $summary['source'] = 'unset';
-            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the Decisions connector.', 'provider_tested' => false];
+            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the decision model or Small background.', 'provider_tested' => false];
         }
 
         return $summary;
@@ -2376,7 +2433,7 @@ final class EntityEditor
         }
     }
 
-    /** Returns the NPC defaults profile's ID, or null before its migration; read once by this editor. */
+    /** Returns the NPC defaults profile's ID; read once by this editor. */
     private function npcDefaultsId(): ?int
     {
         if ($this->npcDefaultsId === false) {
@@ -2433,9 +2490,7 @@ final class EntityEditor
      * Returns the voicefilter to store for an NPC write, given the stored one (null on create).
      *
      * A new value must be exactly a VoiceFilterCatalog ID; "none" clears the
-     * filter and is stored as "none", so a cleared NPC is never NULL again and
-     * the legacy metadata backfill (Version20261106170000) cannot bring an old
-     * filter back. Null is taken as "none", so a record read with NULL can be
+     * filter and is stored as "none". Null is also taken as "none", so a record read with NULL can be
      * sent back whole. The stored text sent back unchanged is kept as it is,
      * even when it is not an ID (dialogue normalizes it when read), so a whole
      * record read and sent back never fails on its filter.
@@ -2735,9 +2790,6 @@ final class EntityEditor
                 }
                 if ($row['settings_role'] !== null) {
                     throw EditError::conflict('The NPC defaults profile cannot be deleted.');
-                }
-                if ($id === ConfigManager::settingsFallbackProfileId()) {
-                    throw EditError::conflict('The legacy fallback profile cannot be deleted until the settings migration is applied.');
                 }
                 if ($connection->fetchOne('SELECT 1 FROM core_npc WHERE profile_id = ? LIMIT 1', [$id]) !== false
                     || $connection->fetchOne('SELECT id FROM core_npc_profile_rule WHERE profile_id = ? LIMIT 1', [$id]) !== false) {
@@ -3737,12 +3789,12 @@ final class EntityEditor
             $latestGamets = array_map('intval', array_column($rows, 'latest', 'playthroughId'));
         }
         $statuses = EventMonitor::createDefault()->statuses($items, $latestGamets);
-        $names = [];
+        $npcs = [];
         if ($people !== []) {
-            $rows = $this->entityManager->createQueryBuilder()->select('n.characterId', 'n.canonicalName')
+            $rows = $this->entityManager->createQueryBuilder()->select('n.characterId', 'n.canonicalName', 'n.portraitImageId')
                 ->from(EntityCatalog::get('npc')['class'], 'n')->where('n.characterId IN (:ids)')
                 ->setParameter('ids', array_keys($people))->getQuery()->getArrayResult();
-            $names = array_column($rows, 'canonicalName', 'characterId');
+            $npcs = array_column($rows, null, 'characterId');
         }
         $places = [];
         if ($locations !== []) {
@@ -3756,7 +3808,9 @@ final class EntityEditor
                 'clock' => WorldManager::clock($item['gamets']),
                 'people' => array_map(static fn (array $person): array => [...$person,
                     'name' => ($person['player'] ?? false) === true ? 'Player'
-                        : ($names[$person['character_id'] ?? 0] ?? null),
+                        : ($npcs[$person['character_id'] ?? 0]['canonicalName'] ?? null),
+                    'portrait_image_id' => ($person['player'] ?? false) ? null
+                        : ($npcs[$person['character_id'] ?? 0]['portraitImageId'] ?? null),
                 ], $item['characters_present']),
                 'location' => $places[$item['location_id']] ?? null,
                 'status' => $statuses[$index],

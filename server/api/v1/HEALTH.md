@@ -31,6 +31,7 @@ speaks, so the plugin can tell which server it reached:
       "sheathe_weapon": true,
       "come_closer": true,
       "equip_gear": true,
+      "remove_gear": true,
       "toast": true,
       "forgive_crime": true,
       "open_inventory": true,
@@ -47,7 +48,12 @@ The fields are additive: `status` is unchanged and stays first, so a reader
 that only checks it, or only checks that the route answers, works as before.
 The other health routes (`health/db`, `health/internal`,
 `health/api-keys-configured`, `health/npcs-available`, `health/llm`) are
-unchanged and carry no build fields.
+separate from the build check and carry no build fields.
+
+`GET /api/v1/health/db` returns 200 only when the database has the expected migration
+history and the required schema and data checks pass. It returns 503 on connection,
+history or readiness failures. Run `php bin/migrate.php` under the maintenance
+procedure in [server releases](../../SERVER-RELEASES.md) before restarting workers.
 
 ## Product version and build identity
 
@@ -164,6 +170,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `random` (see [Dialogue API](./dialogue/PLAN.md)). An older server refuses
   `close`, `group` and `random` with 400, so the game sends them only after
   this value is `true`.
+- `server.capabilities.auto_chat_suggestions`: when true, the chat can call
+  `POST dialogue/suggestions` to preview two player lines in Auto Chat mode.
+  Without it the game keeps typed Auto Chat and never requests previews.
 - `server.capabilities.auto_chat`: the JSON literal `true` on a server whose
   `dialogue.request` accepts `dialogue.auto_chat` and answers the player line
   it writes from the typed instruction (see
@@ -338,7 +347,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only
   a direct request with parts that names no checkpoint and asks for no receipts
-  keeps the earlier preview: the direction uses the legacy fallback profile's TTS
+  uses the Global TTS
   connector and its default voice. An unavailable selection, profile connector, or audio file
   leaves the direction as text.
   NPC mode speaks the direction in the NPC's voice. Text only shows it.
@@ -372,7 +381,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   integer `action_receipts: 1` from an original direct player line, removes it
   before the body is stored, logged or passed to request hooks, and may set
   top-level integer `action_receipt: 1` on a core `inspect`, `inspect_surroundings`,
-  `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training` or companion-order `dialogue.action` from that line. The game then reports one terminal outcome
+  `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training` or companion-order `dialogue.action` from that line. The game then reports one terminal outcome
   to `POST /api/v1/dialogue/action-receipt`. An older server does not know the
   field. The game sends it only on the same `true` rule as below. See
   [Dialogue API, "Action receipts"](./dialogue/PLAN.md#action-receipts).
@@ -459,6 +468,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   action `toast`. Older clients omit the flag and receive no offer. See
   [Toast](./dialogue/PLAN.md#toast).
 
+- `server.capabilities.remove_gear` must be JSON `true` for the game to send integer
+  `remove_gear: 1` on a direct line. The listener must be outside combat and have a worn
+  `listener_inventory` row with `wear_slots`. Missing or false leaves the flag off.
 - `server.capabilities.equip_gear`: the JSON literal `true` on a server
   that reads integer `equip_gear: 1` from an original direct player line,
   next to `dialogue_actions: 1`, removes it before the body is stored, logged

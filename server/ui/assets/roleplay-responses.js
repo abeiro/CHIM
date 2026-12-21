@@ -8,14 +8,23 @@
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no responses were requested. Reload this page.</p>';
         return;
     }
-    const {api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
+    const {api, escape, loadFilters, openDetail, pagination, params, readPage, showError, url, signal} = window.ChimRoleplayActivity;
     const limit = ['50','100','200'].includes(params.get('limit')) ? Number(params.get('limit')) : 50;
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const recorded = value => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
     const pretty = value => JSON.stringify(value, null, 2) ?? String(value);
-    // Splits a recorded UTC timestamp into its date and clock time; null when it is not in the recorded format.
-    const stamp = value => /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(String(value ?? ''));
-    const shortTime = value => { const match = stamp(value); return match ? match[2] + ' · ' + match[1] : value; };
+    // A recorded timestamp as the viewer's local [date, time] in the UI's one format; null when it does not parse.
+    // Stored values may be PostgreSQL text ("2026-12-21 02:58:00.123456+00"); a value without a zone is UTC.
+    const stamp = value => {
+        let text = String(value ?? '').trim().replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+        if (/T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) text += 'Z';
+        const date = new Date(text);
+        if (value === null || value === undefined || value === '' || !Number.isFinite(date.getTime())) return null;
+        return [date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}), date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'})];
+    };
+    const shortTime = value => { const parts = stamp(value); return parts ? parts.join(' ') : value; };
+    // Stored lowercase states and purposes ("completed", "dialogue") read as labels.
+    const label = value => { const text = String(value ?? ''); return text ? text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, ' ') : text; };
     // Builds an element from a tag, a class name and children (nodes or text); empty children are skipped.
     const node = (tag, className = '', ...children) => {
         const element = document.createElement(tag);
@@ -106,13 +115,13 @@
                 throw new Error('The returned response does not match this timeline and log.');
             }
             const facts = [
-                ['Generation', item.status],
-                ...(global ? [] : [['Dialogue request', dialogueStatus(detail.dialogue?.dialogue_status) ?? 'none']]),
+                ['Generation', label(item.status)],
+                ...(global ? [] : [['Dialogue request', label(dialogueStatus(detail.dialogue?.dialogue_status) ?? 'none')]]),
                 ['Model', item.model],
                 ['LLM time', recorded(item.duration_ms) ? item.duration_ms + ' ms' : 'Not recorded'],
                 ['HTTP status', item.http_status],
-                ['Started (UTC)', shortTime(item.created_at)],
-                ['Finished (UTC)', shortTime(item.finished_at)],
+                ['Started', shortTime(item.created_at)],
+                ['Finished', shortTime(item.finished_at)],
                 ...(validId(item.replay_of_id) ? [['Replay of', '#' + item.replay_of_id]] : []),
             ].filter(([, value]) => recorded(value));
             const answer = typeof item.response_data?.message === 'string' && item.response_data.message
@@ -175,18 +184,12 @@
             return list;
         }, offset => pageUrl(offset, incoming));
         if (signal.aborted) return;
-        const missing = unavailable('Clean & export: not available', [
-            ['Clean Response Log', 'Not available yet: clearing recorded attempts for a playthrough, with retention and recovery.'],
-            ['Export Response Log', 'Not available yet: a complete export needs scope, redaction and size limits; prompts are private playthrough text.'],
-            ['Oghma Topic column', 'Oghma retrieval provenance is not recorded for an attempt.'],
-            ['Combined LLM/TTS timing', 'Only the LLM duration is recorded; TTS time is not joined to the attempt.'],
-        ]);
-        // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
+        // Rows show the local clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
         const when = item => {
-            const match = stamp(item.created_at);
-            const time = match ? match[2] : String(item.created_at ?? '');
+            const parts = stamp(item.created_at);
+            const time = parts ? parts[1] : String(item.created_at ?? '');
             return `<span class="response-time" title="${escape(item.created_at)}">${escape(time)}</span>`
-                + `<small>${match ? escape(match[1]) + ' · ' : ''}#${escape(item.log_id)}</small>`
+                + `<small>${parts ? escape(parts[0]) + ' · ' : ''}#${escape(item.log_id)}</small>`
                 + (validId(item.replay_of_id) ? `<small class="reply-replay-mark">Replay of #${escape(item.replay_of_id)}</small>` : '');
         };
         // A coloured pill for the generation status; the dialogue request status is listed only when it says something else.
@@ -195,28 +198,27 @@
             const dialogue = global ? null : dialogueStatus(item.dialogue_status);
             const tone = generation === 'completed' ? 'ok' : generation === 'failed' ? 'bad' : 'other';
             const title = 'Generation: ' + generation + (global ? '' : ' · Dialogue request: ' + (dialogue ?? 'none') + '. Neither confirms speech.');
-            return `<span class="response-status response-status-${tone}" title="${escape(title)}">${escape(generation || 'unknown')}</span>`
+            return `<span class="response-status response-status-${tone}" title="${escape(title)}">${escape(label(generation || 'unknown'))}</span>`
                 + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
-                + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(dialogue ?? 'none')}</small>` : '');
+                + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(label(dialogue ?? 'none'))}</small>` : '');
         };
         // Compare reads the replies of one playthrough, so the global view offers Explain only.
         const actionButton = (item, index, action, label, title) => `<button type="button" class="btn-sm" data-response-action="${action}" data-action-index="${index}" title="${title}" aria-label="${label} log #${escape(item.log_id)}">${label}</button>`;
         const actions = (item, index) => (global ? '' : actionButton(item, index, 'compare', 'Compare', 'Send this request again to the same or another model and compare the replies'))
             + actionButton(item, index, 'explain', 'Explain', 'Ask a model why this request got this reply');
-        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status', ...(ratings ? ['Actions'] : [])];
+        const headings = ['Time', 'Reply', 'Model', 'Status', ...(ratings ? ['Actions'] : [])];
         // The whole row opens the attempt's popup; the buttons inside it keep their own actions.
         const row = (item, index) => `<tr class="response-row" tabindex="0" data-response-index="${index}" title="Open the response, prompt and details">
             <td class="response-when">${when(item)}</td>
             <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span></td>
-            <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(item.purpose ?? 'no purpose')}</small></td>
+            <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(label(item.purpose ?? 'no purpose'))}</small></td>
             <td class="response-state">${status(item)}</td>
             ${ratings ? `<td class="response-actions-cell"><div class="response-actions">${actions(item, index)}</div></td>` : ''}
         </tr>`;
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
         content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
             ${list.items.length ? `<div class="table-container" tabindex="0" role="region" aria-label="${global ? 'Global LLM requests' : 'AI Responses'}"><table class="activity-table response-table"><thead><tr>${headings.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table></div>`
-                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No generation attempts are recorded in this playthrough.'}</p>`}
-            ${missing}`;
+                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No AI replies yet in this playthrough.'}</p>`}`;
         const rows = [...content.querySelectorAll('tr[data-response-index]')];
         for (const tableRow of rows) {
             const open = () => openResponse(scope, list.items[Number(tableRow.dataset.responseIndex)].log_id, tableRow, global);

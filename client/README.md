@@ -33,10 +33,17 @@ shows or hides the Context Window during play. The Chat and Utilities shortcuts 
 own windows.
 
 A tap of `[Menu] ToggleKey` while looking at an NPC opens the NPC wheel instead: a ring of that
-NPC's actions (Talk, Interact, Profile, Bonds, Memory, Schedule, Voice and Travel) around a card with
-their name, portrait and CHIM state, plus Activate when CHIM does not drive them yet. The editor
-slots open CHIM Settings on that tab of the NPC's editor. Holding the key for 0.3 seconds or more
-always opens the full menu, and the wheel's All CHIM options button switches to it. VR keeps the
+NPC's actions (Talk, Interact, Write Diary, Other, Background Life and Profile) around a card with
+their name, portrait and CHIM state. For a living NPC whose AI is off, **Activate** replaces
+**Talk** at the top. Select it to enable CHIM and return to the game. Once activation succeeds,
+open the wheel again to talk.
+Select **Write Diary** to send that character's profile and recent dialogue to the diary model
+and return to the game. Read the result in **Diaries**. This works independently of Auto Diary
+and reuses an entry for the same conversation.
+**Other** opens a second wheel for the same NPC. **Wait Here** and **Follow Me** give the same
+orders as chat. **Update NPC** queues a forced dynamic profile refresh even with few new events.
+It still respects locked and disabled profiles. **Back** or Escape returns to the main wheel.
+Holding the key for 0.3 seconds or more always opens the full menu, and the wheel's All CHIM options button switches to it. VR keeps the
 full menu.
 
 - [Daily NPC schedules](docs/design/npc-schedule.md)
@@ -250,6 +257,27 @@ The screenshot stays in memory on the client. The NPC comments on the scene thro
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
 
+## Player profile and portraits
+
+Open **Player** beside **Narrators** in the CHIM menu. Character, Voice & dialogue and Diary
+share the web Player editor in the in-game browser. **My diary** in Diaries goes straight to
+the Diary tab. The editor opens the loaded playthrough. Saving a biography, appearance, speech
+style or sharing preference affects that character. Voice settings apply across playthroughs.
+
+With Phantasm and the existing `[Vision] AutoPortraits` switch enabled, CHIM checks the
+player's race, face, hair and visible equipment during gameplay. A changed look gets ten seconds
+to settle. An unchanged save keeps its picture. Closing the character editor also triggers an update. Some
+cosmetic overlays are invisible to these checks. Use **Refresh portrait** after changing one,
+then return to gameplay. A manual request works with automatic updates off. Combat, menus,
+a pause and another capture defer it. The game checks the server for requests every 20 seconds.
+
+The game composites Phantasm's still over the same sky as NPC portraits. No screenshot or
+vision model is needed. If Phantasm is unavailable, a gallery selection or saved picture still
+works. **Gallery** pins a picture until **Restore automatic**. **Save a copy** keeps a separate
+picture in Soulgaze uploads. **Describe appearance** sends a picture to the configured vision
+provider only after confirmation. Review the result, use it in the draft and save the character
+to keep it. This optional action can incur provider charges.
+
 ## Use Soul Gaze action
 
 Off unless both the local permission and the connected server allow it. This does not change the
@@ -346,7 +374,7 @@ requested, and Player TTS remains independent.
 ### Optional dialogue audio
 
 Voice is optional for NPC replies, Rechat, companion comments, book reading, narrators
-and talking objects. Missing or failed audio uses timed text while preserving the same
+and Item NPCs. Missing or failed audio uses timed text while preserving the same
 input, actor, reading-chain, session and load cancellation checks. The speaker's mouth
 still moves during timed text, with lip sync spread over the text's reading time. Long private replies
 are paged in the HUD cue, at most 160 bytes per page and split at word boundaries; with audio the pages

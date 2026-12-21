@@ -580,7 +580,7 @@ final class ReplyReview
             }
         }
 
-        return null;
+        return ConfigManager::singleModelDefault();
     }
 
     /**

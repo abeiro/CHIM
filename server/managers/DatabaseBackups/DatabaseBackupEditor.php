@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace Chim\Managers\DatabaseBackups;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\ReleaseDatabase;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -369,19 +370,11 @@ final class DatabaseBackupEditor
         if ($manifest === null) {
             return ['status' => 404, 'body' => ['error' => 'not_found']];
         }
-        $backupVersion = (string) preg_replace('/\A.*Version/', '', $manifest['schema_version']);
-        $newest = BackupImporter::newestMigration();
-        $later = 0;
-        foreach (glob(__DIR__ . '/../../core/dbmanager/migrations/Version*.php') ?: [] as $file) {
-            if (substr(basename($file, '.php'), strlen('Version')) > $backupVersion) {
-                $later++;
-            }
-        }
-        $relation = 'same';
-        if ($newest !== '' && $backupVersion > $newest) {
-            $relation = 'newer';
-        } elseif ($later > 0) {
-            $relation = 'older';
+        $versions = ReleaseDatabase::versions();
+        $later = count($versions) - $manifest['migration_count'];
+        $relation = $later === 0 ? 'same' : 'older';
+        if (($versions[$manifest['migration_count'] - 1] ?? null) !== $manifest['schema_version']) {
+            $relation = 'unsupported';
         }
         $body = [
             'backup' => self::summary($store, $manifest),
@@ -389,7 +382,7 @@ final class DatabaseBackupEditor
             'migrations_to_apply' => $relation === 'older' ? $later : 0,
             'restore_ready' => RestoreHelper::ready($config),
         ];
-        if ($relation !== 'newer' && $body['restore_ready']) {
+        if ($relation !== 'unsupported' && $body['restore_ready']) {
             $body['preview_token'] = $store->createToken($id, 'restore');
             $body['expires_in'] = BackupStore::CONFIRM_TOKEN_SECONDS;
         }
@@ -520,7 +513,7 @@ final class DatabaseBackupEditor
     /** What a factory reset keeps, shown in the preview. */
     private const RESET_KEPT = [
         'Settings, profiles and presets', 'LLM, TTS, STT and ITT connectors and API key references', 'Registered NPCs and their biographies',
-        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts, plugins and plugins',
+        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts and plugins',
         'Backups on this server',
     ];
 
@@ -540,7 +533,7 @@ final class DatabaseBackupEditor
         }
         Database::boot();
         try {
-            $safety = (new BackupRunner($config, $store))->run('pre-reset', 'Before factory reset', true);
+            $safety = (new BackupRunner($config, $store))->run('pre-reset', 'Before resetting game data', true);
         } catch (BackupBusy) {
             return ['status' => 409, 'body' => ['error' => 'busy']];
         }
@@ -556,7 +549,7 @@ final class DatabaseBackupEditor
         return ['status' => 200, 'body' => $deleted + [
             'safety_backup_id' => $safety['id'],
             'include_logs' => $includeLogs,
-            'message' => 'Game data cleared: ' . $deleted['total'] . ' rows deleted. The safety backup ' . $safety['id'] . ' can restore it.',
+            'message' => 'Game data cleared: ' . $deleted['total'] . ' rows deleted. The safety backup made just before it, in Database, can restore it.',
         ]];
     }
 
@@ -569,7 +562,7 @@ final class DatabaseBackupEditor
             throw new InvalidArgumentException('A reset must have exactly preview_token and confirm.');
         }
         if ($fields['confirm'] !== 'RESET') {
-            throw new InvalidArgumentException('Type RESET to confirm the factory reset.');
+            throw new InvalidArgumentException('Type RESET to confirm Reset Game Data.');
         }
 
         return ['preview_token' => $fields['preview_token']];

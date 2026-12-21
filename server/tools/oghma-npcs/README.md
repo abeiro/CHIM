@@ -19,7 +19,7 @@ holds and how chim imports it.
 2. **Choose who gets an article:**
 
    ```
-   python -I build_candidates.py npc_facts.jsonl <catalog articles.json> data/npc_biographies.sql <out dir>        location_holds.tsv
+   python -I build_candidates.py npc_facts.jsonl <catalog articles.json> data/npc_biographies.json <out dir>        location_holds.tsv
    ```
 
    Records are grouped by name, then sorted into three tiers:
@@ -83,7 +83,7 @@ holds and how chim imports it.
 
    ```
    python -I build_package.py candidates.jsonl bind_only.jsonl <dir with articles-*.jsonl> <catalog articles.json> \
-       data/npc_biographies.sql resources/oghma/npcs/skyrim-vanilla-v1 review.md <model>
+       data/npc_biographies.json resources/oghma/npcs/skyrim-vanilla-v1 review.md <model>
    ```
 
    It writes `articles.json`, `subjects.json` and `manifest.json` with checksums matching the chim importer. Text is

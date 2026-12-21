@@ -90,7 +90,6 @@ final class NpcDynamicBiographyDAO
             . 'ORDER BY requested_at IS NULL, requested_at, updated, character_id LIMIT :limit',
             [
                 'playthrough' => $playthroughId,
-                'fallback' => ConfigManager::settingsFallbackProfileId(),
                 'minEvents' => $minEvents,
                 'minUpdateEvents' => $minUpdateEvents,
                 'now' => $nowGamets,
@@ -157,7 +156,6 @@ final class NpcDynamicBiographyDAO
             . 'WHERE n.character_id = :characterId AND n.lock_profile = 0 AND ' . self::dynamicSql() . ' '
             . "AND COALESCE(n.extended_data -> CAST(:documentKey AS text), 'null'::jsonb)::text = :stored",
             [
-                'fallback' => ConfigManager::settingsFallbackProfileId(true),
                 'documentKey' => NpcDataKeys::EXTENDED_DYNAMIC_BIOGRAPHY,
                 'document' => json_encode($document, JSON_THROW_ON_ERROR),
                 'characterId' => $work['character_id'],
@@ -232,7 +230,6 @@ final class NpcDynamicBiographyDAO
             [
                 'characterId' => $characterId,
                 'playthrough' => $playthroughId,
-                'fallback' => ConfigManager::settingsFallbackProfileId(),
                 'limit' => $limit,
             ],
             ['characterId' => ParameterType::INTEGER]
@@ -280,7 +277,6 @@ final class NpcDynamicBiographyDAO
             [
                 'characterId' => $characterId,
                 'documentKey' => NpcDataKeys::EXTENDED_DYNAMIC_BIOGRAPHY,
-                'fallback' => ConfigManager::settingsFallbackProfileId(),
             ]
         );
         if ($row === false) {
@@ -428,10 +424,7 @@ final class NpcDynamicBiographyDAO
      * Locks one NPC row and returns the values the worker builds on, or null when the NPC does not qualify.
      *
      * The row is locked for update when the caller is about to write it, and
-     * shared otherwise. The settings migration row is read locked first, as
-     * the worker's settings are, giving ConfigManager::settingsFallbackProfileId().
-     * The NPC's Custom row, its profile row (the assigned one, else that
-     * legacy fallback) and the NPC defaults profile row, when they exist, are
+     * shared otherwise. The NPC's Custom row, its assigned profile and the NPC defaults row are
      * then locked shared, in NpcDAO's order (character, profile, NPC
      * defaults): the editor writes the NPC row before Custom in one
      * transaction, so this order waits for an author's save in progress
@@ -450,7 +443,6 @@ final class NpcDynamicBiographyDAO
      */
     private static function lockState(Connection $connection, int $characterId, string $playthroughId, bool $forUpdate): ?array
     {
-        $fallback = ConfigManager::settingsFallbackProfileId(true);
         $locked = $connection->fetchOne(
             'SELECT 1 FROM core_npc n WHERE n.character_id = :characterId ' . ($forUpdate ? 'FOR UPDATE' : 'FOR SHARE'),
             ['characterId' => $characterId]
@@ -460,9 +452,9 @@ final class NpcDynamicBiographyDAO
         }
         $connection->fetchOne('SELECT 1 FROM core_npc_custom WHERE character_id = :characterId FOR SHARE', ['characterId' => $characterId]);
         $connection->fetchOne(
-            'SELECT 1 FROM core_profiles p JOIN core_npc n ON p.id = COALESCE(n.profile_id, CAST(:fallback AS integer)) '
+            'SELECT 1 FROM core_profiles p JOIN core_npc n ON p.id = n.profile_id '
             . 'WHERE n.character_id = :characterId AND p.settings_role IS NULL FOR SHARE OF p',
-            ['characterId' => $characterId, 'fallback' => $fallback]
+            ['characterId' => $characterId]
         );
         $connection->fetchOne('SELECT 1 FROM core_profiles WHERE settings_role = :role FOR SHARE', ['role' => ConfigManager::NPC_DEFAULTS_ROLE]);
         $connection->fetchOne('SELECT 1 FROM core_config_setting WHERE config_key = :profileKey FOR SHARE', ['profileKey' => NpcDynamicBiography::PROFILE_SETTING]);
@@ -473,7 +465,6 @@ final class NpcDynamicBiographyDAO
             "SELECT n.canonical_name, {$columns}, n.goals::text AS goals, c.custom, "
             . '(n.metadata -> CAST(:fieldsKey AS text))::text AS own_fields, '
             . "p.id AS profile_id, (p.metadata -> 'settings' -> CAST(:profileKey AS text))::text AS profile_fields, "
-            . 'CASE WHEN n.profile_id IS NULL THEN (n.metadata -> CAST(:compatKey AS text))::text END AS compat, '
             . "(SELECT d.metadata -> 'settings' -> CAST(:profileKey AS text) FROM core_profiles d WHERE d.settings_role = :role)::text AS defaults_fields, "
             . '(SELECT g.config_value FROM core_config_setting g WHERE g.config_key = CAST(:profileKey AS text))::text AS global_fields, '
             . "COALESCE(n.extended_data -> CAST(:key AS text), 'null'::jsonb)::text AS stored, "
@@ -483,13 +474,11 @@ final class NpcDynamicBiographyDAO
             . '(SELECT jsonb_build_object(\'race\', a.race, \'gender\', a.gender, \'actor_class\', a.actor_class) FROM core_npc_actor a '
             . 'WHERE a.character_id = n.character_id ORDER BY a.plugin, a.refid LIMIT 1)::text AS actor '
             . 'FROM core_npc n LEFT JOIN core_npc_custom c ON c.character_id = n.character_id '
-            . 'LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, CAST(:fallback AS integer)) AND p.settings_role IS NULL '
+            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id AND p.settings_role IS NULL '
             . 'WHERE n.character_id = :characterId AND ' . self::eligibleSql(),
             [
                 'fieldsKey' => NpcDynamicBiography::METADATA_FIELDS,
                 'profileKey' => NpcDynamicBiography::PROFILE_SETTING,
-                'fallback' => $fallback,
-                'compatKey' => ConfigManager::COMPAT_PROFILE_FIELD,
                 'role' => ConfigManager::NPC_DEFAULTS_ROLE,
                 'key' => NpcDataKeys::EXTENDED_DYNAMIC_BIOGRAPHY,
                 'characterId' => $characterId,
@@ -513,10 +502,6 @@ final class NpcDynamicBiographyDAO
         if ($row['profile_id'] !== null) {
             $profileId = (int) $row['profile_id'];
             $profile = static fn (): mixed => $decode($row['profile_fields']);
-        } elseif ($fallback === null && $row['compat'] !== null) {
-            // Migrated and unassigned: the profile-only values the migration kept, as ConfigManager::ownerOf() reads them.
-            [$overrides, $profileId] = ConfigManager::compatProfileOf([ConfigManager::COMPAT_PROFILE_FIELD => $decode($row['compat'])]);
-            $profile = static fn (): mixed => $overrides[NpcDynamicBiography::PROFILE_SETTING] ?? null;
         }
         $selection = NpcDynamicBiography::resolveFields(
             // -> gives SQL NULL only for an absent key; a stored JSON null is present and selects nothing.
@@ -583,20 +568,15 @@ final class NpcDynamicBiographyDAO
     /**
      * Returns SQL for a boolean context switch of NPC n: 'true', 'false', or 'true' when every level leaves it open.
      *
-     * The order is the NPC's own settings, its profile (the assigned one,
-     * else :fallback), the compatibility values of an unassigned migrated
-     * NPC, the NPC defaults profile, then Global. An invalid value is
-     * skipped. These switches default to on.
+     * Check NPC, assigned profile, NPC defaults and Global in order, skipping invalid values.
      */
     private static function resolvedBoolSql(string $key): string
     {
-        $compat = "n.metadata->'" . ConfigManager::COMPAT_PROFILE_FIELD . "'";
 
         return 'COALESCE('
             . SettingOverrideSql::boolOverride('n.metadata', $key) . ', '
             . '(SELECT ' . SettingOverrideSql::boolOverride('pp.metadata', $key) . ' FROM core_profiles pp '
-            . 'WHERE pp.id = COALESCE(n.profile_id, CAST(:fallback AS integer)) AND pp.settings_role IS NULL), '
-            . 'CASE WHEN n.profile_id IS NULL AND CAST(:fallback AS integer) IS NULL THEN ' . SettingOverrideSql::boolOverride($compat, $key) . ' END, '
+            . 'WHERE pp.id = n.profile_id AND pp.settings_role IS NULL), '
             . '(SELECT ' . SettingOverrideSql::boolOverride('dd.metadata', $key) . " FROM core_profiles dd WHERE dd.settings_role = '"
             . ConfigManager::NPC_DEFAULTS_ROLE . "'), "
             . '(SELECT ' . SettingOverrideSql::boolValue('gg.config_value') . " FROM core_config_setting gg WHERE gg.config_key = '{$key}'), "
@@ -606,8 +586,7 @@ final class NpcDynamicBiographyDAO
     /**
      * Returns the SQL condition for "NPC n may have its dynamic profile updated".
      *
-     * The effective Dynamic profile is on (dynamicSql(), which needs the
-     * :fallback parameter), the profile is not locked, the NPC is active and
+     * Dynamic profile must be on, the profile unlocked, the NPC active and
      * it holds a current actor link. The alias is fixed; no caller SQL is taken.
      */
     private static function eligibleSql(): string
@@ -620,22 +599,16 @@ final class NpcDynamicBiographyDAO
      * Returns the SQL condition for "NPC n has a dynamic profile", as ConfigManager resolves it.
      *
      * The NPC's own dynamic_profile decides when it is 0 or 1. NULL inherits
-     * biography.dynamic.npc_default: the profile level (the assigned profile,
-     * else :fallback, ConfigManager::settingsFallbackProfileId(); once
-     * migrated and unassigned, the compatibility values kept on the NPC),
-     * then the NPC defaults profile, then the stored Global value, else off
-     * (the setting's default).
+     * biography.dynamic.npc_default from its assigned profile, NPC defaults, Global, then off.
      * An invalid value at a level is skipped (SettingOverrideSql).
      */
     private static function dynamicSql(): string
     {
         $key = ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT;
-        $compat = "n.metadata->'" . ConfigManager::COMPAT_PROFILE_FIELD . "'";
 
         return '(CASE WHEN n.dynamic_profile IS NOT NULL THEN n.dynamic_profile = 1 ELSE COALESCE('
             . '(SELECT ' . SettingOverrideSql::boolOverride('pp.metadata', $key) . ' FROM core_profiles pp '
-            . 'WHERE pp.id = COALESCE(n.profile_id, CAST(:fallback AS integer)) AND pp.settings_role IS NULL), '
-            . 'CASE WHEN n.profile_id IS NULL AND CAST(:fallback AS integer) IS NULL THEN ' . SettingOverrideSql::boolOverride($compat, $key) . ' END, '
+            . 'WHERE pp.id = n.profile_id AND pp.settings_role IS NULL), '
             . '(SELECT ' . SettingOverrideSql::boolOverride('dd.metadata', $key) . " FROM core_profiles dd WHERE dd.settings_role = '"
             . ConfigManager::NPC_DEFAULTS_ROLE . "'), "
             . '(SELECT ' . SettingOverrideSql::boolValue('gg.config_value') . " FROM core_config_setting gg WHERE gg.config_key = '{$key}'), "

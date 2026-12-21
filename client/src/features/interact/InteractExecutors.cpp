@@ -4,6 +4,7 @@
 #include "skyrim/EffectList.h"
 #include "skyrim/PluginForms.h"
 
+#include "features/context/ActionEvents.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
@@ -948,6 +949,8 @@ namespace chim {
                 if (!accepted || afterDrink != targetAfter - 1) {
                     return finished(unwitnessed());
                 }
+                // The NPC's own consume_item, which the server reads for its drunk state.
+                ActionEvents::onNpcConsumed(actor, potion);
                 return finished(applied(inventoryWitness(base, "target", targetAfter, afterDrink)));
             }
             auto* manager = RE::ActorEquipManager::GetSingleton();

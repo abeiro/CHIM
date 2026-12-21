@@ -16,7 +16,8 @@ final readonly class RelationshipWork
         public array $lines,
         public int $affinity,
         public string $type,
-        public array $witness = []
+        public array $witness = [],
+        private ?\Chim\Drivers\Llm\ModelSlot $reservation = null
     ) {
         if ($claim === '' || $connectorId < 1 || $lines === []) {
             throw new InvalidArgumentException('Relationship work requires a claim, connector and evidence.');

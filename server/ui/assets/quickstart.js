@@ -3,6 +3,7 @@
     'use strict';
     const root = document.querySelector('.qs');
     const find = selector => root.querySelector(selector);
+    const scheduling = find('[data-scheduling]');
     const key = find('#qs-key'), model = find('#qs-model'), speech = find('[data-speech]');
     const routerKey = find('#qs-router'), routerUse = find('[data-router-use]');
     const buttons = [...root.querySelectorAll('[data-provider]')];
@@ -32,9 +33,9 @@
         const body = {action, provider:provider()};
         if (['models','test','apply'].includes(action)) {
             Object.assign(body, {model:find('[data-custom]').hidden ? '' : model.value.trim(), source, speech:speech.checked,
-                turbo:!find('[data-turbo-box]').hidden && turbo.checked});
+                turbo:!scheduling.checked && !find('[data-turbo-box]').hidden && turbo.checked});
         }
-        if (['plan','apply'].includes(action)) body.size = size();
+        if (['plan','apply'].includes(action)) Object.assign(body, {size:size(), single_model:scheduling.checked});
         if (action === 'apply') {
             Object.assign(body, {revision:plan?.revision, strict_json:strictJson === model.value.trim(),
                 keep:[...root.querySelectorAll('[data-keep-group]:checked')].map(input => input.dataset.keepGroup)});
@@ -76,6 +77,8 @@
     // Manual choices bypass the provider preset and keep the local single-model flow.
     function showModels() {
         const custom = provider() === 'local' || find('[data-single]').checked;
+        scheduling.checked = custom;
+        showScheduling();
         find('[data-custom]').hidden = !custom;
         find('[data-details]').hidden = custom;
         updateChecks('');
@@ -85,18 +88,23 @@
         find('[data-test-result]').textContent = '';
         showRouter();
     }
-    find('[data-single]').onchange = showModels;
+    function showScheduling() {
+        find('[data-local-idle]').hidden = !scheduling.checked;
+        find('[data-local-pause]').hidden = scheduling.checked;
+    }
+    scheduling.onchange = () => { showScheduling(); refreshPlan(); };
+    find('[data-single]').onchange = () => { showModels(); refreshPlan(); };
 
-    // Ploofy, local and one-model setups have no decisions, vision or reply backup. OpenRouter can fill them on its own key.
+    // Presets without a dedicated decision model use Small by default.
     function showRouter() {
         const note = find('[data-router-note]');
         find('[data-router]').hidden = !routerSource || provider() === 'nanogpt' && !find('[data-single]').checked;
         find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
         note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
-        note.textContent = !routerUse.checked ? 'Without it these stay off.'
-            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key, for these only.'
-            : routerSource === 'saved' ? 'Uses your saved OpenRouter key, for these only.'
-            : 'Saved for CHIM and used for these only.';
+        note.textContent = !routerUse.checked ? 'Small background handles decisions. Vision and the reply backup stay off.'
+            : routerSource === 'distro' ? 'Uses your DwemerDistro OpenRouter key for decisions, vision and the reply backup only.'
+            : routerSource === 'saved' ? 'Uses your saved OpenRouter key for decisions, vision and the reply backup only.'
+            : 'Saved for CHIM and used for decisions, vision and the reply backup only.';
     }
 
     // The context window caps the prompt size on a local model. Under 8K nothing fits.
@@ -106,7 +114,10 @@
         const allowed = local ? allowedSizes[context.value] || sizes.map(input => input.value) : null;
         for (const input of sizes) input.disabled = busy || (allowed !== null && !allowed.includes(input.value));
         if (sizes.find(input => input.checked).disabled) sizes.find(input => input.value === 'simple').checked = true;
-        find('[data-size-name=simple]').textContent = local ? 'Simple (best for local models)' : 'Simple';
+        // The local hint rides on the token line, so the option name stays a plain title.
+        const simpleNote = find('[data-size-name=simple]').nextElementSibling;
+        simpleNote.dataset.tokens ??= simpleNote.textContent;
+        simpleNote.textContent = local ? simpleNote.dataset.tokens + ' · best for local models' : simpleNote.dataset.tokens;
         find('[data-size-warn]').hidden = !local || size() === 'simple';
         find('[data-simple-list]').hidden = size() !== 'simple';
         const note = find('[data-context-note]');
@@ -143,6 +154,7 @@
     // Shows the active preset, any Global values the user set themselves, and overrides Quickstart leaves alone.
     async function refreshPlan() {
         const id = ++planned;
+        plan = null;
         try {
             const data = await send('plan');
             if (id !== planned) return;
@@ -153,7 +165,8 @@
             find('[data-error]').textContent = error.message;
             return;
         }
-        find('[data-size-current]').textContent = '· Current: ' + sizeNames[plan.current];
+        // The saved size is only worth naming when it differs from the selected option (for example a custom size).
+        find('[data-size-current]').textContent = plan.current !== size() ? '· Currently saved: ' + (sizeNames[plan.current] ?? plan.current) : '';
         if (!sizeTouched && provider() !== 'local' && sizeNames[plan.current] && plan.current !== 'custom' && plan.current !== size()) {
             sizes.find(input => input.value === plan.current).checked = true;
             showSizes();
@@ -306,7 +319,7 @@
                 key.focus(); find('[data-test-result]').textContent = 'Enter an API key.'; return;
             }
             if (action !== 'models' && !find('[data-custom]').hidden && !model.value.trim()) {
-                model.focus(); find('[data-test-result]').textContent = 'Enter a model ID.'; return;
+                model.focus(); find('[data-test-result]').textContent = 'Enter a model.'; return;
             }
             if (action === 'apply' && provider() === 'local' && ['', 'under8k'].includes(context.value)) {
                 context.focus();
@@ -354,13 +367,14 @@
                     'Models: Standard ' + models.standard + (models.powerful !== models.standard ? ', Powerful ' + models.powerful : '')
                         + ', small background ' + models.small + ', large background ' + models.large,
                     'Prompt size: ' + sizeNames[data.size] + (data.prompt_size === 'custom' ? ' (your kept values make it Custom)' : ''),
+                    'Single Model Mode ' + (data.single_model ? 'on' : 'off'),
                     'Turbo: ' + (data.turbo ? 'on for Standard and Powerful' : 'off'),
                     data.openrouter.length ? 'OpenRouter handles ' + slots(data.openrouter)
-                        : data.decisions ? 'Decisions use the decision model' : null,
+                        : data.dedicated_decisions ? 'Decisions use the dedicated model' : 'Decisions use Small background',
                     data.off.length ? 'Off: ' + slots(data.off) + (provider() === 'openrouter' ? ''
                         : '. Tick "Use OpenRouter" and save Quickstart again to turn ' + (data.off.length > 1 ? 'them' : 'it') + ' on') : null,
                 ].filter(Boolean);
-                if (data.paused.length) lines.push('Paused for local speed: ' + data.paused.join(', '));
+                if (data.paused.length) lines.push('Local performance settings: ' + data.paused.join(', '));
                 if (data.kept.length) lines.push('Kept your values: ' + data.kept.join(', '));
                 find('[data-summary]').replaceChildren(...lines.map(line => Object.assign(document.createElement('li'), {textContent:line})));
                 find('[data-setup]').hidden = find('[data-skip]').hidden = true;

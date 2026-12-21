@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Describes the MiniMe service: it classifies a line (memory and action triggers) and turns text into a vector.
+ * Describes the MiniMe service: it classifies whether a line needs memories and turns text into a vector.
  */
 declare(strict_types=1);
 

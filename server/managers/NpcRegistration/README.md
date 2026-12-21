@@ -13,7 +13,8 @@ template revision and field report used at creation; it never reapplies it.
 
 When no template matches, registration checks the [stock biography catalog](../../data/npc_biographies.md).
 The original placement and base IDs win even after plugin or race overrides.
-Elderly actors use the reviewed base race. Otherwise a unique, non-generic
+Several reviewed placements can share a profile. These variants require exact
+actor and base matches. For other eligible rows a unique, non-generic
 canonical name can match within a race family. Runtime and template actors
 cannot use this fallback. As with the command-line import, only NULL fields
 are filled once. The import ledger records `imported_by_name` or
@@ -63,6 +64,7 @@ Biography autofill leaves matched and previously imported stock profiles alone.
 | activation | no | auto (default), inactive, manual or manual_off. Other strings return 400. See section 5. |
 | `kind` | no | `object` registers a world object the player turned into an NPC (Make this an NPC); `rid` is then the object reference. Absent or null is an ordinary actor; any other value is a `400`. See section 6. |
 | `bio` | no | With `kind` `object` only: the player's short biography, up to 2000 characters, line breaks allowed. Written to `core_npc.npc_static_bio` when the NPC is created; later requests only fill an empty one. |
+| `private` | no | With `kind` `object` only: `true` when only the player may hear the object. Stored as `metadata.private`; absent counts as `false`, any non-boolean is a `400`. See section 6. |
 
 One NPC per request. Responses:
 
@@ -244,6 +246,10 @@ separate decision and does not change with activation.
 | Activate key off (manual_off) | false | manual_off |
 | Rejected or failed | false | rejection reason or null |
 
+**Other > Deactivate** and the activation key both store `manual_off`. Only manual
+activation can turn that NPC back on. Plugin edits use the reason `plugin` for
+either direction and respect manual deactivation, including during uninstall.
+
 Key choices survive later discovery, retries and renames. Both fields are stored
 in core_npc.metadata under a row lock and restored with the save. Repeated
 activation of an already active NPC preserves its original reason.
@@ -291,7 +297,12 @@ On every such request the server:
   stored, so Background Life never enrolls it automatically;
 - writes `bio` over a creation template on a new NPC, and otherwise only into
   an empty biography;
-- gives an NPC without a voice one random game voice, once: a voice name from
+- stores `metadata.private` from `private`. While a private object NPC is the
+  listener of a player line, `dialogue/request.php` marks every present actor
+  `hears: false`, clears the companions and drops the Rechat and shared
+  conversation fields, so no other NPC witnesses the exchange;
+- gives an NPC without a voice (a `voice_id` the player picked is stored first)
+  one random game voice, once: a voice name from
   the race voice table that the NPC's TTS connector speaks (its voice map or
   local samples, never the provider), or any of them when none can be
   confirmed. The stored voice is kept from then on, so the object is never

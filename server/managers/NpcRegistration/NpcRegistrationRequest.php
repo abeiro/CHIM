@@ -47,6 +47,7 @@ final class NpcRegistrationRequest
      * @param bool|null $essential Whether the game marks the actor essential now; null when the DLL did not say.
      * @param bool $isObject Whether the reference is a world object the player turned into an NPC (npc.kind "object").
      * @param string|null $bio The short biography the player wrote for that object; null when not sent.
+     * @param bool $isPrivate Whether only the player may hear that object (npc.private); false for an actor.
      */
     private function __construct(
         public readonly string $sessionId,
@@ -71,6 +72,7 @@ final class NpcRegistrationRequest
         public readonly ?string $bio = null,
         public readonly ?int $objectCharacterId = null,
         public readonly ?string $creationKey = null,
+        public readonly bool $isPrivate = false,
     ) {
     }
 
@@ -93,7 +95,8 @@ final class NpcRegistrationRequest
      * requests; both IDs are required UUIDs, trimmed and lowercased. kind is
      * absent, null or "object" (a world object the player turned into an
      * NPC); bio, the player's short text for such an object, is read only
-     * with kind "object" and may hold line breaks.
+     * with kind "object" and may hold line breaks. private (a boolean, false
+     * when absent) is read only with kind "object" too.
      *
      * @throws InvalidArgumentException When a field is missing, has the wrong type, is too long, or is not a FormID or UUID.
      */
@@ -167,6 +170,10 @@ final class NpcRegistrationRequest
             }
             $bio = $bio === '' ? null : $bio;
         }
+        $private = $npc['private'] ?? false;
+        if (!is_bool($private)) {
+            throw new InvalidArgumentException('The npc.private field must be a boolean.');
+        }
 
         $creationKey = isset($npc['creation_key']) ? self::uuid($npc['creation_key'], 'creation_key') : null;
         if ($creationKey !== null && (!$rid->isRuntime() || $kind !== null || $baseRid === null || $templateRid !== null)) {
@@ -196,6 +203,7 @@ final class NpcRegistrationRequest
             $bio,
             $kind === self::KIND_OBJECT && is_int($npc['object_character_id'] ?? null) ? $npc['object_character_id'] : null,
             $creationKey,
+            $kind === self::KIND_OBJECT && $private,
         );
     }
 

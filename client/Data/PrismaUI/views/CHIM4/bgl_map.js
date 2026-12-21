@@ -76,7 +76,7 @@
     // note says so.
     var LOCALMAP_SRC = /^cache\/localmap\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,60}\.\d{1,12}\.jpg$/;
     var LOCALMAP = {alpha: 0.92, staleDays: 30};
-    var STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own routine'};
+    var STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     var STAY_WORDS = {sleep: 'sleeping at', eat: 'eating at', work: 'working at', socialize: 'with others at', relax: 'staying at'};
 
     // Where Tamriel coordinates fall on the world view's frame, in map pixels.
@@ -104,10 +104,10 @@
 
     // Why an NPC has no pin, or '' when it has one. otherMap is the map it is on when that is not the one shown.
     function notDrawn(npc, point, otherMap) {
-        if (otherMap) { return 'on ' + otherMap.name; }
-        if (npc.pos.map === 'other') { return npc.pos.worldspace || 'another worldspace'; }
-        if (npc.pos.map === 'none') { return 'no position yet'; }
-        if (!point) { return 'outside the map'; }
+        if (otherMap) { return 'On ' + otherMap.name; }
+        if (npc.pos.map === 'other') { return npc.pos.worldspace ? 'On ' + npc.pos.worldspace : 'Not on this map'; }
+        if (npc.pos.map === 'none') { return 'No position yet'; }
+        if (!point) { return 'Not on this map'; }
         return '';
     }
 
@@ -284,7 +284,7 @@
             crumbTown.textContent = inTown ? town.name : '';
             crumbNote.textContent = '';
             fit.title = inTown ? 'Show the whole town' : 'Show the whole map';
-            help.textContent = inTown ? 'Esc or Backspace to go back.' : 'Scroll to zoom, drag to pan, click a town to open it.';
+            help.textContent = inTown ? 'Press Esc or Backspace to go back.' : 'Use + and − to zoom. Select a town to open it.';
             canvas.setAttribute('aria-label', inTown
                 ? 'Local map of ' + town.name + '. Arrow keys pan, plus and minus zoom, Tab moves between buildings and NPCs, Enter opens one, Backspace returns to ' + mapName + '.'
                 : 'Map of ' + mapName + '. Arrow keys pan, plus and minus zoom, Tab moves between NPCs and towns, Enter opens one' + (onHistory ? ' and H shows an NPC\'s History.' : '.'));
@@ -708,7 +708,7 @@
                 var at = townScreen(entry.building.x, entry.building.y), count = entry.items.length;
                 entry.items.forEach(function (item, index) {
                     var angle = -Math.PI / 2 + (count > 1 ? index * Math.PI * 2 / count : 0);
-                    var distance = count > 1 ? FAN_PX + Math.max(0, count - 6) * 2 : FAN_PX - 3;
+                    var distance = count > 1 ? FAN_PX + Math.max(0, count - 6) * 2 : FAN_PX;
                     groups.push({x: at.x + Math.cos(angle) * distance, y: at.y + Math.sin(angle) * distance, r: PIN_RADIUS - 1, items: [item], anchor: at});
                 });
             });
@@ -775,11 +775,26 @@
             return group.items.length > 1 ? first + ' +' + (group.items.length - 1) : first;
         }
 
-        // Screen boxes of the NPC pins and of the notes in the corner, which labels keep clear of.
+        // Screen boxes of the NPC pins and of the notes in the corner, which labels keep a few pixels clear of.
         function pinBoxes() {
-            var boxes = groups.map(function (group) { return {x: group.x - group.r - 2, y: group.y - group.r - 2, w: group.r * 2 + 4, h: group.r * 2 + 4}; });
+            var boxes = groups.map(function (group) { return {x: group.x - group.r - 5, y: group.y - group.r - 5, w: group.r * 2 + 10, h: group.r * 2 + 10}; });
             if (layers.offsetWidth > 0) { boxes.push({x: layers.offsetLeft - 4, y: layers.offsetTop - 4, w: layers.offsetWidth + 8, h: layers.offsetHeight + 8}); }
             return boxes;
+        }
+
+        // Moves a pin that would cover a capital or town marker to just above it, tied to it by a thin line,
+        // so the marker's icon stays whole.
+        function clearMarkers(markerSpots) {
+            groups.forEach(function (group) {
+                for (var i = 0; i < markerSpots.length; i++) {
+                    var marker = markerSpots[i];
+                    if (Math.hypot(group.x - marker.x, group.y - marker.y) >= marker.r + group.r + 3) { continue; }
+                    group.x = marker.x;
+                    group.y = marker.y - marker.r - group.r - 6;
+                    group.anchor = {x: marker.x, y: marker.y - marker.r};
+                    return;
+                }
+            });
         }
 
         function drawWorld() {
@@ -806,6 +821,7 @@
             setBuilding(pending > 0);
             spots = [];
             var labels = {capital: [], town: [], place: []};
+            var markerSpots = [];
             var zoom = worldZoom();
             markers.forEach(function (marker) {
                 if (!shown(marker.kind)) { return; }
@@ -826,6 +842,7 @@
                     dot(at.x, at.y, r, marker.kind === 'place' ? palette.place : palette.gold);
                 }
                 context.globalAlpha = 1;
+                if (marker.kind !== 'place') { markerSpots.push({x: at.x, y: at.y, r: r}); }
                 if (marker.kind !== 'place' || zoom >= DETAIL.label) {
                     labels[marker.kind].push({text: marker.name, x: at.x, y: at.y, r: r, color: marker.discovered ? palette.text : palette.place});
                 }
@@ -836,6 +853,7 @@
                 spots.push({x: at.x, y: at.y, r: 10, town: entry});
             });
             buildGroups();
+            clearMarkers(markerSpots);
             groups.forEach(drawPin);
             // NPC names first, then capitals, towns and other places, each clear of the pins and earlier names.
             var taken = pinBoxes();
@@ -933,10 +951,12 @@
                 return {x: spot.x - BUILDING_PX - 1, y: spot.y - BUILDING_PX - 1, w: BUILDING_PX * 2 + 2, h: BUILDING_PX * 2 + 2};
             }));
             var occupied = function (spot) { return townItems.some(function (item) { return item.building === spot.building; }); };
-            // A building with NPCs keeps its name clear of their fanned pins.
+            // A building's name sits beside its own icon on a side its pins leave free; only when every side is
+            // taken does an occupied building's name move out past its fanned pins.
             var buildingLabel = function (spot) {
-                var reach = occupied(spot) ? FAN_PX + PIN_RADIUS : BUILDING_PX;
-                placeLabel(spot.building.name, spot.x, spot.y, reach, '12.5px "Segoe UI", sans-serif', palette.text, taken);
+                var font = '12.5px "Segoe UI", sans-serif';
+                if (placeLabel(spot.building.name, spot.x, spot.y, BUILDING_PX, font, palette.text, taken)) { return; }
+                if (occupied(spot)) { placeLabel(spot.building.name, spot.x, spot.y, FAN_PX + PIN_RADIUS, font, palette.text, taken); }
             };
             spots.filter(occupied).forEach(buildingLabel);
             groups.forEach(function (group) { placeLabel(group.items[0].npc.name, group.x, group.y, group.r, '600 12.5px "Segoe UI", sans-serif', palette.gold, taken); });
@@ -1065,7 +1085,7 @@
                 key = 'npc:' + items.map(function (item) { return item.npc.id; }).join(',');
                 fill = function () {
                     var keys = '';
-                    if (focused) { keys = onHistory ? 'Enter: roster row · H: History' : 'Enter: roster row'; }
+                    if (focused) { keys = onHistory ? 'Press Enter for the roster row, H for History' : 'Press Enter for the roster row'; }
                     fillCard(items, null, keys);
                 };
             } else if (target.town) {
@@ -1073,7 +1093,7 @@
                 key = 'town:' + target.town.name;
                 fill = function () {
                     fillCard([], {title: target.town.name, lines: [count + (count === 1 ? ' building' : ' buildings')]},
-                        focused ? 'Enter: open its local map' : 'Click to open its local map');
+                        focused ? 'Press Enter to open its town map' : '');
                 };
             } else {
                 var inside = townItems.filter(function (item) { return item.building === target.building; });
@@ -1081,7 +1101,7 @@
                 fill = function () {
                     var doors = target.building.doors.length;
                     var line = doors + (doors === 1 ? ' door' : ' doors') + (inside.length ? ' · ' + inside.length + ' on the roster here' : '');
-                    fillCard(inside, {title: target.building.name, lines: [line]}, focused && inside.length ? 'Enter: their cards' : '');
+                    fillCard(inside, {title: target.building.name, lines: [line]}, focused && inside.length ? 'Press Enter for their cards' : '');
                 };
             }
             key += focused ? '|focus' : '';
@@ -1165,7 +1185,7 @@
                 var text = element('span', 'bgl-map-entry-text');
                 text.appendChild(element('strong', '', npc.name));
                 text.appendChild(element('small', '', (npc.place || 'Unknown place') + (npc.pos.interior ? ' (indoors)' : '')));
-                if (reason) { text.appendChild(element('small', 'bgl-map-off', 'Not drawn: ' + reason)); }
+                if (reason) { text.appendChild(element('small', 'bgl-map-off', reason)); }
                 button.appendChild(text);
                 button.title = otherMap ? 'Show ' + npc.name + ' on the map of ' + otherMap.name
                     : (reason ? 'Open ' + npc.name + ' in the roster' : 'Show ' + npc.name + ' on the map');
@@ -1185,8 +1205,8 @@
                 row.appendChild(button);
                 list.appendChild(row);
             });
-            hiddenNote.textContent = hidden > 0 ? hidden + ' of ' + npcs.length + ' not drawn on this map.' : '';
-            if (npcs.length === 0) { list.appendChild(element('li', 'bgl-map-note', 'No NPC is on the roster.')); }
+            hiddenNote.textContent = hidden > 0 ? hidden + ' of ' + npcs.length + ' not on this map.' : '';
+            if (npcs.length === 0) { list.appendChild(element('li', 'bgl-map-note', 'No NPCs yet. Look at an NPC, then press Enrol.')); }
         }
 
         // Shows the NPC and focuses its pin: in the open town when it is there, else on the world map at

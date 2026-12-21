@@ -37,7 +37,7 @@
  *          with {"dialogue": true} it adds the NPC's recent dialogue (the lines GET .../biography/dialogue shows) to the prompt.
  * - GET    /edit/npc/{character_id}/biography/dialogue    lists the recent dialogue lines Generate biography would send.
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
- * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
+ * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh). The wheel also sends playthrough_id and session_id.
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
  * - GET    /edit/npc/{character_id}/biography/dynamic/prompts  reads the prompt and answer of each call of the last update.
  * - GET    /edit/playthrough/{playthrough_id}/background   reads the player background and its revision.
@@ -109,7 +109,9 @@
  *          Body is {"event_limit"?: 25..400, "direction"?: string}. Same-origin, marker
  *          npc-relationship-build, checked before the body is read. Nothing is stored. Applying a
  *          proposal is a later relationship PUT at that revision.
- * - PATCH  /edit/gesture-variants/enabled                 stores your on/off choice for one animation variant.
+ * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
+ *          connector for that chat mode; null uses the mode's connector.
+ * - PATCH  /edit/gesture-variants/enabled                stores your on/off choice for one animation variant.
  * - POST   /edit/gesture-variants/packs                   transfers mappings and generates the local patch.
  * - GET    /edit/server-logs?source=server   reads the retained diagnostic generations, newest first.
  *          Optional severity, component, q and cursor are checked by the reader. Answers are never cached.
@@ -843,7 +845,11 @@ try {
             throw EditError::notFound('Unknown dynamic profile path.');
         }
         $body = $action === null || $action === 'prompts' ? [] : readEditBody(1024);
-        if ($action === 'refresh' && $body !== [] && $body !== ['force' => true] && $body !== ['force' => false]) {
+        // Existing editor requests use the active game. The wheel supplies both IDs from its opening.
+        $wheelRefresh = count($body) === 3 && ($body['force'] ?? null) === true
+            && is_string($body['playthrough_id'] ?? null) && $body['playthrough_id'] !== ''
+            && is_string($body['session_id'] ?? null) && $body['session_id'] !== '';
+        if ($action === 'refresh' && !$wheelRefresh && $body !== [] && $body !== ['force' => true] && $body !== ['force' => false]) {
             throw EditError::invalid('Update profile now takes an empty JSON object, or {"force": true} to update even with few new events.');
         }
         if ($action === 'revert' && (array_keys($body) !== ['expected_revision'] || !is_string($body['expected_revision']))) {
@@ -854,7 +860,8 @@ try {
             $item = match ($action) {
                 null => $control->status((int) $editKey[0]),
                 'prompts' => $control->prompts((int) $editKey[0]),
-                'refresh' => $control->refresh((int) $editKey[0], ($body['force'] ?? false) === true),
+                'refresh' => $control->refresh((int) $editKey[0], ($body['force'] ?? false) === true,
+                    $body['playthrough_id'] ?? null, $body['session_id'] ?? null),
                 'revert' => $control->revert((int) $editKey[0], $body['expected_revision']),
             };
             sendJsonResponse($action === 'refresh' ? 202 : 200, ['item' => $item]);
@@ -1008,6 +1015,17 @@ try {
             throw EditError::invalid('Invalid profile setting copy path or query parameters.');
         }
         sendJsonResponse(200, Profile::copySetting((int) $editKey[0], $editKey[2], readEditBody(), count($editKey) === 4));
+        return;
+    }
+
+    // A named profile's own chat connector for one chat mode: PATCH /profile/{id}/chat-mode/{mode_key}.
+    if ($editEntity === 'profile' && ($editKey[1] ?? null) === 'chat-mode') {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['PATCH']);
+        if (count($editKey) !== 3 || !ctype_digit($editKey[0]) || strlen($editKey[0]) > 10) {
+            throw EditError::notFound('Unknown profile chat mode path.');
+        }
+        sendJsonResponse(200, $editor->updateProfileChatConnector((int) $editKey[0], $editKey[2], readEditBody()));
         return;
     }
 
@@ -1634,7 +1652,7 @@ function handleConfigEdit(string $method, array $key): void
                 ),
             ],
             'llm_routing' => EntityEditor::createDefault()->llmRouting(),
-            // The NPC defaults profile, edited at /profile/{id}/settings/{key}; null before its migration.
+            // The NPC defaults profile, edited at /profile/{id}/settings/{key}.
             'npc_defaults_profile_id' => $manager->npcDefaultsProfileId(),
             'player_provider_settings' => null,
         ]);

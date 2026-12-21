@@ -10,8 +10,8 @@
  * no request log, no payload logging, no redirects and, on OpenRouter, no fallback to another
  * upstream provider. Default vision sends the checked-in sample image through the saved
  * IttConnector and SceneDescription::describe(); its success includes only that short
- * description. Speech, voice and Decisions routes show their configuration status and say
- * that a live test is not available. Nothing here changes settings or connectors. A route test
+ * description. Decisions use a typed question, speech uses a fixed WAV and voices generate
+ * a short preview without playback. Nothing here changes settings or connectors. A route test
  * returns no chat reply. A dedicated connector test also returns diagnostic.request (the synthetic
  * messages, model and safe test options) and diagnostic.response (bounded completion text and safe
  * usage, timing and finish). Vision text is not logged.
@@ -24,6 +24,8 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\IttConnector;
 use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Core\Entities\System\TtsConnector;
 use Chim\Drivers\Itt\SceneDescription;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\DriverException;
@@ -35,10 +37,18 @@ use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMResponse;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\STTWrapper;
 use Chim\Lib\Logger;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\VoicePreview;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\TypedChoice;
+use DomainException;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
@@ -49,18 +59,14 @@ final class GlobalConnectorTest
     /**
      * Every route this service knows, by stable ID. Nothing outside this list can be listed or tested.
      *
-     * "live" is true for a route that may be tested: one plain chat request, or for default vision
-     * one description of the checked-in sample. False means the route is shown with its status
-     * only, and "unsupported" gives the fixed reason. "note" says which runtime resolver the route stands
-     * for where that is not obvious, and "off" replaces the generic message for a disabled route.
-     * "ready" replaces the generic message for a route that can be tested.
+     * "note" describes the runtime resolver. "off" and "ready" override the default messages.
      */
     private const ROUTES = [
-        'dialogue.active' => ['label' => 'Default dialogue model (active mode)', 'type' => 'llm', 'live' => true],
-        'background.default' => ['label' => 'Default background model', 'type' => 'llm', 'live' => true,
+        'dialogue.active' => ['label' => 'Default dialogue model (active mode)', 'type' => 'llm'],
+        'background.default' => ['label' => 'Default background model', 'type' => 'llm',
             'setting' => ConfigManager::LLM_DEFAULT],
         // Its consumers differ when it is empty, so only the explicit assignment is shown and tested.
-        'background.characters' => ['label' => 'Characters & World (explicit assignment)', 'type' => 'llm', 'live' => true,
+        'background.characters' => ['label' => 'Characters & World (explicit assignment)', 'type' => 'llm',
             'setting' => ConfigManager::LLM_CHARACTER,
             'note' => 'Tests only the saved Characters & World assignment. Dynamic biographies use nothing else, and biography '
                 . 'generation uses it when it has no connector of its own; reply insights use the default background model when it '
@@ -68,33 +74,52 @@ final class GlobalConnectorTest
             'off' => 'Characters & World has no assignment of its own. Dynamic biographies do not run; test the default background model '
                 . 'for the tasks that fall back to it.'],
         // Mirrors PlayerRespeech::capture(): its own assignment, then Characters & World, then the default background model.
-        'background.player_respeech' => ['label' => 'Player respeech', 'type' => 'llm', 'live' => true,
+        'background.player_respeech' => ['label' => 'Player respeech', 'type' => 'llm',
             'setting' => ConfigManager::LLM_PLAYER_RESPEECH,
             'note' => 'Runs only while Player respeech and Player voice are both on. Uses its own assignment, else Characters & World, '
                 . 'else the default background model.',
             'off' => 'Player respeech runs only while Player respeech and Player voice are both on, and needs a connector.'],
         // Mirror RelationshipWorkState::connector() and BiographyGenerator: their own connector, then their fallbacks.
-        'background.relationships' => ['label' => 'Relationship evaluation', 'type' => 'llm', 'live' => true,
+        'background.relationships' => ['label' => 'Relationship evaluation', 'type' => 'llm',
             'setting' => ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
             'note' => 'Runs only while Relationship evaluation is on and the relationship worker is scheduled. Uses its own connector, '
                 . 'else Characters & World, else the default background model.',
             'off' => 'Relationship evaluation is off or has no connector.'],
-        'background.biography' => ['label' => 'Biography generation', 'type' => 'llm', 'live' => true,
+        'background.biography' => ['label' => 'Biography generation', 'type' => 'llm',
             'setting' => ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
             'note' => 'Runs only when an author asks for a biography while Biography generation is on. Uses its own connector, '
                 . 'else Characters & World; never the default background model.',
             'off' => 'Biography generation is off or has no connector.'],
-        'background.decisions' => ['label' => 'Decisions', 'type' => 'llm', 'live' => false,
-            'setting' => ConfigManager::LLM_DECISIONS,
-            'unsupported' => 'Decisions ask typed choices, so a plain chat test would not show whether they work.'],
-        'speech.input' => ['label' => 'Speech input', 'type' => 'stt', 'live' => false, 'summary' => 'Speech input',
-            'unsupported' => 'A live speech-to-text test is not available yet.'],
-        'voice.player' => ['label' => 'Player voice', 'type' => 'tts', 'live' => false, 'summary' => 'Player voice',
-            'unsupported' => 'A live voice test is not available here yet.'],
-        'voice.npc_default' => ['label' => 'Default NPC voice', 'type' => 'tts', 'live' => false, 'summary' => 'Default NPC voice',
-            'unsupported' => 'A live voice test is not available here yet.'],
-        'vision.default' => ['label' => 'Default vision', 'type' => 'itt', 'live' => true, 'summary' => 'Default vision',
+        'background.decisions' => ['label' => 'Decisions', 'type' => 'llm', 'decision' => true, 'setting' => ConfigManager::LLM_DECISIONS,
+            'ready' => 'Asks the selected model a two-option question.'],
+        'speech.input' => ['label' => 'Speech input', 'type' => 'stt', 'summary' => 'Speech input',
+            'ready' => 'Transcribes a short sample recording.'],
+        'voice.player' => ['label' => 'Player voice', 'type' => 'tts', 'summary' => 'Player voice',
+            'ready' => 'Generates a short sample with the saved player voice.'],
+        'voice.npc_default' => ['label' => 'Default NPC voice', 'type' => 'tts', 'summary' => 'Default NPC voice',
+            'ready' => 'Generates a short sample with the default NPC voice.'],
+        'vision.default' => ['label' => 'Default vision', 'type' => 'itt', 'summary' => 'Default vision',
             'ready' => 'Sends one small test image to the saved vision connector.'],
+    ];
+
+    // These optional assignments may point to a model that none of the main routes uses.
+    private const EXTRA_MODELS = [
+        ConfigManager::LLM_BACKGROUND_SMALL => 'Small Background',
+        ConfigManager::LLM_BACKGROUND_LARGE => 'Large Background',
+        ConfigManager::LLM_DIRECTOR => 'Director',
+        ConfigManager::LLM_PLAYER_AUTO_CHAT => 'Auto Chat',
+        ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID => 'Dialogue Fallback',
+        ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => 'Action Fallback',
+        ConfigManager::DIARY_CONNECTOR_ID => 'Diaries',
+        ConfigManager::MEMORY_SUMMARY_LLM_CONNECTOR_ID => 'Memory Summaries',
+        ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID => 'Memory Consolidation',
+        ConfigManager::BGL_LLM_CONNECTOR_ID => 'Background Life',
+        ConfigManager::QUEST_CREATION_CONNECTOR_ID => 'Quest Creation',
+        ConfigManager::SPEECH_TARGET_CONNECTOR_ID => 'Speech Target',
+        ConfigManager::OGHMA_ROUTING_CONNECTOR_ID => 'Oghma',
+        ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID => 'Scene Classification',
+        ConfigManager::TURN_CONNECTOR => 'Conversation Turns',
+        ConfigManager::QUEST_ENGINE_CONNECTOR_ID => 'Quest Progress',
     ];
 
     /**
@@ -106,10 +131,16 @@ final class GlobalConnectorTest
     {
         $modes = [];
         foreach (NpcDialogueModel::modes() as $key => $mode) {
-            $modes['dialogue.' . $key] = ['label' => 'Chat mode: ' . $mode['name'], 'type' => 'llm', 'live' => true, 'mode' => $key];
+            $modes['dialogue.' . $key] = ['label' => 'Chat mode: ' . $mode['name'], 'type' => 'llm', 'mode' => $key];
         }
 
-        return array_slice(self::ROUTES, 0, 1, true) + $modes + self::ROUTES;
+        $routes = array_slice(self::ROUTES, 0, 1, true) + $modes + self::ROUTES;
+        foreach (self::EXTRA_MODELS as $key => $label) {
+            $routes['saved.' . $key] = ['label' => $label, 'type' => 'llm', 'saved' => $key,
+                'decision' => ConfigManager::isDecisionConnectorKey($key)];
+        }
+
+        return $routes;
     }
 
     // Limits of the one test request: short, small and never longer than this.
@@ -147,6 +178,7 @@ final class GlobalConnectorTest
     // Which saved setting PlayerRespeech::capture() takes its connector from.
     private const RESPEECH_SOURCES = [
         ConfigManager::LLM_PLAYER_RESPEECH => 'player_respeech',
+        ConfigManager::LLM_BACKGROUND_SMALL => 'small_background',
         ConfigManager::LLM_CHARACTER => 'characters',
         ConfigManager::LLM_DEFAULT => 'default_background',
     ];
@@ -177,7 +209,7 @@ final class GlobalConnectorTest
     {
         $entries = array_values(array_map(
             static fn (array $route): array => $route['entry'],
-            $this->inspectQuietly(array_keys(self::routes()))
+            $this->inspectQuietly()
         ));
         // Health comes from the request log (ConnectorHealth); it is not part of the revision, so a test stays valid.
         $llmIds = [];
@@ -217,7 +249,8 @@ final class GlobalConnectorTest
         if (preg_match(self::REVISION_PATTERN, $revision) !== 1) {
             throw EditError::invalid('Supply the revision shown with the route.');
         }
-        ['entry' => $entry, 'connector' => $connector] = $this->inspectQuietly([$routeId])[$routeId];
+        $route = $this->inspectQuietly($routeId)[$routeId];
+        ['entry' => $entry, 'connector' => $connector] = $route;
         if (!hash_equals($entry['revision'], $revision)) {
             throw EditError::conflict('This assignment changed after it was shown. Reload the routes and try again.');
         }
@@ -225,7 +258,7 @@ final class GlobalConnectorTest
         $result = ['route' => $routeId, 'connector_id' => $entry['connector_id'], 'provider_tested' => false,
             'http_status' => null, 'elapsed_ms' => 0];
         if (!$entry['live']['available'] || $connector === null) {
-            $unsupported = in_array($entry['live']['reason'], ['unsupported_capability', 'decision_router'], true);
+            $unsupported = $entry['live']['reason'] === 'decision_router';
             return ['outcome' => $unsupported ? 'unsupported' : 'not_ready', 'message' => $entry['live']['message']] + $result;
         }
         if ($connector instanceof IttConnector) {
@@ -233,6 +266,13 @@ final class GlobalConnectorTest
                 return ['outcome' => 'not_ready', 'message' => 'The assigned connector no longer exists.'] + $result;
             }
             return $this->runVisionTest($routeId, $connector, $entry['connector_id']) + $result;
+        }
+
+        if ($connector instanceof SttConnector || $connector instanceof TtsConnector) {
+            return $this->runSpeechTest($connector, $route['voice']) + $result;
+        }
+        if ($entry['decision']) {
+            return $this->runDecisionTest($connector, $entry['source'] !== 'category') + $result;
         }
 
         return $this->runChatTest($routeId, $connector) + $result;
@@ -306,26 +346,77 @@ final class GlobalConnectorTest
         return $this->runChatTest('connector.' . $connectorId, $described['connector'], true) + $result;
     }
 
-    /**
-     * Asks a saved decision connector one fixed two-option question through the decision driver.
-     *
-     * Only an explicit Run test calls this. One bounded POST, no retry, not recorded in the request log, and
-     * nothing is logged while it runs. Only the fixed outcome and timing come back, never the provider text.
-     */
-    private function runDecisionTest(LlmConnector $connector): array
+    /** Check actual transcription or synthesized audio. Never send the transcript or audio to the dialog. */
+    private function runSpeechTest(SttConnector|TtsConnector $connector, string $voice): array
+    {
+        $started = hrtime(true);
+        try {
+            $result = Logger::withoutLogging(static function () use ($connector, $voice): array {
+                if ($connector instanceof SttConnector) {
+                    $text = STTWrapper::fromConnector($connector)->transcribeTestSample();
+                    if ($text === null) {
+                        return ['outcome' => 'not_ready', 'message' => 'Speech input is busy. Try again.'];
+                    }
+                    if ($text === '') {
+                        return ['outcome' => 'failure', 'message' => 'No speech was recognized.', 'provider_tested' => true];
+                    }
+                } else {
+                    $preview = new VoicePreview(timeouts: [self::CONNECT_SECONDS, self::READ_SECONDS, self::TOTAL_SECONDS]);
+                    $preview->auditionConfigured($connector, $voice, 'Hello, traveler.');
+                }
+
+                return ['outcome' => 'success', 'message' => 'Sample processed.', 'provider_tested' => true];
+            });
+        } catch (STTConfigurationException) {
+            $result = ['outcome' => 'not_ready', 'message' => 'Check the speech input settings.'];
+        } catch (STTException) {
+            $result = ['outcome' => 'failure', 'message' => 'Transcription failed.', 'provider_tested' => true];
+        } catch (DomainException $error) {
+            $code = $error->getMessage();
+            $result = match ($code) {
+                'fixture_unavailable' => ['outcome' => 'not_ready', 'message' => 'Speech sample unavailable.'],
+                'provider_failed', 'provider_timeout' => [
+                    'outcome' => $code === 'provider_timeout' ? 'timeout' : 'failure',
+                    'message' => VoicePreview::CONNECTOR_TEST_ERRORS[$code][1], 'provider_tested' => true,
+                ],
+                default => ['outcome' => 'not_ready', 'message' => VoicePreview::CONNECTOR_TEST_ERRORS[$code][1] ?? 'Speech test unavailable.'],
+            };
+        } catch (Throwable) {
+            $result = ['outcome' => 'failure', 'message' => 'Speech test unavailable.'];
+        }
+        $result['elapsed_ms'] = intdiv(hrtime(true) - $started, 1000000);
+
+        return $result;
+    }
+
+    /** Probe only the selected decision route. A local fallback after a bad reply cannot pass the test. */
+    private function runDecisionTest(LlmConnector $connector, bool $chatFallback = false): array
     {
         $started = hrtime(true);
         $httpStatus = null;
         try {
-            Logger::withoutLogging(fn (): array => LLMWrapper::forDecisionConnector($connector, $this->transport)->choose(
-                '{"test":"connection"}',
-                'This is a connection test. Choose option a.',
-                ['a' => 'The connection works.', 'b' => 'The connection does not work.'],
-                self::TOTAL_SECONDS,
-                self::MAX_RESPONSE_BYTES,
-                record: false,
-            ));
-            $result = ['outcome' => 'success', 'message' => 'The decision service answered the test question.', 'provider_tested' => true];
+            $answered = Logger::withoutLogging(function () use ($connector, $chatFallback): bool {
+                $instruction = 'This is a connection test. Choose option a.';
+                $options = ['a' => 'The connection works.', 'b' => 'The connection does not work.'];
+                if (!$chatFallback) {
+                    LLMWrapper::forDecisionConnector($connector, $this->transport)->choose(
+                        '{"test":"connection"}', $instruction, $options, self::TOTAL_SECONDS, self::MAX_RESPONSE_BYTES, record: false,
+                    );
+                    return true;
+                }
+
+                $chat = LLMWrapper::fromConnector($connector, $this->transport, recorder: new NullLlmRequestRecorder());
+                $choice = new TypedChoice(complete: static fn (LLMRequest $request): ?array => $chat->fastRequest($request)->data);
+                return $choice->choose(new ChoiceQuestion(
+                    purpose: 'connector_test', instruction: $instruction, context: ['test' => 'connection'],
+                    options: [['id' => 'a', 'description' => $options['a']], ['id' => 'b', 'description' => $options['b']]],
+                    fallback: 'b', timeoutMs: ChoiceQuestion::MAX_TIMEOUT_MS, confidenceFloor: 0.0,
+                    meta: ['omit_payload_logs' => true],
+                ))->isFromModel();
+            });
+            $result = $answered
+                ? ['outcome' => 'success', 'message' => 'The decision service answered the test question.', 'provider_tested' => true]
+                : ['outcome' => 'failure', 'message' => 'No valid decision received.', 'provider_tested' => true];
         } catch (DriverConfigurationException) {
             $result = ['outcome' => 'not_ready', 'message' => 'The connector could not be prepared. Check its decisions URL, model and API key.'];
         } catch (DriverTimeoutException) {
@@ -439,35 +530,52 @@ final class GlobalConnectorTest
      * endpoint (an API key in a query string, say) or voice metadata. This service writes only its
      * own fixed lines, so those are not written while it inspects.
      *
-     * @param list<string> $ids Known route IDs.
-     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}>
+     * @param string|null $routeId A known route ID, or null for the full listing.
+     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|SttConnector|TtsConnector|null, voice: string}>
      */
-    private function inspectQuietly(array $ids): array
+    private function inspectQuietly(?string $routeId = null): array
     {
-        return Logger::withoutLogging(fn (): array => $this->inspectRoutes($ids));
+        return Logger::withoutLogging(fn (): array => $this->inspectRoutes($routeId));
     }
 
     /**
-     * Builds the public entry of each given route and keeps the saved connector a chat test would use.
+     * Builds the public entry of each given route and keeps the saved connector for the probe.
      *
      * Each preview is read at most once, and only when a given route needs it, so all routes describe
      * the same moment and a single test does not read the other preview. Both previews still compute
      * the readiness of their other routes internally; that is left to them rather than copied here.
      *
-     * @param list<string> $ids Known route IDs.
-     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}>
+     * @param string|null $routeId A known route ID, or null for the full listing.
+     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|SttConnector|TtsConnector|null, voice: string}>
      */
-    private function inspectRoutes(array $ids): array
+    private function inspectRoutes(?string $routeId): array
     {
         $fromRouting = static fn (array $route): bool => isset($route['mode']) || isset($route['setting']);
-        $routes = array_intersect_key(self::routes(), array_flip($ids));
+        $routes = self::routes();
+        if ($routeId !== null) {
+            $routes = [$routeId => $routes[$routeId]];
+        }
         // Default dialogue, speech, voice and vision come from globalConnectors(); modes and background routes from llmRouting().
-        $globals = array_filter($routes, static fn (array $route): bool => !$fromRouting($route)) === []
+        $globals = array_filter($routes, static fn (array $route): bool => !isset($route['saved']) && !$fromRouting($route)) === []
             ? [] : $this->editor->globalConnectors(true);
         $routing = array_filter($routes, $fromRouting) === [] ? [] : $this->editor->llmRouting();
 
+        $keys = array_column($routes, 'saved');
+        $saved = $keys === [] ? [] : ConfigSetting::readValues($keys);
         $inspected = [];
         foreach ($routes as $id => $route) {
+            if (isset($route['saved'])) {
+                $connectorId = $route['saved'] === ConfigManager::MEMORY_SUMMARY_LLM_CONNECTOR_ID
+                    ? ConfigManager::storedMemorySummaryConnectorId() : ConfigManager::connectorIdOf($saved[$route['saved']] ?? null);
+                if ($connectorId === null && $routeId === null) {
+                    continue;
+                }
+                $summary = ['connector_id' => $connectorId, 'source' => 'category']
+                    + (new ConnectorReadiness(Database::getEntityManager()->getConnection()))
+                        ->inspect('llm', $connectorId, !$route['decision'], $route['decision']);
+                $inspected[$id] = $this->describeRoute($id, $route, $summary, null, null);
+                continue;
+            }
             $summary = match (true) {
                 $id === 'dialogue.active' => $globals['Default dialogue model'],
                 isset($route['mode']) => $routing['conversation'][$route['mode']],
@@ -479,8 +587,8 @@ final class GlobalConnectorTest
             if ($id === 'background.player_respeech') {
                 // The dialogue request captures respeech only with Player voice on; capture() then needs Player respeech.
                 $enabled = (new ConfigManager())->get(ConfigManager::PLAYER_RESPEECH) === true && ConfigManager::getPlayerTts();
-                $resolvedFrom = self::RESPEECH_SOURCES[ConfigManager::playerRespeechRoute(
-                    ConfigSetting::readValues(ConfigManager::LLM_ROUTING_KEYS)
+                $resolvedFrom = $summary['source'] === 'standard' ? 'standard' : self::RESPEECH_SOURCES[ConfigManager::playerRespeechRoute(
+                    ConfigSetting::readValues([...ConfigManager::LLM_ROUTING_KEYS, ConfigManager::LLM_BACKGROUND_SMALL])
                 )];
             }
             if ($id === 'background.characters') {
@@ -492,10 +600,9 @@ final class GlobalConnectorTest
                         'readiness' => ['status' => 'unset', 'message' => 'No explicit Characters & World assignment.', 'provider_tested' => false]];
                 }
             }
-            if ($id === 'background.decisions' && $summary['source'] !== 'category') {
-                // An empty Decisions setting is off. It does not use a chat model.
-                $summary = ['connector_id' => null, 'source' => 'unset', 'label' => null, 'model' => null, 'missing' => false,
-                    'readiness' => ['status' => 'unset', 'message' => 'Off.', 'provider_tested' => false]];
+            if ($id === 'background.decisions') {
+                $enabled = (new ConfigManager())->isOn(ConfigManager::DECISIONS_ENABLED);
+                $resolvedFrom = in_array($summary['source'], ['small_background', 'standard'], true) ? $summary['source'] : null;
             }
             $inspected[$id] = $this->describeRoute($id, $route, $summary, $enabled, $resolvedFrom);
         }
@@ -510,7 +617,7 @@ final class GlobalConnectorTest
      * Vision uses the saved label and IttConnector::settings() (driver, endpoint, model and badge
      * id). Other metadata is left out: the vision request does not use it, and it can hold a secret.
      *
-     * @return array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}
+     * @return array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|SttConnector|TtsConnector|null, voice: string}
      */
     private function describeRoute(string $id, array $route, array $summary, ?bool $enabled, ?string $resolvedFrom): array
     {
@@ -523,6 +630,7 @@ final class GlobalConnectorTest
         };
         $connectorId = is_int($summary['connector_id'] ?? null) ? $summary['connector_id'] : null;
 
+        $voice = $id === 'voice.player' && $connectorId !== null ? ConfigManager::getPlayerVoiceId() : '';
         $connector = null;
         $settings = null;
         if ($route['type'] === 'llm' && $connectorId !== null) {
@@ -531,29 +639,35 @@ final class GlobalConnectorTest
         } elseif ($route['type'] === 'itt' && $connectorId !== null) {
             $connector = IttConnector::findById($connectorId);
             $settings = $connector === null ? null : self::ittConnectorSettings($connector, $summary['label'] ?? null);
+        } elseif ($connectorId !== null && in_array($route['type'], ['stt', 'tts'], true)) {
+            $connector = $route['type'] === 'stt' ? SttConnector::findById($connectorId) : TtsConnector::findById($connectorId);
+            if ($connector !== null) {
+                $settings = [$connector->getDriver(), $connector->getUrl(), $connector->getApiBadgeId(), $connector->getMetadata()];
+                if ($connector instanceof TtsConnector) {
+                    $settings[] = [$connector->getLabel(), $connector->getVoiceField(), $voice];
+                }
+            }
         }
 
-        // reason: unsupported_capability, decision_router, disabled, missing, incomplete or ready.
-        // Only a chat connector can be a decision router; vision settings have no getModel().
+        // A feature switch controls gameplay. An explicit test can still exercise its saved connector.
         $parts = $connector instanceof LlmConnector ? parse_url(trim((string) $connector->getUrl())) : false;
         $live = match (true) {
-            $route['live'] === false => ['reason' => 'unsupported_capability', 'message' => $route['unsupported']],
-            // Decision routers never receive a generic chat request.
-            $connector instanceof LlmConnector && LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])
-                => ['reason' => 'decision_router', 'message' => 'The assigned connector is a decision router; a chat test is not run.'],
-            $state === 'disabled' => ['reason' => 'disabled', 'message' => $route['off'] ?? 'This route is turned off or has no connector.'],
-            $state === 'missing' || ($state === 'configured' && $connector === null)
-                => ['reason' => 'missing', 'message' => 'The assigned connector no longer exists.'],
-            $state === 'incomplete' => ['reason' => 'incomplete', 'message' => 'Fix this route before testing it.'],
+            !($route['decision'] ?? false) && $connector instanceof LlmConnector
+                && LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])
+                => ['reason' => 'decision_router', 'message' => 'This connector only supports decisions.'],
+            $connectorId === null && $state === 'disabled' => ['reason' => 'disabled', 'message' => $route['off'] ?? 'No connector assigned.'],
+            $connectorId !== null && $connector === null => ['reason' => 'missing', 'message' => 'The assigned connector no longer exists.'],
+            $readiness['status'] !== 'configured' => ['reason' => 'incomplete', 'message' => 'Fix this route before testing it.'],
             default => ['reason' => 'ready', 'message' => $route['ready'] ?? 'Sends one short test request to the provider.'],
         };
-        $live = ['supported' => $route['live'], 'available' => $live['reason'] === 'ready'] + $live;
+        $live = ['supported' => true, 'available' => $live['reason'] === 'ready'] + $live;
 
         $provider = $connector instanceof LlmConnector ? trim((string) $connector->getProvider()) : null;
         $entry = [
             'id' => $id,
             'label' => $route['label'],
             'type' => $route['type'],
+            'decision' => $route['decision'] ?? false,
             'connector_id' => $connectorId,
             'connector_label' => $summary['label'] ?? null,
             'model' => $summary['model'] ?? null,
@@ -584,7 +698,7 @@ final class GlobalConnectorTest
             'settings' => $settings,
         ], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
 
-        return ['entry' => $entry, 'connector' => $connector];
+        return ['entry' => $entry, 'connector' => $connector, 'voice' => $voice];
     }
 
     /**

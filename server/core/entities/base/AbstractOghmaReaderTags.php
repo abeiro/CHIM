@@ -4,8 +4,7 @@
  * Holds the knowledge tags one NPC topic carries when that NPC reads Oghma articles (its reader tags).
  *
  * Rows come only from a catalog package import (reader_tags.json). tags is a comma-separated tag list in canonical form.
- * Retrieval joins them to the speaking NPC through its subject bindings (core_oghma_subject). Migration
- * Version20261203100000 creates the table.
+ * Retrieval joins them to the speaking NPC through its subject bindings (core_oghma_subject).
  */
 declare(strict_types=1);
 

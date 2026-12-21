@@ -68,7 +68,8 @@
 
 .knowledge-page .table-container table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 /* The donor theme clips tables (overflow: hidden), which disables sticky cells; the header and the row action need it. */
-.knowledge-page .table-container table.oghma-entries { min-width: 1400px; overflow: visible; }
+/* 1080px fits every column inside the 1440px desktop frame, so the sticky Actions cell never covers Tags. */
+.knowledge-page .table-container table.oghma-entries { min-width: 1080px; overflow: visible; }
 .knowledge-page .table-container th {
     position: sticky;
     top: -12px;
@@ -147,8 +148,10 @@ dialog.oghma-modal .modal-container {
 }
 /* Phone width: the dialog fills the screen with a small margin, as on Locations. */
 @media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
-dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
-dialog.oghma-modal .modal-title { color: rgb(242, 124, 17); font-family: 'MagicCards', serif; font-size: 1.4em; word-spacing: 6px; margin: 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
+dialog.oghma-modal .modal-header { display: block; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--chim-border-soft, #343434); background: transparent !important; }
+/* The title row is the shared .chim-dialog-head (page-shell.css); only its spacing inside this header is set here. */
+dialog.oghma-modal .modal-header .chim-dialog-head { margin: 0; padding: 0; border: 0; }
+dialog.oghma-modal .chim-dialog-head .modal-title { color: var(--chim-accent, #f27c11) !important; }
 dialog.oghma-modal .modal-title:focus { outline: none; }
 dialog.oghma-modal .modal-subtitle { margin: 6px 0 0; color: #b8b8b8; font-size: 12.5px; line-height: 1.4; }
 dialog.oghma-modal .modal-notice {
@@ -168,7 +171,7 @@ dialog.oghma-modal .modal-notice {
 dialog.oghma-modal .modal-notice strong { color: rgb(242, 124, 17); }
 dialog.oghma-modal .modal-notice p { margin: 6px 0 0; }
 dialog.oghma-modal .modal-notice-icon { flex: 0 0 auto; font-size: 15px; line-height: 1.3; }
-dialog.oghma-modal .modal-body { max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; padding: 20px 20px 0 24px; }
+dialog.oghma-modal .modal-body { max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; padding: 8px 8px 0 0; }
 dialog.oghma-modal .modal-body label { display: block; margin-top: 16px; color: rgb(242, 124, 17); font-weight: 600; font-size: 13px; }
 dialog.oghma-modal .modal-body label:first-of-type { margin-top: 0; }
 dialog.oghma-modal .modal-body small { display: block; color: #999; margin-bottom: 6px; font-size: 12px; line-height: 1.4; }
@@ -194,11 +197,13 @@ dialog.oghma-modal .oghma-status[role="alert"] { color: #ffb5a5; }
 dialog.oghma-modal .modal-footer {
     position: sticky;
     bottom: 0;
-    background: rgba(42, 42, 42, 0.98);
-    padding: 16px 24px;
-    margin: 20px 0 0;
-    border-top: 1px solid rgba(242, 124, 17, 0.2);
-    border-radius: 0 0 12px 12px;
+    /* The shared .chim-dialog-foot: the dialog's own surface, no band, only the rule above it. */
+    background: var(--chim-surface-1, #232323) !important;
+    padding: 12px 0 0;
+    margin: 14px 0 0;
+    border-top: 1px solid var(--chim-border-soft, #343434);
+    /* Paint over the few pixels the scroll area can show below the stuck footer (section borders peeked out there). */
+    box-shadow: 0 16px 0 var(--chim-surface-1, #232323);
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
@@ -210,14 +215,14 @@ dialog.oghma-modal [hidden] { display: none !important; }
 /* Factory catalog sync: donor ui/oghma_reset.php inline <style> (.wrap, .panel, .danger, .error). */
 .oghma-catalog-page .wrap { color: #eee; font-family: Arial, sans-serif; }
 .oghma-catalog-page .panel { background: #242424; border: 1px solid #444; border-radius: 10px; padding: 16px; margin: 12px 0; }
-.oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.25em; color: #eee; word-spacing: normal; }
+.oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.05em; color: var(--chim-accent, #f27c11); word-spacing: normal; margin: 4px 0 6px; }
 .oghma-catalog-page .danger { border-color: #9f5537; }
 .oghma-catalog-page .error, .oghma-catalog-page [role="alert"] { color: #ff8f8f; }
 .oghma-catalog-page .actions, .oghma-catalog-page .knowledge-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .oghma-catalog-page code, .oghma-catalog-page dd { overflow-wrap: anywhere; }
 .oghma-catalog-page .wrap { font-size: 1.15rem; line-height: 1.5; }
 /* The donor printed each fact as "<strong>Label:</strong> value<br>"; the status list reads the same way. */
-.oghma-catalog-page dl { display: block; margin: 8px 0; line-height: 1.3; }
+.oghma-catalog-page dl { display: block; margin: 8px 0; line-height: 1.5; font-size: .95rem; }
 .oghma-catalog-page dt { display: inline; font-weight: bold; }
 .oghma-catalog-page dt::after { content: ':'; }
 .oghma-catalog-page dd { display: inline; margin: 0 0 0 0.3em; }
@@ -228,6 +233,13 @@ dialog.oghma-modal [hidden] { display: none !important; }
 
 /* Authored transfers: the shared library card grid, with the reviewed write below it. */
 .oghma-authored-page .oghma-notice, .oghma-authored-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(26, 26, 26, 0.6); }
+.oghma-authored-page .oghma-notice:empty { display: none; }
+/* The list heading takes focus from an #entries link; only keyboard focus draws the ring. */
+.knowledge-page .chim-library-database-title:focus:not(:focus-visible) { outline: none; }
+/* A #entries link lands focus on the list heading; that landing is not a keyboard stop, so it draws no ring. */
+.knowledge-page .chim-library-database-title[tabindex="-1"]:focus { outline: none; }
+/* The sync confirmation is a sentence, not a label. */
+.oghma-catalog-page [data-sync] label { text-transform: none; }
 .oghma-authored-page .oghma-notice[role="alert"], .oghma-authored-page .oghma-alert { border-color: rgba(255, 107, 107, 0.55); color: #ffb5a5; }
 .oghma-authored-page .header-note { max-width: none; margin-top: 14px; }
 .oghma-authored-page .header-note label { margin-top: 12px; }
@@ -251,16 +263,15 @@ dialog.oghma-modal [hidden] { display: none !important; }
 }
 
 /* World Oghma rules (view=dynamic): the article library's table, toolbar and modal, with the rule columns. */
-.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1500px; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 11%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 11%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(3), .knowledge-page .oghma-entries--dynamic td:nth-child(3) { width: 10%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(4), .knowledge-page .oghma-entries--dynamic td:nth-child(4) { width: 22%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(5), .knowledge-page .oghma-entries--dynamic td:nth-child(5) { width: 22%; }
+.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1300px; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 14%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 10%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(3), .knowledge-page .oghma-entries--dynamic td:nth-child(3) { width: 24%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(4), .knowledge-page .oghma-entries--dynamic td:nth-child(4) { width: 24%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(5), .knowledge-page .oghma-entries--dynamic td:nth-child(5) { width: 7%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(6), .knowledge-page .oghma-entries--dynamic td:nth-child(6) { width: 6%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(7), .knowledge-page .oghma-entries--dynamic td:nth-child(7) { width: 6%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(7), .knowledge-page .oghma-entries--dynamic td:nth-child(7) { width: 8%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(8), .knowledge-page .oghma-entries--dynamic td:nth-child(8) { width: 7%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(9), .knowledge-page .oghma-entries--dynamic td:nth-child(9) { width: 5%; }
 .knowledge-page .oghma-entries--dynamic tr.is-off > td { opacity: .55; }
 .knowledge-page .oghma-dynamic-id { font-family: Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .knowledge-page .oghma-entries--dynamic small { display: block; margin-top: 4px; }
@@ -284,6 +295,9 @@ dialog.oghma-modal textarea.oghma-dynamic-json { font-family: Consolas, monospac
 dialog.oghma-modal .dyn-form { padding-bottom: 4px; }
 dialog.oghma-modal .dyn-section { margin: 0 0 18px; padding: 14px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.02); }
 dialog.oghma-modal .dyn-section h3 { margin: 0 0 10px; color: rgb(242, 124, 17); font-size: 15px; }
+dialog.oghma-modal .dyn-json-advanced { margin: 12px 0 0; }
+dialog.oghma-modal .dyn-json-advanced > summary { cursor: pointer; color: #bdbdbd; font-size: 13px; }
+dialog.oghma-modal .dyn-json-advanced > button { margin-top: 8px; }
 dialog.oghma-modal .dyn-section > small { margin-bottom: 10px; }
 dialog.oghma-modal .dyn-field label { margin-top: 10px; }
 dialog.oghma-modal .dyn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 14px; }
@@ -463,7 +477,7 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-events > summary:hover, .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { background: rgba(242, 124, 17, .08); color: #eee; }
 .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; }
 .oghma-dynamic-rules-page .oghma-ws-events-title { font-weight: 600; letter-spacing: .02em; }
-.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; text-transform: none; }
 .oghma-dynamic-rules-page .oghma-ws-progress { position: relative; flex: 0 1 160px; height: 4px; overflow: hidden; border-radius: 2px; background: #2c2c2c; }
 .oghma-dynamic-rules-page .oghma-ws-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #8fcf8f; }
 .oghma-dynamic-rules-page .oghma-ws-cards { margin-top: 8px; column-width: 280px; column-gap: 8px; }
@@ -489,3 +503,10 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
 .oghma-dynamic-rules-page .oghma-ws-empty { margin: 0; color: #9e9e9e; font-size: .88em; }
 @media (max-width: 900px) { .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
+body.herika-pilot .content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { body.herika-pilot .content-grid.chim-library-cards { gap: 12px; } }
+/* Dynamic Oghma has three cards (How It Works, Add Rumor, Settings), so they share one row on desktop. */
+.content-grid.oghma-gp-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) { .content-grid.oghma-gp-cards { grid-template-columns: minmax(0, 1fr); } }

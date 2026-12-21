@@ -4,8 +4,7 @@
  * Reads the game record Gameplay Dynamic Oghma learns from, and writes its rows, contact days and cursors.
  *
  * Gameplay rows live in core_oghma_update with source 'gameplay' and a kind
- * (knows, fact, spread or renew); see Version20261205090000 and
- * Version20270113090000. Every write here is a plain insert or a cursor move;
+ * (knows, fact, spread or renew). Every write here is a plain insert or a cursor move;
  * the worker runs a batch of them inside one short database-only transaction
  * that holds the active playthrough (PlaythroughDAO::withActivePlaythrough()),
  * so a load cannot rewind in the middle of it. Rows are never edited, with

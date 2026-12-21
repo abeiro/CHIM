@@ -12,6 +12,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ActionEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -465,12 +466,16 @@ namespace chim {
             finish(std::move(argPending), "unobservable", false);
             return;
         }
+        ActionEvents::claimPickup(argPending.actorId, argPending.item.baseId, argPending.item.itemHandle, argPending.session.localEpoch);
         npc->PickUpObject(item, count, false, true);
         auto* npcAfter = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
         const auto after = npcAfter == npc ? carried(*npc, base) : std::nullopt;
         if (!after || *after <= *before) {
             finish(std::move(argPending), "not_observed", false);
             return;
+        }
+        if (LoadEpoch::matches(argPending.session) && npcAfter->GetHandle().native_handle() == argPending.nativeHandle) {
+            ActionEvents::recordFollowerPickup(npcAfter, base, std::min(count, *after - *before), argPending.session.localEpoch);
         }
         finish(std::move(argPending), "item_picked_up", true);
     }

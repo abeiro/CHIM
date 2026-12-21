@@ -72,7 +72,7 @@
     const build = () => {
         const dialog = el('dialog', {class: 'npc-rel-dialog npc-bulk-dialog', 'aria-labelledby': 'npc-bulk-title', 'data-npc-bulk-dialog': ''});
         dialog.innerHTML = `
-            <h3 id="npc-bulk-title" tabindex="-1">Bulk tools</h3>
+            <div class="chim-dialog-head"><h3 id="npc-bulk-title" tabindex="-1">Bulk Tools</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-npc-bulk-x>&times;</button></div>
             <p class="npc-rel-dialog-note">Change many NPCs at once. Each change is previewed first and applies only to the NPCs listed there.</p>
             <fieldset class="npc-bulk-operations">
                 <legend>Operation</legend>
@@ -98,7 +98,7 @@
             <p class="npc-rel-build-status" data-npc-bulk-status role="status" aria-live="polite"></p>
             <p class="npc-rel-dialog-error" data-npc-bulk-error role="alert" tabindex="-1" hidden></p>
             <div class="npc-rel-dialog-actions">
-                <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Close</button>
+                <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Cancel</button>
                 <button type="button" class="npc-rel-secondary" data-npc-bulk-preview>Preview</button>
                 <button type="button" class="npc-rel-save" data-npc-bulk-apply hidden disabled>Apply</button>
             </div>`;
@@ -116,6 +116,7 @@
         for (const input of [...box.operations, box.from, box.to, box.locked]) input.addEventListener('change', () => { forget(); show(); });
         box.word.addEventListener('input', show);
         box.close.addEventListener('click', () => { if (!box.busy) dialog.close(); });
+        find('[data-npc-bulk-x]').addEventListener('click', () => { if (!box.busy) dialog.close(); });
         dialog.addEventListener('cancel', (event) => { if (box.busy) event.preventDefault(); });
         // After a change the list was redrawn, so the button that opened the dialog is gone: focus its new copy.
         dialog.addEventListener('close', () => {
@@ -144,7 +145,7 @@
         const profilesReady = Array.isArray(box.profiles);
         box.from.disabled = box.to.disabled = box.locked.disabled = box.busy || !profilesReady;
         if (name === 'switch_profile') box.help.textContent = 'NPCs on the "From" profile move to the "To" profile. Locked NPCs stay unless you tick the box.';
-        else if (name === 'unlock') box.help.textContent = 'Every locked NPC is unlocked, so biography imports and templates can change it again.';
+        else if (name === 'unlock') box.help.textContent = 'Every locked NPC is unlocked, so biography imports can change it again.';
         else box.help.textContent = 'Every unlocked NPC is deleted, with its biography and settings. Locked NPCs and "The Narrator" are kept. This cannot be undone.';
         const reviewed = box.preview;
         box.review.hidden = !reviewed;
@@ -159,8 +160,8 @@
     };
 
     const fillProfiles = () => {
-        const options = [el('option', {value: '', text: 'No profile (uses Global)'}),
-            ...box.profiles.map((profile) => el('option', {value: String(profile.id), text: profileName(profile) + ' (#' + profile.id + ')'}))];
+        const options = [el('option', {value: '', text: 'Global'}),
+            ...box.profiles.map((profile) => el('option', {value: String(profile.id), text: profileName(profile), title: 'Profile #' + profile.id}))];
         box.from.replaceChildren(...options.map((option) => option.cloneNode(true)));
         box.to.replaceChildren(...options);
         if (box.profiles.length) box.to.value = String(box.profiles[0].id);
@@ -186,7 +187,7 @@
         box.reviewTitle.textContent = result.items.length
             ? result.items.length + (result.items.length === 1 ? ' NPC would ' : ' NPCs would ') + spec.verb + ':'
             : 'No NPC would change. Nothing to apply.';
-        const shown = result.items.slice(0, SHOWN).map((item) => el('li', {text: String(item.canonical_name) + ' (#' + item.character_id + ')'}));
+        const shown = result.items.slice(0, SHOWN).map((item) => el('li', {text: String(item.canonical_name), title: 'NPC #' + item.character_id}));
         if (result.items.length > SHOWN) shown.push(el('li', {class: 'npc-bulk-more', text: 'and ' + (result.items.length - SHOWN) + ' more'}));
         box.names.replaceChildren(...shown);
         box.wordLabel.textContent = 'Type ' + spec.word + ' to confirm';

@@ -140,6 +140,8 @@ final class BiographyAutofillWorker implements WorkerInterface
                 if ($refusal->reason === BiographyGenerationRefused::CHANGED_MEANWHILE && $stale) {
                     break;
                 }
+            } catch (\Chim\Drivers\Llm\Exception\ModelDeferred) {
+                return $report->deferred();
             } catch (Throwable $exception) {
                 $recorded = Playthrough::withCurrentWorkerCapture(
                     $capture,

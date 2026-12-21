@@ -130,6 +130,7 @@ namespace chim {
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
+            bool        autoChatSuggestions = false;
             // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
             bool        npcHypnosis = false;
             // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
@@ -167,6 +168,7 @@ namespace chim {
             bool        moveTo = false;
             bool        setPace = false;
             bool        equipGear = false;
+            bool        removeGear = false;
             bool        consume = false;
             bool        toast = false;
             bool        forgiveCrime = false;
@@ -363,6 +365,7 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.
         bool autoChat() const;
+        bool autoChatSuggestions() const;
 
         // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
         bool npcHypnosis() const;
@@ -532,6 +535,7 @@ namespace chim {
         // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
         // sets equip_gear and again right before the request is written.
         std::optional<std::uint64_t> equipGearGeneration() const;
+        std::optional<std::uint64_t> removeGearGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.consume as JSON true, else nothing. A direct line asks before it

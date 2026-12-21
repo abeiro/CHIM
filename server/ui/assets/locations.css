@@ -79,7 +79,7 @@ body .locations-page .table-container .location-open:hover { color: rgb(242, 124
 /* The record modal: donor .modal over the content frame (locations.js sizes it), .modal-content and .close-btn. */
 dialog.locations-modal { position: fixed; margin: 0; padding: 0; border: 0; border-radius: 8px; max-width: none; max-height: none; overflow: auto; background-color: rgba(0,0,0,0.7); color: var(--chim-text, #e9efff); }
 dialog.locations-modal::backdrop { background: transparent; }
-dialog.locations-modal .modal-content { background-color: #2d2d2d; margin: 10% auto; padding: 20px; border: 1px solid #1a1a1a; width: 80%; max-width: 600px; border-radius: 8px; position: relative; }
+dialog.locations-modal .modal-content { background-color: #2d2d2d; margin: 24px auto; padding: 20px; border: 1px solid #1a1a1a; width: 80%; max-width: 600px; border-radius: 8px; position: relative; }
 body dialog.locations-modal .close-btn {
     float: right;
     min-height: 0 !important;
@@ -95,7 +95,7 @@ body dialog.locations-modal .close-btn {
 }
 body dialog.locations-modal .close-btn:hover, body dialog.locations-modal .close-btn:focus { color: #fff !important; text-decoration: none; }
 dialog.locations-modal .close-btn:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
-dialog.locations-modal h3 { margin: 0 0 8px; font-size: 1.5rem; color: #f8f9fa; overflow-wrap: anywhere; }
+/* The heading row is the shared .chim-dialog-head (page-shell.css): title font, accent colour and the × close. */
 dialog.locations-modal h3:focus { outline: none; }
 dialog.locations-modal .locations-facts { width: 100%; border-collapse: collapse; margin: 14px 0; }
 dialog.locations-modal .locations-facts th, dialog.locations-modal .locations-facts td { padding: 8px; text-align: left; border-bottom: 1px solid #3a3a3a; color: #d4d4d4; overflow-wrap: anywhere; vertical-align: top; }
@@ -111,7 +111,8 @@ dialog.locations-modal input[readonly] { opacity: .7; }
 dialog.locations-modal .locations-field-error { min-height: 1.2em; margin: 4px 0 0; color: #ffb7a7; font-size: 13px; }
 dialog.locations-modal .locations-block { margin: 12px 0; padding: 10px 12px; border: 1px solid #9d5f53; border-radius: 6px; background: #452622; color: #ffd8cf; }
 dialog.locations-modal .locations-block p { margin: 0 0 8px; }
-dialog.locations-modal .modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #3a3a3a; }
+/* The footer stays in view while the long Add Custom Location form scrolls inside the dialog. */
+dialog.locations-modal .modal-footer { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; padding: 12px 0; border-top: 1px solid var(--chim-border-soft, #343434); background: var(--chim-surface-1, #232323) !important; }
 dialog.locations-modal [data-location-editor-status] { margin: 10px 0 0; color: #ccc; }
 dialog.locations-modal [data-location-editor-status]:empty { display: none; }
 dialog.locations-modal [hidden], .locations-page [hidden] { display: none !important; }
@@ -124,8 +125,11 @@ dialog.locations-modal .locations-parent-row input { width: 100%; margin: 0; bac
 dialog.locations-modal .locations-form textarea { resize: vertical; min-height: 90px; }
 dialog.locations-modal .locations-form input:disabled, dialog.locations-modal .locations-form textarea:disabled, dialog.locations-modal .locations-form select:disabled { opacity: .7; }
 dialog.locations-modal .locations-parent-row { display: flex; gap: 8px; margin-bottom: 6px; }
-dialog.locations-modal .locations-tags, dialog.locations-modal .locations-choice { margin: 14px 0 0; padding: 0; border: 0; }
+dialog.locations-modal .locations-tags { margin: 14px 0 0; padding: 0; border: 0; }
+/* The shell theme frames fieldsets, so the radio choices get room inside that frame instead of touching its edge. */
+dialog.locations-modal .locations-choice { margin: 14px 0 0; padding: 4px 12px 10px !important; border-radius: 6px; }
 dialog.locations-modal .locations-tags legend, dialog.locations-modal .locations-choice legend { color: rgb(242, 124, 17); font-weight: 600; font-size: 13px; padding: 0; }
+dialog.locations-modal .locations-choice legend { padding: 0 6px; }
 dialog.locations-modal .locations-tags > div { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 dialog.locations-modal .locations-tags label, dialog.locations-modal .locations-choice label, dialog.locations-modal .locations-check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0; color: #d4d4d4; font-weight: 400; font-size: 14px; }
 dialog.locations-modal .locations-choice label { margin-right: 16px; }
@@ -145,3 +149,5 @@ dialog.locations-modal textarea[aria-invalid="true"], dialog.locations-modal sel
     dialog.locations-modal .modal-content { width: auto; margin: 12px; padding: 14px; }
     dialog.locations-modal .locations-map { min-width: 480px; }
 }
+/* Every editor view ends with a Cancel or Close footer, so the header close is not repeated. */
+.locations-modal .close-btn { display: none; }

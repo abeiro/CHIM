@@ -9,17 +9,17 @@ declare(strict_types=1);
 namespace Chim\Tests\DecisionManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractChatMode;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
 use Chim\Core\Entities\Base\AbstractContextEvent;
 use Chim\Core\Entities\Base\AbstractLlmConnector;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\LLMRequest;
+use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueContext;
 use Chim\Managers\ContextManager\DialogueContextRequest;
-use Chim\Managers\DecisionManager\ChoiceQuestion;
-use Chim\Managers\DecisionManager\ChoiceResult;
 use Chim\Managers\DecisionManager\SceneClassifier;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\QuestEngine\QuestProgression;
@@ -54,6 +54,7 @@ final class SceneClassifierTest extends TestCase
             $configuration
         );
         (new SchemaTool($this->entityManager))->createSchema([
+            $this->entityManager->getClassMetadata(AbstractChatMode::class),
             $this->entityManager->getClassMetadata(AbstractConfigSetting::class),
             $this->entityManager->getClassMetadata(AbstractLlmConnector::class),
         ]);
@@ -168,6 +169,36 @@ final class SceneClassifierTest extends TestCase
         $this->assertTrue($kept->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
     }
 
+    /** Every inherited role can use Small. Explicit Off and the global switch still win. */
+    public function testSmallBackgroundCoversAllDecisionRoles(): void {
+        $config = new ConfigManager();
+        $this->storeConnectors([7, 8]);
+        $this->entityManager->getConnection()->update('core_llm_connector', ['model' => 'local-chat'], ['id' => 8]);
+        $config->set(ConfigManager::LLM_BACKGROUND_SMALL, 8);
+        foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
+            self::assertSame(8, $config->decisionConnectorId($key), $key);
+        }
+        self::assertSame(8, SceneClassifier::laneFor($config)['connector_id']);
+        self::assertSame(8, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 0);
+        self::assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::SPEECH_TARGET_CONNECTOR_ID, 0);
+        self::assertNull($config->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
+        $config->set(ConfigManager::LLM_DECISIONS, 7);
+        self::assertSame(7, $config->decisionConnectorId());
+        $config->set(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS, true);
+        self::assertSame([null, 8], ActionResolver::decisionConnectors($config));
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 7);
+        $capture = QuestProgression::settingsFrom($config);
+        $config->set(ConfigManager::LLM_BACKGROUND_SMALL, null, null, false);
+        self::assertNotSame($capture, QuestProgression::settingsFrom($config));
+        self::assertSame([7, null], ActionResolver::decisionConnectors($config));
+        $config->set(ConfigManager::LLM_BACKGROUND_SMALL, 8);
+        $config->set(ConfigManager::DECISIONS_ENABLED, false);
+        self::assertNull($config->decisionConnectorId());
+        self::assertNull(SceneClassifier::laneFor($config));
+    }
+
     /**
      * A missing quest connector inherits Decisions. Stored 0 is off. A saved chat ID is inert and is not rewritten.
      */
@@ -184,10 +215,6 @@ final class SceneClassifierTest extends TestCase
         $config->set(ConfigManager::DECISIONS_ENABLED, false);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
         $config->set(ConfigManager::DECISIONS_ENABLED, true);
-        $this->entityManager->persist(new AbstractConfigSetting(
-            ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new DateTimeImmutable('2026-11-25 00:00:01')
-        ));
-        $this->entityManager->flush();
         $this->assertSame(7, QuestProgression::settingsFrom($config)['connector_id']);
         $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 0);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
