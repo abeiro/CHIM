@@ -2,11 +2,11 @@ CHIM Installation
 =================
 
 This document describes a local Apache, PHP, PostgreSQL, and WebSocket
-installation. The plugin defaults to http://127.0.0.1:8081/chim with or without
+installation. The plugin defaults to http://127.0.0.1:8100/chim with or without
 chim.ini. For a separate server, set [Connection] ApiUrl to the address
-reachable from the game PC, for example http://server-host:8081/chim.
+reachable from the game PC, for example http://server-host:8100/chim.
 SocketUrl follows ApiUrl automatically. The examples use the default game
-endpoint. If Apache listens on port 80 without a port forward, omit :8081
+endpoint. If Apache listens on port 80 without a port forward, omit :8100
 in the examples and set ApiUrl=http://server-host/chim instead.
 
 1. Requirements
@@ -55,7 +55,7 @@ Edit config/config.inc.php and set:
 
 The internal_api setting should point to the notification server:
 
-    'internal_api' => 'http://127.0.0.1:8079',
+    'internal_api' => 'http://127.0.0.1:8102',
 
 The database connection is configured with SSL disabled for local use.
 
@@ -88,9 +88,31 @@ Create the shared log directory in section 7 before starting services.
 4. Configure Apache
 -------------------
 
+CHIM reserves TCP ports 8100 through 8109 in DwemerDistro:
+
+    8100       Apache web UI, API and WebSocket proxy
+    8101       WebSocket backend
+    8102       Internal notification HTTP API
+    8103       PHP-FPM when using TCP
+    8104-8109  Reserved for future CHIM services
+
+Add Listen 8100 once to the Apache listener configuration and use
+<VirtualHost *:8100> for the CHIM site. Keep the backends on loopback.
+For a dedicated TCP PHP-FPM pool, set listen = 127.0.0.1:8103 and point
+the site's PHP handler at proxy:fcgi://127.0.0.1:8103. Unix sockets
+can stay in use. The game and browsers only need the web port.
+
+When changing an existing installation, update ApiUrl in chim.ini, any
+explicit SocketUrl, the Apache listener and /chim/ws proxy, notify-server
+arguments and internal_api in config/config.inc.php together. Update the
+assistant callback as described in managers/AssistantManager/README.md.
+Keep custom ports if the server already uses a different coordinated map.
+For a separate WebSocket endpoint, make sure --ws-address matches the
+intended listener and SocketUrl points to its published address.
+
 From the game PC, check the published Apache address. For a local server:
 
-    http://127.0.0.1:8081/chim/
+    http://127.0.0.1:8100/chim/
 
 Enable the Apache modules required by the front controller and WebSocket
 proxy:
@@ -99,6 +121,8 @@ proxy:
     sudo a2enmod proxy
     sudo a2enmod proxy_http
     sudo a2enmod proxy_wstunnel
+    # For PHP-FPM only
+    sudo a2enmod proxy_fcgi
     sudo systemctl restart apache2
 
 The Apache virtual host must allow overrides for the project directory. For
@@ -111,17 +135,17 @@ example:
 
 The project .htaccess file routes requests through index.php and proxies:
 
-    ws://127.0.0.1:8081/chim/ws
+    ws://127.0.0.1:8100/chim/ws
 
-to the local notification WebSocket server on port 8090.
+to the local notification WebSocket server on port 8101.
 
 
 5. Start the notification server
 ---------------------------------
 
-On DwemerDistro Launcher 3.5.0 the CHIM card opens the older portal.
+The legacy Skyrim card opens HerikaServer on port 8081.
 After a launcher restart, use the same WSL account to run the following
-from /var/www/html/chim, then open http://127.0.0.1:8081/chim/ directly.
+from /var/www/html/chim, then open http://127.0.0.1:8100/chim/ directly.
 
     bash bin/chim-services.sh start
     bash bin/chim-services.sh status
@@ -134,8 +158,8 @@ the notification server from the project directory:
 
 The server provides:
 
-- WebSocket listener: 0.0.0.0:8090
-- Internal HTTP API: 127.0.0.1:8079
+- WebSocket listener: 127.0.0.1:8101
+- Internal HTTP API: 127.0.0.1:8102
 
 Keep this process running while using the application. A process manager
 such as systemd can be added later for automatic startup.
@@ -169,12 +193,12 @@ file the server reports its version as "unknown". See api/v1/HEALTH.md.
 
 Open the application:
 
-    http://127.0.0.1:8081/chim/
+    http://127.0.0.1:8100/chim/
 
 Check the basic application health endpoint. For checks inside WSL, use
 the Apache listener port if it differs from the published port.
 
-    curl http://127.0.0.1:8081/chim/api/v1/health
+    curl http://127.0.0.1:8100/chim/api/v1/health
 
 Expected response, with the revision from the stamp:
 
@@ -182,19 +206,19 @@ Expected response, with the revision from the stamp:
 
 Check the PostgreSQL connection:
 
-    curl http://127.0.0.1:8081/chim/api/v1/health/db
+    curl http://127.0.0.1:8100/chim/api/v1/health/db
 
 Check the notification server connection:
 
-    curl http://127.0.0.1:8081/chim/api/v1/health/internal
+    curl http://127.0.0.1:8100/chim/api/v1/health/internal
 
 Check the notification server directly:
 
-    curl http://127.0.0.1:8079/health
+    curl http://127.0.0.1:8102/health
 
 The WebSocket endpoint is:
 
-    ws://127.0.0.1:8081/chim/ws
+    ws://127.0.0.1:8100/chim/ws
 
 
 7. Diagnostic journal

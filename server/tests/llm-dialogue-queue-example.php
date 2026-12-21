@@ -7,7 +7,7 @@
  *
  * Run from the project directory while notify-server is running:
  *
- *   php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8079]
+ *   php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8102]
  *
  * A connected DLL receives a "message_available" notification for each message
  * and fetches it with GET /api/v1/messages/{id}: first the text, then the audio.

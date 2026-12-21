@@ -261,7 +261,7 @@ No new harness is needed. In order of cost:
 | Papyrus log: `Documents\My Games\Skyrim Special Edition\Logs\Script\Papyrus.0.log`, with `bEnableLogging=1` under `[Papyrus]` in `Skyrim.ini` | Your `Debug.Trace` lines and script errors |
 
 `<ApiUrl>` is `ApiUrl` under `[Connection]` in `Data\SKSE\Plugins\chim.ini`, such as
-`http://192.168.1.20:8081/chim`. Open these pages from any machine that reaches the server.
+`http://192.168.1.20:8100/chim`. Open these pages from any machine that reaches the server.
 
 ## Schema in your editor
 

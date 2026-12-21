@@ -25,7 +25,7 @@ and the two front ends:
    through `AssistantTools::step`; the turn's game action and console commands are kept in the turn's `data`.
 
 `server_logs` stays a CHIM tool: Core's `ddistro_read` reads CHIM's log files (`log_source chim4`), but
-not its request traces or LLM request logs. Core needs `ddistro_api callback chim4 --port 18090 --path
+not its request traces or LLM request logs. Core needs `ddistro_api callback chim4 --port 8100 --path
 /chim/api/v1/assistant/tool` once (root). A DwemerDistro whose Core cannot take CHIM's tools shows the
 Update DwemerDistro state in the widget.
 

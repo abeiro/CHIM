@@ -203,7 +203,7 @@ It must also work below an installation prefix, e.g.
 
 This directory contains the Slim/Twig configuration UI for CHIM.
 The UI is available at `/ui/` below the application path, for example
-`http://127.0.0.1:8081/chim/ui/`.
+`http://127.0.0.1:8100/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Global has seven categories (the `settings_tab` keys stay as they were, so old

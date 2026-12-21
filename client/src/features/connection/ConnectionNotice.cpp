@@ -287,7 +287,7 @@ namespace chim {
                 "\n• Check firewall and antivirus rules for that port.";
         } else {
             message += "\n• In DwemerDistro, select Start Server and wait until it shows Server is Running."
-                "\n• Check the Server Address in the CHIM menu. The default is http://127.0.0.1:8081/chim."
+                "\n• Check the Server Address in the CHIM menu. The default is http://127.0.0.1:8100/chim."
                 "\n• Check firewall or antivirus rules. For a remote server use its network address instead of 127.0.0.1."
                 "\n• If the CHIM server crashed, restart it in DwemerDistro.";
         }
