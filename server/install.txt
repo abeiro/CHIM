@@ -93,14 +93,12 @@ CHIM reserves TCP ports 8100 through 8109 in DwemerDistro:
     8100       Apache web UI, API and WebSocket proxy
     8101       WebSocket backend
     8102       Internal notification HTTP API
-    8103       PHP-FPM when using TCP
-    8104-8109  Reserved for future CHIM services
+    8103-8109  Reserved for future CHIM services
 
 Add Listen 8100 once to the Apache listener configuration and use
 <VirtualHost *:8100> for the CHIM site. Keep the backends on loopback.
-For a dedicated TCP PHP-FPM pool, set listen = 127.0.0.1:8103 and point
-the site's PHP handler at proxy:fcgi://127.0.0.1:8103. Unix sockets
-can stay in use. The game and browsers only need the web port.
+Use the site's existing PHP handler or a local Unix socket for PHP.
+The game and browsers only need the web port.
 
 When changing an existing installation, update ApiUrl in chim.ini, any
 explicit SocketUrl, the Apache listener and /chim/ws proxy, notify-server
@@ -121,8 +119,6 @@ proxy:
     sudo a2enmod proxy
     sudo a2enmod proxy_http
     sudo a2enmod proxy_wstunnel
-    # For PHP-FPM only
-    sudo a2enmod proxy_fcgi
     sudo systemctl restart apache2
 
 The Apache virtual host must allow overrides for the project directory. For

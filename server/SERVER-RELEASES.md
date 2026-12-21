@@ -95,8 +95,8 @@ all of them. Keep public ingress separate. The ingress service must be the only
 public path to chim, including HTTP and WebSocket traffic. It forwards to
 the private app and notification listeners. The [port map](install.txt) reserves
 8100 through 8109. Publish 8100 and proxy `/chim/ws` to 127.0.0.1:8101.
-Keep the internal HTTP listener on 127.0.0.1:8102 and the TCP PHP-FPM
-pool on 127.0.0.1:8103 when using TCP.
+Keep the internal HTTP listener on 127.0.0.1:8102. Ports 8103 through
+8109 are reserved for future CHIM services.
 The app, notify and worker services must start from `current` and stop all
 their child processes. Disable other auto-start, socket, timer, or dependency
 activation for these services. The app service must own the chim PHP
