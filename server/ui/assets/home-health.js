@@ -34,6 +34,8 @@
         tile.dataset.state = state;
         tile.querySelector('[data-value]').textContent = value;
         tile.querySelector('[data-sub]').textContent = sub;
+        // The note is clipped to one line; the tooltip keeps the full text readable.
+        tile.querySelector('[data-sub]').title = sub;
     };
 
     // Alerts: problems and setup gaps, most urgent first, each with the page that fixes it.
@@ -97,10 +99,12 @@
         if (!day || !Number.isSafeInteger(day.total)) return;
         if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today' + turboNote); clear('llm-failures'); return; }
         const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today' + turboNote;
-        // A few failures are normal; a high share means the model or its key is not working.
-        if (day.failed > 0 && day.failed / day.total >= .2) {
+        // A few failures are normal; a high share that did not complete (failed, cancelled or unknown, not still
+        // running) means the model or its key is not working, so the tile never shows green at 0% ok.
+        const unfinished = day.total - (Number(day.completed) || 0) - (Number(day.running) || 0);
+        if (unfinished > 0 && unfinished / day.total >= .2) {
             set('llm', 'warn', llmSelected, sub);
-            action('llm-failures', 'warn', day.failed + ' AI requests failed today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
+            action('llm-failures', 'warn', unfinished + (unfinished === 1 ? ' AI request' : ' AI requests') + ' did not complete today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
         } else {
             set('llm', 'ok', llmSelected, sub);
             clear('llm-failures');
@@ -132,7 +136,7 @@
         const racing = [[conversation.standard?.connector_id === route?.connector_id ? llm : await connector('llm-connector', conversation.standard?.connector_id), 'Standard'], [powerful, 'Powerful']]
             .filter(([row]) => Number(row?.turbo) === 1).map(([, label]) => label);
         if (disposed) return;
-        turboNote = racing.length ? ' · Turbo on · ' + racing.join(', ') : '';
+        turboNote = racing.length ? ' · Turbo: ' + racing.join(', ') : '';
         if (llm) {
             llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
             set('llm', 'set', llmSelected, (mode === 'rotate' ? 'Rotate' : route?.mode_name || slot) + ' mode' + turboNote);

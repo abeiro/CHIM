@@ -215,9 +215,8 @@ ChimUi.page('automations', ctx => {
             <ul class="auto-grid" data-script-list></ul></section>
         <p class="auto-nomatch" data-nomatch hidden>Nothing matches. <button type="button" class="btn-linklike" data-clear>Show everything</button></p>
         <section class="auto-empty" data-empty hidden aria-labelledby="auto-empty-title">
-            <h2 id="auto-empty-title">No automations yet</h2>
+            <h2 id="auto-empty-title">No Automations Yet</h2>
             <p>Automations let your game react on its own: when something happens, an NPC does what you set up. For example: ${EXAMPLES.map(text => `“${escape(text)}”`).join(', ')}.</p>
-            <p class="auto-empty-new"><button type="button" class="btn-base btn-primary" data-auto-new>New automation</button> <span class="auto-dim">Pick a template or describe your own.</span></p>
         </section>
         <p class="error" data-error role="alert" hidden></p>`;
     const $ = selector => box.querySelector(selector);
@@ -698,24 +697,24 @@ ChimUi.page('automations', ctx => {
         if (disposed) return;
         const scripts = (data?.scripts ?? []).map(item => `<option value="${escape(item.name)}">`).join('');
         const {dialog, close} = openDialog(`<form class="auto-new">
-            <div class="auto-dialog-head"><h2 id="auto-new-title">New automation</h2></div>
+            <div class="auto-dialog-head"><h2 id="auto-new-title">New Automation</h2></div>
             <div class="auto-dialog-body">
-                <fieldset class="auto-templates"><legend>Start from</legend>
+                <fieldset class="auto-templates"><legend>Start From</legend>
                     <div class="auto-filters" role="group" aria-label="Templates"><button type="button" class="btn-base btn-secondary" data-template="" aria-pressed="true">Describe your own</button>${templates.map(item =>
                         `<button type="button" class="btn-base btn-secondary" data-template="${escape(item.id)}" aria-pressed="false" title="${escape(item.description)}">${escape(item.title)}</button>`).join('')}</div>
                 </fieldset>
                 <fieldset class="auto-new-when"><legend>When…</legend>
-                    <label class="auto-field"><span>What starts it</span><select data-new-kind>${KINDS.map((kind, index) => `<option value="${index}">${escape(kind.label)}</option>`).join('')}</select></label>
+                    <label class="auto-field"><span>What Starts It</span><select data-new-kind>${KINDS.map((kind, index) => `<option value="${index}">${escape(kind.label)}</option>`).join('')}</select></label>
                     <div class="auto-new-fields" data-new-fields></div>
                 </fieldset>
                 <div class="auto-new-fields" data-template-fields hidden></div>
-                <label class="auto-field" data-who-box><span>Who <span class="auto-dim">(optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="${PICK_HINTS.npc}"${pickAttrs('npc')}></label>
-                <label class="auto-field"><span>What should happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
+                <label class="auto-field" data-who-box><span>Who <span class="auto-dim">(Optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="${PICK_HINTS.npc}"${pickAttrs('npc')}></label>
+                <label class="auto-field"><span>What Should Happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
                 <div class="auto-new-options">
-                    <label class="auto-check"><input type="checkbox" data-new-once> Only once</label>
-                    <label class="auto-field auto-rest"><span>Rest between runs</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"> game minutes</span></label>
+                    <label class="auto-check"><input type="checkbox" data-new-once> Only Once</label>
+                    <label class="auto-field auto-rest"><span>Rest Between Runs (Game Minutes)</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"></span></label>
                 </div>
-                <h3>The assistant will get</h3>
+                <h3>The Assistant Will Get</h3>
                 <p class="auto-new-preview" data-new-preview></p>
                 <p class="auto-dim auto-template-note" data-template-note></p>
                 <p class="error" data-form-error role="alert" hidden></p>
@@ -735,7 +734,7 @@ ChimUi.page('automations', ctx => {
                 const hint = PICK_HINTS[picked] ?? field.hint;
                 const value = source ? source.default : field.value;
                 const required = field.required || Boolean(source);
-                return `<label class="auto-field"><span>${escape(source?.label ?? field.label)}${required ? '' : ' <span class="auto-dim">(optional)</span>'}</span>${field.choices
+                return `<label class="auto-field"><span>${escape(source?.label ?? field.label)}${required ? '' : ' <span class="auto-dim">(Optional)</span>'}</span>${field.choices
                     ? `<select data-new-field="${field.key}">${Object.entries(field.choices).map(([key, label]) => `<option value="${key}">${escape(label)}</option>`).join('')}</select>`
                     : `<input type="${field.type ?? 'text'}" data-new-field="${field.key}"${source ? ` data-template-field="${escape(source.name)}"` : ''} autocomplete="off" maxlength="120"`
                         + `${value ? ` value="${escape(value)}"` : ''}${hint ? ` placeholder="${escape(hint)}"` : ''}${field.scripts ? ' list="auto-new-scripts"' : pickAttrs(picked)}${required ? ' required' : ''}>`}</label>`;

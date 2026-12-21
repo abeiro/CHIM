@@ -117,10 +117,13 @@
     function when(value) {
         var iso = String(value || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d{2})$/, '$1:00');
         var date = new Date(iso);
-        return isNaN(date.getTime()) ? '' : date.toLocaleString();
+        return isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     }
 
+    // A readable size: whole MB, one decimal below 10 MB, and GB from 1 GB up ("2 GB", not "2048 MB").
     function megabytes(bytes) {
+        if (bytes >= 1073741824) return String(Number((bytes / 1073741824).toFixed(1))) + ' GB';
+        if (!bytes) return '0 MB';
         return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
     }
 
@@ -201,8 +204,8 @@
             total = data.total || 0;
             tools = data.tools || {};
             var usage = data.usage || {};
-            root.querySelector('[data-sg-usage]').textContent = usage.count + ' files · ' + megabytes(usage.bytes || 0) + ' of '
-                + megabytes(usage.max_bytes || 0) + (data.keep_images ? '' : ' · new frames are not kept');
+            root.querySelector('[data-sg-usage]').textContent = usage.count + (usage.count === 1 ? ' file · ' : ' files · ') + megabytes(usage.bytes || 0) + ' of '
+                + megabytes(usage.max_bytes || 0) + ' used' + (data.keep_images ? '' : ' · new frames are not kept');
             loading.hidden = true;
             render();
             fillTools();

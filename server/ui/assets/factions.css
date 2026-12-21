@@ -38,3 +38,4 @@
     /* The header row is gone, so the count says what it counts. */
     .factions-page td:nth-child(3)::before { content: "NPCs: "; color: #999; }
 }
+.factions-page :is(.factions-table, .factions-pages)[hidden] { display: none; }

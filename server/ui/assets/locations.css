@@ -145,3 +145,5 @@ dialog.locations-modal textarea[aria-invalid="true"], dialog.locations-modal sel
     dialog.locations-modal .modal-content { width: auto; margin: 12px; padding: 14px; }
     dialog.locations-modal .locations-map { min-width: 480px; }
 }
+/* Every editor view ends with a Cancel or Close footer, so the header close is not repeated. */
+.locations-modal .close-btn { display: none; }

@@ -214,7 +214,9 @@
             value.textContent = item.value ?? '';
             const where = document.createElement('span');
             where.className = 'chim-search-where';
-            where.textContent = item.where + (item.key && item.kind === 'Settings' ? ' · ' + item.key : '');
+            where.textContent = item.where;
+            // The setting key stays searchable and shows on hover, not in the visible path.
+            if (item.key && item.kind === 'Settings') option.title = item.key;
             option.append(name,value,where);
             group.append(option);
         });

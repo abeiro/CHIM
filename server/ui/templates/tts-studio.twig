@@ -21,7 +21,6 @@
     {# The Connectors / Studio sub-tabs sit in the header bar, as on the TTS connectors page. #}
     {% set sections %}{% include 'tts-sections.twig' with {tts_section: 'studio', tts_exact: true} %}{% endset %}
     {{ ui.page_head('TTS Studio', 'Voice samples, provider voices, global fallback voices and pronunciations for every TTS provider', {actions_html: sections, focusable: true}) }}
-    <p class="page-note"><strong>Note:</strong> Samples are stored on this server, one per voice ID. Audition speaks a line through the TTS connector you choose; nothing is sent to a provider until you press it.</p>
 
     {% include 'tts-studio-tabs.twig' with {studio_tab: studio_tab|default('samples')} %}
 
@@ -30,21 +29,21 @@
 
         <div class="content-section full-width-section" role="region" aria-labelledby="tts-upload-title">
             <h2 class="tts-section-title" id="tts-upload-title">Voice Sample Upload</h2>
-            <p>Upload a sample for a new voice ID. It is stored on this server and converted as the game's voice export is; TTS connectors that clone voices read it from there.</p>
+            <p>Upload a sample for a new voice ID. CHIM stores it and TTS connectors that clone voices read it from here.</p>
 
             <form class="tts-upload-form" data-role="new-form" novalidate>
                 <div class="tts-upload-field">
-                    <label for="tts-studio-new-id">Voice ID:</label>
-                    <input id="tts-studio-new-id" type="text" autocomplete="off" spellcheck="false" maxlength="256" placeholder="femalenord" aria-describedby="tts-studio-new-id-help" data-role="new-id">
+                    <label for="tts-studio-new-id">Voice ID</label>
+                    <input id="tts-studio-new-id" type="text" autocomplete="off" spellcheck="false" maxlength="256" aria-describedby="tts-studio-new-id-help" data-role="new-id">
                     <p class="tts-hint" id="tts-studio-new-id-help" aria-live="polite" data-role="new-id-help"></p>
                 </div>
                 <div class="tts-upload-field">
-                    <label for="tts-studio-new-file">Select a .wav, .fuz or .xwm file to upload:</label>
+                    <label for="tts-studio-new-file">Sample File</label>
                     <input id="tts-studio-new-file" type="file" accept=".wav,.fuz,.xwm,audio/wav,audio/x-wav,audio/wave" aria-describedby="tts-studio-new-file-info tts-studio-requirements" data-role="new-file">
                     <p class="tts-hint" id="tts-studio-new-file-info" data-role="new-file-info"></p>
                 </div>
                 <div class="button-group">
-                    <button type="submit" class="action-button upload-csv" data-role="new-upload" disabled>Upload Voice Sample</button>
+                    <button type="submit" class="action-button upload-csv btn-save" data-role="new-upload" disabled>Upload Voice Sample</button>
                 </div>
                 <p class="tts-hint" role="status" tabindex="-1" data-role="new-status"></p>
                 <p class="tts-error" role="alert" tabindex="-1" data-role="new-error" hidden></p>
@@ -53,12 +52,13 @@
             <form class="tts-upload-form tts-batch-form" data-role="batch-form" novalidate aria-labelledby="tts-batch-title">
                 <h3 id="tts-batch-title">Several New Voices</h3>
                 <div class="tts-upload-field">
-                    <label for="tts-studio-batch-files">Select audio files or a ZIP. Each file name becomes its voice ID.</label>
-                    <input id="tts-studio-batch-files" type="file" multiple accept=".zip,.wav,.fuz,.xwm,application/zip,audio/wav,audio/x-wav,audio/wave" aria-describedby="tts-studio-batch-info tts-studio-requirements" data-role="batch-files">
+                    <label for="tts-studio-batch-files">Sample Files</label>
+                    <p class="tts-hint" id="tts-studio-batch-help">Audio files or one ZIP. Each file name becomes its voice ID.</p>
+                    <input id="tts-studio-batch-files" type="file" multiple accept=".zip,.wav,.fuz,.xwm,application/zip,audio/wav,audio/x-wav,audio/wave" aria-describedby="tts-studio-batch-help tts-studio-batch-info tts-studio-requirements" data-role="batch-files">
                     <p class="tts-hint" id="tts-studio-batch-info" data-role="batch-info"></p>
                 </div>
                 <div class="button-group">
-                    <button type="submit" class="action-button upload-csv" data-role="batch-upload" disabled>Upload New Voices</button>
+                    <button type="submit" class="action-button upload-csv btn-save" data-role="batch-upload" disabled>Upload New Voices</button>
                     <button type="button" class="action-button" data-role="batch-cancel" hidden>Stop After This File</button>
                 </div>
                 <p class="tts-hint" role="status" tabindex="-1" data-role="batch-status"></p>
@@ -115,7 +115,7 @@
 
                     <form class="tts-replace" data-role="replace-form" novalidate>
                         <h3>Replace Sample</h3>
-                        <label for="tts-studio-replace-file">Select a .wav, .fuz or .xwm file:</label>
+                        <label for="tts-studio-replace-file">Sample File</label>
                         <input id="tts-studio-replace-file" type="file" accept=".wav,.fuz,.xwm,audio/wav,audio/x-wav,audio/wave" aria-describedby="tts-studio-replace-file-info tts-studio-requirements" data-role="replace-file">
                         <p class="tts-hint" id="tts-studio-replace-file-info" data-role="replace-file-info"></p>
                         <div class="button-group">

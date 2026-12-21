@@ -103,7 +103,7 @@
     // Keeps preset rows visible even when the store has no key for that provider.
     const addProvider = (card) => {
         const host = card.querySelector('[data-key-rows]');
-        const empty = el('span', {className:'visually-hidden', textContent:'No key saved'});
+        const empty = el('span', {className:'key-status key-none', textContent:'No key saved'});
         host.replaceChildren(empty);
         const provider = {card, host, empty};
         providers.set(card.dataset.provider, provider);

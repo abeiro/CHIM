@@ -98,7 +98,7 @@
             <p class="npc-rel-build-status" data-npc-bulk-status role="status" aria-live="polite"></p>
             <p class="npc-rel-dialog-error" data-npc-bulk-error role="alert" tabindex="-1" hidden></p>
             <div class="npc-rel-dialog-actions">
-                <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Close</button>
+                <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Cancel</button>
                 <button type="button" class="npc-rel-secondary" data-npc-bulk-preview>Preview</button>
                 <button type="button" class="npc-rel-save" data-npc-bulk-apply hidden disabled>Apply</button>
             </div>`;
@@ -144,7 +144,7 @@
         const profilesReady = Array.isArray(box.profiles);
         box.from.disabled = box.to.disabled = box.locked.disabled = box.busy || !profilesReady;
         if (name === 'switch_profile') box.help.textContent = 'NPCs on the "From" profile move to the "To" profile. Locked NPCs stay unless you tick the box.';
-        else if (name === 'unlock') box.help.textContent = 'Every locked NPC is unlocked, so biography imports and templates can change it again.';
+        else if (name === 'unlock') box.help.textContent = 'Every locked NPC is unlocked, so biography imports can change it again.';
         else box.help.textContent = 'Every unlocked NPC is deleted, with its biography and settings. Locked NPCs and "The Narrator" are kept. This cannot be undone.';
         const reviewed = box.preview;
         box.review.hidden = !reviewed;
@@ -159,7 +159,7 @@
     };
 
     const fillProfiles = () => {
-        const options = [el('option', {value: '', text: 'No profile (uses Global)'}),
+        const options = [el('option', {value: '', text: 'Global'}),
             ...box.profiles.map((profile) => el('option', {value: String(profile.id), text: profileName(profile) + ' (#' + profile.id + ')'}))];
         box.from.replaceChildren(...options.map((option) => option.cloneNode(true)));
         box.to.replaceChildren(...options);

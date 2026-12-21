@@ -41,7 +41,9 @@
     const timeParts = value => {
         const match = UTC_TIME.exec(value);
         if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return {clock: value, date: ''};
-        return {clock: match[4], date: `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}`};
+        const [hours, minutes] = match[4].split(':').map(Number);
+        const clock = `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+        return {clock, date: `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}`};
     };
 
     const validItem = item => item !== null && typeof item === 'object'
@@ -192,7 +194,7 @@
     };
     const render = data => {
         if (data.status === 'no_active_load') {
-            return [el('div', {className: 'empty-state', text: 'Relationship history is unavailable for the current load. Load a save with relationship support, then refresh.'})];
+            return [el('div', {className: 'empty-state', text: 'No relationship history yet. Load a save in the game, then select Refresh.'})];
         }
         const nodes = [stats(data), scopeLine(data)];
         const note = endNote(data, data.items.length);
@@ -226,10 +228,9 @@
     const status = el('p', {className: 'visually-hidden', role: 'status'});
     const results = el('div', {className: 'control-results'});
     content.replaceChildren(
-        el('p', {className: 'meta-line', text: 'Relationship changes CHIM learned from dialogue on the current save timeline.'}),
         // The retention setting decides whether loading an older save returns to that save's history.
-        el('p', {className: 'meta-line'}, 'Loading an older save shows the history up to that save, unless ',
-            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=context-knowledge', text: 'Never clear relationship data'}),
+        el('p', {className: 'meta-line'}, 'Changes CHIM learned from dialogue in this save. Loading an older save shows the history up to that save, unless ',
+            el('a', {href: root.dataset.uiBase + '/configuration?tab=settings&settings_tab=context-knowledge', text: 'Never Clear Relationship Data'}),
             ' keeps the newer changes.'),
         el('div', {className: 'control-toolbar'}, filterForm, el('div', {className: 'btn-row'}, refresh)),
         status,
@@ -268,7 +269,7 @@
             latest = data;
             expanded.clear();
             results.replaceChildren(...render(data));
-            status.textContent = data.status === 'no_active_load' ? 'Relationship history is unavailable for the current load.' : `Relationship history loaded: ${data.items.length} ${data.items.length === 1 ? 'change' : 'changes'}.`;
+            status.textContent = data.status === 'no_active_load' ? 'No relationship history yet.' : `Relationship history loaded: ${data.items.length} ${data.items.length === 1 ? 'change' : 'changes'}.`;
         } catch {
             if (disposed || read !== sequence) return;
             latest = null;

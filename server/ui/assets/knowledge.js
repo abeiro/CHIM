@@ -156,7 +156,7 @@
             <p class="chim-edit-intro">${m.note}</p>
             <fieldset class="chim-edit-section"><legend>Topic</legend>
                 <label for="oghma_topic" class="visually-hidden">Topic</label>
-                <small id="oghma_topic_hint">${mode === 'new' ? 'The name NPCs look it up by, such as <code>whiterun</code> or <code>dragon_priests</code>. Saved in lowercase with underscores.' : 'Topics cannot be renamed.'}</small>
+                <small id="oghma_topic_hint">${mode === 'new' ? 'The name NPCs look it up by, such as <code>whiterun</code> or <code>dragon_priests</code>.' : 'Topics cannot be renamed.'}</small>
                 <input type="text" name="topic" id="oghma_topic" maxlength="256" aria-describedby="oghma_topic_hint" value="${escape(item.topic)}"${mode === 'new' ? ' required' : ' readonly aria-readonly="true" class="is-readonly"'}>
                 ${mode === 'new' ? '<small id="oghma_text_rule">A new topic needs basic or advanced text.</small>' : ''}
             </fieldset>
@@ -166,7 +166,7 @@
             <p class="oghma-status" role="status"></p>
             <div class="modal-footer">
                 ${mode === 'override' || mode === 'custom' ? `<button type="button" class="btn-danger" data-delete>${mode === 'override' ? 'Delete my addition' : 'Delete'}</button>` : ''}
-                <button type="button" class="btn-base btn-cancel" data-cancel>Cancel</button>
+                <button type="button" class="btn-cancel" data-cancel>Cancel</button>
                 <button type="submit" class="btn-save">${escape(m.save)}</button>
             </div>
         </form>`;
@@ -369,7 +369,7 @@
             dialog.scrollTop = 0;
         } catch (error) {
             if (disposed || entry !== current) return;
-            body.innerHTML = '<p class="oghma-status" role="alert">' + escape(error.message) + '</p><div class="modal-footer"><button type="button" class="btn-base btn-cancel" data-cancel>Cancel</button></div>';
+            body.innerHTML = '<p class="oghma-status" role="alert">' + escape(error.message) + '</p><div class="modal-footer"><button type="button" class="btn-cancel" data-cancel>Cancel</button></div>';
             body.querySelector('[data-cancel]').addEventListener('click', closeEntry);
             body.querySelector('[data-cancel]').focus();
         }
@@ -384,9 +384,15 @@
     const categoryOptions = () => {
         if (categories === undefined) return '<span class="oghma-muted" data-category-pending>Loading categories&hellip;</span>';
         if (categories === null) return `<input type="text" name="category" value="${escape(filters.category)}" placeholder="Exact category, e.g. whiterun" aria-labelledby="oghma-category-label"><button type="submit" class="alphabet-button"${filters.category ? ' aria-current="page"' : ''}>Filter</button>`;
-        // A bookmarked category the catalog no longer lists stays visible as the active choice.
+        // Category chips read as words ("locationother" as "Other Locations"); the stored key stays in the link and tooltip.
+    const categoryLabel = name => {
+        const special = {locationother: 'Other Locations', npcs: 'NPCs'};
+        if (special[name]) return special[name];
+        return String(name).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+    };
+    // A bookmarked category the catalog no longer lists stays visible as the active choice.
         const names = filters.category && !categories.includes(filters.category) ? [filters.category, ...categories] : categories;
-        return names.map(name => `<a class="alphabet-button" href="${escape(url({...filters, category: name}) + '#entries')}"${name === filters.category ? ' aria-current="page"' : ''}>${escape(name)}</a>`).join('');
+        return names.map(name => `<a class="alphabet-button" href="${escape(url({...filters, category: name}) + '#entries')}"${name === filters.category ? ' aria-current="page"' : ''} title="${escape(name)}">${escape(categoryLabel(name))}</a>`).join('');
     };
     // The status read can settle before or after the list is drawn; a drawn list swaps only the pending notice, so the
     // focusable "All Categories" link before it is never replaced. A later redraw reads the settled value directly.
@@ -413,16 +419,16 @@
         const filtered = Boolean(filters.q || filters.category || filters.source || offset);
         const empty = filtered ? 'No entries found.' : 'No articles are stored. Use Sync Stock Catalog to review and import the stock catalog.';
         const sortLink = order => escape(url({...filters, order}) + '#entries');
-        content.innerHTML = `<h2 id="entries" class="chim-library-database-title" tabindex="-1">Oghma Infinium Entries</h2>
+        content.innerHTML = `<h2 id="entries" class="chim-library-database-title visually-hidden" tabindex="-1">Oghma Infinium Entries</h2>
             <div class="chim-library-toolbar">
                 <div class="chim-library-filters">
-                    <div class="chim-library-filter"><strong class="chim-library-filter-label" id="oghma-category-label">Filter by Category:</strong>
+                    <div class="chim-library-filter"><strong class="chim-library-filter-label" id="oghma-category-label">Filter By Category:</strong>
                         <form class="filter-buttons" role="group" aria-labelledby="oghma-category-label" data-category><a class="alphabet-button" href="${escape(url({...filters, category: ''}) + '#entries')}"${filters.category ? '' : ' aria-current="page"'}>All Categories</a>${categoryOptions()}</form></div>
                     <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-source-label">Source:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-source-label">${sources.filterHtml(filters.source, value => url({...filters, source: value}) + '#entries')}</div></div>
-                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
+                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort Order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
                 </div>
                 <div class="action-container">
-                    <button type="button" class="action-button add-new" data-entry-new>Add new entry</button>
+                    <button type="button" class="action-button add-new" data-entry-new>Add New Entry</button>
                     <form class="search-container" role="search" data-search><input type="text" id="searchBox" name="q" value="${escape(filters.q)}" placeholder="Search topics, aliases, or tags..." aria-label="Search entries" maxlength="256"><button type="submit" class="action-button edit">Search</button></form>
                 </div>
             </div>
@@ -485,7 +491,7 @@
         if (topic !== null && !validTopic(topic)) throw new Error('Invalid topic.');
         // A list that cannot be read still lets a direct entry link open.
         const listed = await renderList().then(() => true, error => {
-            if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back to Oghma Infinium</a>';
+            if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back To Oghma Infinium</a>';
             return false;
         });
         if (disposed) return;
@@ -495,5 +501,5 @@
         if (creating) openEntry({creating: true, topic}, content.querySelector('[data-entry-new]'));
         else if (topic !== null) openEntry({creating: false, topic, source: custom ? 'custom' : 'catalog'}, [...content.querySelectorAll('[data-entry-topic]')].find(button => button.dataset.entryTopic === topic) || null);
     };
-    start().catch(error => { if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back to Oghma Infinium</a>'; });
+    start().catch(error => { if (!disposed) content.innerHTML = '<p class="error" role="alert">' + escape(error.message) + '</p><a href="' + escape(url({})) + '">Back To Oghma Infinium</a>'; });
 })();

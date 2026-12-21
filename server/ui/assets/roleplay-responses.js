@@ -7,7 +7,7 @@
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no responses were requested. Reload this page.</p>';
         return;
     }
-    const {api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
+    const {api, escape, loadFilters, openDetail, pagination, params, readPage, showError, url, signal} = window.ChimRoleplayActivity;
     const limit = ['50','100','200'].includes(params.get('limit')) ? Number(params.get('limit')) : 50;
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const recorded = value => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
@@ -172,12 +172,6 @@
             return list;
         }, offset => pageUrl(offset, incoming));
         if (signal.aborted) return;
-        const missing = unavailable('Clean & export: not available', [
-            ['Clean Response Log', 'Not available yet: clearing recorded attempts for a playthrough, with retention and recovery.'],
-            ['Export Response Log', 'Not available yet: a complete export needs scope, redaction and size limits; prompts are private playthrough text.'],
-            ['Oghma Topic column', 'Oghma retrieval provenance is not recorded for an attempt.'],
-            ['Combined LLM/TTS timing', 'Only the LLM duration is recorded; TTS time is not joined to the attempt.'],
-        ]);
         // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
         const when = item => {
             const match = stamp(item.created_at);
@@ -207,8 +201,7 @@
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
         content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
             ${list.items.length ? `<div class="table-container" tabindex="0" role="region" aria-label="${global ? 'Global LLM requests' : 'AI Responses'}"><table class="activity-table response-table"><thead><tr>${headings.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table></div>`
-                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No generation attempts are recorded in this playthrough.'}</p>`}
-            ${missing}`;
+                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No AI replies yet in this playthrough.'}</p>`}`;
         const rows = [...content.querySelectorAll('tr[data-response-index]')];
         for (const tableRow of rows) {
             const open = () => openResponse(scope, list.items[Number(tableRow.dataset.responseIndex)].log_id, tableRow, global);

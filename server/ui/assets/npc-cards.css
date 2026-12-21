@@ -100,7 +100,7 @@
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > .muted { color:#b9b9b9; font-size:12px; font-weight:400; }
 /* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face. */
 :is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; }
-:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"]) textarea { font-family:inherit; }
+:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; }
 /* Donor long-text fields are 134px tall (96px x 1.4). The one-line name stays compact. */
 :is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="relationships"], [name="occupation"]) { min-height:134px; }
 /* Donor hints sit under their control in light 12px text. */
@@ -777,8 +777,8 @@
 .npc-voicefilter-label > select { width:100%; box-sizing:border-box; }
 [data-npc-editor-panel] .npc-voicefilter-desc { margin-top:-.5rem; color:#b9b9b9; }
 [data-npc-editor-panel] .npc-voicefilter-desc:empty { display:none; }
-/* Roleplay and Info text areas use the donor's monospace text. */
-.npc-editor-form :is([data-npc-editor-panel="roleplay"], [data-npc-editor-panel="info"], [data-npc-editor-panel="info"] .npc-metadata-collapse-body) > label > textarea { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; }
+/* Info text areas (JSON and metadata) use monospace; Roleplay prose keeps the body face. */
+.npc-editor-form :is([data-npc-editor-panel="info"], [data-npc-editor-panel="info"] .npc-metadata-collapse-body) > label > textarea { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; }
 /* Info: record facts side by side at the end, then the saved values and, apart, Delete. */
 .npc-info-facts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); column-gap:16px; }
 /* Sections inside a tab: the donor's bordered #252525 cards with a title row. */
@@ -1444,11 +1444,9 @@ button.npc-tip:focus-visible { outline:2px solid #f27c11 !important; outline-off
 .npc-sec .npc-field-cell > :is(p, .npc-draft-note):not(.npc-tip-text), .npc-sec .npc-field-cell > .npc-actor-note { margin:2px 0 6px calc(var(--npc-labw) + 14px) !important; font-size:12px; }
 .npc-sec [data-npc-dynamic-choice].npc-flag-raw { display:none !important; }
 .npc-sec [data-npc-dynamic-disclosure] { margin:2px 0 4px calc(var(--npc-labw) + 14px); }
-/* The decorative glyphs before some names are left out of the cards, so the names fit their column. General's cards
-   (not Advanced) show one per row, in a fixed-width slot right before the name; the per-playthrough diary rows keep
-   theirs hidden. */
-.npc-sec .npc-label-icon { display:none; }
-[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title) > .npc-label-icon { display:inline-block; flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
+/* The decorative glyphs before setting names are not drawn: emoji stay in navigation only. */
+.npc-label-icon, .npc-glyph { display:none !important; }
+[data-npc-editor-panel="general"] .npc-sec-layout :is(.npc-row-text, .npc-memory-title, .npc-llm-title) > .npc-label-icon { flex:none; width:1.35em; margin:0 .3em 0 0; padding:0; border:0; color:inherit; font-size:13px; font-weight:400; text-align:center; white-space:nowrap; }
 /* Switches: Lock this NPC and Individual Memory Bank keep their checkbox, drawn as a switch with its word beside it. */
 .npc-sec input.npc-flag-switch[type="checkbox"] { appearance:none !important; position:relative; flex:none; grid-row:1; justify-self:start; width:36px !important; height:20px !important; margin:0 !important; padding:0 !important; border:1px solid #5a5a5a !important; border-radius:999px !important; background:#454545 !important; cursor:pointer; }
 .npc-sec input.npc-flag-switch[type="checkbox"]::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#bdb8ae; transition:left .15s; }

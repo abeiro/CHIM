@@ -32,8 +32,8 @@
         if (!response.ok || data === null || typeof data !== 'object') throw new Error(data?.error || 'Request logs could not be loaded.');
         return data;
     };
-    // Donor formatAuditTimestamp: d-m-Y H:i:s in UTC. The full recorded value stays in the cell title and the dialog.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); return match ? `${match[3]}-${match[2]}-${match[1]} ${match[4]}` : String(value ?? ''); };
+    // Times in UTC as "Dec 21, 2026 5:58 PM". The full recorded value stays in the cell title and the dialog.
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'})}`; };
     // Donor tokens cell: prompt / completion / total with "-" for a missing part, empty when nothing was recorded.
     // The prompt tokens the provider read from its prompt cache follow, when it reported them.
     const cached = item => { const n = item.usage?.prompt_tokens_details?.cached_tokens; return typeof n === 'number' ? ` (${escape(n)} cached)` : ''; };
@@ -61,9 +61,9 @@
         const request = typeof item.correlation_id === 'string' && item.correlation_id !== '' ? item.correlation_id : null;
         const rows = [
             ['Status', `<span class="${statusClass(item.status)}">${escape(item.status)}</span> HTTP ${escape(item.http_status ?? '—')}`],
-            ['Time (UTC)', escape(item.created_at)],
+            ['Time (UTC)', escape(time(item.created_at))],
             ['Connector / Model', log ? `${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''} · <span class="mono">${escape(item.model || '—')}</span>`
-                : `${escape(item.connector_settings?.label || (item.driver ? 'Unnamed · ' + item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
+                : `${escape(item.connector_settings?.label || (item.driver ? item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
             log ? ['Type', escape(LOGS[item.kind] ?? item.kind)] : ['Purpose', escape(item.purpose ?? '—')],
             ['Duration', item.duration_ms === null || item.duration_ms === undefined ? '—' : escape(item.duration_ms) + ' ms'],
             ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('responses', {request}))}">Queued responses</a>` : '—'],
@@ -87,7 +87,7 @@
         // Switching between Request and Result reuses the record already read; nothing is sent again.
         const show = shown => {
             kind = shown;
-            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' payload (ID ' + Number(id) + ')';
+            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload (ID ' + Number(id) + ')';
             current.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
             if (item) current.querySelector('pre').textContent = JSON.stringify(payloadOf(item, kind),null,2);
             remember(id, kind);
@@ -113,16 +113,16 @@
         } catch (error) { if (!disposed && sequence === readSequence) current.querySelector('[role="status"]').textContent = error.message; }
     };
 
-    // Donor button row (Previous, Next, Limit 100, Limit 200) with chim's Refresh, then the GET filter form on the same line.
+    // Donor button row (Previous, Next, Limit 100, Limit 200), then the GET filter form on the same line, ending with Refresh.
     // Empty filter fields are left out of the address and a new filter starts at the first page.
-    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
+    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">
             <label>Log<select name="log">${Object.entries(LOGS).map(([value, label]) => `<option value="${value}"${value === log ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
             ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(filters.purpose)}</option>` : ''}</select></label>`}
             <label>Status<select name="status"><option value="">All</option>${STATUSES.map(status => `<option value="${status}"${status === filters.status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
             <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="${log ? 'Model, driver, text or error' : 'Model, driver, purpose, error or reply'}"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" value="${escape(filters.request)}" spellcheck="false" autocomplete="off"></label>
-            <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}</form></div>`;
+            <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></form></div>`;
     // The toolbar is rendered once and stays in place from loading to settled, so a filter draft and its focus survive a
     // slow list read; only this region below it is replaced.
     const results = () => content.querySelector('.control-results');
@@ -160,19 +160,30 @@
     // Donor columns and order. Prompts and replies are private playthrough text, so Request and Result show only their View
     // control here (the donor's 140-character previews are left out); the payload opens in the dialog.
     // The speech, transcription and vision log has no tokens or URL; its duration takes their place.
-    const COLUMNS = log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
-        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'];
+    // URL and Error appear only when a row on the page has one.
+    let showUrl = true;
+    let showError = true;
+    const columns = () => (log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
+        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'])
+        .filter(label => (label !== 'URL' || showUrl) && (label !== 'Error' || showError));
     const row = item => {
+        const errorCell = showError ? `<td class="mono log-error">${escape(item.error_message ?? '')}</td>` : '';
+        const urlCell = showUrl ? `<td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td>` : '';
         const id = validId(item.id) ? Number(item.id) : null;
         const view = kind => id ? `<button type="button" class="btn-linklike" data-payload="${kind}" data-id="${id}" aria-label="View ${kind} payload for log ${id}">View</button>` : '';
-        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
-        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td><td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
+        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
+        return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td>${urlCell}<td>${view('request')}</td><td>${view('result')}</td>${errorCell}</tr>`;
     };
     const render = list => {
+        showUrl = !log && list.items.some(item => item.connector_settings?.url);
+        showError = list.items.some(item => item.error_message);
+        const pageCount = Math.max(1, Math.ceil(list.total / limit));
+        const pageText = pageCount > 1 ? ` Page ${Math.floor(offset / limit) + 1} / ${pageCount}.` : '';
         const empty = offset > 0 ? '<div class="empty-state">No records on this page. Use Previous to return.</div>'
             : filtered ? `<div class="empty-state">No request logs match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : `<div class="empty-state">No ${log ? escape(LOGS[log].toLowerCase()) : 'language-model request'} logs yet.</div>`;
-        results().innerHTML = `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(offset / limit) + 1} / ${Math.max(1,Math.ceil(list.total / limit))}.</p>
-            <div class="table-container" role="region" tabindex="0" aria-label="${escape(LOGS[log])} request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens">${log ? '' : '<col class="col-url">'}<col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
+        const meta = list.items.length ? `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}${list.total === 1 ? 'record' : 'records'}.${pageText}</p>` : '';
+        results().innerHTML = `${meta}
+            <div class="table-container" role="region" tabindex="0" aria-label="${escape(LOGS[log])} request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens">${showUrl ? '<col class="col-url">' : ''}<col class="col-view"><col class="col-view">${showError ? '<col class="col-error">' : ''}</colgroup><thead><tr>${columns().map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.
         if (offset + list.items.length < list.total) {
             const pages = content.querySelector('.control-toolbar .btn-row');

@@ -67,6 +67,8 @@ dialog.desc-modal .modal-title:focus { outline: none; }
 dialog.desc-modal .modal-body { padding: 30px 15px 0 30px; max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; }
 dialog.desc-modal .modal-body label { display: block; margin-top: 15px; color: rgb(242, 124, 17); font-weight: bold; }
 dialog.desc-modal .modal-body label:first-of-type { margin-top: 0; }
+/* Confirmation sentences stay in sentence case. */
+dialog.desc-modal label.desc-check { text-transform: none; }
 dialog.desc-modal .modal-body label.desc-check { margin-top: 0; color: #ccc; font-weight: 400; font-size: 0.9em; }
 dialog.desc-modal .modal-body label.desc-check input { width: auto; margin-right: 6px; }
 dialog.desc-modal .modal-body small { display: block; color: #888; margin-bottom: 5px; }

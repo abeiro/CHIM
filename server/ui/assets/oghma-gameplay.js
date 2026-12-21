@@ -25,7 +25,7 @@ ChimUi.page('oghma-gameplay', ctx => {
     const rumorBox = $('[data-gp-rumor]');
     const rumorList = rowsBox?.dataset.gpList === 'rumors';
     // "All" lists who knows whom and facts; each fact shows its rumor steps, which Rumor Steps lists one by one.
-    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumor Steps'};
+    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumor Spread'};
     const KIND_BADGE = {knows: 'Knows', fact: 'Fact', spread: 'Rumor', renew: 'Renewed'};
     // Pending: nobody has heard it yet and it waits for the judge; an active rumor waiting for its verdict shows "Waiting" under Judge.
     const STATUSES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
@@ -171,18 +171,18 @@ ChimUi.page('oghma-gameplay', ctx => {
         const w = data.worker && typeof data.worker === 'object' ? data.worker : null;
         const last = clock(w?.finished_at);
         const next = clock(w?.next_run_at);
-        const workerText = w ? `Last checked ${last ?? '—'}${next ? ` · next ${next}` : ''}${w.failed ? ` · ${w.failed} failed` : ''}` : 'Not run by the background worker yet';
+        const workerText = w ? `Last checked ${last ?? '—'}${next ? ` · next ${next}` : ''}${w.failed ? ` · ${w.failed} failed` : ''}` : 'Waiting for the first check';
         const tile = (value, label, kind) => h('a', {class: 'oghma-gp-tile', href: learnedUrl({kind})},
             h('span', {class: 'oghma-gp-tile-value', text: Number(value).toLocaleString()}), h('span', {class: 'oghma-gp-tile-label', text: label}));
         summaryBox.replaceChildren(
             h('div', {class: 'oghma-gp-state'},
                 h('span', {class: `oghma-gp-badge ${state[0]}`, text: state[1]}),
                 h('span', {class: `oghma-gp-badge ${data.reaches_prompts === true ? 'is-on' : 'is-off'}`, text: data.reaches_prompts === true ? 'Used in NPC prompts' : 'Not used in prompts'}),
-                h('span', {class: 'oghma-muted oghma-gp-worker', text: p ? `${workerText} · ${Number(p.last_event_id).toLocaleString()} of ${Number(p.latest_event_id).toLocaleString()} game events read` : 'No playthrough is active. Load a save in the game first.'})),
+                h('span', {class: 'oghma-muted oghma-gp-worker', text: p ? `${workerText} · ${Number(p.last_event_id).toLocaleString()} of ${Number(p.latest_event_id).toLocaleString()} game events read` : 'No save is active. Load a save in the game first.'})),
             h('div', {class: 'oghma-gp-tiles'},
                 tile(total('knows'), 'Names Known', 'knows'),
                 tile(total('fact'), 'Facts', 'fact'),
-                tile(total('spread'), 'Rumor Steps', 'spread'),
+                tile(total('spread'), 'Rumor Spread', 'spread'),
                 h('a', {class: 'oghma-gp-tile', href: learnedUrl({status: 'suppressed'})},
                     h('span', {class: 'oghma-gp-tile-value', text: suppressed.toLocaleString()}), h('span', {class: 'oghma-gp-tile-label', text: 'Suppressed'}))));
     };
@@ -336,7 +336,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         h('a', {class: 'alphabet-button', href: url({[key]: '', offset: ''}), 'aria-current': filters[key] ? null : 'page', text: 'All'}),
         Object.entries(options).map(([value, text]) => h('a', {class: 'alphabet-button', href: url({[key]: value, offset: ''}), 'aria-current': filters[key] === value ? 'page' : null, text})));
     const emptyState = (filtered, playthrough) => {
-        if (!playthrough) return h('div', {class: 'oghma-gp-empty'}, h('strong', {text: 'No playthrough is active.'}), h('p', {text: 'Load a save in the game and this list fills in as you play.'}));
+        if (!playthrough) return h('div', {class: 'oghma-gp-empty'}, h('strong', {text: 'No save is active.'}), h('p', {text: 'Load a save in the game and this list fills in as you play.'}));
         if (filtered) {
             return h('div', {class: 'oghma-gp-empty'}, h('strong', {text: 'No entries match.'}),
                 h('p', {}, h('a', {href: ctx.url.ui('/configuration', {tab: 'oghma', view: 'gameplay'}) + '#entries', text: 'Clear search and filters'})));
@@ -375,7 +375,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             items.length ? holder.firstElementChild : null,
             items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Dynamic Oghma entries'},
                 h('table', {class: 'oghma-entries oghma-entries--gameplay'},
-                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'Severity', 'Judge', 'When', 'Expires', 'Action']
+                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'Severity', 'Judge', 'When', 'Expires', 'Actions']
                         .map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))) : emptyState(filtered, str(reply.playthrough_id) !== ''),
             pagerHolder.firstElementChild,
@@ -498,7 +498,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             q: search.elements.namedItem('q').value.trim(), offset: ''}));
         search.addEventListener('submit', event => { event.preventDefault(); apply(); });
         search.querySelectorAll('select').forEach(control => control.addEventListener('change', apply));
-        const stateLinks = [['', 'Live & pending'], ...Object.entries(RUMOR_STATES), ['all', 'All']].map(([value, text]) => h('a', {class: 'alphabet-button',
+        const stateLinks = [['', 'Live & Pending'], ...Object.entries(RUMOR_STATES), ['all', 'All']].map(([value, text]) => h('a', {class: 'alphabet-button',
             href: url({status: value, offset: ''}), 'aria-current': filters.status === value ? 'page' : null, text}));
         const toolbar = h('div', {class: 'chim-library-toolbar'},
             h('div', {class: 'chim-library-filters'},
@@ -511,7 +511,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         if (items.length) count.innerHTML = ChimLibraryList.countHtml({first: offset + 1, last: offset + items.length, total, noun: total === 1 ? 'rumor' : 'rumors', size: PAGE, offset});
         const pager = h('div');
         pager.innerHTML = ChimLibraryList.pagerHtml({offset, size: PAGE, total, hrefFor: value => url({offset: value ? String(value) : ''}), label: 'Rumors pagination'});
-        let empty = h('div', {class: 'oghma-gp-empty'}, h('strong', {text: str(reply.playthrough_id) ? 'No rumors yet.' : 'No playthrough is active.'}),
+        let empty = h('div', {class: 'oghma-gp-empty'}, h('strong', {text: str(reply.playthrough_id) ? 'No rumors yet.' : 'No save is active.'}),
             h('p', {text: 'Deaths, witnessed crimes, fights and other news become rumors here within a minute; the daily scanner adds more.'}));
         if (filtered) {
             empty = h('div', {class: 'oghma-gp-empty'}, h('strong', {text: 'No rumors match.'}),
@@ -523,7 +523,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             items.length ? count.firstElementChild : null,
             items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Rumors'},
                 h('table', {class: 'oghma-entries oghma-entries--rumors'},
-                    h('thead', {}, h('tr', {}, ['Rumor', 'Source', 'Severity', 'Judge', 'Status', 'Reach so far', 'Who knows', 'When', 'Expires', 'Action']
+                    h('thead', {}, h('tr', {}, ['Rumor', 'Source', 'Severity', 'Judge', 'Status', 'Reach so far', 'Who knows', 'When', 'Expires', 'Actions']
                         .map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(item => rumorRow(item, reply.legendary_lore !== false))))) : empty,
             pager.firstElementChild,

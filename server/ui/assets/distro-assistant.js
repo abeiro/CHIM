@@ -307,7 +307,8 @@
         var empty = el('div', 'da-empty');
         empty.appendChild(el('strong', null, 'Ask me about your DwemerDistro.'));
         empty.appendChild(document.createTextNode('I can check services, logs, settings and the database, and change them for you.'));
-        var suggest = el('div', 'da-suggest');
+        // Suggested questions are sentences, so they keep their case instead of the button Title Case.
+        var suggest = el('div', 'da-suggest chim-keep-case');
         ['Is everything running?', 'Why is TTS slow?', 'Which model does the assistant use?'].forEach(function (text) {
             var button = el('button', null, text);
             button.type = 'button';

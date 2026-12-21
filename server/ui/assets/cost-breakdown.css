@@ -30,7 +30,7 @@
 
 /* Pie and legend: side by side on desktop, stacked on narrow frames. */
 .control-page[data-control-tab="audit"] .cost-chart-body { display:grid; grid-template-columns:minmax(200px, 360px) minmax(0, 560px); gap:14px 32px; align-items:start; }
-.control-page[data-control-tab="audit"] .cost-pie-frame { width:100%; max-width:360px; aspect-ratio:1; }
+.control-page[data-control-tab="audit"] .cost-pie-frame { width:100%; max-width:220px; aspect-ratio:1; }
 .control-page[data-control-tab="audit"] .cost-pie { display:block; width:100%; height:100%; overflow:visible; }
 .control-page[data-control-tab="audit"] .cost-slice { stroke:#2a2a2a; stroke-width:2; stroke-linejoin:round; transition:opacity .15s; cursor:default; }
 .control-page[data-control-tab="audit"] .cost-pie.has-active .cost-slice:not(.is-active) { opacity:.45; }

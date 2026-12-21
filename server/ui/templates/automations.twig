@@ -13,7 +13,7 @@
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/automations.css">{% endblock %}
 {% block content %}
 <div class="herika-embed-main automations-page" data-page="automations" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
-    {% set actions %}<div class="chim-page-head-actions"><button type="button" class="btn-base btn-primary" data-auto-new title="Start from a template or describe what should happen and when">New automation</button><button type="button" class="btn-base btn-secondary" data-auto-refresh title="Read the lists again now">Refresh</button></div>{% endset %}
+    {% set actions %}<div class="chim-page-head-actions"><button type="button" class="btn-secondary" data-auto-refresh title="Read the lists again now">Refresh</button><button type="button" class="btn-save" data-auto-new title="Start from a template or describe what should happen and when">New Automation</button></div>{% endset %}
     {{ ui.page_head('Automations', 'Things your game does by itself: when something happens, an NPC follows a saved script', {actions_html: actions}) }}
     <div class="auto-root" data-auto-root>
         <p role="status">Loading automations…</p>

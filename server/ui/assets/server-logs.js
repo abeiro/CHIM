@@ -41,7 +41,7 @@
     const MIX_SOURCES = ['server', 'application', 'php', 'php-fpm', 'apache-error', 'notify-server', 'worker-supervisor', 'apache-access'];
     const MIX_DEFAULT = ['server', 'application', 'php', 'php-fpm', 'apache-error'];
     const MIX_SHORT = {server:'CHIM', application:'App', php:'PHP', 'php-fpm':'FPM', 'apache-error':'Apache', 'apache-access':'Access', 'notify-server':'Notify', 'worker-supervisor':'Workers'};
-    const MIX_LABELS = {server:'Server events', application:'Application', php:'PHP errors', 'php-fpm':'PHP-FPM', 'apache-error':'Apache errors', 'apache-access':'Apache access', 'notify-server':'Notification server', 'worker-supervisor':'Worker supervisor'};
+    const MIX_LABELS = {server:'Server Events', application:'Application', php:'PHP Errors', 'php-fpm':'PHP-FPM', 'apache-error':'Apache Errors', 'apache-access':'Apache Access', 'notify-server':'Notification Server', 'worker-supervisor':'Worker Supervisor'};
     const SOURCE_NOTES = {
         server: 'Every diagnostic event CHIM recorded, from all of the views below.',
         application: 'CHIM application log lines (component, file:line and message). Credentials are redacted.',
@@ -83,18 +83,16 @@
     };
     const address = new URLSearchParams(window.location.search);
 
-    // Times: UTC as d-m-Y H:i:s like Request Logs, or the browser's local time. The choice is kept in this browser.
+    // Times: "Dec 21, 2026 5:58:31 PM" in UTC, or in the browser's local time. The choice is kept in this browser.
     let useLocalTime = pref(PREFS.timezone, 'utc') === 'local';
     const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d+)?(?:Z|\+00:00)$/;
     const isoOf = value => { const match = UTC_TIME.exec(String(value ?? '')); return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}Z` : null; };
     const timeText = value => {
-        const match = UTC_TIME.exec(String(value ?? ''));
-        if (!match) return String(value ?? '');
-        if (useLocalTime) {
-            const date = new Date(isoOf(value));
-            if (!Number.isNaN(date.getTime())) return date.toLocaleString(undefined, {year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
-        }
-        return `${match[3]}-${match[2]}-${match[1]} ${match[4]}`;
+        const iso = isoOf(value);
+        const date = iso ? new Date(iso) : null;
+        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
+        const zone = useLocalTime ? {} : {timeZone: 'UTC'};
+        return `${date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', ...zone})} ${date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', second:'2-digit', ...zone})}`;
     };
 
     // ---- state -----------------------------------------------------------------------------------------------------
@@ -143,21 +141,21 @@
                     <button type="button" class="slv-btn" data-refresh title="Read the newest entries again">Refresh</button>
                     <button type="button" class="slv-btn slv-diagnose" data-assist-open aria-controls="slv-assist" aria-expanded="false" title="Ask the diagnostics assistant about these logs">Diagnose</button>
                 </div>
+                <div class="slv-out">
+                    <button type="button" class="slv-btn" data-download aria-describedby="slv-download-help">Download .txt</button>
+                    <a class="slv-btn" href="${escape(build('requests', {}))}" title="Request and response payloads sent to LLM services">Request Logs</a>
+                </div>
             </div>
             <div class="slv-bar-row slv-bar-row-2">
                 <div class="slv-chips" role="group" aria-label="Levels">${SEVERITIES.map(chip).join('')}</div>
                 <div class="slv-toggles">
-                    <button type="button" class="slv-btn slv-toggle" data-collapse aria-pressed="true" title="Fold identical consecutive lines into one row with a count">Collapse repeats</button>
+                    <button type="button" class="slv-btn slv-toggle" data-collapse aria-pressed="true" title="Fold identical consecutive lines into one row with a count">Collapse Repeats</button>
                     <button type="button" class="slv-btn slv-toggle" data-wrap aria-pressed="true" title="Wrap long lines">Wrap</button>
                     <button type="button" class="slv-btn" data-timezone title="Switch between UTC and local browser time"></button>
                 </div>
                 <div class="slv-jump" role="group" aria-label="Errors">
-                    <button type="button" class="slv-btn" data-jump="-1" title="Previous error (Shift+N)">&#8593; Prev error</button>
-                    <button type="button" class="slv-btn" data-jump="1" title="Next error (N)">&#8595; Next error</button>
-                </div>
-                <div class="slv-out">
-                    <button type="button" class="slv-btn" data-download aria-describedby="slv-download-help">Download .txt</button>
-                    <a class="slv-btn" href="${escape(build('requests', {}))}" title="Request and response payloads sent to LLM services">Request Logs</a>
+                    <button type="button" class="slv-btn" data-jump="-1" title="Previous error (Shift+N)">&#8593; Previous Error</button>
+                    <button type="button" class="slv-btn" data-jump="1" title="Next error (N)">&#8595; Next Error</button>
                 </div>
             </div>
             <div class="slv-mix" role="group" aria-label="Logs in the merged view" data-mix hidden><span class="slv-mix-label">Logs</span>${MIX_SOURCES.map(id =>
@@ -210,14 +208,14 @@
             <div class="slv-assist-pins" data-assist-pins hidden></div>
             <form class="slv-assist-form" data-assist-form novalidate>
                 <label class="visually-hidden" for="slv-assist-input">Question</label>
-                <textarea id="slv-assist-input" name="question" rows="2" maxlength="2000" placeholder="Describe the problem…  (Enter to send, Shift+Enter for a new line)"></textarea>
+                <textarea id="slv-assist-input" name="question" rows="2" maxlength="2000" placeholder="Describe the problem…"></textarea>
                 <div class="slv-assist-actions">
                     <button type="submit" class="slv-btn slv-assist-send" data-assist-send>Send</button>
                     <button type="button" class="slv-btn" data-assist-stop hidden>Stop</button>
                     <button type="button" class="slv-btn" data-assist-new title="Start a new conversation">New</button>
                 </div>
             </form>
-            <p class="slv-assist-note">Read-only. Credentials are redacted before the model sees any log text. Each question is listed in Request Logs.</p>
+            <p class="slv-assist-note">Enter sends, Shift+Enter adds a line. Each question is listed in Request Logs.</p>
         </aside>
     </div>`;
 
@@ -703,7 +701,7 @@
         const source = sources.find(item => item.id === id);
         const file = source?.filename || SOURCE_FILES[id] || '';
         if (tracing()) note.textContent = 'Every event in the server journal with this exact ID, newest first.';
-        else if (allMode()) note.textContent = 'Every chosen log in one timeline, newest first. Each line is tagged with its log. Credentials are redacted.';
+        else if (allMode()) note.textContent = 'Credentials are redacted.';
         else note.innerHTML = `<span class="slv-file mono">${escape(file)}</span> ${escape(SOURCE_NOTES[id] ?? 'Diagnostic events recorded by CHIM for this view.')}`;
         mixRow.hidden = !allMode();
         traceBanner.hidden = !tracing();
@@ -809,7 +807,7 @@
     wrapButton.addEventListener('click', () => { wrap = !wrap; savePref(PREFS.wrap, wrap ? 'on' : 'off'); wrapButton.setAttribute('aria-pressed', String(wrap)); list.classList.toggle('is-nowrap', !wrap); });
     collapseButton.setAttribute('aria-pressed', String(collapse));
     wrapButton.setAttribute('aria-pressed', String(wrap));
-    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Time: Local' : 'Time: UTC'; };
+    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Local Time' : 'UTC Time'; };
     updateTimezone();
     timezoneButton.addEventListener('click', () => {
         useLocalTime = !useLocalTime;
@@ -1001,7 +999,8 @@
                 const response = await fetch(url, {cache:'no-store', headers:{Accept:'application/json'}});
                 const data = await response.json();
                 if (data && data.available && data.connector) {
-                    model.textContent = `${data.connector.label}${data.connector.model ? ` · ${data.connector.model}` : ''}`;
+                    const showModel = data.connector.model && data.connector.model !== data.connector.label;
+                    model.textContent = showModel ? `${data.connector.label} · ${data.connector.model}` : data.connector.label;
                     model.title = 'The background model set in Models. Change it there.';
                 } else {
                     model.innerHTML = `No model set. <a href="${escape(configUrl)}">Choose a background model</a>`;

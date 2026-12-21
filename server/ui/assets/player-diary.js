@@ -104,7 +104,7 @@
     const when = (value) => {
         if (!isText(value) || value === '') return '';
         const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+        return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
     };
 
     // ---- API adapter: one same-origin POST per route; answers are checked here and reduced to what the panel uses ----

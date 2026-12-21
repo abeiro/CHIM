@@ -20,13 +20,13 @@
 {% set control_notes = {
     srvlogs: 'Every server log in one timeline, with filters, search and diagnosis',
     requests: 'Each request sent to an LLM, speech, transcription or vision service, with what was sent and what came back',
-    oghmaaudit: 'Recent knowledge retrieval decisions with topic selection, access and limits',
-    oghmadynamic: 'What this playthrough has learned: World Oghma from quest stages, Dynamic Oghma from play itself',
+    oghmaaudit: 'Which Oghma topics each request looked up, and why',
+    oghmadynamic: 'What this save has learned from quest milestones and from play',
     rellogs: 'How NPC relationships changed, step by step, and why',
     audit: 'LLM spending per day or week, by request purpose',
     responses: 'AI responses waiting to reach the game, and what happened to each',
-    storage: 'Copy and restore playthroughs, manage kept timelines and delete old saves',
-    cache: 'Generated speech stored on this server, by cache key',
+    storage: 'Copy and restore saves, manage kept timelines and delete old saves',
+    cache: 'Generated speech stored on this server',
     database: 'Back up, restore and maintain the CHIM database',
 } %}
 <div class="control-page" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-control-tab="{{ control_tab|e }}">
@@ -45,7 +45,7 @@
 {% elseif control_tab == 'oghmaaudit' %}
 <div id="control-content"><p role="status">Loading decisions…</p></div>
 {% elseif control_tab == 'oghmadynamic' %}
-<p class="control-meta">What this playthrough's world now knows: World Oghma (text and tags appended to Oghma articles when watched quest stages, deaths and hold changes are reached) and Dynamic Oghma (what play itself taught NPCs: who knows whom, what witnesses saw and the rumors that spread). Loading an earlier save removes what came later. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic">Browse, write and upload the rules</a>.</p>
+<p class="control-meta">Loading an earlier save removes what came later. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic" class="chim-keep-case">Browse and edit the rules</a></p>
 <div id="control-content"><p role="status">Loading Playthrough Oghma…</p></div>
 {% elseif control_tab == 'cache' %}
 {% include 'control-cache.twig' %}

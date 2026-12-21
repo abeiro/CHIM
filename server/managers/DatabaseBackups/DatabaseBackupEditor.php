@@ -513,7 +513,7 @@ final class DatabaseBackupEditor
     /** What a factory reset keeps, shown in the preview. */
     private const RESET_KEPT = [
         'Settings, profiles and presets', 'LLM, TTS, STT and ITT connectors and API key references', 'Registered NPCs and their biographies',
-        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts, plugins and plugins',
+        'Character Creator recipes', 'Oghma articles and custom knowledge', 'The location catalog, item descriptions and actions', 'Prompts and plugins',
         'Backups on this server',
     ];
 
@@ -533,7 +533,7 @@ final class DatabaseBackupEditor
         }
         Database::boot();
         try {
-            $safety = (new BackupRunner($config, $store))->run('pre-reset', 'Before factory reset', true);
+            $safety = (new BackupRunner($config, $store))->run('pre-reset', 'Before resetting game data', true);
         } catch (BackupBusy) {
             return ['status' => 409, 'body' => ['error' => 'busy']];
         }
@@ -562,7 +562,7 @@ final class DatabaseBackupEditor
             throw new InvalidArgumentException('A reset must have exactly preview_token and confirm.');
         }
         if ($fields['confirm'] !== 'RESET') {
-            throw new InvalidArgumentException('Type RESET to confirm the factory reset.');
+            throw new InvalidArgumentException('Type RESET to confirm Reset Game Data.');
         }
 
         return ['preview_token' => $fields['preview_token']];

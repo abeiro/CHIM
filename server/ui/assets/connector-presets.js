@@ -204,9 +204,8 @@
     const renderPanel = () => {
         const current = currentRecord();
         renderedFor = current;
-        const lead = 'One preset per service. Choose a service to set it up or change it.';
+        const lead = 'One preset per service.';
         const notes = [];
-        if (plainNewRefused) notes.push('New connectors start from a service below; nothing was created.');
         if (!state.complete) notes.push('Not every saved connector could be read, so services without a preset cannot be set up now. Reload to try again.');
         const cards = state.services.map((service,index) => {
             const primary = state.groups.get(service.id)[0] || null;
@@ -433,7 +432,7 @@
         if (!placeholder || placeholder.dataset.cp || !/No (connector selected|\w+ connector is open)/.test(placeholder.textContent)) return;
         placeholder.dataset.cp = '1';
         const text = placeholder.querySelector('p');
-        if (text) text.textContent = `Choose a service under Services to set it up or change it.`;
+        if (text) text.textContent = 'Choose a service on the left to set it up or change it.';
     };
     const scan = () => {
         // STT opens the connector in use by rewriting the URL after its own reads; mark that record once it shows.

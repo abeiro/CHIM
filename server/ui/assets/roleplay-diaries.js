@@ -55,7 +55,7 @@
     const localTime = iso => {
         const date = iso ? new Date(iso) : null;
         return date && !Number.isNaN(date.getTime())
-            ? el('time', {datetime: iso, title: 'Local time'}, date.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})) : 'time unknown';
+            ? el('time', {datetime: iso, title: 'Local time'}, date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})) : 'time unknown';
     };
     const entryCount = count => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 
@@ -125,6 +125,8 @@
             if (response.ok && npc && npc.character_id === character && typeof npc.canonical_name === 'string' && state.character === character && !state.name) {
                 state.name = npc.canonical_name;
                 renderCurrent();
+                // The book's title page was drawn with the fallback name; redraw it at the same place.
+                if (state.entriesLoaded) renderEntries({keepPlace: true});
             }
         } catch { /* The name is cosmetic; the title falls back to the NPC number. */ }
     };
@@ -215,7 +217,7 @@
     });
     // Opens the book at the newest entry. Laid out again for the same entries (a diarist list refresh) it keeps its place.
     const renderBookView = (shown, {keepPlace = false} = {}) => {
-        const key = `${state.character}|${state.book.filter}|${shown.map(entry => entry.id).join(',')}`;
+        const key = `${state.character}|${displayName()}|${state.book.filter}|${shown.map(entry => entry.id).join(',')}`;
         if (keepPlace && journal && state.bookKey === key && entriesBody.querySelector('.rd-bookview')) return;
         closeBook();
         state.bookKey = key;

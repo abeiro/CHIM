@@ -1,6 +1,6 @@
 {#
   Control Panel › Audio & Image Cache: a read-only, server-rendered listing of the TTS audio cache folder.
-  audio_cache.state is remote (no scan, no data; no longer sent), unavailable (the folder could not be read),
+  audio_cache.state is unavailable (the folder could not be read),
   complete, or partial (the scan or the 300-row view stopped early, so files, newer ones included, may be missing).
   Rows show the literal cache key, size and modification time in UTC only: no file URLs, playback or deletion.
 #}
@@ -9,12 +9,10 @@
 {% macro size(bytes) %}{% if bytes < 1024 %}{{ bytes }} B{% elseif bytes < 1048576 %}{{ (bytes / 1024)|number_format(1) }} KiB{% elseif bytes < 1073741824 %}{{ (bytes / 1048576)|number_format(1) }} MiB{% else %}{{ (bytes / 1073741824)|number_format(2) }} GiB{% endif %}{% endmacro %}
 {% import _self as cache_format %}
 <section class="cache-section" aria-labelledby="cache-audio-title">
-<h2 id="cache-audio-title" class="cache-heading">Audio cache</h2>
-<p class="cache-intro">Browse generated speech by cache key. Manage voice samples in TTS Studio.</p>
-<p class="btn-row">{% if cache.state != 'remote' %}<a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/?section=control&amp;tab=cache">Refresh</a>{% endif %}<a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/tts-studio">TTS Studio</a></p>
-{% if cache.state == 'remote' %}
-<p class="cache-state" role="status">The cache listing is shown only to a browser on the machine running CHIM. Open this page on that machine to see it.</p>
-{% elseif cache.state == 'unavailable' %}
+<h2 id="cache-audio-title" class="visually-hidden">Audio Cache</h2>
+<p class="cache-intro">Manage voice samples in TTS Studio.</p>
+<p class="btn-row"><a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/?section=control&amp;tab=cache">Refresh</a><a class="btn-base btn-secondary" href="{{ ui_base_path|e }}/tts-studio">TTS Studio</a></p>
+{% if cache.state == 'unavailable' %}
 <p class="cache-state error" role="alert">The audio cache folder is missing or cannot be read.</p>
 {% elseif rows is empty and cache.state == 'partial' %}
 <p class="cache-state cache-partial" role="status">The scan was incomplete. It found no audio files in {{ cache.scanned|number_format }} checked entries.</p>
@@ -29,7 +27,7 @@
 <table class="cache-table">
 <caption id="cache-audio-caption" class="visually-hidden">Audio cache files{{ cache.state == 'partial' ? ' (partial listing)' : '' }}</caption>
 <colgroup><col class="col-name"><col class="col-size"><col class="col-time"></colgroup>
-<thead><tr><th scope="col">Cache key</th><th scope="col">Size</th><th scope="col">Modified (UTC)</th></tr></thead>
+<thead><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">Modified (UTC)</th></tr></thead>
 <tbody>
 {% for item in rows %}
 <tr><td class="mono cache-name">{{ item.name }}</td><td class="cache-size"><span>{{ cache_format.size(item.bytes) }}</span>{% if item.bytes >= 1024 %} <span class="cache-bytes">{{ item.bytes|number_format }} bytes</span>{% endif %}</td><td class="cache-time"><time datetime="{{ item.modified|date('Y-m-d\\TH:i:s\\Z', 'UTC') }}">{{ item.modified|date('Y-m-d H:i:s', 'UTC') }} UTC</time></td></tr>
@@ -38,8 +36,4 @@
 </table>
 </div>
 {% endif %}
-</section>
-<section class="cache-section" aria-labelledby="cache-image-title">
-<h2 id="cache-image-title" class="cache-heading">Image cache</h2>
-<p class="cache-intro">Vision returns descriptions. A gallery for stored images is unavailable.</p>
 </section>

@@ -45,7 +45,7 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-hero { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 24px; padding: 22px 24px; border: 1px solid var(--hd-line); border-top: 3px solid var(--chim-accent); border-radius: 12px; background: var(--hd-card); }
 .hd-hero-main { flex: 1 1 420px; min-width: 0; }
 .hd-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--chim-text-muted); font: 700 11px/1.4 Arial, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
-.hd-eyebrow .home-playthrough-current { color: #6f6f6f; font: 400 11px/1.4 ui-monospace, Consolas, monospace; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+.hd-eyebrow .home-playthrough-current { color: var(--chim-text-muted); font: 400 12px/1.4 Arial, sans-serif; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .hd-eyebrow .home-playthrough-current code { padding: 0; background: none; color: inherit; font: inherit; }
 .hd-eyebrow .home-playthrough-current[data-state=error] { flex-basis: 100%; }
 .hd-name { margin: 6px 0 2px; color: var(--chim-text); font: 400 46px/1.05 MagicCards, serif; word-spacing: .14em; overflow-wrap: anywhere; }

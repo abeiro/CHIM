@@ -17,6 +17,7 @@
 /* chim filters sit on the button row's line, after the donor buttons, without a panel of their own. */
 .control-page .control-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 20px; margin-top:16px; }
 .control-page .control-toolbar .btn-row { margin:0; }
+.control-page .control-toolbar:first-child { margin-top:0; }
 .control-page .control-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 10px; min-width:0; margin:0; }
 .control-page .control-filters label { display:grid; gap:2px; min-width:0; max-width:100%; margin:0; color:#d5a56f; font-size:11px; font-weight:600; }
 .control-page .control-filters :is(input,select) { width:auto; min-width:0; max-width:100%; min-height:var(--chim-control-sm); margin:0; padding:.25rem .5rem; font-size:12px; }
@@ -26,6 +27,9 @@
 .control-page .control-states summary { cursor:pointer; color:#d5a56f; }
 .control-page .control-states dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:6px 0 0; }
 .control-page .control-states dd { margin:0; }
+.control-page .control-raw-data { margin-top:10px; }
+.control-page .control-raw-data > summary { cursor:pointer; color:#d5a56f; }
+.control-page .control-raw-data[open] > summary { margin-bottom:6px; }
 
 /* Donor .table-container: scrolling panel, sticky orange headers, 12px fixed-layout rows and monospace values. */
 .control-page .table-container { width:100%; margin-top:20px; padding:12px; overflow:auto; border:1px solid #3a3a3a; border-radius:10px; background:linear-gradient(180deg, rgba(42,42,42,.95), rgba(34,34,34,.98)); box-shadow:0 2px 8px rgba(0,0,0,.15), inset 0 1px rgba(255,255,255,.03); }
@@ -83,7 +87,8 @@
 .control-page .control-toggle button { min-height:var(--chim-control-sm); padding:4px 12px; border-radius:0; font-size:12px; }
 .control-page .control-toggle button:first-child { border-radius:6px 0 0 6px; }
 .control-page .control-toggle button:last-child { margin-left:-1px; border-radius:0 6px 6px 0; }
-.control-page .control-toggle button[aria-pressed="true"] { border-color:rgba(242,124,17,.7); background:#49301e; color:#ffc28b; }
+/* The shared button family sets colours with !important, so the selected state restates them the same way. */
+.control-page .control-toggle button[aria-pressed="true"] { border-color:var(--chim-btn-selected-border) !important; background:var(--chim-btn-selected-bg) !important; color:var(--chim-btn-selected-text) !important; position:relative; z-index:1; }
 .control-page .control-record-summary { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:6px 18px; margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid rgba(74,74,74,.5); font-size:.9em; }
 .control-page .control-record-summary dt { color:#aaa; font-size:.85em; font-weight:400; }
 .control-page .control-record-summary dd { margin:0; min-width:0; overflow-wrap:anywhere; }
@@ -287,6 +292,13 @@
 .control-page[data-control-tab="database"] .db-danger { margin-top:22px; padding:12px 14px; border:1px solid rgba(171,58,58,.5); border-radius:6px; background:rgba(171,58,58,.07); }
 .control-page[data-control-tab="database"] .db-danger .db-backup-heading { color:#ff8a8a; }
 .control-page[data-control-tab="database"] .db-reset-rows { max-height:14rem; overflow-y:auto; }
+.control-page[data-control-tab="database"] .db-backup-advanced { margin-top:4px; color:#999; font-size:12px; }
+.control-page[data-control-tab="database"] .db-backup-advanced > summary { cursor:pointer; color:#bbb; }
+.control-page[data-control-tab="database"] .db-backup-advanced > :not(summary) { margin:4px 0 0; }
+.control-page[data-control-tab="database"] .db-backup-table td .status-pill + .status-pill { margin-left:4px; }
+.control-page[data-control-tab="database"] .db-dialog-footer { justify-content:flex-end; }
+.control-page[data-control-tab="database"] .db-restore-dialog .db-backup-advanced { margin:0 0 10px; }
+.control-page :is(.db-confirm-label, .sd-confirm-label), .control-page th.mono { text-transform:none; }
 @media (max-width: 600px) {
     .control-page[data-control-tab="database"] .btn-base { min-height:44px !important; padding-inline:14px !important; }
     .control-page[data-control-tab="database"] :is(.db-backup-form, .db-backup-upload) label:first-child { flex:1 1 100%; }

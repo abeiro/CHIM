@@ -99,8 +99,6 @@
 }
 .biographies-page .bio-row-actions { flex-direction: column; gap: 5px; margin-top: 0; }
 .biographies-page .bio-row-actions .action-button { font-size: 0.8em; padding: 4px 8px !important; }
-.biographies-page .bio-oghma-button,
-.bio-modal .bio-oghma-button { background: rgba(242, 124, 17, 0.8) !important; }
 .biographies-page .bio-error,
 .bio-modal .bio-error { color: #ff6464; }
 
@@ -161,7 +159,7 @@
 .bio-modal .modal-footer .bio-delete { margin-left: auto; }
 .bio-modal .bio-status:empty { display: none; }
 .bio-modal .bio-callout { color: #bbb; }
-.bio-modal .bio-check { display: flex !important; gap: 8px; align-items: center; color: inherit !important; font-weight: normal !important; }
+.bio-modal .bio-check { display: flex !important; gap: 8px; align-items: center; color: inherit !important; font-weight: normal !important; text-transform: none !important; }
 .bio-modal .bio-check input { width: auto; margin: 0; }
 .bio-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -23,20 +23,18 @@
     {# Donor ui/oghma_reset.php: a narrow column of panels, reached from "Sync Stock Catalog". #}
     <div class="wrap">
         {% import 'components/ui.twig' as ui %}
-        {% set back %}<div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">&larr; Back to Oghma Infinium</a></div>{% endset %}
+        {% set back %}<div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">&larr; Back To Oghma Infinium</a></div>{% endset %}
         {{ ui.page_head('Oghma Stock Catalog', 'Review and sync the stock catalog packaged with this install', {actions_html: back}) }}
         <p data-catalog-uncertain class="panel error" role="alert" hidden></p>
         <div class="panel">
-            <p>The catalog packaged with this install is the only stock dataset. There is no separate catalog history to choose from.</p>
             <p data-catalog-notice role="status" aria-live="polite">Loading catalog status…</p>
             <section data-catalog-status aria-label="Installed catalog status"></section>
-            <div class="actions"><button type="button" class="btn-base" data-catalog-refresh>Refresh Status</button></div>
+            <div class="actions"><button type="button" class="btn-secondary" data-catalog-refresh>Refresh Status</button></div>
         </div>
         <div class="panel danger">
-            <p>Sync imports the validated packaged catalog atomically. <strong>Your Custom and Manual entries are always preserved.</strong> One of your own topics that collides with a packaged topic blocks the whole sync.</p>
+            <p>Sync installs the catalog that ships with CHIM in one step. <strong>Your Custom and Manual entries are always kept.</strong> If one of your own topics has the same name as a stock topic, the sync stops.</p>
             <div class="actions">
-                <button type="button" class="btn-save" data-catalog-review disabled>Review Packaged Catalog</button>
-                <a href="{{ ui_base_path|e }}/configuration?tab=oghma">Cancel</a>
+                <button type="button" class="btn-secondary" data-catalog-review disabled>Review Packaged Catalog</button>
             </div>
             <section data-catalog-preview aria-label="Stock catalog review"></section>
         </div>
@@ -47,9 +45,9 @@
 {# chim's reviewed transfer page has no toast; the donor did these transfers from the Batch Upload and Database Management cards in one POST. #}
 {% block library_toast %}{% if not knowledge_authored_page %}{{ parent() }}{% endif %}{% endblock %}
 {% block library_title %}{{ oghma_title }}{% endblock %}
-{% block library_intro %}{% if knowledge_gameplay_page %}What NPCs learn from play: who they've met, what they witnessed and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}What has happened in this playthrough's world, and the lore it adds: quest stages, deaths and Civil War holds append to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change{% else %}Lore NPCs can draw on: the stock catalog plus your own Custom and Manual entries{% endif %}{% endblock %}
+{% block library_intro %}{% if knowledge_gameplay_page %}What NPCs learn from play: who they've met, what they witnessed and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}What has happened in this save's world, and the lore it adds: quest stages, deaths and Civil War holds append to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change{% else %}Lore NPCs can draw on, from the stock catalog and your own entries{% endif %}{% endblock %}
 {% block library_head_actions %}{% if knowledge_authored_page %}
-        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back to Oghma Infinium</a></div>{% endif %}{% endblock %}
+        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back To Oghma Infinium</a></div>{% endif %}{% endblock %}
 {% block library_notices %}{% if not knowledge_authored_page %}{% include 'oghma-tabs.twig' with {oghma_tab: knowledge_gameplay_page ? 'gameplay' : (knowledge_dynamic_page ? 'dynamic' : 'articles')} %}{% endif %}{% if knowledge_gameplay_page %}
     <p data-gp-alert class="oghma-alert" role="alert" hidden></p>
     {% endif %}{% if knowledge_dynamic_page %}
@@ -57,18 +55,18 @@
     {# World State panel (oghma-world-state.js): where the playthrough stands, from the same milestones these rules match. #}
     <section class="oghma-ws" aria-labelledby="ws-title">
         <div class="oghma-ws-head">
-            <h2 id="ws-title" class="oghma-ws-title">World state</h2>
+            <h2 id="ws-title" class="oghma-ws-title">World State</h2>
             <div class="oghma-ws-status" data-ws-status><span class="oghma-muted" role="status">Loading…</span></div>
         </div>
         <ul class="oghma-ws-holds" data-ws-holds aria-label="Civil War holds"></ul>
         <details class="oghma-ws-events" data-ws-events hidden>
-            <summary data-ws-events-summary>World events</summary>
+            <summary data-ws-events-summary>World Events</summary>
             <div data-ws-sections></div>
         </details>
     </section>
     {% endif %}{% if knowledge_authored_page %}
     <p data-authored-warning class="oghma-alert" role="alert" hidden></p>
-    <p data-authored-notice class="oghma-notice" role="status" aria-live="polite">No changes have been requested. Choose an export, file or removal review.</p>
+    <p data-authored-notice class="oghma-notice" role="status" aria-live="polite"></p>
     {% endif %}{% endblock %}
 {% block library_batch %}{% if knowledge_dynamic_page %}
             <label for="oghma-dynamic-file">Select a rules .json file to upload:</label>
@@ -121,10 +119,10 @@
             <p>Rule set: <b data-dyn-version>checking…</b></p>
             <p data-dyn-counts>Counting rules…</p>
             <div class="button-group">
-                <button type="button" class="action-button" data-dyn-fact>Add a Fact to This Playthrough</button>
-                <a class="action-button" href="{{ ui_base_path|e }}/?section=control&amp;tab=oghmadynamic">What This Playthrough Has Learned</a>
+                <button type="button" class="action-button" data-dyn-fact>Add A Fact To This Save</button>
+                <a class="action-button" href="{{ ui_base_path|e }}/?section=control&amp;tab=oghmadynamic">What This Save Has Learned</a>
             </div>
-            <p>A fact you add here belongs to the active playthrough only, at its current game time. It stays if you load an earlier save; you can hide it under What This Playthrough Has Learned.</p>
+            <p>A fact you add here belongs to the active save only, at its current game time. It stays if you load an earlier save; you can hide it under What This Save Has Learned.</p>
             {% elseif knowledge_authored_page %}
             <form data-authored-one>
                 <label for="oghma-remove-topic">Exact topic of your entry:</label>
@@ -186,7 +184,7 @@
     {% else %}{{ parent() }}{% endif %}{% endblock %}
 {# Dynamic Oghma's two lists share this section: Learned (who knows whom and facts) and Rumors (one line per happening). #}
 {% block library_database_heading %}{% if knowledge_gameplay_page %}<div class="oghma-gp-list-head">
-        <h2 id="entries" class="chim-library-database-title" tabindex="-1">{% if knowledge_rumors_list %}Rumors{% else %}Learned this playthrough{% endif %}</h2>
+        <h2 id="entries" class="chim-library-database-title" tabindex="-1">{% if knowledge_rumors_list %}Rumors{% else %}Learned This Save{% endif %}</h2>
         <nav class="oghma-gp-list-switch" aria-label="Dynamic Oghma lists">
             <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay#entries"{% if not knowledge_rumors_list %} aria-current="page"{% endif %}>Learned</a>
             <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay&amp;list=rumors#entries"{% if knowledge_rumors_list %} aria-current="page"{% endif %}>Rumors</a>

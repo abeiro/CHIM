@@ -7,7 +7,7 @@
  * - GET   /plugins                     describes every installed plugin, plus "problems": what the game
  *                                         reported about plugin mod folders, each {id, version,
  *                                         reason, message, at}.
- *                                         "database_guard" is {guarded, role, message}: whether plugin SQL runs
+ *                                         "database_guard" is {guarded, role, message, sql}: whether plugin SQL runs
  *                                         as the limited chim_plugins role (PluginSchemas::status()).
  *                                         "game_problem" is null, or why the configured game is not served.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.

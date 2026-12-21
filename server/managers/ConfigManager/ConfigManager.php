@@ -984,7 +984,7 @@ final class ConfigManager
         ],
         self::SINGLE_MODEL_MODE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Combat and dialogue come first on shared models. Turbo pauses.',
+            'description' => 'Runs every task on one model. Combat and dialogue go first; Turbo pauses.',
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
@@ -2649,7 +2649,7 @@ final class ConfigManager
         ],
         self::TTS_FILLER_VOICES => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'NPCs may hesitate briefly while a reply is pending. Manage lines in TTS Studio under Filler Voices. Enabled clips are generated in the background for each voice. Paid voice providers may charge for them.',
+            'description' => 'NPCs may hesitate briefly while a reply is pending. Manage lines in TTS Studio under Filler Lines. Enabled clips are generated in the background for each voice. Paid voice providers may charge for them.',
         ],
         self::TTS_PRONUNCIATION_RULES => [
             'type' => 'pronunciation', 'default' => [], 'scopes' => self::GLOBAL_ONLY,

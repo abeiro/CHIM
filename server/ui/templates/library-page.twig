@@ -48,7 +48,7 @@
 
     {% block library_database %}
     <div class="full-width-section chim-library-database"{% if library_database_id ?? false %} id="{{ library_database_id|e }}"{% endif %}>
-        {% block library_database_heading %}<h2 id="{{ library_database_title_id|default('entries')|e }}" class="chim-library-database-title" tabindex="-1">{% block library_database_title %}{% endblock %}</h2>{% endblock %}
+        {% block library_database_heading %}<h2 id="{{ library_database_title_id|default('entries')|e }}" class="chim-library-database-title visually-hidden" tabindex="-1">{% block library_database_title %}{% endblock %}</h2>{% endblock %}
         {% block library_database_body %}{% endblock %}
     </div>
     {% endblock %}

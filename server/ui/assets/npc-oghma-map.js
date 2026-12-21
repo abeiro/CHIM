@@ -102,7 +102,7 @@
         const empty = el('p', {class: 'oghma-map-void', hidden: true});
         const more = el('p', {class: 'oghma-map-more', hidden: true});
         const details = el('section', {class: 'oghma-map-details', 'aria-live': 'polite', 'aria-label': 'Article Details'});
-        const listTitle = el('h4', {class: 'oghma-map-list-title'});
+        const listTitle = el('h4', {class: 'oghma-map-list-title chim-keep-case'});
         const list = el('ul', {class: 'oghma-map-list'});
         const legend = el('span', {class: 'oghma-map-legend'});
         // One toolbar above the web; the level trail and the legend sit on the web itself. The tab names the map, so
@@ -111,7 +111,7 @@
             el('section', {class: 'npc-tab-section oghma-map', 'aria-labelledby': 'npc-oghma-map-title'},
                 el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma Map'}),
                 notices,
-                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
+                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active save, grouped by why.'},
                     search,
                     el('span', {class: 'oghma-map-filters'},
                         el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned In Play Only'),
@@ -179,7 +179,7 @@
         const showNotices = () => {
             const lines = [];
             if (!data.oghma_enabled) lines.push('Oghma is off for this NPC, so none of this reaches its prompts.');
-            if (!data.own_topics.length) lines.push('This NPC has no Oghma article of its own, so it has no name tag: it is not listed among the people who know someone, and learns no names in play.');
+            if (!data.own_topics.length) lines.push('This NPC has no Oghma article, so others cannot learn their name.');
             if (!data.gameplay) lines.push('Gameplay Dynamic Oghma is off or in shadow mode, so nothing learned in play is shown.');
             else if (!data.learns) lines.push('This NPC does not learn from play, so gameplay facts are left out.');
             notices.replaceChildren(...lines.map(text => el('li', {text})));
@@ -566,8 +566,13 @@
             } else {
                 centre.append(portrait && !faceFailed ? face(cx, cy, centreR) : monogram(cx, cy, centreR),
                     svg('rect', {...frame, class: 'oghma-map-centre-rim'}));
-                const rr = centreR + 20, s0 = Math.PI * .97, s1 = Math.PI * .03;
-                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 0 ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
+                // The name curves under the portrait, or over it when a group orb sits below (an odd number of groups).
+                const below = sector => Math.abs(Math.atan2(Math.sin(sector.a - Math.PI / 2), Math.cos(sector.a - Math.PI / 2))) < .6;
+                const over = sectors.some(below);
+                const rr = centreR + (over ? 12 : 20);
+                const s0 = over ? Math.PI * 1.03 : Math.PI * .97;
+                const s1 = over ? Math.PI * 1.97 : Math.PI * .03;
+                centre.append(svg('path', {id: 'oghma-map-name', d: `M${cx + rr * Math.cos(s0)} ${cy + rr * Math.sin(s0)}A${rr} ${rr} 0 0 ${over ? 1 : 0} ${cx + rr * Math.cos(s1)} ${cy + rr * Math.sin(s1)}`, fill: 'none', stroke: 'none'}),
                     svg('text', {class: 'oghma-map-centre-curve', 'font-size': Math.min(13.5, Math.max(11, centreR * .3))},
                         svg('textPath', {href: '#oghma-map-name', startOffset: '50%', 'text-anchor': 'middle', text: data.name})));
             }
@@ -745,7 +750,7 @@
                 heading = `Search · ${number(items.length)}`;
                 rows = items.map(articleRow);
             } else {
-                heading = strands.length ? `${data.name} · ${number(strands.length)} groups` : '';
+                heading = strands.length ? `${data.name} · ${number(strands.length)} ${strands.length === 1 ? 'group' : 'groups'}` : '';
                 rows = strands.map(group => row({id: 'g:' + group.key, kind: group.kind, hub: true, gain: group.gain, recent: group.recent,
                     name: group.label, meta: number(group.count), open: () => activate('g:' + group.key)}));
             }

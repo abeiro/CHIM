@@ -64,18 +64,18 @@
         const root = el('section', {class: 'npc-plans', 'aria-labelledby': 'npc-plans-title', 'aria-describedby': 'npc-plans-about'});
         root.append(
             el('h2', {id: 'npc-plans-title', class: 'visually-hidden', text: 'Schedules & Tasks'}),
-            el('p', {id: 'npc-plans-about', class: 'visually-hidden', text: `Schedules and tasks of ${npcName} are kept per playthrough. Each section reads and saves on its own; Save on the NPC form does not include them.`}),
+            el('p', {id: 'npc-plans-about', class: 'visually-hidden', text: `Schedules and tasks of ${npcName} are kept per save. Each section reads and saves on its own; Save on the NPC form does not include them.`}),
         );
         // Playthrough scope: the active playthrough when the tab is first shown and one exists, named on screen; another
         // saved playthrough (paged list) or a typed UUID can be opened instead. Nothing is read before the tab is shown.
         const scopeName = el('span', {class: 'npc-plans-scope-name save-scope-chip', text: 'Save: not chosen'});
-        const choices = el('details', {class: 'npc-plans-choices'}, el('summary', {text: 'Switch save'}));
+        const choices = el('details', {class: 'npc-plans-choices'}, el('summary', {text: 'Switch Save'}));
         const list = el('select', {'aria-label': 'Saves'}, el('option', {value: '', text: 'Choose a save'}));
         const previous = el('button', {type: 'button', class: 'secondary', text: 'Previous'});
         const next = el('button', {type: 'button', class: 'secondary', text: 'Next'});
         const range = el('span', {role: 'status', text: 'Open to load 50 saves.'});
         const idInput = el('input', {autocomplete: 'off', spellcheck: 'false', placeholder: 'Save ID'});
-        const open = el('button', {type: 'button', text: 'Open save'});
+        const open = el('button', {type: 'button', text: 'Open Save'});
         const scopeStatus = el('span', {role: 'status', class: 'npc-plans-scope-status'});
         // The save ID box lives under Details: the list is the normal way to switch.
         const idDetails = el('details', {class: 'save-scope-details npc-plans-scope-id'}, el('summary', {text: 'Details'}),
@@ -186,7 +186,7 @@
                 if (kind.value === 'named' && body.playthrough_id !== playthroughId) {
                     pick.replaceChildren(el('option', {value: '', text: 'Choose a location'}));
                     offset = total = 0;
-                    status.textContent = 'Named places are unavailable for the selected playthrough.';
+                    status.textContent = 'Named places are unavailable for the selected save.';
                     sync();
                     return;
                 }
@@ -282,7 +282,7 @@
                     return row;
                 }));
                 if (availability) rows.prepend(el('li', {class: 'muted', text: availability}));
-                if (!timetable.length) rows.append(el('li', {class: 'muted', text: 'No schedules for this NPC in this playthrough.'}));
+                if (!timetable.length) rows.append(el('li', {class: 'muted', text: 'No schedules for this NPC in this save.'}));
                 controls();
             };
             const load = async (note = '') => {
@@ -297,9 +297,11 @@
                     items = body.items; max = body.max; gameDate = body.game_date || '';
                     skyrim = Array.isArray(body.skyrim) ? body.skyrim : [];
                     availability = body.availability || '';
+                    // The server's no-routine note is written for the model; the page says it plainly.
+                    if (availability.startsWith('Skyrim routines unavailable.')) availability = 'No game schedule known for this NPC.';
                     if (draft?.phase === 'unknown' && draft.revision !== null) { draft.phase = 'reviewed'; draft.sync(); }
-                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} CHIM schedules.` + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
-                } else if (answer.status === 404) status.textContent = 'This playthrough or NPC is not known to the schedule editor.';
+                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} schedules.` + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
+                } else if (answer.status === 404) status.textContent = 'This save or NPC is not known to the schedule editor.';
                 else if (answer.status === 403) status.textContent = 'The server refused the schedule request.';
                 else status.textContent = 'Schedules could not be read. Reload schedules to retry.';
                 render();
@@ -311,7 +313,7 @@
                 const reason = body.error;
                 if (answer.status === 400) return `Not saved: ${typeof reason === 'string' ? reason : 'the values were refused.'}`;
                 if (answer.status === 403) return 'Not saved: the server refused the change.';
-                if (reason === 'not_found') return 'Not saved: the schedule, playthrough or NPC no longer exists. Reload schedules.';
+                if (reason === 'not_found') return 'Not saved: the schedule, save or NPC no longer exists. Reload schedules.';
                 if (reason === 'stale_revision') return `Not saved: this schedule changed elsewhere${validItem(body.item) ? ` and is now at revision ${body.item.revision}` : ''}. Your draft is kept.`;
                 if (reason === 'limit_reached') return Number.isSafeInteger(body.character_id) && body.character_id !== characterId
                     ? `Not saved: the other NPC already has ${max} schedules.` : `Not saved: this NPC already has ${max} schedules.`;
@@ -444,7 +446,7 @@
                 form.append(
                     el('label', {}, 'Name', nameInput), el('label', {}, 'Kind', kind), partnerRow,
                     el('label', {}, 'Destination location ID', destination), locationPicker(destination, [['game', 'Game locations'], ['named', 'Named places']],
-                        'Named places follow the active playthrough. The server accepts a game location with an enabled marker, a curated place, or a player place of this playthrough.', playthroughId),
+                        'Named places follow the active save. The server accepts a game location with an enabled marker, a curated place, or a player place of this save.', playthroughId),
                     el('div', {class: 'npc-plans-times'}, el('label', {}, 'Arrive at (game time)', arrive), el('label', {}, 'Travel minutes before', travel), el('label', {}, 'Minutes there', duration)),
                     el('label', {}, 'Repeat', repeat), options,
                     gameDate ? el('p', {class: 'muted', text: 'Last known game date ' + gameDate}) : el('span'),
@@ -553,7 +555,7 @@
             const reload = el('button', {type: 'button', class: 'secondary', text: 'Refresh', 'aria-label': 'Refresh tasks'});
             const editorHost = el('div');
             node.append(el('div', {class: 'npc-plans-head'}, el('h3', {id: 'npc-tasks-title', text: 'Persistent Tasks'}), el('div', {class: 'npc-plans-head-actions'}, reload, editable ? add : null)),
-                el('p', {class: 'muted npc-plans-hint', text: 'Reminders and destinations for this NPC. Open reminders reach its prompt when the player speaks to it directly while this playthrough is active; destinations are stored only and move no one. Nothing completes a task by itself: mark it complete here. Loading an older save reopens a task completed after that save.'}),
+                el('p', {class: 'muted npc-plans-hint', text: 'Reminders and destinations for this NPC. Open reminders reach its prompt when the player speaks to it directly while this save is active; destinations are stored only and move no one. Nothing completes a task by itself: mark it complete here. Loading an older save reopens a task completed after that save.'}),
                 status, rows, editorHost);
             let items = [], witness = null, limit = 8, reading = false, draft = null, busy = false;
             const live = () => current(token) && node.isConnected;
@@ -596,7 +598,7 @@
                     }
                     return row;
                 }));
-                if (!items.length) rows.append(el('li', {class: 'muted', text: 'No open or completed tasks for this NPC in this playthrough.'}));
+                if (!items.length) rows.append(el('li', {class: 'muted', text: 'No open or completed tasks for this NPC in this save.'}));
                 controls();
             };
             const load = async (note = '') => {
@@ -620,9 +622,9 @@
                         draft.sync();
                     }
                     status.textContent = (note ? note + ' ' : '') + `${items.length} of ${limit} assigned tasks.`
-                        + (witness ? '' : ' This playthrough is not the active one, so tasks cannot be marked complete.')
+                        + (witness ? '' : ' This save is not the active one, so tasks cannot be marked complete.')
                         + (body.truncated ? ' The list is incomplete.' : '');
-                } else if (answer.status === 404) status.textContent = 'This playthrough is not known to the task editor.';
+                } else if (answer.status === 404) status.textContent = 'This save is not known to the task editor.';
                 else if (answer.status === 403) status.textContent = 'The server refused the task request.';
                 else status.textContent = 'Tasks could not be read. Reload tasks to retry.';
                 render();
@@ -632,18 +634,18 @@
             const refusal = answer => {
                 const reason = answer.body?.error;
                 const messages = {
-                    not_found: 'the task, playthrough or NPC was not found. Reload tasks.',
+                    not_found: 'the task, save or NPC was not found. Reload tasks.',
                     unknown_character: 'this NPC is not registered.',
                     unresolved_destination: 'that location ID is not a game location in the catalog.',
                     unsupported_destination: 'only game locations can be task destinations for now.',
                     task_exists: 'a task with this key already exists with other values. Reload tasks.',
-                    task_limit: 'the task limit for this NPC or playthrough is reached.',
+                    task_limit: 'the task limit for this NPC or save is reached.',
                     stale_revision: 'the task changed elsewhere. Reload tasks to see it.',
                     withdrawn: 'the task was withdrawn.',
                     completed: 'the task is marked complete on this timeline.',
                     revision_exhausted: 'the task cannot take more revisions.',
                     stale_load: 'a save or load happened since the list was read. Reload tasks and try again.',
-                    inactive_playthrough: 'this playthrough is not the active one.',
+                    inactive_playthrough: 'this save is not the active one.',
                     busy: 'the NPC was being changed. Nothing was written; try again.',
                 };
                 if (answer.status === 400) return `Not saved: ${typeof reason === 'string' ? reason : 'the values were refused.'}`;

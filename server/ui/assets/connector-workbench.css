@@ -361,6 +361,8 @@
 /* The pilot frame (.herika-embed) is the scroller. */
 :is(.herika-embed, #main-content):has(.connectors-page .cw-foot) { scroll-padding-bottom: 96px; }
 .connectors-page .cw-foot button { min-height: 36px; }
+/* The new-draft Cancel is a link; give it the same size as the Create button beside it. */
+.connectors-page .cw-foot-buttons > a { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 36px; padding: 6px 14px; font-size: var(--chim-btn-font-size); line-height: 1.15; }
 
 /* Test tab: the same label style for every family's request inputs. */
 .connectors-page .cw-run .tts-test-fields label { margin: 0 0 6px; color: #9fb1c9; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -394,7 +396,7 @@
     .connectors-page .connector-list-panel[data-cw-collapsed] > :not(.cw-list-toggle) { display: none !important; }
     /* Touch targets. */
     .connectors-page .connector-list-panel .sidebar-action-grid > :is(a, button), .connectors-page .connector-list-panel .list-filters :is(button, input[type="text"]) { height: 44px; min-height: 44px !important; }
-    .connectors-page .cw-foot button, .connectors-page .cw-actions button, .connectors-page .cw-tabs .cw-tab { min-height: 44px !important; }
+    .connectors-page .cw-foot button, .connectors-page .cw-foot-buttons > a, .connectors-page .cw-actions button, .connectors-page .cw-tabs .cw-tab { min-height: 44px !important; }
     /* The phone frame is short: the footer ends the form instead of floating over its fields. */
     .connectors-page .cw-foot { position: static; box-shadow: none; }
     .connectors-page .cw-foot-text { flex: 1 1 160px; }
