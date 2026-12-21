@@ -369,7 +369,7 @@ namespace chim {
             return;
         }
         if (!pageCompatible) {
-            RE::SendHUDMessage::ShowHUDMessage("CHIM menu files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM menu files are outdated: reinstall PrismaUI/views/CHIM from this CHIM version.", nullptr, false);
             return;
         }
         if (startupAvailable && atTitleScreen()) {
@@ -709,7 +709,7 @@ namespace chim {
                 }
                 const auto result = nlohmann::json{{"opening", std::to_string(opening)}, {"key", key}, {"settings", argData}}
                     .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-                api(prisma)->InteropCall(view, "chim4WheelSettings", result.c_str());
+                api(prisma)->InteropCall(view, "chimWheelSettings", result.c_str());
             };
             if (!session || !agent || agent->state != Agent::State::MANAGED || agent->sessionId != session->sessionId ||
                 agent->characterId <= 0 || readText("id") != std::to_string(agent->characterId) || !actor || actor->IsDeleted() ||
@@ -891,7 +891,7 @@ namespace chim {
                 }
                 const auto result = nlohmann::json{{"opening", std::to_string(opening)}, {"sequence", sequence},
                     {"status", status}, {"body", body}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-                api(prisma)->InteropCall(view, "chim4CreatorReply", result.c_str());
+                api(prisma)->InteropCall(view, "chimCreatorReply", result.c_str());
             };
             if (!session) {
                 reply(409, {{"error", "Load a game and connect to CHIM first."}});

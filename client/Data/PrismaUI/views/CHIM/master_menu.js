@@ -1,8 +1,8 @@
 /*
- * CHIM 4 menu behaviour. The menu is laid out like the original CHIM master menu and lists only what
- * CHIM 4 offers. It runs nothing itself: every button asks the plugin, which decides.
+ * CHIM menu behaviour. The menu is laid out like the original CHIM master menu and lists only what
+ * CHIM offers. It runs nothing itself: every button asks the plugin, which decides.
  *
- * Web -> native: window.chim4MasterMenuCommand(json), registered by the plugin, with
+ * Web -> native: window.chimMasterMenuCommand(json), registered by the plugin, with
  *   {"action": "chat", "opening"}       the CHIM Chat button: the menu closes and the chat opens
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
@@ -29,14 +29,14 @@
  *   {"action": "contextCorner" | "infoHudCorner", "value": "0".."3", "opening"}  save a HUD position
  *   {"action": "npcActivate" | "npcDeactivate", "opening"}  set AI for the wheel NPC
  *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
- * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
+ * opening is the one given by the last chimMasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
  *   {"action": "objectNpcCreate", "opening", "item", "name", "bio", "voice", "private"}  Make this an NPC's button:
  *                                       the item at list position item (a whole number) becomes an NPC; voice is a
  *                                       vanilla voice type, or empty for a random one; private (a boolean) keeps it
  *                                       heard by the player only. The menu closes once it is queued
- *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
+ *   window.chimMasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
  *     "objectNpc": {"items", "reason", "open"}, "npc", "phantasm"}: the names of the items Make this an NPC offers (the aimed one
  *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
  *     npc is null for the full menu, or the NPC whose wheel opens:
@@ -55,7 +55,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 23;
+    window.chimMasterMenuVersion = 23;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -234,11 +234,11 @@
         if (name === 'talk') { handOver('chat'); return; }
         if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
         handedOver = true;
-        if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
+        if (typeof window.chimMasterMenuCommand === 'function' && opening !== '') {
             var command = name === 'npcDiary' || inOther
                 ? {action: inOther ? name : 'diaryWrite', id: wheelNpc.settingsId, opening: opening}
                 : {action: 'npcTab', tab: name, opening: opening};
-            window.chim4MasterMenuCommand(JSON.stringify(command));
+            window.chimMasterMenuCommand(JSON.stringify(command));
         }
     }
 
@@ -291,11 +291,11 @@
         }
         paintSwitches(key ? '' : 'Loading settings...');
         timer = setTimeout(failSwitches, 15000);
-        try { window.chim4MasterMenuCommand(JSON.stringify(request)); }
+        try { window.chimMasterMenuCommand(JSON.stringify(request)); }
         catch (error) { failSwitches(); }
     }
 
-    window.chim4WheelSettings = function (json) {
+    window.chimWheelSettings = function (json) {
         var reply;
         try { reply = JSON.parse(json); } catch (error) { return; }
         if (!reply || !wheelNpc || reply.opening !== opening || pending === null || reply.key !== pending) { return; }
@@ -461,17 +461,17 @@
     // Sends one action of this opening to the plugin. Outside the game (a browser preview) the
     // plugin's function is missing and the action is only logged.
     function sendCommand(action, value) {
-        if (typeof window.chim4MasterMenuCommand !== 'function') {
-            console.log('chim4MasterMenuCommand', action);
+        if (typeof window.chimMasterMenuCommand !== 'function') {
+            console.log('chimMasterMenuCommand', action);
             return;
         }
         if (opening === '') {
             return;
         }
         try {
-            window.chim4MasterMenuCommand(JSON.stringify({action: action, opening: opening, value: value}));
+            window.chimMasterMenuCommand(JSON.stringify({action: action, opening: opening, value: value}));
         } catch (error) {
-            console.log('chim4MasterMenuCommand failed');
+            console.log('chimMasterMenuCommand failed');
         }
     }
 
@@ -594,7 +594,7 @@
 
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work
     // again and the first button has the keyboard.
-    window.chim4MasterMenuSetState = function (json) {
+    window.chimMasterMenuSetState = function (json) {
         var data;
         try {
             data = JSON.parse(json);
@@ -615,7 +615,7 @@
         }
         var npc = readWheelNpc(data.npc);
         var phantasm = data.phantasm && typeof data.phantasm === 'object' ? data.phantasm : {};
-        window.chim4CreatorPhantasm = {stills: phantasm.stills === true, figures: phantasm.figures === true};
+        window.chimCreatorPhantasm = {stills: phantasm.stills === true, figures: phantasm.figures === true};
         if (isNewerOpening(data.opening, opening)) {
             // The list belongs to one opening: a later state of the same opening keeps the player's choice.
             objectState = {items: data.objectNpc.items.map(function (name) { return name.slice(0, 128); }),
@@ -665,10 +665,10 @@
             return;
         }
         objectStatus.hidden = true;
-        if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
+        if (typeof window.chimMasterMenuCommand !== 'function' || opening === '') {
             return;
         }
-        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
+        window.chimMasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
             name: objectName.value.trim(), bio: objectBio.value.trim(), voice: objectVoice.value, private: objectPrivate.checked}));
     });
 

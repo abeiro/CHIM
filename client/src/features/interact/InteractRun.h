@@ -232,7 +232,7 @@ namespace chim {
         };
         static PluginStepResult pluginStepResult(std::string_view argOutcome, bool argNative, bool argTimedOut);
 
-        // The player notice for one recorded step, in old CHIM's words with CHIM 4's prefix: "CHIM: <action>: <result>."
+        // The player notice for one recorded step, in old CHIM's words with CHIM's prefix: "CHIM: <action>: <result>."
         // argItem names the chosen stack for item effects. A plugin action is named by its id.
         static std::string stepNotice(const Record& argRecord, double argValue, std::string_view argTarget, std::string_view argItem);
 

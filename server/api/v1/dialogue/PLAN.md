@@ -2659,7 +2659,7 @@ normal history. The observation supplies no crime details or enforcement.
 
 ### Current Quest
 
-This section is the CHIM 4 version of HerikaServer's `storyline_starring`
+This section is the CHIM version of HerikaServer's `storyline_starring`
 section: the donor added a quest's title and briefing to the NPC it starred.
 An author casts registered NPCs in a quest in the AI Quest Manager (the
 definition's `cast`, see `api/v1/editing/README.md`). The NPC of a step and
@@ -2702,7 +2702,7 @@ ownership before adding the section.
 
 ### Quest Topics
 
-This section is the CHIM 4 version of HerikaServer's `quest_topics` section:
+This section is the CHIM version of HerikaServer's `quest_topics` section:
 the donor added each topic a quest's NPC gives, with its name and info, to
 that NPC. Here an author writes up to eight topics in a definition (`topics`,
 see `api/v1/editing/README.md`). Each topic names one NPC of the quest's
@@ -3080,7 +3080,7 @@ fresh `chain_id`, `gamets`, `gametm`, `speaker_rid`, `speaker_character_id`)
 plus `event` (`plugin.<plugin id>.<name>`) and an optional `details` object
 of at most 2 KiB; bodies are capped at 4 KiB and kept private like other
 comments. The enabled plugins write the prompt in the
-`dialogue.plugin_comment` filter (see CHIM_4 client/docs/plugins/, "Plugin
+`dialogue.plugin_comment` filter (see CHIM client/docs/plugins/, "Plugin
 comments"); chim has no wording of its own for it. Without a prompt, for
 another load or a repeated chain, for an NPC without a model, or while the
 unprompted-speech gap and budget or live player, narrator or book work stand

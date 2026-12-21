@@ -100,7 +100,7 @@
     const authoredChips = (row, level) => chips(row[level + '_tags'], level === 'basic',
         row.kind === 'addition' ? 'Stock tags' : (row[level + '_text']?.trim() ? 'common' : 'None'));
 
-    // Copy for the edit modes, after the donor's EDIT_MODAL_MODES; CHIM 4 adds text beside a supplied article instead of replacing it.
+    // Copy for the edit modes, after the donor's EDIT_MODAL_MODES; CHIM adds text beside a supplied article instead of replacing it.
     // Wording of the four editor modes: a stock article (your text is added after it), your addition to one, your own
     // topic, and a new topic. One short note says what saving does; the fields say the rest.
     const MODES = {

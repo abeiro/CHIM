@@ -17,7 +17,7 @@
 namespace chim {
     class BackgroundLifeView {
     public:
-        // background_life.js sets window.chim4BglVersion; a page that answers another version is never shown.
+        // background_life.js sets window.chimBglVersion; a page that answers another version is never shown.
         static constexpr auto PAGE_VERSION = "8";
         static constexpr auto ROSTER_PATH = "/api/v1/bgl/game-roster";
         // The maps the server's registry offers (chim GET /bgl/maps); without it the page shows Skyrim only.

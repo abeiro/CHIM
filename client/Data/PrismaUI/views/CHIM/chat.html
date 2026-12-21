@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window (page version 42). While the game has the keyboard only the Recent Context viewer shows, at the
+    CHIM chat window (page version 42). While the game has the keyboard only the Recent Context viewer shows, at the
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
@@ -47,7 +47,7 @@
                 </div>
                 <div class="chat-drawer-body">
                     <section class="chat-drawer-section" aria-label="Who Answers">
-                        <!-- CHIM 4 addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
+                        <!-- CHIM addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
                              full narrator editor stays behind Manage narrators. -->
                         <div class="chatbox-target-tabs" role="tablist" aria-label="Who Answers">
                             <button id="chat-tab-npcs" class="chatbox-target-tab" type="button" role="tab" aria-selected="true" aria-controls="chat-tabpanel-npcs">NPCs</button>
@@ -95,7 +95,7 @@
                                     <span id="narrator-toggle-mode" class="profile-mode-dot" hidden>NPCs</span>
                                 </button>
                             </div>
-                            <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
+                            <!-- CHIM addition: the private narrator editor, in the original profile menu's place. -->
                             <div id="narrator-panel" class="chatbox-profile-menu" role="group" aria-labelledby="narrator-panel-title narrator-panel-eyebrow" hidden>
                                 <div class="profile-menu-header">
                                     <div>
@@ -147,7 +147,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- CHIM 4 addition: the scene description, the playthrough's one standing scene note. Every NPC of this
+                        <!-- CHIM addition: the scene description, the playthrough's one standing scene note. Every NPC of this
                              game reads it until it is cleared. -->
                         <div id="chat-tabpanel-description" class="chatbox-target-tabpanel scene-note" role="tabpanel" aria-labelledby="chat-tab-description" hidden>
                             <textarea id="scene-note-input" class="scene-note-input" rows="4" maxlength="500"

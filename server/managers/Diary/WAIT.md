@@ -1,6 +1,6 @@
 # Automatic NPC diaries after waiting
 
-A completed and uninterrupted wait can request a diary from each eligible party NPC. The game ([CHIM_4 #99](https://github.com/RANGROO/CHIM_4/pull/99)) sends the wait to `POST /api/v1/context/event` as a `time.skip` with `cause: "wait"`, `interrupted: false`, the elapsed game `hours`, the party's runtime IDs, its own UUID for the wait (`request_id`) and the load's `session_id`.
+A completed and uninterrupted wait can request a diary from each eligible party NPC. The game ([CHIM #99](https://github.com/RANGROO/CHIM_4/pull/99)) sends the wait to `POST /api/v1/context/event` as a `time.skip` with `cause: "wait"`, `interrupted: false`, the elapsed game `hours`, the party's runtime IDs, its own UUID for the wait (`request_id`) and the load's `session_id`.
 
 ## Ingress
 
@@ -44,7 +44,7 @@ Loading a save from before a wait deletes the wait, its job and its entries, eve
 
 ## Smart Wait
 
-The CHIM 4 chat's Smart Wait mode lets the player describe what happens while they wait; the game then opens its Wait menu, and afterwards the selected private narrator tells the player what happened. The player's description stays private, but the narrator's account is given to the people who were nearby.
+The CHIM chat's Smart Wait mode lets the player describe what happens while they wait; the game then opens its Wait menu, and afterwards the selected private narrator tells the player what happened. The player's description stays private, but the narrator's account is given to the people who were nearby.
 
 When that wait finishes uninterrupted with an identity, the game adds a root `smart_wait` object `{"text"}` to the `time.skip`, but only for a server whose health reports `server.capabilities.smart_wait` as `true`. The text is one line of at most 500 bytes (`SmartWaitScene`). On a sleep, an interrupted or zero-length wait, or any other shape, `WaitIngress` drops the field and logs that it did, and records the skip itself as usual: refusing it would lose the skip and its `diary_nearby`. A kept text is part of the delivery digest (a keyed value, so a skip without it still hashes as before). Unlike `diary_nearby`, it is kept in `context_metadata.smart_wait_text` for every caller, never in the payload, so the skip's history line stays the plain time skip; the narrator request that tells of it has its own access rules.
 

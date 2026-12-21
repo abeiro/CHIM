@@ -1,14 +1,14 @@
 /*
- * CHIM 4 chat edits the profile of the Scene row named by rid. Background Life stays
+ * CHIM chat edits the profile of the Scene row named by rid. Background Life stays
  * bound to the NPC who answers when the chat opens.
  * Profile commands and responses carry rid as well as the opening and game token.
  * Native -> web (sent when the window opens and after each change):
- *   window.chim4ChatSetProfile(json) {"page", "opening", "token", "state": "none" | "loading" | "ready" | "error",
+ *   window.chimChatSetProfile(json) {"page", "opening", "token", "state": "none" | "loading" | "ready" | "error",
  *     "reason" (why there is no menu, for "none"), "problem" (why the last change did not apply, or ""), "writing",
  *     "data"} where data, for "ready", is {"target", "locked", "rotateMode", "profile": {"id", "assigned", "label"},
  *     "slots": [{"id", "slot", "label"}], "random": {"on", "source"}, "middleTerm": {"on", "source"},
  *     "connectors": [{"role", "label"}]}.
- *   window.chim4ChatSetBgl(json) {"page", "opening", "token", "state": "none" | "ready" | "busy" | "unregistered" |
+ *   window.chimChatSetBgl(json) {"page", "opening", "token", "state": "none" | "ready" | "busy" | "unregistered" |
  *     "unsupported", "name", "enrolled", "message" (the outcome of the last press, or "")}.
  * Web -> native: {"action": "profileAssign", "profile"}, {"action": "profileSetting", "setting": "random" |
  *   "middleTerm", "enabled"}, {"action": "profileRefresh"} and {"action": "bgl", "enabled"}, each with "token"
@@ -77,7 +77,7 @@
 
     // Takes a message of this page and of the current or a newer opening; a newer one closes the menu first.
     function acceptOpening(data) {
-        if (!data || data.page !== window.chim4ChatPageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) ||
+        if (!data || data.page !== window.chimChatPageId || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening) ||
             typeof data.token !== 'string') {
             return false;
         }
@@ -103,12 +103,12 @@
         }
         command.opening = opening;
         command.token = token;
-        if (typeof window.chim4ChatCommand !== 'function') {
-            console.log('chim4ChatCommand', command);
+        if (typeof window.chimChatCommand !== 'function') {
+            console.log('chimChatCommand', command);
             return false;
         }
         try {
-            window.chim4ChatCommand(JSON.stringify(command));
+            window.chimChatCommand(JSON.stringify(command));
             return true;
         } catch (error) {
             return false;
@@ -265,7 +265,7 @@
         refreshButton.hidden = profileState !== 'error';
     }
 
-    window.chim4ChatSetProfile = function (json) {
+    window.chimChatSetProfile = function (json) {
         var data = parse(json);
         if (!acceptOpening(data) || ['none', 'loading', 'ready', 'error'].indexOf(data.state) < 0) {
             return;
@@ -289,7 +289,7 @@
         renderProfile(typeof data.reason === 'string' ? data.reason : '');
     };
 
-    window.chim4ChatSetBgl = function (json) {
+    window.chimChatSetBgl = function (json) {
         var data = parse(json);
         if (!acceptOpening(data) || ['none', 'ready', 'busy', 'unregistered', 'unsupported'].indexOf(data.state) < 0) {
             return;

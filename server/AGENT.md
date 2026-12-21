@@ -6,7 +6,7 @@ component you work on.
 
 ## Project-wide
 
-- [`README.md`](./README.md): **Overview.** What CHIM Evolution is, its design principles, links to all docs and recent changes.
+- [`README.md`](./README.md): **Overview.** What CHIM is, its design principles, links to all docs and recent changes.
 - [`PLAN.md`](./PLAN.md): **Architecture plan.** Components, request/response flow via notify-server, persistence rules and directory layout.
 - [`.github/copilot-instructions.md`](./.github/copilot-instructions.md): **Coding guidelines.** Architecture summary, how to test and lint, and the code conventions.
 
@@ -30,8 +30,8 @@ component you work on.
 
 ## Plugins
 
-- [CHIM_4 `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
-- [CHIM_4 `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
+- [CHIM `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
+- [CHIM `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
 - [`plugins/time-awareness/README.md`](./plugins/time-awareness/README.md): **Time Awareness.** Reference plugin telling an NPC how long since it last talked to the player.
 
 ## Managers
@@ -94,7 +94,7 @@ machine that can reach the server.
 
 ## Plugin answer limits and the Global profile
 
-- The CHIM 4 plugin (`client/`) refuses an answer whose list is longer than its limit, such as
+- The CHIM plugin (`client/`) refuses an answer whose list is longer than its limit, such as
   `ConfigManagerView::MAX_SETTINGS` in `client/src/ui/ConfigManagerView.h`. When a change adds
   settings or grows any list the plugin reads, check that limit in the same change and keep at least
   double the new count as headroom. Raise it in a paired plugin PR when it is short.

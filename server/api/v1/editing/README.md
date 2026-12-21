@@ -1998,7 +1998,7 @@ Routes enforce the listed methods, reject all query parameters/unknown fields,
 retain the ordinary request-body limit and answer `no-store`. Missing/malformed
 bundle errors do not expose paths or raw filesystem warnings.
 
-CHIM 4's additive authored model remains intact. Donor replacement, factory
+CHIM's additive authored model remains intact. Donor replacement, factory
 hiding/restoration, authored aliases/categories and dynamic quest entries are
 explicit incompatible actions, as approved for this port; they are not silently
 translated into additions. The native transfer contract follows below; see
@@ -2055,7 +2055,7 @@ Routes enforce their listed methods, reject query parameters and answer
 `no-store`. Native documents are capped at 16 MiB; the outer JSON request permits
 33 MiB to carry escaped document text. File paths and arbitrary server files are
 never accepted. Unsupported saved provenance refuses transfer/removal without
-conversion. These endpoints preserve CHIM 4's additive model; donor whole-article
+conversion. These endpoints preserve CHIM's additive model; donor whole-article
 CSV replacement and other incompatible actions remain blocked. The authored
 management page adapts these operations without reserializing document numbers.
 See [evidence and limits](../../../ui/evidence/oghma-administration.md).

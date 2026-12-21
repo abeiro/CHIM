@@ -83,7 +83,7 @@ namespace chim {
             spdlog::info("ui_scale_applied host=prismaui view={} scale={:.2f}", argView, scale);
         }
 
-        constexpr auto MOD_ID = "CHIM4";
+        constexpr auto MOD_ID = "CHIM";
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
         constexpr std::string_view MAGELIGHT_FOCUS_MENU = "MagelightFocus";
 
@@ -190,7 +190,7 @@ namespace chim {
                 viewsFolder = std::filesystem::path(exe).parent_path() / L"Data" / L"PrismaUI" / L"views";
                 // Pages read only their own folder unless told otherwise; the CHIM pages share theme and images.
                 std::error_code error;
-                if (const auto pages = viewsFolder / L"CHIM4"; std::filesystem::is_directory(pages, error) &&
+                if (const auto pages = viewsFolder / L"CHIM"; std::filesystem::is_directory(pages, error) &&
                     api->AddPageRoot(mod, toUtf8(pages).c_str()) != ML::Result::Ok) {
                     spdlog::warn("magelight_page_root_failed reason={}", lastError());
                 }
@@ -229,15 +229,15 @@ namespace chim {
                 desc.name = name.c_str();
                 desc.htmlPath = path.c_str();
                 const std::string_view page(argHtmlPath ? argHtmlPath : "");
-                const bool hud = page == "CHIM4/status_hud.html";
-                const bool popup = page == "CHIM4/confirmation.html";
+                const bool hud = page == "CHIM/status_hud.html";
+                const bool popup = page == "CHIM/confirmation.html";
                 const bool vr = REL::Module::IsVR();
                 std::uint32_t idleMs = 0;
-                if (page == "CHIM4/diaries.html" || page == "CHIM4/background_life.html" || page == "CHIM4/browser.html") {
+                if (page == "CHIM/diaries.html" || page == "CHIM/background_life.html" || page == "CHIM/browser.html") {
                     idleMs = 60000;
-                } else if (page == "CHIM4/utilities.html") {
+                } else if (page == "CHIM/utilities.html") {
                     idleMs = 120000;
-                } else if (page == "CHIM4/config_manager.html") {
+                } else if (page == "CHIM/config_manager.html") {
                     idleMs = 180000;
                 }
 
@@ -280,9 +280,9 @@ namespace chim {
                     views[view].hidden = !desc.startVisible;
                     views[view].needsSize = needsSize;
                     views[view].hud = hud;
-                    views[view].directional = !vr && (page == "CHIM4/master_menu.html" || page == "CHIM4/chat.html" ||
-                        page == "CHIM4/config_manager.html" || page == "CHIM4/utilities.html" ||
-                        page == "CHIM4/diaries.html" || page == "CHIM4/background_life.html");
+                    views[view].directional = !vr && (page == "CHIM/master_menu.html" || page == "CHIM/chat.html" ||
+                        page == "CHIM/config_manager.html" || page == "CHIM/utilities.html" ||
+                        page == "CHIM/diaries.html" || page == "CHIM/background_life.html");
                 }
                 if (idleMs != 0) {
                     // A host that has already loaded the page still supports the same wake-up path.
@@ -300,10 +300,10 @@ namespace chim {
                     placement.mode = hud ? 0 : 3;
                     placement.distanceMeters = 1.2F;
                     placement.widthMeters = 1.6F;
-                    if (page == "CHIM4/chat.html") {
+                    if (page == "CHIM/chat.html") {
                         placement.heightOffset = -0.12F;
                         placement.widthMeters = 1.35F;
-                    } else if (popup || page == "CHIM4/interact.html") {
+                    } else if (popup || page == "CHIM/interact.html") {
                         placement.widthMeters = 1.15F;
                     }
                     if (!hud) {
@@ -335,7 +335,7 @@ namespace chim {
                     return view;
                 }
                 // Only the small, frequently opened menu gets a warm texture. Leave sleeping tools cold.
-                if (!vr && page == "CHIM4/master_menu.html" && api->QueryCapability("prepaint") == 1) {
+                if (!vr && page == "CHIM/master_menu.html" && api->QueryCapability("prepaint") == 1) {
                     api->SetViewPrepaint(view, true);
                 }
                 if (api->QueryCapability("sound") == 1) {
@@ -731,7 +731,7 @@ namespace chim {
                 if (api->hostVersionNumber < 11100 || api->QueryCapability("launcher") != 1) {
                     return;
                 }
-                const auto icon = toUtf8(viewsFolder / "CHIM4" / "images" / "chim-icon.png");
+                const auto icon = toUtf8(viewsFolder / "CHIM" / "images" / "chim-icon.png");
                 ML::LauncherEntryDesc entry{};
                 entry.size = sizeof(entry);
                 entry.title = "CHIM";

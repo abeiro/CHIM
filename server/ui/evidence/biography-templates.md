@@ -364,7 +364,7 @@ action was applied to the shared browser fixture, production or any game runtime
 
 The donor biography Oghma modal posts the biography's tags to
 `ui/oghma_knowledge.php`, applies access rules, and allows text/category filtering.
-It also adds the display name as a knowledge tag. CHIM 4's runtime explicitly uses
+It also adds the display name as a knowledge tag. CHIM's runtime explicitly uses
 stored knowledge tags only. The new read-only POST `/oghma-access-preview` uses
 those existing `OghmaRules` unchanged; display names and actor identities never
 grant knowledge. It includes authored additions and custom-only topics.

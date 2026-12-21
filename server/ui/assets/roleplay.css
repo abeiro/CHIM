@@ -4,7 +4,7 @@
  * event table), ui/addons/snqe/hub.php and index.php (AI Quest Manager), ui/mapview.php and
  * ui/css/background_life_history.css (Background Life tabs and history). Every rule is scoped to
  * .roleplay-page inside herika-shell.twig, so no other page changes. Shared donor CSS and the pilot shell CSS load
- * unchanged before this file. Rules marked "chim" style controls that exist only in CHIM 4 (dialogs, filters, gaps).
+ * unchanged before this file. Rules marked "chim" style controls that exist only in CHIM (dialogs, filters, gaps).
  */
 
 /* ---- Document (events-memories.php inline style) ---- */
@@ -100,7 +100,7 @@ body.herika-pilot .roleplay-page :is(.activity-page-count, .activity-summary, .m
 body.herika-pilot .roleplay-page .activity-pages .activity-page-count { margin: 0 4px; }
 body.herika-pilot .roleplay-page .activity-recover { margin: 8px 0; }
 
-/* chim: donor operations without a CHIM 4 contract are named in a quiet disclosure, never as a control. */
+/* chim: donor operations without a CHIM contract are named in a quiet disclosure, never as a control. */
 body.herika-pilot .roleplay-page :is(.activity-unavailable, .roleplay-unavailable-list, .memory-unavailable) { max-width: 46rem; margin: 6px 0; font-size: 0.85em; }
 body.herika-pilot .roleplay-page :is(.activity-unavailable, .roleplay-unavailable-list, .memory-unavailable) > summary {
     display: inline-block; padding: 3px 10px; border: 1px dashed #8a6a45; border-radius: 6px; color: #d5a56f; cursor: pointer;
@@ -431,7 +431,7 @@ body.herika-pilot .roleplay-page .memory-digest h3 small { color: #9fb1c9; font-
     body.herika-pilot .roleplay-page .memory-npc-chosen { white-space: normal; }
 }
 
-/* ---- CHIM Diaries and Soulgaze Gallery: the donor page header, then what CHIM 4 lacks ---- */
+/* ---- CHIM Diaries and Soulgaze Gallery: the donor page header, then what CHIM lacks ---- */
 body.herika-pilot .roleplay-page .roleplay-gap { max-width: 60rem; margin: 0 auto; text-align: center; color: #d0d0d0; }
 body.herika-pilot .roleplay-page .roleplay-gap h2 { margin: 0 0 6px; color: rgb(242, 124, 17); font-family: 'MagicCards', sans-serif; font-size: 1.15rem; letter-spacing: 1.5px; word-spacing: 0.35em; }
 body.herika-pilot .roleplay-page .roleplay-gap p { margin: 6px 0; }

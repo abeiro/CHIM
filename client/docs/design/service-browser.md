@@ -2,7 +2,7 @@
 
 This slice supplies a local browser shell for a fixed set of the configured
 server's existing pages: Home, the Roleplay page for Background Life and Server Plugins. Those are
-the server's own pages, not native CHIM 4 windows
+the server's own pages, not native CHIM windows
 (Diaries is a native page, `DiariesView`); the packaged debugger is not offered. Background Life
 has a native page too (`docs/design/background-life.md`); its Open on server and
 History links open the server's page here.
@@ -84,7 +84,7 @@ Desktop browser receipts are simulated and cannot establish those behaviors.
 ## Remaining native page prerequisites
 
 The server pages above stand in for the original's native windows. A native
-CHIM 4 window for each still needs:
+CHIM window for each still needs:
 
 | Original page | Missing current service |
 | --- | --- |

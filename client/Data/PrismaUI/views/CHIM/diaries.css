@@ -226,7 +226,7 @@ body {
     background: linear-gradient(to top, rgba(18, 18, 22, 0.9), transparent);
 }
 
-/* CHIM 4 additions: hidden states, keyboard access and compact bounds. */
+/* CHIM additions: hidden states, keyboard access and compact bounds. */
 [hidden] {
     display: none !important;
 }

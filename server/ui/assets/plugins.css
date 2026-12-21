@@ -3,7 +3,7 @@
  * Donor rules kept, flattened: the orange section headings, the dark rows with a bottom rule, .plugin-discovery-status
  * and the muted repository line. Both lists use one card in a grid of up to four per row: the whole picture on top,
  * details, then the buttons at the bottom. chim additions: state notes, lifecycle dialogs,
- * embedded page, the CHIM 4 / CHIM list toggle and one button size for the whole page.
+ * embedded page, the CHIM / CHIM list toggle and one button size for the whole page.
  */
 .plugins-page .plugins-section { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--chim-border, #404040); border-radius: 8px; background: var(--chim-surface-1, #232323); }
 .plugins-page .plugins-section h2 { margin: 0 0 6px; font-family: var(--chim-font-title, 'MagicCards', serif); font-size: 1.2em; font-weight: normal; word-spacing: 6px; }

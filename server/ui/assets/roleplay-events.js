@@ -212,7 +212,7 @@
         return form.querySelector('.activity-tools');
     };
 
-    // A donor operation with no CHIM 4 contract is named with its reason, and offers no control.
+    // A donor operation with no CHIM contract is named with its reason, and offers no control.
     const unavailable = (label, items) => `<details class="activity-unavailable"><summary>${escape(label)}</summary><ul>${items.map(([name, reason]) => `<li><strong>${escape(name)}</strong>: ${escape(reason)}</li>`).join('')}</ul></details>`;
 
     window.ChimRoleplayActivity = {addTools, api, count, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal:requests.signal};

@@ -27,7 +27,7 @@ use Throwable;
 final class ActionCatalog
 {
     /** The client source whose handling of two-step sale offers was checked (src/features/dialogue/DialogueActions.cpp). */
-    public const CLIENT_CHECKED = 'CHIM_4 unstable f44b6e9';
+    public const CLIENT_CHECKED = 'CHIM unstable f44b6e9';
 
     /**
      * The hook HostRegistrar::action() needs in a manifest before it accepts an action.

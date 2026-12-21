@@ -3,7 +3,7 @@
 chim starts at product version 0.1.0. The base health route reports
 `server.product_version` for release identification and keeps `server.version`
 for the running build stamp. Plugin compatibility still uses the two protocol
-numbers. CHIM 4 can read the same build and protocol fields it already uses.
+numbers. CHIM can read the same build and protocol fields it already uses.
 
 ## Official release feed
 
@@ -22,13 +22,20 @@ from a clean checkout with the archive contents at its root, excluding local
 state and dependencies. Include `build-info.json` with a `version` of
 `git-` followed by the full commit SHA. The updater checks that stamp against
 the official tag. The product version in `lib/ServerBuild.php` must match the
-tag. From the reviewed commit
-on Linux, prepare a local artifact with:
+tag. On Linux, run this in Bash at the root of the reviewed checkout. Keep the gallery workflow,
+service examples and cache placeholders. The updater removes the placeholders
+before attaching shared state. No runtime locks belong in the package.
 
 ```sh
+set -euo pipefail
 stage=$(mktemp -d)
-git archive HEAD:server | tar -x -C "$stage"
-printf '{"version":"git-%s"}\n' "$(git rev-parse HEAD)" > "$stage/build-info.json"
+commit=$(git rev-parse HEAD)
+git -c core.autocrlf=false archive "$commit:server" -- . \
+  ':(exclude)tests' ':(exclude)testing' ':(exclude)phpunit.xml' \
+  ':(exclude).phpunit.result.cache' ':(exclude).github' \
+  ':(exclude)tools/oghma-npcs' ':(exclude)ui/evidence' \
+  ':(exclude)cache/*.lock' | tar -x -C "$stage"
+printf '{"version":"git-%s"}\n' "$commit" > "$stage/build-info.json"
 tar -czf chim-server.tar.gz -C "$stage" .
 ```
 
@@ -159,7 +166,7 @@ private snapshot directory and expected release to the lifecycle executable.
 
 The first release starts at `Version00000000000001`. Freeze that class and
 `core/dbmanager/schema/*.sql` together at release. Ship them in every build.
-No development or Chevo database is an upgrade source. Keep one copy of
+No development or legacy server database is an upgrade source. Keep one copy of
 each released server and a sanitized backup for upgrade tests.
 
 1. For a schema or stored-data change append one Doctrine migration under

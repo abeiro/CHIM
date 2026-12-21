@@ -121,7 +121,7 @@
 }
 
 /*
- * CHIM 4 addition: the plugin version under the help line, small and quiet so the help stays the
+ * CHIM addition: the plugin version under the help line, small and quiet so the help stays the
  * footer's main text. The line takes no room until the plugin has sent a version.
  */
 #master-modal .menu-footer {

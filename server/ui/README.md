@@ -70,7 +70,7 @@ Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).
 Bare `/ui/` and `/ui/?section=home` open Home; `?section=roleplay` and
 `?section=control` open their own hubs (see the sections below). Hub
-destinations without a CHIM 4 contract show an **Unavailable in CHIM 4** panel
+destinations without a CHIM contract show an **Unavailable in CHIM** panel
 naming the missing contract, and their tab links carry the same word for
 assistive technology. Any other section value falls back to the Configuration
 shell. The router names the page's tab (`nav_current`) and its menu
@@ -201,9 +201,9 @@ This slice makes no provider requests and changes no database schema or API.
 It must also work below an installation prefix, e.g.
 `/chim/ui/configuration?tab=npc#entity/npc/1`.
 
-This directory contains the Slim/Twig configuration UI for CHIM Evolution.
+This directory contains the Slim/Twig configuration UI for CHIM.
 The UI is available at `/ui/` below the application path, for example
-`http://localhost/chim/ui/`.
+`http://127.0.0.1:8081/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Global has seven categories (the `settings_tab` keys stay as they were, so old
@@ -433,7 +433,7 @@ Global Settings has no named presets, import or export. Profile Import, Export
 and Clone copy the saved name, prompt, six active connector selections and
 valid behavior overrides. Slot, default flags and other metadata stay local. Import requires explicit
 mapping to this server's connectors; IDs from a file are never selected
-automatically. Files use the CHIM 4 format and are limited to 256 KiB. Provider
+automatically. Files use the CHIM format and are limited to 256 KiB. Provider
 keys are not transferred. A profile create with an unknown outcome cannot be
 retried from that dialog; check the saved profile list first.
 
@@ -1018,7 +1018,7 @@ block further syncs until reload while still allowing a status refresh.
 
 Authored additions stay unchanged. Factory replacement/hiding and authored
 metadata/dynamic quest actions remain explicit compatibility blockers under the
-user-approved CHIM 4 model. Existing browsing and author forms keep their own
+user-approved CHIM model. Existing browsing and author forms keep their own
 page/script. See [the action map and evidence](evidence/oghma-administration.md).
 
 ### Authored Oghma transfers and recovery

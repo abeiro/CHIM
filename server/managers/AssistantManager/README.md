@@ -1,37 +1,37 @@
 # AssistantManager: the distro assistant
 
 One assistant brain for two front ends: the bubble and chat panel at the bottom right of every chim page, and an
-in-game target in CHIM 4 (typed in Prisma or spoken with push-to-talk, answered with TTS). It answers questions about
-the user's DwemerDistro install, CHIM 4 settings and database, and makes changes itself: no approval, no undo copy.
+in-game target in CHIM (typed in Prisma or spoken with push-to-talk, answered with TTS). It answers questions about
+the user's DwemerDistro install, CHIM settings and database, and makes changes itself: no approval, no undo copy.
 The audit log records each change.
 
 ## One unified assistant
 
 The brain is always the DwemerDistro Launcher's assistant, run by DwemerDistro Core with the engine the user picked
-in the Launcher (ChatGPT/Codex or OpenRouter; Claude runs only inside the Launcher, so CHIM 4 then says to open it).
-CHIM 4 has no model loop of its own and the assistant has no settings: it is always on, on the web pages and in game,
-is named `Assistant` and in game speaks with the NPC voice connector in the male Nord voice (`malenord`). CHIM 4 supplies only its tools
+in the Launcher (ChatGPT/Codex or OpenRouter; Claude runs only inside the Launcher, so CHIM then says to open it).
+CHIM has no model loop of its own and the assistant has no settings: it is always on, on the web pages and in game,
+is named `Assistant` and in game speaks with the NPC voice connector in the male Nord voice (`malenord`). CHIM supplies only its tools
 and the two front ends:
 
 1. A route stores the turn as queued with its surface flags (`AssistantRelay::queue`) and wakes the `assistant`
    worker. No web request waits for Core.
-2. The worker (`workers/Assistant/AssistantWorker.php`, one pass per run) registers CHIM 4's tools and
+2. The worker (`workers/Assistant/AssistantWorker.php`, one pass per run) registers CHIM's tools and
    instructions with Core (`POST /v1/client/tools`), submits the question to the conversation's Core
    conversation, and finishes the turn when Core's request ends. In game it completes the `assistant` message
    with the spoken form, audio, game action and console commands; with `progress`, a request queued in Core
    for a few seconds first sends a `waiting` message.
-3. While the model works, Core calls each CHIM 4 tool back through `POST /api/v1/assistant/tool`
-   (`api/v1/assistant/tool.php`), with CHIM 4's Core token in `X-DwemerDistro-Token`. The tool runs at once
+3. While the model works, Core calls each CHIM tool back through `POST /api/v1/assistant/tool`
+   (`api/v1/assistant/tool.php`), with CHIM's Core token in `X-DwemerDistro-Token`. The tool runs at once
    through `AssistantTools::step`; the turn's game action and console commands are kept in the turn's `data`.
 
-`server_logs` stays a CHIM 4 tool: Core's `ddistro_read` reads CHIM 4's log files (`log_source chim4`), but
+`server_logs` stays a CHIM tool: Core's `ddistro_read` reads CHIM's log files (`log_source chim4`), but
 not its request traces or LLM request logs. Core needs `ddistro_api callback chim4 --port 18090 --path
-/chim/api/v1/assistant/tool` once (root). A DwemerDistro whose Core cannot take CHIM 4's tools shows the
+/chim/api/v1/assistant/tool` once (root). A DwemerDistro whose Core cannot take CHIM's tools shows the
 Update DwemerDistro state in the widget.
 
 Core takes at most 32 tools per web client (`AssistantTools::MAX_CORE_TOOLS`, ddistro_agent `CLIENT_TOOLS`), 4,096
 characters per description, 16 KB per argument schema and 16 KB of instructions; it refuses a bigger manifest with
-`invalid_manifest`. CHIM 4 declares 25 tools. Related tools share one tool with an `action` argument (`npc_plan`,
+`invalid_manifest`. CHIM declares 25 tools. Related tools share one tool with an `action` argument (`npc_plan`,
 `npc_script`, `npc_trigger`; `AssistantTools::ACTIONS`), each action taking the arguments the old single tool took;
 add an action before adding a tool. The worker checks the manifest before registering
 (`AssistantTools::manifestProblem`): one that is too big logs `tool_manifest_refused (<reason>)`, fails the turn with
@@ -46,7 +46,7 @@ manifest revision only when they changed, and a new revision starts new Core thr
 | `AssistantRelay.php` | The DwemerDistro brain: queues turns, submits them to Core, finishes them with Core's answer and runs Core's tool callbacks. |
 | `AssistantService.php` | Shapes Core's answer: the shown text (at most 6000 characters) and a short spoken form for the game (the first two sentences, at most 1024 bytes). Holds the 2000-character limit of a user's line. |
 | `AssistantRunner.php` | Accepts a line (rate limits 20 web / 10 game turns per 10 min, one open turn per conversation) as a queued turn, and cancels turns. |
-| `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM 4 setting with its value, connectors (url and API badge id), server log tools, the page map (built from `ui/nav.php`, with the steps for acting on any page), `chim_source` (search or read the server's own code, never config, logs, cache or data), `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `chim_api` (calls any `/api/v1/` route on this server's loopback address with the page's Origin and `X-Chim-Request` marker, as a page would; a GET only reads and is not audited; assistant routes are refused), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action` and `console`. NPC plans, on the web and in game: `npc_plan` with action `create` or `cancel` (changes) or `status` (see [NPC plans](../NpcPlanManager/README.md)). NPC scripts: `npc_script` with action `run`, `cancel`, `save` or `delete` (changes) or `status`, `list`, `show` or `help`; `npc_trigger` with action `add` or `remove` (changes) or `list`; and `papyrus_describe` (see [NPC scripts](../NpcPlanManager/README.md#npc-scripts)). Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
+| `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM setting with its value, connectors (url and API badge id), server log tools, the page map (built from `ui/nav.php`, with the steps for acting on any page), `chim_source` (search or read the server's own code, never config, logs, cache or data), `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `chim_api` (calls any `/api/v1/` route on this server's loopback address with the page's Origin and `X-Chim-Request` marker, as a page would; a GET only reads and is not audited; assistant routes are refused), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action` and `console`. NPC plans, on the web and in game: `npc_plan` with action `create` or `cancel` (changes) or `status` (see [NPC plans](../NpcPlanManager/README.md)). NPC scripts: `npc_script` with action `run`, `cancel`, `save` or `delete` (changes) or `status`, `list`, `show` or `help`; `npc_trigger` with action `add` or `remove` (changes) or `list`; and `papyrus_describe` (see [NPC scripts](../NpcPlanManager/README.md#npc-scripts)). Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
 | `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, service changes are unavailable and the widget says No service changes. |
 | `DistroCli.php` | Runs only the any-user `ddistro` reads, without a shell, with a timeout and an output cap, and redacts the result. |
 | `AssistantSettings.php` | The fixed name (`Assistant`), the in-game TTS connector (the NPC voice connector) and the fixed `{enabled, in_game, name}` for `/api/v1/health`. The former `assistant.*` settings are retired (`ConfigManager::RETIRED_SETTING_KEYS`): rows an older install stored stay and are ignored. |
@@ -97,10 +97,10 @@ the model uses well-known vanilla base IDs and editor IDs where the console acce
 
 ## Model and keys
 
-DwemerDistro Core holds the engine and its sign-in or key; CHIM 4 never sees them. In-game speech uses the NPC voice
+DwemerDistro Core holds the engine and its sign-in or key; CHIM never sees them. In-game speech uses the NPC voice
 connector, whose key comes from its badge (the shared key store); the browser never sees or names a key.
 
 ## Never reachable
 
 Shell commands on the computer, server files, DDL (CREATE, ALTER, DROP, TRUNCATE), distro updates, uninstall, repair or `--force`.
-Everything else in the CHIM 4 database is reachable through `sql_write`, by owner decision (2026-12-11: a local mod).
+Everything else in the CHIM database is reachable through `sql_write`, by owner decision (2026-12-11: a local mod).

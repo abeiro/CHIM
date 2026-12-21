@@ -1,5 +1,5 @@
 // Optional mouth animation for AI voice lines through the Better Facial Animations (BFA)
-// provider API (BFA_API.h, the unmodified provider header). Copied from the previous CHIM_4
+// provider API (BFA_API.h, the unmodified provider header). Copied from the previous CHIM
 // implementation (unstable). SpeakerManager keeps owning the audio; this only hands BFA a copy
 // of the line's WAV and follows the audio clock. It never writes face data itself: when BFA is
 // absent, declines or fails, SpeakerManager's own lip sync keeps moving the mouth.

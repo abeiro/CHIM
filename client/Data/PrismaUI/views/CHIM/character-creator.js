@@ -161,7 +161,7 @@ window.ChimCharacterCreator = (() => {
     const requests = new Map();
     let opening = '', sequence = 0, selected = '', dirtyForm, discard = false;
     const request = (operation,payload = {}) => new Promise((resolve,reject) => {
-        if (!opening || typeof window.chim4MasterMenuCommand !== 'function') {
+        if (!opening || typeof window.chimMasterMenuCommand !== 'function') {
             reject(new Error('Open this menu in a loaded game.'));
             return;
         }
@@ -176,14 +176,14 @@ window.ChimCharacterCreator = (() => {
             reject(new Error('No reply from CHIM. Check saved characters before retrying.'));
         },operation === 'generate' ? 115000 : 20000);
         requests.set(key,{resolve,reject,timer});
-        try { window.chim4MasterMenuCommand(data); }
+        try { window.chimMasterMenuCommand(data); }
         catch {
             requests.delete(key);
             clearTimeout(timer);
             reject(new Error('CHIM could not send the request.'));
         }
     });
-    window.chim4CreatorReply = json => {
+    window.chimCreatorReply = json => {
         let reply;
         try { reply = JSON.parse(json); } catch { return; }
         const pending = requests.get(reply.sequence);
@@ -194,12 +194,12 @@ window.ChimCharacterCreator = (() => {
         else pending.reject(new Error(reply.body?.error || 'CHIM is unavailable. Check your server connection.'));
     };
     // Phantasm pictures: worn outfit stills kept for this opening, and one full-body picture of a placed character.
-    const phantasm = () => window.chim4CreatorPhantasm || {};
+    const phantasm = () => window.chimCreatorPhantasm || {};
     const stills = new Map(), stillWaiters = new Map();
     let figureShown = null;
     const preview = (op,data = {}) => {
-        if (!opening || typeof window.chim4MasterMenuCommand !== 'function') return;
-        try { window.chim4MasterMenuCommand(JSON.stringify({action:'creatorPreview',opening,op,...data})); } catch {}
+        if (!opening || typeof window.chimMasterMenuCommand !== 'function') return;
+        try { window.chimMasterMenuCommand(JSON.stringify({action:'creatorPreview',opening,op,...data})); } catch {}
     };
     // Resolves with a picture of the outfit's main piece as worn, or '' to keep the static artwork.
     function wornStill(outfit,pieces,sex) {
@@ -213,7 +213,7 @@ window.ChimCharacterCreator = (() => {
             stillWaiters.get(key).push(resolve);
         });
     }
-    window.chim4CreatorStill = json => {
+    window.chimCreatorStill = json => {
         let reply;
         try { reply = JSON.parse(json); } catch { return; }
         const key = reply.outfit+'|'+reply.sex;
@@ -223,7 +223,7 @@ window.ChimCharacterCreator = (() => {
         for (const resolve of stillWaiters.get(key) || []) resolve(url);
         stillWaiters.delete(key);
     };
-    window.chim4CreatorFigure = json => {
+    window.chimCreatorFigure = json => {
         let reply;
         try { reply = JSON.parse(json); } catch { return; }
         figureShown?.(reply);

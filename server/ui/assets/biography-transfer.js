@@ -33,7 +33,7 @@ window.ChimBiographyTransfer = (() => {
     }
     function decodeNative(text) {
         const value = JSON.parse(bound(text));
-        if (!value || value.format !== FORMAT || Object.keys(value).some(key=>!['format','items'].includes(key))) throw new Error('Not a native CHIM 4 biography transfer.');
+        if (!value || value.format !== FORMAT || Object.keys(value).some(key=>!['format','items'].includes(key))) throw new Error('Not a native CHIM biography transfer.');
         checkRows(value.items);
         if (!value.items.length) throw new Error('This transfer has no biographies.');
         for (const item of value.items) {

@@ -1,6 +1,6 @@
 /* Interact chooser. Native code pushes a small view model in through window.chimInteract.setModel and the
    page sends back at most one choice, one described action or one cancel per request through
-   window.chim4InteractCommand. The page decides nothing about what an action does: it shows what it is given,
+   window.chimInteractCommand. The page decides nothing about what an action does: it shows what it is given,
    as plain text, and native code checks the echoed request, action, item and magic keys again before acting.
    It stores, fetches and schedules nothing; only the last unsent description is kept in memory for the next opening. */
 (function () {
@@ -9,7 +9,7 @@
     // The page version the plugin checks before opening, apart from the version of the messages below.
     var VIEW_VERSION = 4;
     var PROTOCOL_VERSION = 1;
-    var COMMAND_FUNCTION = 'chim4InteractCommand';
+    var COMMAND_FUNCTION = 'chimInteractCommand';
     var TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
     var MAX_JSON_LENGTH = 65536;
     var MAX_ACTIONS = 16;
@@ -497,7 +497,7 @@
     }
 
     window.chimInteract = {version: VIEW_VERSION, setModel: setModel, setPicker: setPicker};
-    window.chim4InteractVersion = VIEW_VERSION;
+    window.chimInteractVersion = VIEW_VERSION;
 
     actionList.addEventListener('click', function (event) {
         var option = event.target.closest ? event.target.closest('.interact-action') : null;

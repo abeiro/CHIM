@@ -1,7 +1,7 @@
 /* Oghma Infinium: the inline <style> of HerikaServer 47eaae92 ui/oghma_upload.php (MIT, see herika/LICENSE-HerikaServer),
    scoped to .knowledge-page because the page shares one document with the hub instead of living in an iframe.
    The donor `main` rule is the .herika-embed-main box. main.css, chim-theme.css and the MagicCards face come from the shell.
-   Marked "chim:" where CHIM 4 adds or changes something. */
+   Marked "chim:" where CHIM adds or changes something. */
 /* chim: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */

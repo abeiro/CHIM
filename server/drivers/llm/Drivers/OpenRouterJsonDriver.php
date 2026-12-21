@@ -12,7 +12,7 @@ use Chim\Drivers\Llm\LLMRequest;
 
 final class OpenRouterJsonDriver extends OpenAiJsonDriver
 {
-    private const APPLICATION_TITLE = 'CHIM Evolution';
+    private const APPLICATION_TITLE = 'CHIM';
     // Google models block content at their own default thresholds unless told otherwise.
     private const GOOGLE_SAFETY_CATEGORIES = [
         'HARM_CATEGORY_HARASSMENT',

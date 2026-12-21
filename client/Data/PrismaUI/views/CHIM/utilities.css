@@ -1,8 +1,8 @@
 /*
- * CHIM 4 Utilities window, styled from the original CHIM master menu (master_menu.css): the centred
+ * CHIM Utilities window, styled from the original CHIM master menu (master_menu.css): the centred
  * panel, the three-column header, the group title, the Tools foldout, the tool buttons and the
  * footer help line use the original's rules and values. Rules for parts of the original menu that
- * CHIM 4 does not have are left out. The last sections are CHIM 4 additions: the progress readback
+ * CHIM does not have are left out. The last sections are CHIM additions: the progress readback
  * under each tool, the fields of Name this place, disabled buttons, keyboard focus rings and tighter spacing in short windows.
  * The page background stays transparent so the game shows around the panel.
  * The CHIM menu page (master_menu.html) uses these rules for the same panel, header, foldout and footer.
@@ -83,7 +83,7 @@ body {
     object-fit: contain;
 }
 
-/* CHIM 4: the server connection, a small line under the CHIM menu's title. */
+/* CHIM: the server connection, a small line under the CHIM menu's title. */
 .master-menu-server {
     grid-column: 2;
     grid-row: 2;
@@ -322,7 +322,7 @@ body {
     transition: color 0.2s;
 }
 
-/* CHIM 4: the footer help line's states, set by the menu script; theme/default.css colours them too. */
+/* CHIM: the footer help line's states, set by the menu script; theme/default.css colours them too. */
 .hint-text.is-help-idle {
     color: #999;
 }
@@ -345,8 +345,8 @@ body {
 }
 
 /*
- * CHIM 4 additions from here on. The original Tools buttons closed the menu and showed nothing;
- * CHIM 4 keeps the window open and shows each export's progress, result and Stop button.
+ * CHIM additions from here on. The original Tools buttons closed the menu and showed nothing;
+ * CHIM keeps the window open and shows each export's progress, result and Stop button.
  */
 
 /* The foldout stays hidden when collapsed, whatever display its class would give it. */
@@ -687,7 +687,7 @@ body {
     color: #9fd39f;
 }
 
-/* CHIM 4: Make this an NPC in the CHIM menu - the item, its name and short bio, and the two buttons. */
+/* CHIM: Make this an NPC in the CHIM menu - the item, its name and short bio, and the two buttons. */
 .object-npc-panel {
     display: flex;
     flex-direction: column;

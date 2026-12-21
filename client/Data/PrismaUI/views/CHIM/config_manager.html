@@ -5,7 +5,7 @@
     NPC editor and its eight tabs, and the CHIM MCM tab with the options of CHIM's Mod Configuration
     Menu page, which the plugin reads and saves to chim.ini. The plugin reads everything else from the CHIM server; the page
     never contacts the server. The Relationships tab is read only: it shows how the NPC and one
-    other NPC see each other, without the private notes. Parts of the original that CHIM 4 does not
+    other NPC see each other, without the private notes. Parts of the original that CHIM does not
     offer are kept in the markup but hidden. Behaviour is in config_manager.js; the element
     IDs are part of its wiring.
 -->
@@ -72,7 +72,7 @@
         <section id="globals-page" class="page active" role="tabpanel" aria-labelledby="tab-globals">
             <p id="save-notice" class="notice" hidden><strong>Read-only.</strong> This plugin version cannot save settings yet, so
                 everything here shows what the server holds. Change it in the CHIM web settings.</p>
-            <!-- Hidden while the CHIM 4 server offers no settings presets; the controls stay for a later version. -->
+            <!-- Hidden while the CHIM server offers no settings presets; the controls stay for a later version. -->
             <div id="preset-bar" class="preset-bar" hidden>
                 <span id="preset-bar-label" class="preset-bar-label">Preset</span>
                 <div class="preset-select-host">
@@ -83,7 +83,7 @@
                     <button class="button" type="button" disabled>Save As New...</button>
                     <button class="button" type="button" disabled>Overwrite...</button>
                 </div>
-                <p id="preset-status" class="preset-status">Unavailable: the CHIM 4 server has no settings presets.</p>
+                <p id="preset-status" class="preset-status">Unavailable: the CHIM server has no settings presets.</p>
             </div>
             <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting Groups"></div>
             <form id="globals-form" novalidate>
@@ -247,7 +247,7 @@
                         <div data-text="personality" data-label="Personality" data-rows="4"></div>
                         <div data-text="occupation" data-label="Occupation" data-rows="3"></div>
                         <label class="form-field" hidden><span>Skills</span><textarea rows="2" disabled></textarea>
-                            <small class="field-note">Unavailable: CHIM 4 keeps skills in the Static Biography.</small></label>
+                            <small class="field-note">Unavailable: CHIM keeps skills in the Static Biography.</small></label>
                         <div data-text="speechstyle" data-label="Speech Style" data-rows="4"></div>
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
                             <small class="field-note">Goals are read-only here.</small></label>

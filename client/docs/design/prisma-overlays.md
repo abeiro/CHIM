@@ -12,24 +12,24 @@ confirmations accept an enabled controller only when the host reports the specif
 controller support and a connected pad. The Info HUD uses the passive HUD layer and
 confirmations use the popup layer. PrismaUI keeps its existing ordering and input rules.
 
-Four menus of the original CHIM were reviewed for CHIM 4: the status card (`overlay`), the mini
+Four menus of the original CHIM were reviewed for CHIM: the status card (`overlay`), the mini
 HUD (`status_hud`), the confirmation dialog (`confirmation`) and the item interaction window
-(`item_interaction`). Three are implemented with what CHIM 4 really knows; one is not offered.
+(`item_interaction`). Three are implemented with what CHIM really knows; one is not offered.
 
 Code: `src/ui/StatusHudView` (both status displays), `src/ui/ConfirmationView` (the dialog) and
 the pages `overlay`, `status_hud` and `confirmation` (`.html`, `.css`, `.js`) in
-`Data/PrismaUI/views/CHIM4`. The look follows the original pages at donor commit `fc56996`.
+`Data/PrismaUI/views/CHIM`. The look follows the original pages at donor commit `fc56996`.
 
 The Master Menu toggles the two passive displays. The existing purchase path opens the
 confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 
 ## Checklist
 
-| Original menu | CHIM 4 | Shown or done | Left out, and why |
+| Original menu | CHIM | Shown or done | Left out, and why |
 | --- | --- | --- | --- |
-| `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing, LLM mode, the target's profile | Active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
-| `status_hud` (mini HUD) | Implemented, passive | The same facts, as icon tiles, badges (with an LLM mode badge) and the target row (with the profile) | Thinking icon, model badge, focus badge: no source in CHIM 4. |
-| `confirmation` | Implemented: purchase (one caller), arrest (UI only) and save rollback | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()`; Later/Delete/Keep for an archived save rollback (`RollbackPrompt`, see below) | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
+| `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing, LLM mode, the target's profile | Active model, Compact Chat, profile slots, nearby agents: no source in CHIM (see below). Close button: a passive view cannot be clicked. |
+| `status_hud` (mini HUD) | Implemented, passive | The same facts, as icon tiles, badges (with an LLM mode badge) and the target row (with the profile) | Thinking icon, model badge, focus badge: no source in CHIM. |
+| `confirmation` | Implemented: purchase (one caller), arrest (UI only) and save rollback | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()`; Later/Delete/Keep for an archived save rollback (`RollbackPrompt`, see below) | Any other question (gold transfer, AI action approval): CHIM has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
 | `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
 
 ## Status displays
@@ -77,15 +77,15 @@ They are omitted, not faked. Each needs the following before it can be shown:
 - **Thinking** icon: a plugin-side record of requests in flight per kind (dialogue, speech to
   text, voice), or a server status message. Today only individual features know their own request.
 - **Active model / model slot**, **Compact Chat**, **profile slots**: the original read them from
-  `chim_overlay.php` and `chim_status.php`. CHIM 4 would need a server route that returns them for
+  `chim_overlay.php` and `chim_status.php`. CHIM would need a server route that returns them for
   the current session, read through `ApiClient` by native code, not by the page. (The LLM mode and
   the target's profile are shown; see above.)
 - **Active AI agents nearby**: the original used a spatial snapshot refreshed every 250 ms.
-  CHIM 4 has no such list; scanning the whole `AgentRegistry` would list agents of the session,
+  CHIM has no such list; scanning the whole `AgentRegistry` would list agents of the session,
   not nearby ones, so it is not shown.
 - **Hearing/distance text** of the target: needs the listener selection result of
   `DialogueRequests` exposed for a display.
-- **Corner choice**: the original stored it in `localStorage`. CHIM 4 pages store nothing; a
+- **Corner choice**: the original stored it in `localStorage`. CHIM pages store nothing; a
   corner setting would have to come from `chim.ini` through native code.
 
 ### Lifecycle
@@ -145,7 +145,7 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
   "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `13` (`window.chim4ConfirmationVersion`,
+  without a known kind. Page version `13` (`window.chimConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the caller's native fallback.
 - Connection, version and plugin warnings share one pausing, dismiss-only dialog. A connection
   failure waits for a free screen. Recovery withdraws only the connection warning and stays in chat.

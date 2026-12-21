@@ -1,4 +1,4 @@
-// Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM4/interact.html.
+// Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM/interact.html.
 // The page only shows what this view sends and echoes one choice. This view captures the target (the
 // crosshair reference, else scenery the camera looks at within interact.max_range, else the player),
 // asks InteractActions which actions fit, adds the server's Interact compositions when the target is a
@@ -29,10 +29,10 @@ namespace chim {
     // before they change the view.
     class InteractView {
     public:
-        static constexpr auto VIEW_PATH = "CHIM4/interact.html";
+        static constexpr auto VIEW_PATH = "CHIM/interact.html";
         // The page calls this listener. Native code calls window.chimInteract.setModel.
-        static constexpr auto COMMAND_FUNCTION = "chim4InteractCommand";
-        // interact.js sets window.chim4InteractVersion. Only a page with this version is opened.
+        static constexpr auto COMMAND_FUNCTION = "chimInteractCommand";
+        // interact.js sets window.chimInteractVersion. Only a page with this version is opened.
         static constexpr auto PAGE_VERSION = "4";
         // Longest command accepted from the page, and longest model sent to it, in bytes. A describe command
         // carries up to 1000 bytes of text, escaped; a picker model carries up to 300 rows.

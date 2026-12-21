@@ -1,4 +1,4 @@
-# CHIM 4 plugins
+# CHIM plugins
 
 Plugin API 1.0, game API level 1. These docs are private for now.
 
@@ -12,7 +12,7 @@ MO2:
 3. [A language plugin](tutorials/3-translation.md): NPCs and the narrator answer in another language,
    with a word list for quick fixes.
 
-A CHIM 4 plugin is a normal game mod that adds behaviour to CHIM. CHIM serves Skyrim today, so a
+A CHIM plugin is a normal game mod that adds behaviour to CHIM. CHIM serves Skyrim today, so a
 plugin is a Skyrim mod; the core of the API is shaped for other games later ([other-games.md](other-games.md)).
 It has two halves:
 
@@ -162,7 +162,7 @@ wsl -d DwemerAI4Skyrim3
   `core()->npcs()->byRid()` or `byName()`.
 - **Saves rewind.** `saveStore()` and `npcData()` follow saves by themselves. Your own tables do not:
   remove what a loaded save made untrue on `save.loaded`.
-- **Never ship `CHIM_API.pex`.** The CHIM 4 mod ships it. Compile against
+- **Never ship `CHIM_API.pex`.** The CHIM mod ships it. Compile against
   [CHIM_API.psc](CHIM_API.psc).
 
 ## Names
@@ -196,7 +196,7 @@ Names chim derives from the id, such as the database schema `plugin_<snake id>` 
 | Word | Meaning |
 |---|---|
 | CHIM | The Skyrim mod: `chim.dll`, its ESP, scripts and in-game windows. |
-| Game client | The mod in the game that talks to chim. CHIM 4's `chim.dll` is `chim4`. |
+| Game client | The mod in the game that talks to chim. CHIM's `chim.dll` is `chim4`. |
 | `chim.dll` | CHIM's SKSE plugin. It hosts `CHIM_API` and talks to the server. |
 | chim | The CHIM server, where server halves run. |
 | rid | An actor's in-game reference id. The server API uses chim character ids instead. |
