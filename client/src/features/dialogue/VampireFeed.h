@@ -1,11 +1,12 @@
 // Vampire feed: a vampire NPC drinks the blood of one helpless person nearby. A direct player line may offer
 // vampire_feed: 1 beside dialogue_actions and action_receipts, while this connection's health answer has
-// server.capabilities.vampire_feed as JSON true, only when the managed listener is a vampire (Vampire keyword
-// on the actor or its race, or VampireFaction), alive, awake, out of combat, not mounted, not a Vampire Lord
+// server.capabilities.vampire_feed as JSON true, always when the managed listener is a vampire to the server
+// (reported with npc.add), alive, awake, out of combat, not mounted, not a Vampire Lord
 // and has not fed in the last FEED_COOLDOWN_HOURS game hours. The line also sends vampire_feed_targets: the
-// humanoid adults within RANGE that are not the player and are bleeding out or asleep, as exact
-// {rid, name, state, distance} rows. A later dialogue.action names one of them with
-// result.vampire_feed = {target_rid}.
+// living humanoid adults within RANGE that are not the player, as exact {rid, name, state, distance} rows,
+// where state is bleeding_out, restrained, unconscious, sleeping, tied (knees-bound idle) or awake. A later
+// dialogue.action names one of them with result.vampire_feed = {target_rid}. The game refuses a victim that
+// is awake, with target_unavailable.
 //
 // Nothing is confirmed by the player. The binding is checked on the API worker and both actors again on the
 // game thread, then CHIM_Helpers.VampireFeed walks the feeder to the victim and plays the paired vanilla

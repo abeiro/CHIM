@@ -7,8 +7,9 @@
  * action_receipts: 1, only while the answering NPC is a vampire (the Vampire keyword), awake, out of combat
  * and in its normal form, and only with at least one eligible victim. It sends vampire_feed: 1 and
  * vampire_feed_targets, a frozen list of exact {rid, name, state, distance} rows: never the player or the
- * answering NPC, a humanoid adult within 1024 units, and state bleeding_out (knocked down, nearly
- * unconscious) or sleeping. The model names one of them.
+ * answering NPC, a humanoid adult within 1024 units, and a state from STATES. Every vampire is offered the
+ * action whenever someone is in reach. The model may name any listed person; the game refuses one that is
+ * not helpless (bleeding out, restrained, unconscious, asleep or tied up) with target_unavailable.
  *
  * Offered on resolver lines only: the reply names an intent and ActionResolver picks one closed option
  * built from the frozen list. The published dialogue.action carries result.vampire_feed as exactly
@@ -58,6 +59,10 @@ final class VampireFeedAction
     public const STATES = [
         'bleeding_out' => 'knocked down and bleeding out',
         'sleeping' => 'asleep',
+        'restrained' => 'restrained',
+        'unconscious' => 'unconscious',
+        'tied' => 'tied up in the knees-bound pose',
+        'awake' => 'awake and not helpless; the feed is refused',
     ];
 
     /** Reason codes the game reports on a receipt, shared with CHIM_4 VampireFeed and its ActionReceipts allowlist. */
@@ -71,7 +76,7 @@ final class VampireFeedAction
 
     private const ROW = [
         'name' => self::ACTION,
-        'summary' => 'As a vampire, feed on one helpless person here, knocked down or asleep.',
+        'summary' => 'As a vampire, feed on one helpless person here, such as someone knocked down, restrained or asleep.',
         'description' => 'You are a vampire. Kneel over one helpless person here, someone knocked down and bleeding out or '
             . 'asleep, and drink their blood. It does not kill them, but it is a dark act that anyone who sees it will '
             . 'remember. Use it only when you truly mean to feed now, such as when you hunger, the player invites you to '
@@ -243,7 +248,7 @@ final class VampireFeedAction
             static fn (array $target): string => $target['name'] . ' (' . self::STATES[$target['state']] . ')',
             $offer['targets']
         );
-        $row['description'] = rtrim($policy['description']) . ' Helpless people here: ' . implode(', ', $states) . '.';
+        $row['description'] = rtrim($policy['description']) . ' People here: ' . implode(', ', $states) . '.';
         $row['arguments']['target'] = 'One of these exact names: ' . self::nameList($offer['targets']) . '.';
 
         return [$row];
