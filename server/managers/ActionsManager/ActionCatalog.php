@@ -1415,7 +1415,7 @@ final class ActionCatalog
             'inputs_note' => 'The model writes no arguments. The server builds every option from the player\'s own line and the closed lists; the decision lane picks one or none, reading the narrator\'s reply.',
             'two_step' => 'Not a dialogue action. After the narrator reply is committed and announced, one closed choice (the decision model, then the action chat fallback) picks an option or none.',
             'gates' => [
-                'Scope: narrator only. Offered on a private narrator checkpoint generate that answers the player\'s own line, never on a trigger, book reading, book summary, Smart Wait, scene commentary, bound object, NPC dialogue, Rechat or Director.',
+                'Scope: narrator only. Offered on a private narrator checkpoint generate that answers the player\'s own line, never on a trigger, book reading, book summary, Smart Wait, scene commentary, NPC dialogue, Rechat or Director.',
                 'The game lists it in ' . NarratorActions::CAPABILITY . ' on that generate. The narrator is named by its configured name.',
                 'Enabled defaults to false. A metadata read that fails, or a stored value the declaration rejects, offers nothing.',
                 $what[0],

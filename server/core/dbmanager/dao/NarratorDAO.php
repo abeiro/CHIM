@@ -23,7 +23,7 @@ final class NarratorDAO
             [$this->playthrough, $token]
         );
 
-        return $json === false ? null : json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        return $json === false ? null : self::withoutObjects(json_decode($json, true, 16, JSON_THROW_ON_ERROR));
     }
 
     public function operation(string $operation): ?array
@@ -37,9 +37,22 @@ final class NarratorDAO
             return null;
         }
 
-        $row['manifest'] = json_decode($row['manifest'], true, 16, JSON_THROW_ON_ERROR);
+        $row['manifest'] = self::withoutObjects(json_decode($row['manifest'], true, 16, JSON_THROW_ON_ERROR));
 
         return $row;
+    }
+
+    /**
+     * Drops the talking-object entries an older version bound to an item (an entry with "object"), so no reader
+     * sees them and the next child checkpoint no longer holds them. Their definitions and transcripts stay stored.
+     */
+    private static function withoutObjects(array $manifest): array
+    {
+        if (is_array($manifest['narrators'] ?? null)) {
+            $manifest['narrators'] = array_filter($manifest['narrators'], static fn (mixed $entry): bool => !is_array($entry) || !isset($entry['object']));
+        }
+
+        return $manifest;
     }
 
     /**

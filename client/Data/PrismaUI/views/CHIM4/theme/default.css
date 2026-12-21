@@ -580,7 +580,6 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 }
 
 #narrator-panel .profile-menu-label,
-#narrator-panel .narrator-form .narrator-bind,
 #narrator-panel .narrator-history {
     color: var(--chim-text);
 }
@@ -625,10 +624,6 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-text-strong);
 }
 
-#narrator-panel .narrator-form .narrator-bind input {
-    accent-color: var(--chim-frame-bright);
-}
-
 /*
  * Keyboard focus in the chat: a white ring outside a dark halo, readable over both the dark panels
  * and a bright game scene. Plain :focus, as in chat.css, so an engine without :focus-visible still
@@ -642,8 +637,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 #narrator-panel .profile-menu-close:focus,
 #narrator-panel .profile-menu-select:focus,
 #narrator-panel .narrator-form input:focus,
-#narrator-panel .narrator-form textarea:focus,
-#narrator-panel .narrator-form .narrator-bind input:focus {
+#narrator-panel .narrator-form textarea:focus {
     outline: 2px solid var(--chim-focus);
     outline-offset: 2px;
     border-color: var(--chim-focus);

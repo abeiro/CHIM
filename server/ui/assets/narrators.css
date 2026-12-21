@@ -30,8 +30,6 @@
 
 /* Sections and cards */
 .narrators-section { margin: 0 0 18px; }
-.narrators-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 4px 2px 10px; }
-.narrators-section-head > .hint { margin: 0; }
 .narrators-section-title { margin: 0; color: #e8e8e8; font-family: MagicCards, serif; font-size: 1.15rem; font-weight: normal; letter-spacing: .5px; word-spacing: .2em; }
 .narrators-none { margin: 4px 2px 18px; }
 .narrators-page .narrators-grid { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; }
@@ -39,7 +37,6 @@
 .narrators-page .narrators-card.is-active { border-color: #f27c11; box-shadow: 0 0 0 1px rgba(242, 124, 17, .35); }
 .narrators-page .narrators-card.is-picked { border-color: #d9a54a; background: #2b2620; }
 .narrators-page .narrators-card.is-retired { opacity: .6; }
-.narrators-page .narrators-card.is-object { border-style: dashed; }
 .narrators-page .narrators-card.is-openable { cursor: pointer; }
 .narrators-page .narrators-card.is-openable:hover { border-color: #ff9738; }
 .narrators-page .narrators-card .npc-title { padding-right: 40px; }
@@ -108,7 +105,6 @@ body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
 .narrators-dialog .narrators-behaviour-row.is-switch:not(:first-of-type) { margin-top: 10px; padding-top: 8px; border-top: 1px solid #333; }
 .narrators-dialog .narrators-behaviour-row.is-sub { padding-left: 18px; }
 .narrators-group-status:empty { display: none; }
-.narrators-guide-steps { margin: 0 0 6px; padding-left: 22px; line-height: 1.55; }
 .narrators-target-status { margin: 0 0 6px; color: #d8d8d8; overflow-wrap: anywhere; }
 .narrators-target-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .narrators-target-actions button { margin: 6px 0 0; }

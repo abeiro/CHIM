@@ -675,7 +675,7 @@ Playthroughs entity editor for the full paged list. See [evidence and limits](ev
 
 Narrators is the narrator directory; its URLs keep `tab=narration`.
 `?tab=narration` opens the newest playthrough's directory, `&playthrough=<uuid>` names one, `&entity=<uuid>` opens
-a narrator's own page (or a talking object's read-only page) and `&entity=new`
+a narrator's own page and `&entity=new`
 starts a new narrator, each with Narrators marked in the Roleplay menu. Unknown or malformed
 IDs show "not found" instead of another record. The directory has cards only;
 the editor is a full page with General (name, profile, voice, the

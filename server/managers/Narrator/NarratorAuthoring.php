@@ -4,16 +4,15 @@
  * Checks and answers the offline ordinary narrator editor, apart from HTTP.
  *
  * GET lists playthroughs and, once a playthrough is named, the narrators the
- * editor has saved for it. That same answer adds the last game-confirmed bound
- * objects and whether a witnessed sync has stored them. A POST creates one
+ * editor has saved for it, and whether a witnessed sync has stored them. A POST creates one
  * (no id, no revision) or replaces one the caller still holds the revision of.
  * A create may also send a request id; the same id and settings return the
  * narrator that create already stored, and different settings are refused.
  * Settings are the six base fields and read_all_history, plus, optionally, any
  * of EXTRA_FIELDS (welcome, book, random, bored, quest, books-only and narrator
  * actions settings and the seven prompt texts) with the same types and limits
- * as a checkpoint edit. A setting left out stays as the branch has it. Bindings are never
- * accepted here, and nothing in this table is a transcript.
+ * as a checkpoint edit. A setting left out stays as the branch has it. Nothing in
+ * this table is a transcript.
  *
  * A POST {playthrough_id, narrator_id, expected_revision, action: "retire"}
  * retires one authored narrator: it is hidden from the list by default, no
@@ -24,7 +23,7 @@
  * on every playthrough; the playthrough key keeps each copy separate. A list
  * with no playthrough returns that preset once, as default_narrator, and does
  * not store it. A known playthrough includes it in items, with built_in true,
- * even before a sync has stored a row. A row or confirmed object that already
+ * even before a sync has stored a row. A row that already
  * owns the name takes that place, so the preset is not added beside it. GET
  * never writes. The row is stored only when an edit of that id and revision is
  * saved, or when a sync still has room for it, both under the playthrough lock.
@@ -70,7 +69,7 @@ final class NarratorAuthoring
     /** @var list<string> */
     public const FIELDS = ['name', 'personality', 'background', 'style', 'voice', 'profile_id', 'read_all_history'];
 
-    /** The optional settings an offline edit may also hold; never a bound object's. @var list<string> */
+    /** The optional settings an offline edit may also hold. @var list<string> */
     public const EXTRA_FIELDS = NarratorAuthoredDAO::EXTRA_FIELDS;
 
     /** The draft change that retires a narrator on the next sync. */
@@ -237,10 +236,10 @@ final class NarratorAuthoring
     }
 
     /**
-     * Lists playthroughs, and one playthrough's authored narrators plus its last confirmed object roster.
+     * Lists playthroughs, and one playthrough's authored narrators.
      *
-     * objects and observed are present only once a playthrough is named. observed is false until a
-     * witnessed sync has stored that roster, including a confirmed empty one. An item's origin is
+     * observed is present only once a playthrough is named. It is false until a witnessed sync has
+     * confirmed a checkpoint. An item's origin is
      * created when the editor made it and discovered when a sync copied it. observed_revision is the
      * authored revision on that confirmed parent, or null when that parent had none. built_in is true
      * only for the shipped narrator. branch_synced is true when a witnessed checkpoint holds exactly that
@@ -269,7 +268,6 @@ final class NarratorAuthoring
         $store = new NarratorAuthoredDAO($connection, $playthrough);
         $seen = $store->observation();
         $applied = $seen === null ? [] : self::storedApplied($seen['applied']);
-        $objects = $seen === null ? [] : self::storedObjects($seen['objects']);
 
         $items = self::withShippedDefault($store->items($applied));
         $target = $store->authoringTarget();
@@ -297,7 +295,6 @@ final class NarratorAuthoring
             'playthroughs' => $listed,
             'items' => $items,
             'target_id' => $target['target_id'] ?? null,
-            'objects' => $objects,
             'observed' => $seen !== null,
             'preferences' => NarratorConversation::forMenu(NarratorConversation::read($playthrough), $target),
             'selected_id' => $seen['selected_id'] ?? null,
@@ -443,7 +440,7 @@ final class NarratorAuthoring
         }
         $narrators = $manifest['narrators'] ?? null;
         $entry = is_array($narrators) ? ($narrators[self::DEFAULT_ID] ?? null) : null;
-        if (!is_array($entry) || isset($entry['object']) || ($manifest['selected'] ?? null) !== null) {
+        if (!is_array($entry) || ($manifest['selected'] ?? null) !== null) {
             return false;
         }
         $manifest['selected'] = self::DEFAULT_ID;
@@ -753,47 +750,6 @@ final class NarratorAuthoring
     }
 
     /**
-     * The bound narrators on a checkpoint the game has already applied.
-     *
-     * An entry counts only when it carries an object binding. The result keeps the public texts and
-     * drops the binding, form ids, history, tokens and every other definition field. Ordinary narrators
-     * are not objects. $definitionOf returns one stored definition, or null when it is missing.
-     *
-     * @param array<string, mixed> $manifest
-     * @param callable(string, string): (?array<string, mixed>) $definitionOf
-     * @return list<array<string, mixed>>
-     */
-    public static function confirmedObjects(array $manifest, callable $definitionOf): array
-    {
-        $narrators = $manifest['narrators'] ?? null;
-        if (!is_array($narrators) || array_is_list($narrators)) {
-            return [];
-        }
-        $objects = [];
-        foreach ($narrators as $id => $entry) {
-            $id = is_string($id) || is_int($id) ? (string) $id : '';
-            if (!is_array($entry) || array_is_list($entry) || !self::positiveBinding($entry['object'] ?? null)) {
-                continue;
-            }
-            $definitionId = $entry['definition'] ?? null;
-            if (!is_string($definitionId) || preg_match(self::UUID, $definitionId) !== 1) {
-                continue;
-            }
-            $definition = $definitionOf($id, $definitionId);
-            if (!is_array($definition) || array_is_list($definition)) {
-                continue;
-            }
-            $object = self::publicObject($id, $definition);
-            if ($object !== null) {
-                $objects[$object['id']] = $object;
-            }
-        }
-        ksort($objects);
-
-        return array_slice(array_values($objects), 0, self::MAX_NARRATORS);
-    }
-
-    /**
      * The authored revisions recorded on a confirmed parent, keyed by narrator id.
      *
      * Values that are not a whole revision are left out. This is the parent's own map, so a child
@@ -807,32 +763,6 @@ final class NarratorAuthoring
         $applied = $manifest['authored_applied'] ?? null;
 
         return self::revisionMap(is_array($applied) ? $applied : []);
-    }
-
-    /**
-     * Reads a stored object roster back into the public shape, dropping anything else.
-     *
-     * @param array<mixed> $objects
-     * @return list<array<string, mixed>>
-     */
-    public static function storedObjects(array $objects): array
-    {
-        if (!array_is_list($objects)) {
-            return [];
-        }
-        $kept = [];
-        foreach ($objects as $entry) {
-            if (!is_array($entry) || array_is_list($entry) || !is_string($entry['id'] ?? null)) {
-                continue;
-            }
-            $object = self::publicObject($entry['id'], $entry);
-            if ($object !== null) {
-                $kept[$object['id']] = $object;
-            }
-        }
-        ksort($kept);
-
-        return array_slice(array_values($kept), 0, self::MAX_NARRATORS);
     }
 
     /**
@@ -895,62 +825,6 @@ final class NarratorAuthoring
             'error' => 'request_conflict',
             'message' => 'That create request was already saved with different settings.',
         ]];
-    }
-
-    /**
-     * Whether this manifest value is an object binding, without copying any of its ids.
-     */
-    private static function positiveBinding(mixed $binding): bool
-    {
-        return is_array($binding) && !array_is_list($binding)
-            && array_key_exists('ref_plugin', $binding)
-            && isset($binding['ref_id'], $binding['base_plugin'], $binding['base_id'])
-            && ($binding['ref_plugin'] === null || is_string($binding['ref_plugin']))
-            && is_string($binding['ref_id']) && is_string($binding['base_plugin']) && is_string($binding['base_id']);
-    }
-
-    /**
-     * One public object, or null when the texts are not a narrator the page can show.
-     *
-     * @param array<string, mixed> $fields
-     * @return array<string, mixed>|null
-     */
-    private static function publicObject(string $id, array $fields): ?array
-    {
-        if (preg_match(self::UUID, $id) !== 1) {
-            return null;
-        }
-        $name = $fields['name'] ?? null;
-        $voice = $fields['voice'] ?? null;
-        if (!is_string($name) || !is_string($voice) || str_contains($name, "\0") || str_contains($voice, "\0")
-            || strlen($name) > self::LIMITS['name'] || strlen($voice) > self::LIMITS['voice']) {
-            return null;
-        }
-        $name = trim($name);
-        $voice = trim($voice);
-        if ($name === '' || !array_key_exists('profile_id', $fields)) {
-            return null;
-        }
-        $profile = $fields['profile_id'];
-        if ($profile !== null && (!is_int($profile) || $profile < 1 || $profile > self::MAX_REVISION)) {
-            return null;
-        }
-        $object = ['id' => $id, 'name' => $name, 'voice' => $voice, 'profile_id' => $profile];
-        foreach (['personality', 'background', 'style'] as $field) {
-            if (!array_key_exists($field, $fields) || $fields[$field] === '') {
-                continue;
-            }
-            $text = $fields[$field];
-            if (!is_string($text) || str_contains($text, "\0") || strlen($text) > self::LIMITS[$field]) {
-                return null;
-            }
-            $text = trim($text);
-            if ($text !== '') {
-                $object[$field] = $text;
-            }
-        }
-
-        return $object;
     }
 
     /**

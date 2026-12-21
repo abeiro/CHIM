@@ -1369,9 +1369,8 @@ namespace chim {
         // for [Npcs] NameSettleSeconds and AddDistance). The game sends this event from worker threads too,
         // and NpcRegistration keeps its waiting list on the game thread, so the actor is handed over by ID.
         listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
-            // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
+            // An object NPC that unloads ends its reply; only the plain ID is compared.
             if (!argEvent.loaded) {
-                NarratorDialogue::onObjectChanged(argEvent.formID, 0);
                 ObjectNpcs::onObjectChanged(argEvent.formID, 0);
             }
             const auto* tasks = SKSE::GetTaskInterface();
@@ -1434,7 +1433,6 @@ namespace chim {
             if (event.movedRef) {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
                 if (!event.isCellAttached) {
-                    NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
                     ObjectNpcs::onObjectChanged(event.movedRef->GetFormID(), 0);
                 }
             }
@@ -1953,8 +1951,7 @@ namespace chim {
                     }
                 });
             }
-            // Any move of the addressed object's base ends its turn; the binding itself stays.
-            NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
+            // Any move of an object NPC's base ends its reply; the binding itself stays.
             ObjectNpcs::onObjectChanged(0, argEvent.baseObj);
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {

@@ -3690,7 +3690,7 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
             }
             $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
                 is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
-            $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, false, null, null, $facts, $seconds,
+            $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, null, null, $facts, $seconds,
                 turnHooks: $turnHooks, requestId: $input['chain_id']);
         } finally {
             $release?->__invoke();

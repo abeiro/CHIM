@@ -294,7 +294,7 @@ namespace chim {
 
     std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld) {
         std::optional<ObjectNpcPresence> held;
-        // The talking-object rules decide: the crosshair, the one held entry, or the paused chat's own object.
+        // The binding rules decide: the crosshair, the one held entry, or the paused chat's own object.
         if (!ActorCondition::onMainThread()) {
             return std::nullopt;
         }
@@ -362,7 +362,7 @@ namespace chim {
     }
 
     void ObjectNpcs::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
-        // Same rule as a talking object: the exact reference leaving, or any container change of its base. A Rechat
+        // The exact reference leaving, or any container change of its base, ends the reply. A Rechat
         // exchange the object takes part in ends by the same rule.
         DialogueResults::onObjectChanged(argReference, argBase);
         RE::FormID reference = 0;

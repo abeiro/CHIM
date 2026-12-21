@@ -417,22 +417,6 @@ body {
     resize: vertical;
 }
 
-.narrator-form .narrator-bind {
-    display: flex;
-    flex: 1 1 100%;
-    align-items: center;
-    gap: 6px;
-    color: #ddd;
-    font-size: 0.86em;
-}
-
-.narrator-form .narrator-bind input {
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    accent-color: rgb(242, 124, 17);
-}
-
 .narrator-history {
     color: #ddd;
     font-size: 0.86em;
@@ -1918,11 +1902,6 @@ body {
     outline: none;
     border-color: rgb(242, 124, 17);
     box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
-}
-
-.narrator-form .narrator-bind input:focus {
-    outline: 2px solid rgb(242, 124, 17);
-    outline-offset: 1px;
 }
 
 /* The message box has no border, so its focus is a thin inset accent line. */

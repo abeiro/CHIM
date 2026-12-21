@@ -2,7 +2,7 @@
 
 Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, choose the item from the list, type a name and a short bio, optionally pick a voice or tick **Private**, then press **Make this an NPC**. The list offers the aimed item first, then up to 24 named items within about 15 m that pass the same binding rules, nearest first; items already object NPCs are left out. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
 
-An object NPC is not a talking object. A talking object (`narrators.md`) is a private narrator definition bound to an item; its text never reaches NPC prompts. An object NPC is public, like any NPC. The two refuse each other: an object that is one can never become the other.
+An object NPC is public, like any NPC, unless it is made **Private** (see below). It replaces the retired talking objects, private narrator definitions bound to an item.
 
 ## Talking to it
 
@@ -38,7 +38,7 @@ The **Voice** list offers **Random** (the default) and the generic vanilla voice
 
 ## Name and identity
 
-The name is locked: the plugin always sends the stored name, never the item's display name. The binding is the talking-object binding (`NarratorObject`): `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. A held object counts only as the one count-1 inventory entry that names it. Two identical copies stay two objects; only the bound one answers.
+The name is locked: the plugin always sends the stored name, never the item's display name. The binding (`NarratorObject`) is `{ref_plugin, ref_id, base_plugin, base_id}`, one exact reference by plugin and local ID, or a persistent runtime (`FF`) reference by its full ID. Actors, stacks, non-persistent `FF` references and objects already bound are refused. A held object counts only as the one count-1 inventory entry that names it. Two identical copies stay two objects; only the bound one answers.
 
 On the server the object is an ordinary `core_npc`, linked through `core_npc_actor` by its plugin and refid (or `FF` rid). This deliberately uses the actor link for a non-actor reference: about 40 server files resolve NPCs through `ActorReferenceResolver`, and a separate object type would have to be taught to all of them. The server ReferenceResolver plan records the exception.
 
@@ -95,5 +95,5 @@ A reply addressed to an object is watched until its first line ends or 120 secon
 - It cannot be a group-conversation member, so it never answers in Rechat while a group conversation is on.
 - NPCs do not turn their heads to an object they speak to; they face the player.
 - Any container change of the object's base, even of another copy, ends a Rechat exchange it is part of (the same rule as its direct reply).
-- Existing talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
+- Retired talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
 - The name cannot be changed.

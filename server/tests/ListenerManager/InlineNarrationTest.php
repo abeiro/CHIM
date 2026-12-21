@@ -158,10 +158,6 @@ final class InlineNarrationTest extends TestCase
             ['profile_id' => 7, 'voice' => 'narrator-voice'],
             InlineNarrationAudio::selection($selected, $lookup)
         );
-        self::assertNull(InlineNarrationAudio::selection([
-            'selected' => 'door',
-            'narrators' => ['door' => ['definition' => 'door', 'object' => ['ref_id' => '1']]],
-        ], $lookup));
         self::assertSame(
             ['profile_id' => null, 'voice' => ''],
             InlineNarrationAudio::selection([

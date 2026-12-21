@@ -21,8 +21,8 @@ Source: `src/features/narrator/NarratorActions.{h,cpp}`.
 
 Only while health reports `server.capabilities.narrator_actions` as JSON `true`
 (`ServerHandshake::narratorActionsGeneration()`). Only on the narrator checkpoint `generate` that
-answers the player's own line: no trigger, book reading, book summary, Smart Wait, scene commentary or
-bound object. That generate carries:
+answers the player's own line: no trigger, book reading, book summary, Smart Wait or scene commentary.
+That generate carries:
 
 ```json
 "narrator_actions": ["narrator_spawn_item", "narrator_give_gold", "narrator_teleport",
