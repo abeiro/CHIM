@@ -484,11 +484,11 @@ final class PromptManagerTest extends TestCase
         $this->assertSame(['role' => 'user', 'content' => PromptManager::HISTORY_HEADING_XML], $messages[2]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[3]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
-            . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[4]);
+            . '"emotion_intensity":"strong","gesture":"","lang":"en","action":"","action_item":"","message":"Greetings! Well met."}'], $messages[4]);
         // A vanilla line stays as the game wrote it.
         $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something?'], $messages[5]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
-            . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[6]);
+            . '"emotion_intensity":"medium","gesture":"","action":"","action_item":"","message":"Old line."}'], $messages[6]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[7]);
         $this->assertStringContainsString('Dialogue turn for Nodie', $messages[8]['content']);
         $this->assertCount(10, $messages);
