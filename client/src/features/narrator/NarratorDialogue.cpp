@@ -1055,7 +1055,7 @@ namespace chim {
             const auto definition = field(*entry, "definition_id");
             const Operation witness{reply.operation.session, reply.operation.generation, child.token, nullptr};
             const auto operation = NarratorCheckpoint::beginIfIdle(witness, child.narratorId, child.definitionId);
-            if (operation && !generate(NarratorDialogue::Turn{*operation, reply.admission, Addressee{guestId, definition, nullptr, false, reply.addressee.group}},
+            if (operation && !generate(NarratorDialogue::Turn{*operation, reply.admission, Addressee{guestId, definition, false, reply.addressee.group}},
                     nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation, reply.conversationId)) {
                 NarratorCheckpoint::finish(*operation);
             }
@@ -2284,7 +2284,7 @@ namespace chim {
 
     bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,
         std::function<void(bool)> argDone) {
-        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent, {}, nullptr, std::move(argDone));
+        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent, {}, std::move(argDone));
     }
 
     // The same exclusive mutation as select and edit, sent only to a server that reports narrator_retire. The
@@ -2302,7 +2302,7 @@ namespace chim {
             return false;
         }
         supersedePending(argSession, "new_turn");
-        return postMutation(*operation, "retire", std::move(argNarrator), nullptr, nullptr, {}, [argSession](bool argApplied) {
+        return postMutation(*operation, "retire", std::move(argNarrator), nullptr, {}, [argSession](bool argApplied) {
             const auto* tasks = argApplied ? SKSE::GetTaskInterface() : nullptr;
             if (tasks) {
                 GameTask::add(tasks, [argSession]() { dropMissingTarget(argSession); });
