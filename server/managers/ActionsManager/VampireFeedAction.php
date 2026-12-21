@@ -21,8 +21,11 @@ declare(strict_types=1);
 namespace Chim\Managers\ActionsManager;
 
 use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Core\Entities\System\NpcActor;
 use Chim\Lib\Logger;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Throwable;
 
 final class VampireFeedAction
@@ -90,6 +93,27 @@ final class VampireFeedAction
     public static function actions(): array
     {
         return [self::ROW];
+    }
+
+    /**
+     * Whether the server has the feeding NPC marked as a vampire: some stored link of its character says so.
+     *
+     * The game reports this with each npc.add, so the server decides the offer and the client never does.
+     * An NPC the server does not know yet is not a vampire here.
+     */
+    public static function ownerIsVampire(string $ownerRid): bool
+    {
+        $resolution = RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $ownerRid);
+        if (!$resolution->isResolved() || $resolution->stableId === null) {
+            return false;
+        }
+        foreach (NpcActor::findByCharacterId((int) $resolution->stableId) as $link) {
+            if ($link->isVampire() === true) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

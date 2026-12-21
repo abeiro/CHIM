@@ -1421,7 +1421,7 @@ Before an attack or brawl helper runs, `CombatActions` ends the conversation hol
 answer has `server.capabilities.vampire_feed` as JSON true, on a direct typed or spoken line that also
 carries `dialogue_actions: 1` and `action_receipts: 1` from the same generation, to a managed NPC that:
 
-- is a vampire (the `Vampire` keyword on the actor or its race, or `VampireFaction`), not a Vampire Lord;
+- was reported as a vampire by its last `npc.add` (`is_vampire: true`; the game checks the `Vampire` keyword on the actor or its race, or `VampireFaction`, and sends the flag on every registration). The server stores the flag and offers the action only when it is set, so the client does not decide it. Not a Vampire Lord (its voice form);
 - is not dead, a child, mounted, in combat, bleeding out, in a kill move or sitting/sleeping;
 - has not fed in the last 2 game hours (in memory, cleared on load).
 

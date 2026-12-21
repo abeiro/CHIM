@@ -131,6 +131,18 @@ class NpcActorDAO
     }
 
     /**
+     * Stores whether the game reports the actor as a vampire now, replacing the stored flag: a cure clears it.
+     */
+    public static function setVampire(string $plugin, string $refId, bool $vampire): void
+    {
+        self::getInstance()->entityManager->getConnection()->executeStatement(
+            'UPDATE core_npc_actor SET is_vampire = :vampire WHERE plugin = :plugin AND refid = :refId',
+            ['vampire' => $vampire, 'plugin' => $plugin, 'refId' => $refId],
+            ['vampire' => ParameterType::BOOLEAN]
+        );
+    }
+
+    /**
      * Runs an editor create, change or delete of one actor link under the key's lock, in one transaction.
      *
      * The key's advisory lock and then the actor row are locked before

@@ -64,6 +64,8 @@ namespace chim {
         static constexpr auto FACTIONS_FIELD = "factions";
         // npc.add boolean: whether the actor is essential now. Name agreed with CHIM.
         static constexpr auto ESSENTIAL_FIELD = "is_essential";
+        // npc.add boolean: whether the game reports the actor as a vampire now. Sent on every registration.
+        static constexpr auto VAMPIRE_FIELD = "is_vampire";
         // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHIM.
         static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
         static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";

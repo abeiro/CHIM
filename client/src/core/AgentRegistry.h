@@ -42,6 +42,8 @@ namespace chim {
         std::string   race;
         // Whether the game marks the actor essential when it was read (a quest alias or SetEssential can change it).
         bool          essential = false;
+        // Whether the game reports the actor as a vampire when it was read. The server decides vampire feed from it.
+        bool          vampire = false;
         std::string   gender;
         std::string   className;
         // Voice type editor ID in lowercase (such as "femaleeventoned") and its rid; empty when none.

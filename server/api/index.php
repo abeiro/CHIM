@@ -1259,6 +1259,10 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         // later names one exposed victim. Both keys are stripped here, so a plugin can add neither the offer nor a victim.
         if ($hasVampireFeed) {
             $vampireFeedBinding = VampireFeedAction::origin($original);
+            // The server decides who is a vampire from the flag each npc.add stored; the client only sends the offer.
+            if ($vampireFeedBinding !== null && !VampireFeedAction::ownerIsVampire($vampireFeedBinding['owner_rid'])) {
+                $vampireFeedBinding = null;
+            }
             if ($vampireFeedBinding !== null) {
                 $vampireFeedOfferSnapshot = VampireFeedAction::offer($original, $vampireFeedBinding['owner_rid']);
                 if ($vampireFeedOfferSnapshot === null) {

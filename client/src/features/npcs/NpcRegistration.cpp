@@ -8,6 +8,7 @@
 #include "skyrim/GameTask.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/VampireFeed.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -542,6 +543,7 @@ namespace chim {
         }
         agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
         agent.essential = argActor->IsEssential();
+        agent.vampire = VampireFeed::isVampire(*argActor);
         if (base->npcClass) {
             agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
@@ -734,6 +736,8 @@ namespace chim {
         }
         // Always sent: the server replaces its stored flag with each registration (isEssential).
         npc[ESSENTIAL_FIELD] = argAgent.essential;
+        // Always sent too: the server replaces its stored flag, so a cured vampire stops being offered the feed.
+        npc[VAMPIRE_FIELD] = argAgent.vampire;
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;
         }
