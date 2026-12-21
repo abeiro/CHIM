@@ -151,7 +151,7 @@
     var QUEST_STOP_CONFIRM_LABEL = 'Confirm Stop';
     var QUEST_STOP_IDLE = 'Press twice to stop every AI quest.';
     // Idle status lines: when each tool should be run.
-    var INIT_IDLE = 'Runs by itself on the first load of a load order.';
+    var INIT_IDLE = 'Runs by itself once. Run again after adding mods.';
     var LOCATIONS_IDLE = 'Run once, and after adding location mods.';
     var MAP_TILES_IDLE = 'Run once in each world.';
     var VOICES_IDLE = 'Run once, and after adding voice mods.';

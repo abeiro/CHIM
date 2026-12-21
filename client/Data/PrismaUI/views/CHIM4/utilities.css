@@ -766,6 +766,27 @@ body {
     font-size: 0.9em;
 }
 
+/* The themed box keeps its own spacing; the flex gap above already separates it from the label. */
+#object-npc-panel .object-npc-check input[type=checkbox] {
+    flex: none;
+    margin: 0;
+}
+
+.object-npc-check small {
+    color: #a9a7a0;
+    font-size: 0.95em;
+}
+
+.object-npc-status {
+    margin: 0;
+    color: #e07a6a;
+    font-size: 0.9em;
+}
+
+.object-npc-status[hidden] {
+    display: none;
+}
+
 /* The CHIM menu's Custom Location opens this window on the Custom location card alone; Utilities shows the rest. */
 body.utilities-place .layout-card:not(#place-card),
 body:not(.utilities-place) #place-card {

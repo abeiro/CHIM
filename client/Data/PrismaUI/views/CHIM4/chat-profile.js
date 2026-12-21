@@ -245,11 +245,11 @@
         } else if (profileWriting) {
             randomHint.textContent = 'Saving the last change...';
         } else if (npcOwnsRandom) {
-            randomHint.textContent = 'This NPC has its own Random model setting; change it on the NPC page.';
+            randomHint.textContent = 'Change this on the NPC page.';
         } else if (!(data.profile && data.profile.id)) {
-            randomHint.textContent = 'This NPC uses no profile, so there is nothing to switch.';
+            randomHint.textContent = 'Assign a profile to use this.';
         } else if (!data.rotateMode) {
-            randomHint.textContent = 'Works when Model is Random. Affects the whole profile.';
+            randomHint.textContent = 'Set Model to Random to use this.';
         } else {
             randomHint.textContent = 'Picks a random model each reply. Affects the whole profile.';
         }
@@ -259,7 +259,7 @@
         } else if (profileWriting) {
             middleHint.textContent = 'Saving the last change...';
         } else {
-            middleHint.textContent = 'Adds a summary of recent conversations. ' + (data.target ? data.target + ' only.' : 'This NPC only.');
+            middleHint.textContent = 'Adds a summary of recent conversations.';
         }
         showConnectors(data);
         refreshButton.hidden = profileState !== 'error';

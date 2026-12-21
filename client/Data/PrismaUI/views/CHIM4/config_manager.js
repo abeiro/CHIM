@@ -1529,8 +1529,9 @@
         byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
         byId('editor-subtitle').textContent = npc ? [npc.shown.race, profileLabel(npc.profileId)].filter(Boolean).join(' · ') : '';
         showPortrait(byId('editor-portrait'), npc);
-        // Actions and Schedules have nothing to save, so their footer has no Save.
-        byId('save-button').hidden = editorTab === 'actions' || editorTab === 'schedules';
+        // Actions, Schedules, Relationships and History save through their own buttons, so their footer has no Save.
+        byId('save-button').hidden = editorTab === 'actions' || editorTab === 'schedules'
+            || editorTab === 'relationships' || editorTab === 'history';
         if (busy) {
             byId('save-button').disabled = true;
             return;

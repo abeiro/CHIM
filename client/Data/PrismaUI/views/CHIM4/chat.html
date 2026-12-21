@@ -30,8 +30,8 @@
             </div>
             <div id="focus-chatbox-context-body" class="focus-chatbox-context-body">
                 <div id="chat-log" data-chim-announce class="focus-chatbox-story-log" role="log" aria-live="polite" aria-label="Conversation"></div>
-                <div id="focus-chatbox-story-empty" class="focus-chatbox-story-empty">No recent context.</div>
-                <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>New Context</button>
+                <div id="focus-chatbox-story-empty" class="focus-chatbox-story-empty">Nothing said yet.</div>
+                <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>Jump To Latest</button>
             </div>
         </section>
     </div>
@@ -123,7 +123,7 @@
                                     <label class="profile-menu-label">Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
-                                    <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
+                                    <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256" placeholder="Voice name, as listed in TTS Studio"></label>
                                     <label class="profile-menu-label">Profile <select id="narrator-profile" class="profile-menu-select"><option value="">Server Default</option></select></label>
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact focus-btn-primary">Save</button>
@@ -381,7 +381,7 @@
                                     <span id="chat-soulgaze-status-dot" class="soulgaze-status-dot is-unknown" aria-hidden="true"></span>
                                 </button>
                                 <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
-                                <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored snapshot.</span>
+                                <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">Snapshot status unknown for the current location.</span>
                                 <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze Actions">
                                     <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a snapshot of the current location.">Capture Snapshot</button>
                                     <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Portrait</button>

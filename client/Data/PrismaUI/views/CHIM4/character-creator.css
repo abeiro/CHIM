@@ -89,9 +89,9 @@
 #creator-panel option { color:var(--chim-text); background:var(--chim-surface-popover); }
 #creator-panel textarea { display:block; width:100%; min-height:4rem; resize:vertical; }
 /* Themed box instead of the browser's white checkbox, matching the dark selects. */
-#creator-panel input[type=checkbox] { appearance:none; -webkit-appearance:none; width:1rem; height:1rem; margin:0 .4rem 0 0; vertical-align:-.15rem; border:1px solid var(--chim-frame); border-radius:2px; background:var(--chim-surface-sunken); cursor:pointer; }
-#creator-panel input[type=checkbox]:checked { border-color:var(--chim-accent); background:var(--chim-accent); box-shadow:inset 0 0 0 2px var(--chim-surface-popover); }
-#creator-panel input[type=checkbox]:focus-visible { outline:2px solid var(--chim-accent); outline-offset:2px; }
+#creator-panel input[type=checkbox], #object-npc-panel input[type=checkbox] { appearance:none; -webkit-appearance:none; width:1rem; height:1rem; margin:0 .4rem 0 0; vertical-align:-.15rem; border:1px solid var(--chim-frame); border-radius:2px; background:var(--chim-surface-sunken); cursor:pointer; }
+#creator-panel input[type=checkbox]:checked, #object-npc-panel input[type=checkbox]:checked { border-color:var(--chim-accent); background:var(--chim-accent); box-shadow:inset 0 0 0 2px var(--chim-surface-popover); }
+#creator-panel input[type=checkbox]:focus-visible, #object-npc-panel input[type=checkbox]:focus-visible { outline:2px solid var(--chim-accent); outline-offset:2px; }
 #creator-panel .cc-check { display:block; margin-top:.8rem; }
 #creator-panel .cc-identity { display:grid; gap:.8rem; grid-template-columns:repeat(6,minmax(0,1fr)); margin-bottom:.75rem; }
 #creator-panel .cc-identity label { grid-column:span 2; display:grid; gap:.3rem; }

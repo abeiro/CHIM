@@ -185,17 +185,21 @@
             var title = element('strong', '', npc.name);
             title.title = npc.name;
             title.tabIndex = -1;
+            // Every row keeps the rounded frame; the silhouette shows when there is no picture or it fails.
+            var frame = element('span', 'list-portrait');
+            frame.setAttribute('aria-hidden', 'true');
+            frame.innerHTML = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
             if (typeof npc.portrait === 'string' && npc.portrait.startsWith('http://')) {
                 var portrait = document.createElement('img');
                 portrait.alt = '';
-                portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
                 portrait.addEventListener('error', function () {
                     if (!this.onerror) { this.remove(); }
                 });
                 window.chimPortrait(portrait, npc.livePortrait, npc.portrait);
-                name.appendChild(portrait);
+                frame.appendChild(portrait);
             }
+            name.appendChild(frame);
             name.appendChild(title);
             row.appendChild(name);
 
@@ -374,7 +378,7 @@
         } else if (loading && history.entries.length === 0) {
             setHistoryState('Loading...');
         } else if (!history.id) {
-            setHistoryState(npcs.length === 0 ? 'No NPCs yet. Look at an NPC, then press Enrol.' : 'Choose an NPC to see their History.');
+            setHistoryState(npcs.length === 0 ? 'No NPCs yet. Look at an NPC, then press Enrol.' : 'Choose an NPC to see their history.');
         } else if (history.entries.length === 0) {
             setHistoryState(name + ' has no Background Life entries yet.');
         } else if (history.nextOffset === null && history.capped) {

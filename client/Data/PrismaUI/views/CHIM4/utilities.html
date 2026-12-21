@@ -59,7 +59,7 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="init-bar" class="tool-progress-bar"></div></div>
                             <p id="init-counts" class="tool-counts"></p>
-                            <p id="init-status" class="tool-status" role="status" aria-live="polite">Runs by itself on the first load of a load order.</p>
+                            <p id="init-status" class="tool-status" role="status" aria-live="polite">Runs by itself once. Run again after adding mods.</p>
                         </div>
                     </section>
 
@@ -191,7 +191,7 @@
 
         <!-- Help texts: shown in the footer by utilities.js and read out with their control. -->
         <div class="visually-hidden">
-            <p id="init-help" data-tip="Send everything CHIM needs from your game.">Sends your locations, factions and missing voice samples to the CHIM server, one after another, then builds the map tiles of the world you stand in (outdoors only). The first load of a new load order does the first three by itself. The game keeps running meanwhile.</p>
+            <p id="init-help" data-tip="Send everything CHIM needs from your game.">Sends your locations, factions and missing voice samples to the CHIM server, one after another, then builds the map tiles of the world you stand in (outdoors only). The first three run by themselves the first time you load a game. The game keeps running meanwhile.</p>
             <p id="init-stop-help">Stops Initialize CHIM after the step that is running.</p>
             <p id="locations-help" data-tip="Teach NPCs every place in your game.">Sends every location in your game (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
             <p id="locations-stop-help">Stops the location export that is running.</p>
