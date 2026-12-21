@@ -231,8 +231,11 @@ ChimUi.page('locations', ctx => {
 
     // ---------- Record modal ----------
     const fitFrame = () => {
+        // Over the content frame, but never taller than the window, so the form scrolls inside and its footer stays in view.
         const box = (root.closest('#main-content') || document.documentElement).getBoundingClientRect();
-        Object.assign(el.dialog.style, {top: box.top + 'px', left: box.left + 'px', width: box.width + 'px', height: box.height + 'px'});
+        let top = Math.max(0, box.top), height = Math.min(window.innerHeight, box.bottom) - top;
+        if (height < 320) { top = 0; height = window.innerHeight; }
+        Object.assign(el.dialog.style, {top: top + 'px', left: box.left + 'px', width: box.width + 'px', height: height + 'px'});
     };
     window.addEventListener('resize', () => { if (el.dialog.open) fitFrame(); });
     const openDialog = () => {

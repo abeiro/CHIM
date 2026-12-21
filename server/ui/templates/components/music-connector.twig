@@ -27,8 +27,10 @@
                 <select id="music-conversion" name="conversion"><option value="off">Off</option><option value="eleven">ElevenLabs</option></select>
                 <div class="field-help" data-conversion>For NPCs with a singing voice assigned, sends the song to ElevenLabs for separation and conversion. Extra charges apply.</div>
             </div>
-            <div class="field-block cw-field"><label>API Key</label><div class="orm-note" data-key></div>
-                <div class="field-help">Uses the matching Global key. <a href="{{ ui_base_path|e }}/configuration?tab=keys&amp;from=musiccfg">Manage API Keys</a></div>
+            <div class="field-block cw-field"><label for="music-key">API Key</label>
+                {# Music presets always use the Global key, so the STT/ITT key dropdown shows that one choice, read-only. #}
+                <select id="music-key" disabled aria-describedby="music-key-help" data-no-dirty><option value="" data-key>Global default</option></select>
+                <div class="field-help" id="music-key-help">Uses the matching Global key. <a href="{{ ui_base_path|e }}/configuration?tab=keys&amp;from=musiccfg">Manage API Keys</a></div>
             </div>
         </div>
     </div>

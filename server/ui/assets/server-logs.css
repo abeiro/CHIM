@@ -159,11 +159,11 @@
     border:1px solid #4a4a4a; border-radius:8px; background:#1f1f1f; box-shadow:0 8px 30px rgba(0,0,0,.55); color:#e6e6e6; font-size:13px; }
 .slv-assist[hidden] { display:none !important; }
 @media (min-width: 1280px) { .slv.has-assist { margin-right:436px; } }
-.slv-assist-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:10px 12px; border-bottom:1px solid #3a3a3a; }
-.slv-assist-head h2 { margin:0; color:var(--slv-accent); font-size:15px; }
-.slv-assist-model { flex:1 1 auto; min-width:0; color:var(--slv-muted); font-size:11px; overflow-wrap:anywhere; }
+/* The head uses the shared .chim-dialog-head; only its inset differs because the panel has no body padding. */
+.slv-assist .slv-assist-head.chim-dialog-head { margin:0; padding:10px 12px; }
+.slv-assist-model { margin:0; padding:6px 12px 0; color:var(--slv-muted); font-size:11px; overflow-wrap:anywhere; }
+.slv-assist-model:empty { display:none; }
 .slv-assist-model a, .slv-msg-error a { color:#f5b27a; }
-.control-page .slv .slv-assist-close { min-height:28px !important; padding:2px 9px !important; }
 .slv-assist-log { flex:1 1 auto; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px; padding:12px; }
 .slv-assist-intro p { margin:0 0 10px; color:#cfcfcf; line-height:1.45; }
 .slv-assist-prompts { display:flex; flex-wrap:wrap; gap:6px; }
@@ -211,13 +211,15 @@
 /* All logs: a chip per log in the toolbar and a short coloured tag on every merged line. */
 .slv-mix { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .slv-mix-label { color:#d69726; font-size:11px; font-weight:700; margin-right:2px; }
-.slv { --src-server:#f27c11; --src-application:#5fb3d9; --src-php:#c98ff2; --src-php-fpm:#9aa7ff; --src-apache-error:#e86a6a; --src-apache-access:#7fcf8a; }
+.slv { --src-server:#f27c11; --src-application:#5fb3d9; --src-php:#c98ff2; --src-php-fpm:#9aa7ff; --src-apache-error:#e86a6a; --src-apache-access:#7fcf8a; --src-notify-server:#e0c25a; --src-worker-supervisor:#b0b0b0; }
 .src-server { --src:var(--src-server); }
 .src-application { --src:var(--src-application); }
 .src-php { --src:var(--src-php); }
 .src-php-fpm { --src:var(--src-php-fpm); }
 .src-apache-error { --src:var(--src-apache-error); }
 .src-apache-access { --src:var(--src-apache-access); }
+.src-notify-server { --src:var(--src-notify-server); }
+.src-worker-supervisor { --src:var(--src-worker-supervisor); }
 .slv-mix-chip .slv-chip-dot { background:var(--src); opacity:1; }
 .control-page .slv .slv-mix-chip[aria-pressed="true"] { border-color:var(--src) !important; background:color-mix(in srgb, var(--src) 16%, transparent) !important; color:#f0f0f0 !important; }
 .slv-src { display:inline-block; min-width:3.6em; margin-right:8px; padding:0 5px; border:1px solid var(--src); border-radius:4px; color:var(--src); font-size:10.5px; font-weight:700; line-height:1.5; text-align:center; vertical-align:1px; }

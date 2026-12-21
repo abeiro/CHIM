@@ -63,7 +63,7 @@
                     <p class="qs-warn" data-thinking hidden>Thinking models are slow and may break replies. Prefer an instruct model.</p>
                 </div>
                 <fieldset class="qs-size" data-sizes>
-                    <legend>Prompt Size <small data-size-current></small></legend>
+                    <legend>Prompt Size <small class="chim-keep-case" data-size-current></small></legend>
                     {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
                     {% for id, item in {
                         recommended: ['Recommended', '5,000 tokens', 'Full context for the best roleplay. About 5,000 tokens in a typical scene.'],
@@ -144,8 +144,8 @@
                 <h2><span>3</span> Speech &amp; Microphone</h2>
                 <label><input type="checkbox" data-speech checked> Use Recommended Speech Services</label>
                 <div data-audio>
-                    <div class="qs-service"><div><strong>NPC voices</strong> · PocketTTS</div><span data-tts>Checking…</span></div>
-                    <div class="qs-service"><div><strong>Speech recognition</strong> · Parakeet</div><span data-stt>Checking…</span></div>
+                    <div class="qs-service"><div><strong>NPC Voices</strong> · PocketTTS</div><span data-tts>Checking…</span></div>
+                    <div class="qs-service"><div><strong>Speech Recognition</strong> · Parakeet</div><span data-stt>Checking…</span></div>
                     <p data-service-note>Start both services in DwemerDistro. You can also type in chat.</p>
                 </div>
                 <p data-keep hidden>Your current NPC voice and speech recognition settings will stay in place.</p>

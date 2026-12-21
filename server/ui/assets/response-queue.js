@@ -31,7 +31,7 @@
         return data;
     };
     // Same local time text as Request Logs ("Dec 21, 2026 5:58 PM"); the full recorded value stays in the cell title.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`; };
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`; };
     let disposed = false;
     let dialog = null;
     let sequence = 0;
@@ -69,10 +69,10 @@
         dialog = current;
         current.className = 'control-payload-dialog';
         current.setAttribute('aria-labelledby','queue-message-title');
-        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="queue-message-title" class="modal-title">Stored Message (ID ${Number(id)})</h2><div class="control-dialog-actions"><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><details class="control-raw-data"><summary>Raw Data</summary><pre class="modal-pre"></pre></details></div>`;
+        current.innerHTML = `<div class="modal-head chim-dialog-head"><h2 id="queue-message-title" class="modal-title" title="Message ID ${Number(id)}">Stored Message</h2><button type="button" class="chim-dialog-close" data-close aria-label="Close">&times;</button></div><div class="modal-body"><p role="status">Loading message…</p><dl class="control-record-summary" hidden></dl><details class="control-raw-data"><summary>Raw Data</summary><pre class="modal-pre"></pre></details></div><div class="chim-dialog-foot"><button type="button" class="btn-base" data-close>Close</button></div>`;
         root.append(current);
         const close = () => { closeDialog(); remember(null); (opener?.isConnected ? opener : root).focus(); };
-        current.querySelector('[data-close]').addEventListener('click',close);
+        current.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click',close));
         current.addEventListener('cancel',event => { event.preventDefault(); close(); });
         current.addEventListener('click',event => { if (event.target === current) close(); });
         markSelected(id);

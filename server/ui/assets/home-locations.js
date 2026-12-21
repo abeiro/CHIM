@@ -38,7 +38,7 @@
         if(disposed || selected===undefined || retire)return;
         const scope=selected, token=++epoch;controller?.abort();
         const dialog=document.createElement('dialog');dialog.className='home-locations-dialog home-catalog-dialog';dialog.setAttribute('aria-labelledby','home-locations-heading');
-        dialog.innerHTML='<header class="chim-dialog-head"><h2 id="home-locations-heading">Recorded Locations</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Form ID or catalog ID</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML='<header class="chim-dialog-head"><h2 id="home-locations-heading">Recorded Locations</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p data-counts></p><nav class="home-pager" aria-label="Location pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded locations"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Form ID or catalog ID</th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         dialog.querySelector('[data-scope]').textContent=scope===null?'Game locations. No save is playing, so locations you made are not listed.':'Game locations and the locations you made in this playthrough.';
         document.body.append(dialog);
         let closed=false, reading=false, offset=0, total=0, sequence=0, readController=null;
@@ -49,7 +49,7 @@
             if(closed)return;closed=true;sequence++;readController?.abort();dialog.close();dialog.remove();retire=null;
             if(!disposed && token===epoch){if(!countKnown)showProblem('Location count not loaded. Open to retry.');button.focus();}
         };
-        retire=close;dialog.querySelector('[data-close]').addEventListener('click',close);dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+        retire=close;dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',close));dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
         // Donor modals close on an outside click; a click inside the panel never does.
         dialog.addEventListener('click',event=>{
             const box=dialog.getBoundingClientRect();

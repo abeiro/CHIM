@@ -123,3 +123,7 @@ body .chim-dialog-close:hover:not(:disabled) { border-color: var(--chim-accent, 
 body .chim-dialog-close:focus-visible { outline: 2px solid var(--chim-accent, #f27c11); outline-offset: 2px; }
 body .chim-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--chim-border-soft, #343434); }
 body .chim-dialog-foot > :first-child:not(button) { margin-right: auto; }
+/* herika/chim-theme.css paints .modal-header/.modal-footer as grey bands and forces h2 white with !important; the
+   shared head and foot win over it so every dialog looks the same. */
+body .chim-dialog-head, body .chim-dialog-foot { background: transparent !important; box-shadow: none !important; }
+body .chim-dialog-head :is(h1, h2, h3, .modal-title, .chim-dialog-title) { color: var(--chim-accent, #f27c11) !important; font-family: 'MagicCards', serif !important; }

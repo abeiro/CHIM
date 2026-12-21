@@ -1924,7 +1924,7 @@
                 const parts = [];
                 const sources = {profile:'its Profile',follower_profile:'the follower profile',npc_defaults:'NPC defaults',global:'Global',default:'the default'};
                 const inherited = state.inherited ? (state.inherited.value ? 'on' : 'off')+' from '+(sources[state.inherited.source] || state.inherited.source) : 'unknown';
-                parts.push('Dynamic profile is '+(state.dynamic_profile ? 'on' : 'off')+(state.dynamic_own === null ? ' (inherited: '+inherited+').' : ' (this NPC\'s own choice; Inherit would be '+inherited+').'));
+                parts.push('Dynamic profile is '+(state.dynamic_profile ? 'on' : 'off')+(state.dynamic_own === null ? '.' :' (this NPC\'s own choice; Inherit would be '+inherited+').'));
                 parts.push(state.updated_game_time ? 'Last updated on '+state.updated_game_time+' (game time).' : 'Not updated yet in this save.');
                 if (state.queued_at) {
                     const queued = new Date(state.queued_at);
@@ -1993,10 +1993,13 @@
                 revert.disabled = busy || !state.can_revert;
                 const counted = Number.isInteger(state.pending_events) && Number.isInteger(state.min_update_events) && state.min_update_events > 0
                     ? ' New events since the last update: '+(state.pending_events >= state.min_update_events ? state.min_update_events+' or more' : state.pending_events)+' (an update needs '+state.min_update_events+').' : '';
-                why.textContent = (state.can_refresh ? 'Updates the picked fields and recent developments at the next worker run, before any other NPC, ignoring the event thresholds and the hours between updates. One model call per field.'
-                    : 'Update Profile Now is off: '+String(state.message || state.reason || 'unknown reason').replace(/\s*\([a-z_]+(?:\.[a-z_]+)+\)/g,''))
+                // With dynamic profiles off, the summary already says why the buttons are off, so no reason repeats it.
+                let reason = '';
+                if (state.can_refresh) reason = 'Updates the picked fields and recent developments at the next worker run, before any other NPC, ignoring the event thresholds and the hours between updates. One model call per field.';
+                else if (state.dynamic_profile) reason = 'Update Profile Now is off: '+String(state.message || state.reason || 'unknown reason').replace(/\s*\([a-z_]+(?:\.[a-z_]+)+\)/g,'');
+                why.textContent = (reason
                     + counted
-                    + (state.can_force && !state.can_refresh ? ' Force update updates anyway, even with few new events.' : '');
+                    + (state.can_force && !state.can_refresh ? ' Force update updates anyway, even with few new events.' : '')).trim();
             };
             const call = async (method,suffix,body) => {
                 busy = true; render();
@@ -4891,7 +4894,7 @@
                 const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
-                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? 'Recorded '+localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
+                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
                         const others = item.event_type === EDITOR_EVENT ? item.recipient_count-1 : 0;
                         const remove = removable(item) ? make('button',{type:'button',class:'secondary npc-history-remove','data-history-remove':String(item.id),
                             'aria-label':'Remove this event from '+ownerName+'\'s history',text:'Remove'}) : null;
@@ -5455,8 +5458,8 @@
                         make('p',{id:'npc-mtm-hint',class:'npc-mtm-hint',text:latest
                             ? 'Manual edits save to the latest version of this NPC\'s recollections. Future auto-generated summaries continue appending after your edit. '
                         +(clearBlank ? 'This latest entry is blank: write to fill it, or choose Clear Blank Entry to remove only it.' : 'To clear only this latest entry, empty the text and choose Save Memory.')
-                        +' Save Memory saves this box on its own.'
-                            : 'Write a summary and choose Save Memory to create the first version of this NPC\'s recollections. Later summaries are added after it. Save Memory saves this box on its own.'}),
+                        +' The editor\'s Save does not include it.'
+                            : 'Write a summary and choose Save Memory to create the first version of this NPC\'s recollections. Later summaries are added after it. The editor\'s Save does not include it.'}),
                         make('div',{class:'npc-mtm-actions'},...[save,discard,clearBlank,state].filter(Boolean)),
                         digestsLink && latest ? make('p',{class:'npc-mtm-link'},digestsLink) : null].filter(Boolean));
                     syncMemo();

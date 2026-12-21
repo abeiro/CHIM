@@ -130,7 +130,7 @@
                 {% set enable_reason = v.status == 'rejected' ? 'rejected in qualification' : (not has_record or v.match == 'absent' ? 'no mapped idle record' : 'not a valid mapped idle') %}
                 <tr class="{{ cue_index is even ? 'is-alt' : '' }}{{ loop.first ? ' is-group-start' : '' }}{{ loop.first and family_first and cue_index > 1 ? ' is-family-start' : '' }}" data-anim-variant data-source="{{ v.mod is defined ? 'custom' : (v.chosen ? 'manual' : 'stock') }}" data-category="{{ g.key|e('html_attr') }}" data-cue="{{ cue.key|e('html_attr') }}" data-playable="{{ v.playable ? '1' : '0' }}" data-eligible-when-on="{{ can_enable ? '1' : '0' }}" data-search="{{ [g.label, cue.key, label, v.identity, v.name ?? "", v.mod ?? "", v.gender ?? "any", v.event, v.editor_id, v.plugin, v.form_id, has_record ? v.plugin ~ ':' ~ v.form_id : ''] |join('|')|e('html_attr') }}">
                     <th scope="row">
-                        <span class="anim-mono anim-variant-name" id="{{ row_id }}-name">{{ v.name ?? v.identity }}</span>
+                        <span class="anim-variant-name chim-keep-case" id="{{ row_id }}-name">{{ v.name ?? v.identity }}</span>
                     </th>
                     <td>
                         <span class="anim-cue-label" title="Dialogue cue: {{ cue.key|e('html_attr') }}">{{ g.label|title }}</span>

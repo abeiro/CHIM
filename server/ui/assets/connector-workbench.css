@@ -393,6 +393,8 @@
     .connectors-page .connector-list-panel:not([data-cw-collapsed]) > .cw-list-toggle { margin-bottom: 10px !important; }
     .connectors-page .connector-list-panel[data-cw-collapsed] { padding: 8px; }
     .connectors-page .connector-list-panel[data-cw-collapsed] > :not(.cw-list-toggle) { display: none !important; }
+    /* The toggle already says "Services", so the list heading under it would repeat it. */
+    .connectors-page .connector-list-panel > .cw-list-toggle ~ * .cp-title { display: none; }
     /* Touch targets. */
     .connectors-page .connector-list-panel .sidebar-action-grid > :is(a, button), .connectors-page .connector-list-panel .list-filters :is(button, input[type="text"]) { height: 44px; min-height: 44px !important; }
     .connectors-page .cw-foot button, .connectors-page .cw-foot-buttons > a, .connectors-page .cw-actions button, .connectors-page .cw-tabs .cw-tab { min-height: 44px !important; }

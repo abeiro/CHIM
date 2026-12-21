@@ -577,7 +577,7 @@
             const place = typeof item.last_location === 'string' && item.last_location.trim()
                 ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
             const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
-            return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
+            return `<li class="saves-card${item.active === true ? ' is-active' : ''}" data-save-row="${escapeHtml(id)}">
                 <div class="saves-card-main">
                     <p class="saves-card-title"><img class="player-thumbnail" alt="" loading="lazy" data-fallback="${escapeHtml(uiBase)}/assets/npc-default.png" onerror="this.onerror=null;this.src=this.dataset.fallback" src="${escapeHtml(apiBase)}/gallery/player/${escapeHtml(item.playthrough_id)}?thumbnail=1"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
                     ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
@@ -597,15 +597,40 @@
                         <button type="submit" class="secondary">Search</button>
                         ${state.query ? '<button class="secondary" type="button" id="clear-search">Clear</button>' : ''}
                     </form>
+                    <label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label>
                 </div>
                 ${items.length ? `<ul class="saves-list">${cards}</ul>`
                     : `<p class="muted">${state.query ? 'No save matches that search.' : 'No saves yet. Load a game in Skyrim to start one.'}</p>`}
                 <div class="pagination">
                     <button class="secondary" id="previous-page" ${state.offset === 0 ? 'disabled' : ''}>Previous</button>
-                    <span>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
+                    <span data-saves-range>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
                     <button class="secondary" id="next-page" ${(state.offset + items.length >= (total || 0)) ? 'disabled' : ''}>Next</button>
                 </div>
             </section>`;
+    };
+
+    // As on Home, inactive saves with no save point and fewer than 5 events stay hidden behind Show Empty Saves
+    // (save-label.js); a single page then names the saves shown, a paged list keeps its range.
+    const hideEmptySaveCards = (items, total, token) => {
+        const toggle = page.querySelector('[data-empty-toggle]'), range = page.querySelector('[data-saves-range]');
+        if (!toggle || !range || !window.SaveLabel?.emptySaves) return;
+        const showEmpty = toggle.querySelector('input'), base = range.textContent;
+        window.SaveLabel.emptySaves(apiBase).then((empty) => {
+            if (token !== pageToken) return;
+            const cards = items.filter((item) => item.active !== true && empty.has(item.playthrough_id))
+                .map((item) => page.querySelector(`li[data-save-row="${CSS.escape(String(item.playthrough_id))}"]`)).filter(Boolean);
+            toggle.hidden = cards.length === 0;
+            const paint = () => {
+                cards.forEach((card) => { card.hidden = !showEmpty.checked; });
+                range.textContent = base;
+                if (!cards.length || showEmpty.checked) return;
+                const shown = items.length - cards.length;
+                const lead = total > items.length ? base : `${shown} ${shown === 1 ? 'save' : 'saves'} shown`;
+                range.textContent = `${lead} · ${cards.length} empty hidden`;
+            };
+            showEmpty.addEventListener('change', paint);
+            paint();
+        });
     };
 
     // The playthrough bar: one select that opens the chosen playthrough, its state, and the link to every playthrough.
@@ -797,7 +822,10 @@
             const openLabel = operationAllowed(entity, 'update') ? 'Edit' : 'View';
             // As on the original Playthrough Saves list, the live playthrough is marked Active in the browser.
             const activePlaythrough = (item) => entity.name === 'playthrough' && item.active === true;
-            if (entity.name === 'playthrough') page.innerHTML = savesListHtml(items, result.total);
+            if (entity.name === 'playthrough') {
+                page.innerHTML = savesListHtml(items, result.total);
+                hideEmptySaveCards(items, result.total, token);
+            }
             else page.innerHTML = entity.name === 'npc' ? `
                 <div class="page-header chim-page-head npc-page-head"><h1 class="chim-page-head-title" tabindex="-1">CHIM NPCs</h1><p class="chim-page-head-note">Every NPC CHIM knows: biography, profile, voice and memory settings</p></div>
                 <div class="npc-toolbar">
@@ -1234,9 +1262,9 @@
                 preview.hidden = true;
             }
             profile = data;
-            status.textContent = data.refresh ? 'Refresh queued. The portrait is taken when you resume the game with Phantasm on.' :
+            status.textContent = data.refresh ? 'Refresh queued. A new portrait is taken in game when you resume play.' :
                 data.pinned ? 'Gallery selection' : next ? 'Automatic portrait' :
-                    data.active ? 'Resume the game with Phantasm on to take a portrait, or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
+                    data.active ? 'Resume the game to take a portrait in game, or choose a picture.' : 'Choose a picture or load this character in Skyrim.';
             if (data.pinned && data.refresh) status.textContent += ' Your gallery selection stays pinned.';
             control('refresh').disabled = !data.active || data.refresh;
             control('automatic').hidden = !data.pinned;
@@ -2351,7 +2379,7 @@
             <p class="npc-rel-lock-note"><span id="${uid}-lock-note" data-lock-scope>Choose a save to use this lock.</span> <span class="npc-rel-lock-status" id="${uid}-lock-status" data-lock-status role="status" aria-live="polite"></span></p>
             ${attitudeCap ? `<section class="npc-rel-player" data-player-attitude aria-labelledby="${uid}-player-title" aria-describedby="${uid}-player-note">
                 <div class="npc-rel-player-head"><div>
-                    <h3 id="${uid}-player-title">\u{1F9CD} Toward the Player</h3>
+                    <h3 id="${uid}-player-title">Toward The Player</h3>
                     <p class="npc-rel-player-note" id="${uid}-player-note">How ${escapeHtml(sourceName)} sees the player now, as learned in the loaded save. Read-only: it changes in play, not here.</p></div>
                     <button type="button" class="npc-rel-player-refresh" data-player-refresh hidden>Refresh</button></div>
                 <dl class="npc-rel-player-state" data-player-state hidden>
@@ -3944,7 +3972,8 @@
 
         // + Add: the target is a registered NPC, chosen by exact name (or #ID). The pair must not be stored yet; it is
         // then created with the chosen affinity and type, and empty texts.
-        newType.innerHTML = typeOptions('');
+        // A new relationship starts as Neutral, the same type the box returns to after each add.
+        newType.innerHTML = typeOptions(limits.types.includes('neutral') ? 'neutral' : '');
         let nameSearch = 0, nameTimer = null;
         // Name suggestions for the add box and, when targets can move, each row's target box.
         container.addEventListener('input', event => {

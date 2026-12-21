@@ -96,14 +96,14 @@
         <button type="button" class="sg-filter" data-sg-filter="location" aria-pressed="false">Places</button>
     </div>
     <input type="search" class="sg-search" placeholder="Search names and text" aria-label="Search descriptions" data-sg-search>
-    <span class="sg-status" data-sg-vision role="status"></span>
+    <a class="sg-status" data-sg-vision href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=world" title="Background Vision is in Settings → World &amp; Lore" aria-live="polite"></a>
 </div>
 <div role="alert" class="sg-alert" data-sg-alert hidden></div>
 <p class="sg-empty" data-sg-loading>Loading descriptions…</p>
 <ul class="sg-list" data-sg-list hidden></ul>
-<p class="sg-empty" data-sg-empty hidden>No descriptions are stored yet. Use Soulgaze in game, or turn on background vision.</p>
+<p class="sg-empty" data-sg-empty hidden>No descriptions are stored yet. Use Soulgaze in game, or turn on Background Vision in Settings → World &amp; Lore.</p>
 <h2 class="sg-subhead">What NPCs See</h2>
-<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. Turn it on with NPC Sight in Settings → Context &amp; Memory.</p>
+<p class="sg-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. Turn it on with NPC Sight in <a href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Settings → Context &amp; Memory</a>.</p>
 <ul class="sg-list" data-sg-perception hidden></ul>
 <p class="sg-empty" data-sg-perception-empty>No scans yet.</p>
 </section>

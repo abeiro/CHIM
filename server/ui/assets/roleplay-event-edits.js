@@ -22,7 +22,7 @@
     const KEPT = {
         in_progress: 'the game is still answering it',
         relationship_proof: 'a relationship change cites it',
-        diary: 'has a diary entry',
+        diary: 'has a diary entry (tick the diary box below to include it)',
     };
 
     /** Same-origin JSON call to the event edit routes; errors carry the server's message and status. */

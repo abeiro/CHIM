@@ -10,6 +10,7 @@
     const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
     const DECIMAL = /^[1-9][0-9]{0,18}$/;
     const PAGE = 50;
+    const NO_GAME_SCHEDULE = 'No game schedule known for this NPC.';
     let active = null;
 
     const el = (tag, attrs = {}, ...children) => {
@@ -281,7 +282,8 @@
                     }
                     return row;
                 }));
-                if (availability) rows.prepend(el('li', {class: 'muted', text: availability}));
+                // With nothing listed at all, one empty line says so instead of a second "no game schedule" line.
+                if (availability && (timetable.length || availability !== NO_GAME_SCHEDULE)) rows.prepend(el('li', {class: 'muted', text: availability}));
                 if (!timetable.length) rows.append(el('li', {class: 'muted', text: 'No schedules for this NPC in this save.'}));
                 controls();
             };
@@ -298,7 +300,7 @@
                     skyrim = Array.isArray(body.skyrim) ? body.skyrim : [];
                     availability = body.availability || '';
                     // The server's no-routine note is written for the model; the page says it plainly.
-                    if (availability.startsWith('Skyrim routines unavailable.')) availability = 'No game schedule known for this NPC.';
+                    if (availability.startsWith('Skyrim routines unavailable.')) availability = NO_GAME_SCHEDULE;
                     if (draft?.phase === 'unknown' && draft.revision !== null) { draft.phase = 'reviewed'; draft.sync(); }
                     // An empty list already says so below; the count line appears once there is something to count.
                     status.textContent = (note ? note + ' ' : '') + (items.length ? `${items.length} of ${max} schedules.` : '') + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');

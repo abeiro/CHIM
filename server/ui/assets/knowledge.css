@@ -148,9 +148,10 @@ dialog.oghma-modal .modal-container {
 }
 /* Phone width: the dialog fills the screen with a small margin, as on Locations. */
 @media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
-dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
+dialog.oghma-modal .modal-header { display: block; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--chim-border-soft, #343434); background: transparent !important; }
 /* The title row is the shared .chim-dialog-head (page-shell.css); only its spacing inside this header is set here. */
 dialog.oghma-modal .modal-header .chim-dialog-head { margin: 0; padding: 0; border: 0; }
+dialog.oghma-modal .chim-dialog-head .modal-title { color: var(--chim-accent, #f27c11) !important; }
 dialog.oghma-modal .modal-title:focus { outline: none; }
 dialog.oghma-modal .modal-subtitle { margin: 6px 0 0; color: #b8b8b8; font-size: 12.5px; line-height: 1.4; }
 dialog.oghma-modal .modal-notice {
@@ -170,7 +171,7 @@ dialog.oghma-modal .modal-notice {
 dialog.oghma-modal .modal-notice strong { color: rgb(242, 124, 17); }
 dialog.oghma-modal .modal-notice p { margin: 6px 0 0; }
 dialog.oghma-modal .modal-notice-icon { flex: 0 0 auto; font-size: 15px; line-height: 1.3; }
-dialog.oghma-modal .modal-body { max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; padding: 20px 20px 0 24px; }
+dialog.oghma-modal .modal-body { max-height: calc(var(--frame-height, 100vh) - 240px); min-height: 160px; overflow-y: auto; padding: 8px 8px 0 0; }
 dialog.oghma-modal .modal-body label { display: block; margin-top: 16px; color: rgb(242, 124, 17); font-weight: 600; font-size: 13px; }
 dialog.oghma-modal .modal-body label:first-of-type { margin-top: 0; }
 dialog.oghma-modal .modal-body small { display: block; color: #999; margin-bottom: 6px; font-size: 12px; line-height: 1.4; }
@@ -196,13 +197,13 @@ dialog.oghma-modal .oghma-status[role="alert"] { color: #ffb5a5; }
 dialog.oghma-modal .modal-footer {
     position: sticky;
     bottom: 0;
-    background: rgba(42, 42, 42, 0.98);
-    padding: 16px 24px;
-    margin: 20px 0 0;
-    border-top: 1px solid rgba(242, 124, 17, 0.2);
-    border-radius: 0 0 12px 12px;
+    /* The shared .chim-dialog-foot: the dialog's own surface, no band, only the rule above it. */
+    background: var(--chim-surface-1, #232323) !important;
+    padding: 12px 0 0;
+    margin: 14px 0 0;
+    border-top: 1px solid var(--chim-border-soft, #343434);
     /* Paint over the few pixels the scroll area can show below the stuck footer (section borders peeked out there). */
-    box-shadow: 0 16px 0 rgba(42, 42, 42, 0.98);
+    box-shadow: 0 16px 0 var(--chim-surface-1, #232323);
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
@@ -262,16 +263,15 @@ dialog.oghma-modal [hidden] { display: none !important; }
 }
 
 /* World Oghma rules (view=dynamic): the article library's table, toolbar and modal, with the rule columns. */
-.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1500px; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 11%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 11%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(3), .knowledge-page .oghma-entries--dynamic td:nth-child(3) { width: 10%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(4), .knowledge-page .oghma-entries--dynamic td:nth-child(4) { width: 22%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(5), .knowledge-page .oghma-entries--dynamic td:nth-child(5) { width: 22%; }
+.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1300px; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 14%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 10%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(3), .knowledge-page .oghma-entries--dynamic td:nth-child(3) { width: 24%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(4), .knowledge-page .oghma-entries--dynamic td:nth-child(4) { width: 24%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(5), .knowledge-page .oghma-entries--dynamic td:nth-child(5) { width: 7%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(6), .knowledge-page .oghma-entries--dynamic td:nth-child(6) { width: 6%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(7), .knowledge-page .oghma-entries--dynamic td:nth-child(7) { width: 6%; }
+.knowledge-page .oghma-entries--dynamic th:nth-child(7), .knowledge-page .oghma-entries--dynamic td:nth-child(7) { width: 8%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(8), .knowledge-page .oghma-entries--dynamic td:nth-child(8) { width: 7%; }
-.knowledge-page .oghma-entries--dynamic th:nth-child(9), .knowledge-page .oghma-entries--dynamic td:nth-child(9) { width: 5%; }
 .knowledge-page .oghma-entries--dynamic tr.is-off > td { opacity: .55; }
 .knowledge-page .oghma-dynamic-id { font-family: Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .knowledge-page .oghma-entries--dynamic small { display: block; margin-top: 4px; }
@@ -505,8 +505,8 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 @media (max-width: 900px) { .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* Library cards (Batch Upload, Database Management): a tighter gap than the shell's 30px, most of all on a phone. */
-.content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
-@media (max-width: 900px) { .content-grid.chim-library-cards { gap: 12px; } }
+body.herika-pilot .content-grid.chim-library-cards { row-gap: 16px; margin-bottom: 20px; }
+@media (max-width: 900px) { body.herika-pilot .content-grid.chim-library-cards { gap: 12px; } }
 /* Dynamic Oghma has three cards (How It Works, Add Rumor, Settings), so they share one row on desktop. */
 .content-grid.oghma-gp-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 900px) { .content-grid.oghma-gp-cards { grid-template-columns: minmax(0, 1fr); } }

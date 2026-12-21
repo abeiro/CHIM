@@ -80,7 +80,9 @@
 .control-page .control-payload-dialog { width:min(1100px, calc(100vw - 48px)); max-width:none; max-height:calc(100vh - 48px); padding:0; overflow:hidden; color:#f8f9fa; background:#212121; border:1px solid #464646; border-radius:12px; box-shadow:0 14px 48px rgba(0,0,0,.45); }
 .control-page .control-payload-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page .control-payload-dialog .modal-head { flex-wrap:wrap; gap:12px 16px; margin:0; padding:16px 18px; background:rgba(0,0,0,.18); }
-.control-page .control-payload-dialog .modal-body { max-height:calc(100vh - 160px); padding:18px; overflow:auto; }
+.control-page .control-payload-dialog .modal-body { max-height:calc(100vh - 220px); padding:18px; overflow:auto; }
+.control-page .control-payload-dialog .chim-dialog-foot { margin:0; padding:12px 18px; }
+.control-page .control-payload-dialog .modal-body > .control-toggle { margin:0 0 10px; }
 .control-page .control-payload-dialog [role="status"] { margin:0 0 10px; color:#aaa; font-size:.9em; }
 .control-page .control-payload-dialog .modal-pre { margin:0; color:#f8f9fa; font:12px/1.4 Consolas,"Courier New",monospace; white-space:pre-wrap; word-break:break-word; }
 .control-page .control-dialog-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
@@ -196,7 +198,7 @@
 .control-page[data-control-tab="storage"] .pt-copy-form input[name="label"] { width:18rem; }
 .control-page[data-control-tab="storage"] .pt-copy-form select { max-width:34rem; }
 .control-page[data-control-tab="storage"] .pt-copy-form input[aria-invalid="true"] { border-color:#ab3a3a; box-shadow:0 0 0 1px #ab3a3a; }
-.control-page[data-control-tab="storage"] .pt-copy-help { flex:1 1 100%; margin:0; color:#aaa; font-size:11px; }
+.control-page[data-control-tab="storage"] .pt-copy-help { flex:1 1 100%; margin:0; color:#aaa; font-size:.95em; }
 .control-page[data-control-tab="storage"] .pt-copy-table-container { margin-top:10px; }
 .control-page[data-control-tab="storage"] .table-container table.pt-copy-table { min-width:560px; font-size:13px; }
 .control-page[data-control-tab="storage"] .pt-copy-table tbody th { padding:10px; color:#f8f9fa; background:none; border-bottom:1px solid rgba(74,74,74,.3); font-weight:600; text-align:left; position:static; overflow-wrap:anywhere; }
@@ -243,9 +245,15 @@
 
 /* Control Panel › Database (control-database.twig, database-backups.js). */
 .control-page[data-control-tab="database"] .db-backup-intro { max-width:80ch; margin:0 0 10px; }
-.control-page[data-control-tab="database"] .db-backup-form { align-items:center; }
-.control-page[data-control-tab="database"] .db-backup-form input[name="label"] { width:18rem; }
-.control-page[data-control-tab="database"] .db-backup-check { display:inline-flex; align-items:center; gap:6px; }
+/* The make and upload rows use the filter-row look of the other Control Panel pages: small orange labels above their
+   fields, buttons on the fields' baseline. The theme gives buttons an !important margin, so these rows drop it. */
+.control-page[data-control-tab="database"] :is(.db-backup-form, .db-backup-upload) { align-items:flex-end; gap:6px 10px; }
+.control-page[data-control-tab="database"] :is(.db-backup-form, .db-backup-upload) > label:first-child { display:grid; gap:2px; min-width:0; max-width:100%; margin:0; color:#d5a56f; font-size:11px; font-weight:600; }
+.control-page[data-control-tab="database"] :is(.db-backup-form, .db-backup-upload) > .btn-base { margin:0 !important; }
+.control-page[data-control-tab="database"] .db-backup-form input[name="label"] { width:18rem; min-height:var(--chim-control-sm); margin:0; padding:.25rem .5rem; font-size:12px; }
+.control-page[data-control-tab="database"] .db-backup-upload input[type="file"] { min-height:var(--chim-control-sm); margin:0; padding:0 !important; border:0 !important; background:transparent !important; color:#ccc; font-size:12px; }
+.control-page[data-control-tab="database"] .db-backup-upload input[type="file"]::file-selector-button { margin-right:8px; padding:5px 10px; border:1px solid var(--chim-btn-border); border-radius:var(--chim-btn-radius); background:var(--chim-btn-bg); color:var(--chim-btn-text); font:inherit; font-weight:600; cursor:pointer; }
+.control-page[data-control-tab="database"] .db-backup-check { display:inline-flex; align-items:center; gap:6px; min-height:var(--chim-control-sm); }
 .control-page[data-control-tab="database"] :is(.db-backup-status, .db-backup-error) { margin:8px 0 0; max-width:80ch; }
 .control-page[data-control-tab="database"] :is(.db-backup-status, .db-backup-error):empty { display:none; }
 .control-page[data-control-tab="database"] .db-backup-status { color:#9be49f; }
@@ -287,7 +295,7 @@
 .control-page[data-control-tab="database"] .db-restore-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page[data-control-tab="database"] .db-restore-dialog ul { margin:0 0 10px; padding-left:18px; }
 .control-page[data-control-tab="database"] .db-restore-reason { margin:0 0 4px; font-size:11px; line-height:1.3; }
-.control-page[data-control-tab="database"] .db-restore-dialog input[name="confirm"] { width:10rem; }
+.control-page[data-control-tab="database"] .db-restore-dialog input[name="confirm"] { display:block; width:100%; max-width:22rem; margin:0 0 10px; }
 .control-page[data-control-tab="database"] .db-maintenance { margin-top:22px; padding-top:14px; border-top:1px solid #3a3a3a; }
 .control-page[data-control-tab="database"] .db-maintenance .btn-row { margin-top:8px; }
 .control-page[data-control-tab="database"] .table-container.db-maintenance-table table { min-width:520px; font-size:13px; }

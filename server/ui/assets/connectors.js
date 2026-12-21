@@ -538,7 +538,7 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
             const known = badges.some((badge) => String(badge.id) === stored);
             const option = (badge) => `<option value="${badge.id}" data-empty="${badge.configured ? 0 : 1}"${String(badge.id) === stored ? ' selected' : ''}>${badge.configured ? '🟢 ' + escape(badge.label) : '🔴 ' + escape(badge.label) + ' — No key'}</option>`;
             const empty = badges.filter((badge) => !badge.configured);
-            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice${fam.help?.api_badge_id ? ' help-api_badge_id' : ''}"><option value="">Global default (no badge)</option>`
+            return `<select id="api_badge_id" name="api_badge_id" aria-describedby="api_key_notice${fam.help?.api_badge_id ? ' help-api_badge_id' : ''}"><option value="">Global default</option>`
                 + (!known && stored !== '' ? `<option value="${escape(stored)}" selected>Missing shared key</option>` : '')
                 + badges.filter((badge) => badge.configured).map(option).join('')
                 + (empty.length ? '<option value="" disabled>— Missing Key —</option>' + empty.map(option).join('') : '') + '</select>'
@@ -780,7 +780,12 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
                 const custom = current === 'custom' || !definition || !offered;
                 for (const tile of tiles) { const on = tile.dataset.service === current; tile.classList.toggle('active',on); tile.setAttribute('aria-pressed',String(on)); }
                 const label = form.querySelector('#service_label');
-                if (label) label.textContent = 'Service: ' + (definition ? definition.name : current ? current + ' (not available on this server)' : '');
+                if (label) {
+                    let serviceName = 'none selected';
+                    if (definition) serviceName = definition.name;
+                    else if (current) serviceName = current + ' (not available on this server)';
+                    label.textContent = 'Service: ' + serviceName;
+                }
                 // Donor rows hide for fixed services; a stored value that differs from the service default keeps its row visible.
                 show('#url_row',custom || (urlInput && urlInput.value !== definition.url));
                 show('#provider_row',custom || current === 'openrouter' || Boolean(form.elements.namedItem('provider')?.value));

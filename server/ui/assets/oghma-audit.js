@@ -69,7 +69,7 @@ ChimUi.page('oghma-audit', ctx => {
     const clearUrl = () => url({outcome: '', request: ''});
     const label = (table, value) => (value !== '' && Object.hasOwn(table, value) ? table[value] : value) || '—';
     // Same local time text as Request Logs ("Dec 21, 2026 5:58 PM"); the full recorded value stays in the cell title.
-    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(value); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`; };
+    const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(value); if (!match) return String(value ?? ''); const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`); return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`; };
 
     // Safe DOM (ChimUi.h): every recorded value enters the page as a text node or an attribute value, never as markup.
     const h = ctx.h;

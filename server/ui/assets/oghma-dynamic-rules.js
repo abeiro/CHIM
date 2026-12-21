@@ -462,14 +462,14 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             : 'Appends already made keep their text; saving changes what this rule appends from now on.'});
         const footer = [
             button('Cancel', 'btn-cancel', () => dialog.close()),
-            !creating && item.status === 'active' ? act('Turn Off', 'btn-secondary', `/rules/${id}/disable`, 'POST', `${item.id} turned off.`) : null,
-            !creating && item.status === 'disabled' ? act('Turn On', 'btn-secondary', `/rules/${id}/enable`, 'POST', `${item.id} turned on.`) : null,
-            !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', `${item.id} ${replaced(item) ? `reverted to the ${replaced(item)} rule` : 'deleted'}.`) : null,
+            !creating && item.status === 'active' ? act('Turn Off', 'btn-secondary', `/rules/${id}/disable`, 'POST', 'Rule turned off.') : null,
+            !creating && item.status === 'disabled' ? act('Turn On', 'btn-secondary', `/rules/${id}/enable`, 'POST', 'Rule turned on.') : null,
+            !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', replaced(item) ? `Rule reverted to the ${replaced(item)} rule.` : 'Rule deleted.') : null,
             save,
         ];
         const dialog = openDialog(creating ? 'Add New Rule' : 'Edit Rule',
             creating ? 'Choose what happens in the game, then what the world learns. Your rule is kept as Manual; stock rules never change.'
-                : `${item.id} · ${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
+                : `${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
             // Raw JSON editing stays available, under Advanced instead of in the footer.
             [form.node, editor, h('details', {class: 'dyn-json-advanced'}, h('summary', {text: 'Advanced'}), toggle), saveNote, status], footer, opener);
         dialog?.querySelector('.dyn-kind-option input:checked')?.focus();
@@ -504,7 +504,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             try { const reply = await write('/manual', 'POST', body); dialog.close(); showToast(`Added fact ${reply?.update_id} to ${body.topic}.`); }
             catch (error) { status.setAttribute('role', 'alert'); status.textContent = error?.message || 'The fact was not added.'; add.disabled = false; }
         });
-        const dialog = openDialog('Add A Fact To This Save', 'Appended to one existing article for the active save only. It stays if you load an earlier save; hide it from the Control Panel if you no longer want it.',
+        const dialog = openDialog('Add A Fact To This Save', 'Appended to one existing article for the active save only. Loading an earlier save keeps it, as it was added by hand. Hide it on Playthrough Oghma if you no longer want it.',
             form, [button('Cancel', 'btn-cancel', () => dialog.close()), add], opener);
         dialog?.querySelector('input')?.focus();
     };
@@ -535,8 +535,8 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const edit = button('Edit', 'action-button edit', event => openRule(item, event.currentTarget), `Edit rule ${item.id}`);
         edit.dataset.ruleId = item.id;
         return h('tr', {class: item.status === 'active' ? null : 'is-off'},
-            h('td', {}, h('span', {class: 'oghma-dynamic-id', text: item.id})),
-            h('td', {}, triggerText(rule.trigger), needs ? h('small', {class: 'oghma-muted', text: needs}) : null),
+            // The rule's stored ID stays out of view: it is the trigger cell's tooltip and in the editor's Advanced JSON.
+            h('td', {title: `Rule ID: ${item.id}`}, triggerText(rule.trigger), needs ? h('small', {class: 'oghma-muted', text: needs}) : null),
             h('td', {}, appends.map(a => h('span', {class: 'oghma-class', text: String(a?.topic ?? '')}))),
             textCell(appends, 'basic'),
             textCell(appends, 'advanced'),
@@ -591,7 +591,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
                 h('span', {}, 'Page ', h('strong', {text: String(Math.floor(offset / PAGE) + 1)}), ' of ', h('strong', {text: String(pages)}))) : null,
             h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'World Oghma rules'},
                 h('table', {class: 'oghma-entries oghma-entries--dynamic'},
-                    h('thead', {}, h('tr', {}, ['Rule', 'Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Actions'].map(text => h('th', {scope: 'col', text})))),
+                    h('thead', {}, h('tr', {}, ['Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Actions'].map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))),
             items.length ? null : h('p', {text: filtered ? 'No rules match.' : 'No rules are loaded.'}),
             items.length || !filtered ? null : h('p', {}, h('a', {href: ctx.url.ui('/configuration', {tab: 'oghma', view: 'dynamic'}) + '#entries', text: 'Clear search and filters'})),

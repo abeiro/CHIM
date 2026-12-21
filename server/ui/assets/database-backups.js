@@ -128,7 +128,7 @@
     const timeText = value => {
         const date = new Date(value ?? '');
         if (!value || Number.isNaN(date.getTime())) return value || 'Unknown';
-        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0')}`;
     };
     const timeCell = value => el('time', {datetime: value ?? '', text: timeText(value)});
     const sizeText = bytes => {
@@ -329,6 +329,11 @@
         }, 3000);
     }
 
+    // The typed-confirm pattern shared with Manage Saves: "Type <word> to confirm" above its own input line.
+    const typedConfirm = (word, input) => [
+        el('p', {}, el('label', {for: input.id, className: 'db-confirm-label chim-keep-case'}, 'Type ', el('strong', {text: word}), ' to confirm')),
+        input];
+
     const RELATION = {
         same: 'Its schema matches this server.',
         older: count => `It is from an older CHIM; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
@@ -338,7 +343,7 @@
         const value = await request({}, '/' + encodeURIComponent(backup.id) + '/restore-preview');
         const relation = value.schema === 'older' ? RELATION.older(value.migrations_to_apply ?? 0) : RELATION[value.schema] ?? '';
         const canRestore = typeof value.preview_token === 'string';
-        const input = el('input', {type: 'text', name: 'confirm', autocomplete: 'off', 'aria-describedby': 'db-restore-help'});
+        const input = el('input', {type: 'text', id: 'db-confirm-input', name: 'confirm', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'db-restore-help'});
         const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Restore'});
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESTORE'; });
@@ -353,7 +358,7 @@
                 el('li', {text: 'A safety backup of the current database is made first, and the current database is kept until you delete it.'}),
                 el('li', {text: 'API keys, voice samples, the audio cache and the configuration file are not touched.'}),
                 el('li', {text: 'Stop playing first. Requests from the game fail for a few seconds while the database is switched.'})),
-            canRestore ? el('label', {className: 'db-confirm-label chim-keep-case'}, 'Type RESTORE to confirm ', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
+            canRestore ? typedConfirm('RESTORE', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
             el('p', {id: 'db-restore-help', className: 'db-backup-muted', text: ''}),
             el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, canRestore ? confirmButton : null));
         cancelButton.addEventListener('click', () => restoreDialog.close());
@@ -553,14 +558,14 @@
     });
     const resetPreview = () => act(async () => {
         const value = await request({include_logs: resetLogs.checked}, '/reset/preview');
-        const input = el('input', {type: 'text', name: 'confirm', autocomplete: 'off'});
+        const input = el('input', {type: 'text', id: 'db-confirm-input', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
         const confirmButton = el('button', {type: 'submit', className: 'btn-base btn-danger', disabled: true, text: 'Reset Game Data'});
         const cancelButton = el('button', {type: 'button', className: 'btn-base', text: 'Cancel'});
         input.addEventListener('input', () => { confirmButton.disabled = input.value !== 'RESET'; });
         const rows = Object.entries(value.tables ?? {});
         const closeButton = el('button', {type: 'button', className: 'chim-dialog-close', 'aria-label': 'Close', text: '×'});
         const dialogForm = el('form', {method: 'dialog'},
-            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', text: 'Reset Game Data?'}), closeButton),
+            el('div', {className: 'chim-dialog-head'}, el('h2', {id: 'db-restore-title', className: 'chim-keep-case', text: 'Reset game data?'}), closeButton),
             el('p', {text: `This deletes ${Number(value.total ?? 0).toLocaleString('en-US')} rows from ${rows.length} table${rows.length === 1 ? '' : 's'}${value.include_logs ? ', including the request log and queues' : ''}. A verified safety backup is made first and can restore everything.`}),
             rows.length > 0 ? advanced('Rows By Table', el('div', {className: 'table-container db-maintenance-table db-reset-rows', tabindex: '0', role: 'region', 'aria-label': 'Rows to delete'},
                 el('table', {}, el('tbody', {}, rows.slice(0, 40).map(([table, count]) => el('tr', {},
@@ -568,7 +573,7 @@
             el('p', {text: 'Kept:'}),
             el('ul', {}, (value.kept ?? []).map(item => el('li', {text: item}))),
             el('p', {text: 'Stop playing first. CHIM starts fresh the next time a save is loaded.'}),
-            el('label', {className: 'db-confirm-label chim-keep-case'}, 'Type RESET to confirm ', input),
+            typedConfirm('RESET', input),
             el('div', {className: 'btn-row db-dialog-footer chim-dialog-foot'}, cancelButton, confirmButton));
         cancelButton.addEventListener('click', () => restoreDialog.close());
         closeButton.addEventListener('click', () => restoreDialog.close());

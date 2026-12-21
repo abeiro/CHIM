@@ -83,8 +83,8 @@
     };
     const address = new URLSearchParams(window.location.search);
 
-    // Times: "Dec 21, 2026 5:58:31 PM" in UTC, or in the browser's local time. The choice is kept in this browser.
-    let useLocalTime = pref(PREFS.timezone, 'utc') === 'local';
+    // Times: "Dec 21, 2026 5:58:31 PM" in the browser's local time by default, or in UTC. The choice is kept in this browser.
+    let useLocalTime = pref(PREFS.timezone, 'local') !== 'utc';
     const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(\.\d+)?(?:Z|\+00:00)$/;
     const isoOf = value => { const match = UTC_TIME.exec(String(value ?? '')); return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}Z` : null; };
     const timeText = value => {
@@ -189,11 +189,11 @@
         </div>
         <div class="slv-foot"><button type="button" class="slv-btn" data-older hidden>Load older</button><span data-foot></span></div>
         <aside class="slv-assist" id="slv-assist" aria-labelledby="slv-assist-title" hidden>
-            <div class="slv-assist-head">
+            <div class="slv-assist-head chim-dialog-head">
                 <h2 id="slv-assist-title">Diagnose</h2>
-                <span class="slv-assist-model" data-assist-model></span>
-                <button type="button" class="slv-btn slv-assist-close" data-assist-close aria-label="Close diagnosis">&#10005;</button>
+                <button type="button" class="chim-dialog-close slv-assist-close" data-assist-close aria-label="Close diagnosis">&times;</button>
             </div>
+            <p class="slv-assist-model" data-assist-model></p>
             <div class="slv-assist-log" data-assist-log aria-live="polite">
                 <div class="slv-assist-intro">
                     <p>Ask what is wrong. The assistant reads these logs and recent LLM requests (read-only), then explains what it finds.</p>
@@ -807,7 +807,8 @@
     wrapButton.addEventListener('click', () => { wrap = !wrap; savePref(PREFS.wrap, wrap ? 'on' : 'off'); wrapButton.setAttribute('aria-pressed', String(wrap)); list.classList.toggle('is-nowrap', !wrap); });
     collapseButton.setAttribute('aria-pressed', String(collapse));
     wrapButton.setAttribute('aria-pressed', String(wrap));
-    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Local Time' : 'UTC Time'; };
+    // The button names what a click switches to.
+    const updateTimezone = () => { timezoneButton.textContent = useLocalTime ? 'Show UTC' : 'Show Local Time'; };
     updateTimezone();
     timezoneButton.addEventListener('click', () => {
         useLocalTime = !useLocalTime;
@@ -1000,7 +1001,7 @@
                 const data = await response.json();
                 if (data && data.available && data.connector) {
                     const showModel = data.connector.model && data.connector.model !== data.connector.label;
-                    model.textContent = showModel ? `${data.connector.label} · ${data.connector.model}` : data.connector.label;
+                    model.textContent = `Answers with ${showModel ? `${data.connector.label} · ${data.connector.model}` : data.connector.label}`;
                     model.title = 'The background model set in Models. Change it there.';
                 } else {
                     model.innerHTML = `No model set. <a href="${escape(configUrl)}">Choose a background model</a>`;

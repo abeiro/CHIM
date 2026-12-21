@@ -291,7 +291,7 @@
                     view.body.innerHTML = '<p>Memories are written for the playthrough the game has loaded. Load this playthrough in game to sync it.</p>';
                     return;
                 }
-                view.body.innerHTML = `<p>Processes new events, diaries and memories now instead of waiting for the next run. Only missing work is done, so pressing it twice costs nothing extra.</p>
+                view.body.innerHTML = `<p>Processes new events, diaries and memories now instead of waiting for the next run.</p>
                     <ul class="event-edit-list">${status.workers.map(w => `<li>${escape(w.label)}: ${w.pending === null ? 'unknown' : escape(w.pending)} waiting</li>`).join('')}</ul>
                     ${supervisor ? `<p class="error">${escape(supervisor)}</p>` : ''}`;
                 const go = document.createElement('button');

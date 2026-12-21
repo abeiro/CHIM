@@ -378,7 +378,7 @@
         return `<tr${fresh ? ' class="activity-fresh"' : ''} data-row="${escape(item.id)}">${select}<td>${fresh ? '<strong class="activity-new">New</strong><br>' : ''}<span class="activity-tag">${escape(item.event_type)}</span><br><small class="muted">${escape(item.dialogue_status)}</small></td>
             <td>${preview.json ? `<pre>${escape(preview.text)}</pre>` : `<span class="activity-text">${escape(preview.text)}</span>`}</td>
             <td>${people.map(personRow).join('')}</td>
-            <td>${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td class="event-utc" title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
+            <td class="event-clock">${escape(item._display?.clock?.date)}<br><small class="muted" title="gamets ${escape(item.gamets)}">${escape(item._display?.clock?.time)}</small></td><td class="event-utc" title="${escape(item.recorded_at)}">${escape(utcDate)}${utcTime ? `<br><small class="muted">${escape(utcTime)}</small>` : ''}</td>
             <td>${escape(item._display?.location || (item.location_id === null ? 'Not recorded' : '#' + item.location_id))}</td>
             <td>${statusCell(item)}</td>
             <td><div class="event-record"><span>#${escape(item.id)}</span>${validId(item.id) ? `<button type="button" class="btn-linklike" data-event="${Number(item.id)}" aria-label="View full record #${Number(item.id)}">View</button>` : '<small>ID exceeds safe range</small>'}</div></td></tr>`;

@@ -1064,7 +1064,7 @@ State), the newest Background Life letter, Soulgaze picture and bard song.
 opening Home calls no AI provider and asks nothing of the game. Service status is one
 ribbon under the cards; shortcuts moved into "More stats & tools".
 
-**Test LLM** sends an empty JSON object to `POST health/llm` with the
+**Test Reply Models** sends an empty JSON object to `POST health/llm` with the
 `reply-models` request marker. It checks the global dialogue mode, rotation,
 backup and enabled decision routes in parallel. Shared connectors run once.
 Reopening the report costs no requests. The single-model GET is unchanged.

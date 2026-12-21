@@ -275,8 +275,8 @@ window.ChimBiographyTransfer = (() => {
             body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check chim-keep-case"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
             footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Check Again</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore
-                ? 'Restores every deleted Custom and Manual biography under its original ID. If one clashes with a current biography, nothing is restored.'
-                : 'Moves every undeleted Custom and Manual biography to Recently deleted. Saved text, IDs and enabled states remain recoverable. Future registrations stop using these biographies.';
+                ? 'Restores every deleted Custom and Manual biography. If one clashes with a current biography, nothing is restored.'
+                : 'Moves every Custom and Manual biography to Recently Deleted, where Restore can bring them back. New NPCs stop using them.';
             const status = body.querySelector('[role=status]'), confirm = body.querySelector('[data-confirm]'), apply = footer.querySelector('[data-apply]');
             const [previous,next] = ['previous','next'].map(name=>body.querySelector('[data-' + name + ']'));
             const refreshReview = footer.querySelector('[data-refresh]');

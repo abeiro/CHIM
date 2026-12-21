@@ -163,7 +163,7 @@
         // A value with a zone is shown in the viewer's local time; one without is shown as the wall-clock time it records.
         const date = new Date(`${match[1]}T${match[2]}Z`);
         const zone = match[3] ? {} : {timeZone: 'UTC'};
-        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', ...zone})} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', ...zone})}`;
+        return `${date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', ...zone}).replace(/\s/g, '\u00a0')} ${date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', ...zone}).replace(/\s/g, '\u00a0')}`;
     };
     const timeCell = value => {
         if (!value) return el('span', {className: 'pt-copy-muted', text: 'Unknown'});

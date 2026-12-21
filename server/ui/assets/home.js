@@ -43,7 +43,7 @@
         manifestSequence++;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-mods-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-mods-heading');
-        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-mods-heading">Detected Mods</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p>Plugins the game last reported.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">Form ID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-mods-heading">Detected Mods</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p>Plugins the game last reported.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">Form ID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -56,7 +56,7 @@
             if (!disposed) modButton.focus();
         };
         retireMods = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
+        dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',close));
         dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
         closeOnBackdrop(dialog,close);
         const load = async requested => {
@@ -131,9 +131,9 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'home-saves-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-saves-heading'); dialog.setAttribute('aria-describedby','home-saves-help');
         dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header>'
-            + '<p id="home-saves-help">Newest update first. Open a save in Player to edit its biography. Load a save in Skyrim to switch.</p>'
-            + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
-            + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div>';
+            + '<p id="home-saves-help">Newest update first. Load a save in Skyrim to switch to it.</p>'
+            + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
+            + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null, origin = restore?.id ?? null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -146,7 +146,7 @@
             if (!disposed) { rememberPicker(null); savesButton.focus(); }
         };
         retireSaves = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
+        dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',close));
         dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
         closeOnBackdrop(dialog,close);
         // Following a row records where it came from; the link itself navigates normally (new tabs included).

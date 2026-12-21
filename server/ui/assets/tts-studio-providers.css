@@ -87,7 +87,7 @@
 .voice-management .tts-prov-field > label, .voice-management .tts-prov-label { display: block; margin-bottom: 6px; font-weight: 600; color: #cfd8e3; }
 .voice-management .tts-prov-field select { width: 100%; max-width: 100%; }
 .voice-management .tts-prov-inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.voice-management .tts-prov-inline select { flex: 1 1 12rem; width: auto; min-width: 0; }
+.voice-management .tts-prov-inline select { flex: 1 1 12rem; width: auto; min-width: min(11rem, 100%); }
 .voice-management .tts-prov-status .tab-status { font-size: 11px; padding: 4px 10px; }
 .voice-management .tts-prov-ops { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 0; padding: 10px 0 0; list-style: none; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.85rem; color: #cfd8e3; }
 .voice-management .tts-prov-op.is-off { color: #8b98a8; }

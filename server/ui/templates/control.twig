@@ -45,7 +45,7 @@
 {% elseif control_tab == 'oghmaaudit' %}
 <div id="control-content"><p role="status">Loading decisions…</p></div>
 {% elseif control_tab == 'oghmadynamic' %}
-<p class="control-meta">Loading an earlier save removes what came later. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic" class="chim-keep-case">Browse and edit the rules</a></p>
+<p class="control-meta">Loading an earlier save removes everything learned in play after it, quest milestones included. Facts you added by hand stay. <a href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic" class="chim-keep-case">Browse and edit the rules</a></p>
 <div id="control-content"><p role="status">Loading Playthrough Oghma…</p></div>
 {% elseif control_tab == 'cache' %}
 {% include 'control-cache.twig' %}

@@ -8,7 +8,7 @@
   latest Adventure log chapter beside the player diary, then rumors, the Civil War holds, the newest letter, Soulgaze
   picture, bard song and active quests (home-world.js), and last Skyrim Stats beside the most used words. Every world
   block reuses its own page's read and markup and hides when it has nothing to show.
-  Status reads saved settings and cheap checks. Only Test LLM calls a provider, on demand.
+  Status reads saved settings and cheap checks. Only Test Reply Models calls a provider, on demand.
 #}
 {% extends 'herika-shell.twig' %}
 {% block title %}Home · CHIM{% endblock %}
@@ -37,17 +37,17 @@
         </div>
         <div class="hd-hero-side">
             <p class="hd-overall" data-home-overall data-state="pending"><span class="hd-overall-dot" aria-hidden="true"></span><span data-overall-text>Checking…</span></p>
-            <div class="hd-test"><button type="button" class="hd-btn hd-btn-small home-test-result" data-health-test-result aria-haspopup="dialog" hidden></button><button type="button" class="hd-btn hd-btn-small home-test-llm" data-health-test aria-haspopup="dialog" title="Send one short request per active reply connector">Test LLM</button><a class="hd-link hd-refresh" href="{{ ui_base_path|e }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a></div>
+            <div class="hd-test"><button type="button" class="hd-btn hd-btn-small home-test-result" data-health-test-result aria-haspopup="dialog" hidden></button><button type="button" class="hd-btn hd-btn-small home-test-llm" data-health-test aria-haspopup="dialog" title="Send one short request per active reply connector">Test Reply Models</button><a class="hd-link hd-refresh" href="{{ ui_base_path|e }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a></div>
         </div>
     </section>
     <dialog class="home-catalog-dialog home-models" aria-labelledby="home-models-title">
-        <header>
-            <h2 id="home-models-title">NPC reply models</h2>
-            <form method="dialog"><button class="home-close" aria-label="Close" autofocus>×</button></form>
+        <header class="chim-dialog-head">
+            <h2 id="home-models-title">NPC Reply Models</h2>
+            <form method="dialog"><button class="home-close chim-dialog-close" aria-label="Close" autofocus>×</button></form>
         </header>
         <p role="status"></p>
         <ul></ul>
-        <a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=global-connectors">AI Models</a>
+        <form method="dialog" class="chim-dialog-foot"><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=settings&amp;settings_tab=global-connectors">AI Models</a><button class="btn-cancel">Close</button></form>
     </dialog>
 
     {# Only problems appear here, each with the page that fixes it; the list is hidden when all is well. #}

@@ -22,7 +22,7 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'home-event-types-dialog home-catalog-dialog';
         dialog.setAttribute('aria-labelledby', 'home-event-types-heading');
-        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-event-types-heading">Event Types</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p>Recorded events in this playthrough. Select a type to open it in Events.</p><p data-counts></p><nav class="home-pager" aria-label="Event type pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded event types"><table><thead><tr><th scope="col">Event type</th><th scope="col">Count</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header class="chim-dialog-head"><h2 id="home-event-types-heading">Event Types</h2><button type="button" class="home-close chim-dialog-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p>Recorded events in this playthrough. Select a type to open it in Events.</p><p data-counts></p><nav class="home-pager" aria-label="Event type pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded event types"><table><thead><tr><th scope="col">Event type</th><th scope="col">Count</th></tr></thead><tbody></tbody></table></div><footer class="chim-dialog-foot"><button type="button" data-refresh disabled>Refresh</button><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         // The save ID stays in the page for modders but is not shown; the save is the one Home shows.
         dialog.querySelector('[data-scope]').hidden = true;
         dialog.querySelector('[data-scope]').textContent = 'Playthrough: ' + selected;
@@ -37,7 +37,7 @@
             if (!disposed && token === epoch) button.focus();
         };
         retire = close;
-        dialog.querySelector('[data-close]').addEventListener('click', close);
+        dialog.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close));
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         // Donor modals close on an outside click; a click inside the panel never does.
         dialog.addEventListener('click', event => {
