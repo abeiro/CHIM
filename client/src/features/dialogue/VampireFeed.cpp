@@ -167,11 +167,11 @@ namespace chim {
     }
 
     std::string VampireFeed::victimState(RE::Actor& argActor) {
-        // A living humanoid adult that is not the player, a child or a vampire. Every such actor is named: the
-        // state says what it is doing, and start() refuses any state that is not helpless().
+        // A living humanoid adult that is not the player or a child; a vampire can be a victim too. Every such
+        // actor is named: the state says what it is doing, and start() refuses any state that is not helpless().
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsPlayerRef() || argActor.IsDead() || argActor.IsChild() || argActor.IsInKillMove() ||
-            !argActor.HasKeywordByEditorID("ActorTypeNPC") || isVampireActor(argActor)) {
+            !argActor.HasKeywordByEditorID("ActorTypeNPC")) {
             return {};
         }
         if (state->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
