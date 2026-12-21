@@ -1,10 +1,11 @@
 // The chat's Smart Wait: the player describes what happens while they wait, the chat closes and the game's own
 // Wait menu opens. The description waits here for that wait. When the wait ends uninterrupted, ActionEvents puts it
 // on the wait's time.skip as smart_wait {"text"}, only for a server that reports smart_wait, where the server keeps
-// it private, and then asks the selected private narrator to tell only the player what happened during that wait
-// (NarratorDialogue::requestSmartWait). No NPC hears or remembers it. A wait that is cut short or too short, a sleep, another
-// load, a lost capability, closing the Wait menu without waiting, or a menu that did not open within ARM_TIMEOUT
-// drops it, and the player is told (a load says nothing).
+// it private, and then asks the selected private narrator to tell the player what happened during that wait
+// (NarratorDialogue::requestSmartWait). The server gives that account, never the description itself, to the NPCs
+// who were nearby. A wait that is cut short or too short, a sleep, another load, a lost capability, closing the
+// Wait menu without waiting, or a menu that did not open within ARM_TIMEOUT drops it, and the player is told (a
+// load says nothing).
 
 #pragma once
 

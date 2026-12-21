@@ -818,7 +818,7 @@ final class NarratorCheckpoints
             $guest = self::nextSpeaker($playthrough, $session, $operation, $narrator, $prepared, $text);
         }
         $publish = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary, $spoken, $prefs, $guest
+            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary, $spoken, $prefs, $guest, $wait
         ): array {
             // Every line is for the load that asked; once another load or none is current it is dropped, and so is one the game cancelled.
             $dao = NarratorBranches::open($playthrough);
@@ -831,6 +831,10 @@ final class NarratorCheckpoints
                 $entry = self::newId();
                 $dao->appendEntry($narrator, $entry, $manifest['narrators'][$narrator]['head'], 'narrator', $text);
                 $manifest['narrators'][$narrator]['head'] = $entry;
+            }
+            // A Smart Wait's operation is the wait itself; the people who were nearby remember how it was spent.
+            if ($wait !== null) {
+                SmartWaitScene::tell($playthrough, $operation, $text);
             }
             // The child holds the reading as it will be once this item has played; applying the child confirms it.
             if ($reading !== null) {
