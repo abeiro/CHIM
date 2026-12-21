@@ -172,9 +172,9 @@
     var npcMove = {pending: '', note: '', kind: ''};
     // What is said for each way a move can end.
     var MOVE_TEXT = {
-        absent: 'This NPC is not in the world of this game right now, or the plugin has not met it yet.',
-        blocked: 'This NPC cannot be moved now: it is disabled or not placed in the world.',
-        no_return: 'Nothing to send back: this NPC was not brought here in this save, or its place no longer exists.',
+        absent: 'This NPC is not in the world right now.',
+        blocked: 'This NPC cannot be moved right now.',
+        no_return: 'Nothing to send back. This NPC was not brought here.',
         full: 'Too many NPCs are away from home. Send some of them back first.',
         busy: 'A save is still running. Try again in a moment.'
     };
@@ -1705,7 +1705,7 @@
             return;
         }
         if (store.npc && typeof result.canReturn === 'boolean') { store.npc.travel.canReturn = result.canReturn; }
-        var done = {visit: 'The player was moved to this NPC.', teleport: 'This NPC was moved to the player.', 'return': 'This NPC was moved back.'};
+        var done = {visit: 'You travelled to this NPC.', teleport: 'This NPC was brought to you.', 'return': 'This NPC was moved back.'};
         npcMove = result.outcome === 'done' ? {pending: '', note: done[result.op] || 'Done.', kind: 'ok'}
             : {pending: '', note: 'Not moved. ' + (MOVE_TEXT[result.outcome] || OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.invalid), kind: 'error'};
         render();
@@ -1832,7 +1832,7 @@
             return;
         }
         historyTab.note = 'Not added. ' + (answer.status === 'refused'
-            ? 'The server refused it: it needs game time recorded in this save, and this NPC stored on the server.'
+            ? 'Talk to this NPC in game first, then try again.'
             : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
         historyTab.noteKind = 'error';
         render();
@@ -1976,7 +1976,7 @@
         var form = relation.form;
         var affinity = Number(form.affinity.trim());
         if (!RELATION_TYPE_PATTERN.test(form.type)) {
-            return 'Type: lowercase letters, digits, - or _, starting with a letter, at most 50 characters.';
+            return 'Type: one lowercase word, like friend or rival.';
         }
         if (form.affinity.trim() === '' || Math.floor(affinity) !== affinity || affinity < -100 || affinity > 100) {
             return 'Affinity: a whole number from -100 to 100.';
@@ -2142,7 +2142,7 @@
         } else if (pair.status === 'error') {
             box.appendChild(el('p', 'field-note error', 'The relationship could not be read. Press Refresh to try again.'));
         } else if (pair.status === 'missing') {
-            box.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have this pair. The playthrough of this game or one of the two NPCs is not stored there.'));
+            box.appendChild(el('p', 'field-note error', 'Not found on the server. Talk to both NPCs, then press Refresh.'));
         } else if (pair.status === 'malformed') {
             box.appendChild(el('p', 'field-note error', 'Could not show this. Press Refresh to try again.'));
         } else if (pair.status === 'ready') {
@@ -2151,13 +2151,13 @@
             flags.appendChild(el('span', 'pill' + (data.stored ? ' good' : ''), data.stored ? 'Configured' : 'Not set'));
             box.appendChild(flags);
             if (!data.stored) {
-                box.appendChild(el('p', 'field-note', 'Nothing is configured for this direction. The values below are the server\'s defaults.'));
+                box.appendChild(el('p', 'field-note', 'Not set yet. These are the default values.'));
             }
             var gone = [['playthrough', 'the playthrough'], ['source', from], ['target', to]].filter(function (part) {
                 return !data.exists[part[0]];
             }).map(function (part) { return part[1]; });
             if (gone.length) {
-                box.appendChild(el('p', 'field-note error', 'Kept on the server, but no longer stored there: ' + gone.join(', ') + '.'));
+                box.appendChild(el('p', 'field-note error', 'No longer in the game: ' + gone.join(', ') + '.'));
             }
             if (data.editable && canSave) {
                 renderRelationForm(box, data);
@@ -2720,7 +2720,7 @@
             {title: 'Ranges', rows: [
                 {kind: 'number', label: 'NPC Discovery Range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, metres: true, zero: 'No limit', help: 'NPCs join CHIM once this close. No limit adds every loaded NPC.'},
                 {kind: 'number', label: 'Hearing Range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, metres: true, zero: '', help: 'Ambient dialogue farther than this is ignored.'},
-                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, metres: true, zero: '', help: 'NPCs within this range can be named in your lines.'},
+                {kind: 'number', label: 'Nearby NPC Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, metres: true, zero: '', help: 'NPCs this close can be mentioned by name.'},
                 {kind: 'flag', label: 'Perception', setting: 'Perception.Enabled', optional: true, help: 'Lets NPCs use what they see. Also turn it on in server settings.'}
             ]},
             {title: 'Seats', rows: [
@@ -2733,8 +2733,8 @@
                 {title: 'Factions', rows: [{kind: 'factions'}]}
             ]},
             {title: 'Server Address', rows: [
-                {kind: 'address', label: 'API', setting: 'Connection.ApiUrl', help: 'Your CHIM server address, e.g. http://192.168.1.20.'},
-                {kind: 'address', label: 'Socket', setting: 'Connection.SocketUrl', help: 'Leave empty to use the API address.'}
+                {kind: 'address', label: 'Server', setting: 'Connection.ApiUrl', help: 'Your CHIM server address, e.g. http://192.168.1.20.'},
+                {kind: 'address', label: 'Live Updates', setting: 'Connection.SocketUrl', help: 'Leave empty to use the Server address.'}
             ]}
         ]}
     ];
@@ -2902,14 +2902,14 @@
         } else if (row.kind === 'key' || row.live) {
             ending = 'Applies now.';
         } else if (row.kind === 'address') {
-            ending = 'Press Save after typing. Use http:// or ws://. Restart to apply.';
+            ending = 'Press Save after typing. Restart to apply.';
         }
         if (!row.help) { return ending; }
         return ending ? row.help + ' ' + ending : row.help;
     }
 
-    // How an address shows: the empty socket address is made from the API address.
-    function addressText(value) { return value === '' ? 'Same as API' : value; }
+    // How an address shows: the empty Live Updates address is made from the Server address.
+    function addressText(value) { return value === '' ? 'Same as Server' : value; }
 
     // A small button of a row.
     function mcmButton(text, className, onClick, disabled) {
@@ -2991,7 +2991,7 @@
             input.type = 'text';
             input.maxLength = 512;
             input.value = stored.value;
-            input.placeholder = row.setting === 'Connection.SocketUrl' ? 'Same as API' : 'http://127.0.0.1';
+            input.placeholder = row.setting === 'Connection.SocketUrl' ? 'Same as Server' : 'http://127.0.0.1';
             input.setAttribute('data-fid', 'mcm|' + row.setting);
             var saveAddress = function () {
                 if (input.value.trim() === stored.value) { return; }
@@ -3026,7 +3026,7 @@
         // listed: this page is drawn by PrismaUI, so it could never show Not Loaded.
         var version = status.version.replace(/\s*\(build[^)]*\)\s*$/i, '');
         [['CHIM Plugin', version, 'Running plugin version: ' + status.version + '.'],
-            ['Server', status.connected ? 'Connected' : 'Not connected', 'Whether the game is linked to the CHIM server.'],
+            ['Server Connection', status.connected ? 'Connected' : 'Not connected', 'Whether the game is linked to the CHIM server.'],
             ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Optional plugin that animates faces for AI lines.'],
             ['DCMF', status.dcmf ? 'Loaded' : 'Not loaded', 'Optional plugin that shows NPC emotions with DCMF Emotions on.']
         ].forEach(function (item) {
@@ -3048,7 +3048,7 @@
         var line = el('div', 'mcm-control');
         var label = mcm.faction.text || (running ? 'Running' : 'Send');
         line.appendChild(mcmButton(label, 'mcm-action', function () {
-            askMcm('Send All Factions?', 'Send all factions to the server? Takes up to a minute. Stay on this page.', 'Send', startMcmFactions);
+            askMcm('Send All Factions?', 'Send all factions to the server? Stay on this page until it finishes.', 'Send', startMcmFactions);
         }, mcm.faction.waiting));
         box.appendChild(line);
         if (mcm.faction.note) {

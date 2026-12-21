@@ -883,6 +883,24 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-text-strong);
 }
 
+#utilities-modal .tool-input {
+    border-color: var(--chim-frame);
+}
+
+#utilities-modal .tool-input:focus {
+    outline-color: var(--chim-accent);
+    border-color: var(--chim-accent);
+}
+
+#utilities-modal .tool-chip:focus-within {
+    outline-color: var(--chim-accent);
+}
+
+#utilities-modal .tool-check input,
+#utilities-modal .tool-chip input {
+    accent-color: var(--chim-accent);
+}
+
 #utilities-modal .tool-note {
     color: var(--chim-text);
 }

@@ -390,7 +390,7 @@ window.ChimCharacterCreator = (() => {
         };
         function openAdvanced() {
             setMode(true);
-            status.textContent = changed ? 'Unsaved creation settings' : '';
+            status.textContent = changed ? 'Unsaved changes. Press Save to keep them.' : '';
             update();
             if (!serial) search().catch(report);
         }
@@ -498,7 +498,7 @@ window.ChimCharacterCreator = (() => {
             spawn.textContent = saved?.confirmed ? 'In Game' : saved?.locked ? 'Retry Spawn' : 'Spawn Character';
         };
         locks.onchange = () => update();
-        const dirty = () => { discard = false; changed = true; status.textContent = 'Unsaved creation settings'; update(); };
+        const dirty = () => { discard = false; changed = true; status.textContent = 'Unsaved changes. Press Save to keep them.'; update(); };
         const fill = async (ids,allowMissing = false) => {
             const missing = ids.filter(key => !details[key]);
             if (missing.length) {
@@ -970,7 +970,7 @@ window.ChimCharacterCreator = (() => {
                 '<div data-browser hidden><div class="cc-actions"><select data-outfitSource aria-label="Outfit source" hidden></select><input type="search" data-filter placeholder="Search outfits" aria-label="Search outfits"><button type="button" data-earlier>Previous Outfits</button><span data-range aria-live="polite"></span><button type="button" data-later>Next Outfits</button></div>'+
                 '<div class="cc-wardrobe" data-wardrobe role="group" aria-label="Outfit presets"></div></div><div class="cc-list" data-inventory></div><small data-total></small><small data-replacement hidden></small>'+
                 '<div class="cc-actions"><select data-itemSource aria-label="Item source" hidden></select><input data-search type="search" aria-label="Find items" placeholder="Name, description or ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div>'+
-                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel To<select data-destination></select></label></div><label class="cc-check"><input type="checkbox" data-background> Start Background Life When Spawned</label><small>Placement is fixed once saved.</small></div>';
+                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel To<select data-destination></select></label></div><small>Placement is fixed once saved.</small><label class="cc-check"><input type="checkbox" data-background> Start Background Life When Spawned</label></div>';
             if (catalog.packs?.length || catalog.skippedPacks || catalog.itemSkips) {
                 const packs = get('packs');
                 packs.hidden = false;

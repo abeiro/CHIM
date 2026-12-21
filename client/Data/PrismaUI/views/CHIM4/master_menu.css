@@ -324,18 +324,17 @@
 #npc-wheel-chips .is-good { color: var(--chim-enabled, #a6caa4); }
 #npc-wheel-chips .is-gold { color: var(--chim-accent, #dfbe86); }
 #npc-wheel .npc-wheel-refresh {
-    margin-top: 0.6vh;
-    padding: 0.15em 0.8em;
+    margin-top: 1.2vh;
+    padding: 0.25em 1em;
     font: inherit;
-    font-size: clamp(10px, 1.25vh, 15px);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--chim-text-muted, #a9a7a0);
-    background: none;
-    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    font-size: clamp(10px, 1.3vh, 15px);
+    letter-spacing: 0.04em;
+    color: var(--chim-text-strong, #f6f2e9);
+    background: var(--chim-button-fill, rgba(30, 32, 36, 0.9));
+    border: 1px solid var(--chim-frame, rgba(150, 154, 160, 0.6));
     cursor: pointer;
 }
-#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); }
+#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); background: var(--chim-button-fill-hover, rgba(60, 64, 70, 0.94)); }
 
 /* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus
    ring are not drawn inside the wheel. The ID outranks theme/default.css's [data-ml-focused] rule. */
