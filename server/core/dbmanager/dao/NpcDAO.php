@@ -24,6 +24,8 @@ class NpcDAO
 {
     // metadata.kind of an object the player turned into an NPC.
     public const OBJECT_KIND = 'object';
+    // metadata.private of an object NPC that only the player hears.
+    public const PRIVATE_OBJECT = 'private';
     // The NPC setting that puts an NPC on the Background Life roster (BglDAO reads the same key).
     private const BACKGROUND_LIFE_SETTING = 'bgl.enabled';
 
@@ -941,13 +943,15 @@ class NpcDAO
      * enrolled automatically. lock_profile 1 and dynamic_profile 0 keep the
      * biography writers from rewriting the authored text. $replaceBio writes
      * $bio over a biography template applied at creation; otherwise it only
-     * fills an empty one. The metadata is read and written back under a row
-     * lock, like activate(), so no other key is lost.
+     * fills an empty one. metadata.private records whether only the player
+     * hears it; the plugin sends the same value on every registration. The
+     * metadata is read and written back under a row lock, like activate(), so
+     * no other key is lost.
      */
-    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio, bool $private = false): void
     {
         $connection = self::getInstance()->entityManager->getConnection();
-        $connection->transactional(static function () use ($connection, $characterId, $bio, $voiceId, $replaceBio): void {
+        $connection->transactional(static function () use ($connection, $characterId, $bio, $voiceId, $replaceBio, $private): void {
             $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
             $stored = $connection->fetchOne('SELECT metadata FROM core_npc WHERE character_id = :characterId' . $lock, ['characterId' => $characterId]);
             if ($stored === false) {
@@ -959,6 +963,7 @@ class NpcDAO
                 $metadata['object_profile'] = 'pending';
             }
             $metadata['kind'] = self::OBJECT_KIND;
+            $metadata[self::PRIVATE_OBJECT] = $private;
             $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
             $settings += [self::BACKGROUND_LIFE_SETTING => false];
             $metadata['settings'] = $settings;
@@ -984,6 +989,23 @@ class NpcDAO
         );
 
         return $stored !== false && (self::decodeMetadata($stored)['kind'] ?? null) === self::OBJECT_KIND;
+    }
+
+    /**
+     * Tells whether the NPC is an object NPC the player made private (metadata.private true).
+     */
+    public static function isPrivateObject(int $characterId): bool
+    {
+        $stored = self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :characterId',
+            ['characterId' => $characterId]
+        );
+        if ($stored === false) {
+            return false;
+        }
+        $metadata = self::decodeMetadata($stored);
+
+        return ($metadata['kind'] ?? null) === self::OBJECT_KIND && ($metadata[self::PRIVATE_OBJECT] ?? false) === true;
     }
 
     /**
