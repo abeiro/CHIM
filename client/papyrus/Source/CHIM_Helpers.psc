@@ -1124,7 +1124,7 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	if (npc.GetDistance(victim) > 256.0)
 		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + npc.GetDistance(victim))
 		CHIM_Functions.notifyVampireFeed(npc, token, "out_of_reach")
-		return
+		;return ; Do not return, try to play idle. Teleport?
 	endIf
 	if (!npc.PlayIdleWithTarget(feedIdle, victim))
 		Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")

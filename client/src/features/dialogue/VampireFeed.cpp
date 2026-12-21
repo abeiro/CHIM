@@ -50,9 +50,35 @@ namespace chim {
 
         // True when argActor's current high-process idle is the knees-bound pose.
         bool inKneesBoundIdle(RE::Actor& argActor) {
+			bool inKnees = false;
             const auto* process = argActor.GetActorRuntimeData().currentProcess;
             const auto* idle = process && process->high ? process->high->currentProcessIdle : nullptr;
-            return idle && (idle->GetFormID() == IDLE_BOUND_KNEES_A || idle->GetFormID() == IDLE_BOUND_KNEES_B);
+            inKnees = idle && (idle->GetFormID() == IDLE_BOUND_KNEES_A || idle->GetFormID() == IDLE_BOUND_KNEES_B);
+
+            RE::BSTSmartPointer<RE::BSAnimationGraphManager> animGraphManager;
+            
+            argActor.GetAnimationGraphManager(animGraphManager);
+
+            if (animGraphManager) {
+                for (const auto& graph : animGraphManager->graphs) {
+                    if (graph && graph->behaviorGraph) {
+                        auto* activeNodes = graph->behaviorGraph->activeNodes;
+                        if (activeNodes) {
+                            // First active node.
+                            const auto node = activeNodes->front();
+                            spdlog::info("active node for {} : {}", argActor.GetName(),node.nodeTemplate ? node.nodeTemplate->name.c_str() : "null");
+                            if (node.nodeTemplate &&
+                                std::strcmp(node.nodeTemplate->name.c_str(), "AOBoundKneesIdle.hkx") == 0) {
+                                inKnees = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+
+
+            return inKnees;
         }
 
         // The text at argObject[argKey], or empty when it is missing or not a string.
