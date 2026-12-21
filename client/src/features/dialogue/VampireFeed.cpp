@@ -30,8 +30,30 @@ namespace chim {
         constexpr RE::FormID IDLE_BEDROLL_LEFT = 0x00023622;
         constexpr RE::FormID IDLE_BEDROLL_RIGHT = 0x00023623;
         constexpr RE::FormID IDLE_STANDING_FRONT = 0x0000E6A8;
+        // Idle forms that mean a victim is tied up in the knees-bound pose (IdleBoundKneesStart), as read from
+        // the actor's current high-process idle.
+        constexpr RE::FormID IDLE_BOUND_KNEES_A = 0x000A19E4;
+        constexpr RE::FormID IDLE_BOUND_KNEES_B = 0x000A19E1;
         constexpr auto STATE_BLEEDING_OUT = "bleeding_out";
         constexpr auto STATE_SLEEPING = "sleeping";
+        constexpr auto STATE_RESTRAINED = "restrained";
+        constexpr auto STATE_UNCONSCIOUS = "unconscious";
+        constexpr auto STATE_TIED = "tied";
+        // Living and nearby, but none of the states above: the offer lists it, and the feed refuses it.
+        constexpr auto STATE_AWAKE = "awake";
+
+        // True when the state is one the feed may use. An awake person is listed but refused.
+        bool helpless(const std::string& argState) {
+            return argState == STATE_BLEEDING_OUT || argState == STATE_SLEEPING || argState == STATE_RESTRAINED ||
+                argState == STATE_UNCONSCIOUS || argState == STATE_TIED;
+        }
+
+        // True when argActor's current high-process idle is the knees-bound pose.
+        bool inKneesBoundIdle(RE::Actor& argActor) {
+            const auto* process = argActor.GetActorRuntimeData().currentProcess;
+            const auto* idle = process && process->high ? process->high->currentProcessIdle : nullptr;
+            return idle && (idle->GetFormID() == IDLE_BOUND_KNEES_A || idle->GetFormID() == IDLE_BOUND_KNEES_B);
+        }
 
         // The text at argObject[argKey], or empty when it is missing or not a string.
         std::string text(const nlohmann::json& argObject, const char* argKey) {
@@ -91,7 +113,8 @@ namespace chim {
             if (!data) {
                 return nullptr;
             }
-            if (argState == STATE_BLEEDING_OUT) {
+            // Only a sleeper lies in a bed or bedroll; every other helpless victim gets the standing feed.
+            if (argState != STATE_SLEEPING) {
                 return data->LookupForm<RE::TESIdleForm>(IDLE_STANDING_FRONT, "Dawnguard.esm");
             }
             const auto furniture = argVictim.GetOccupiedFurniture().get();
@@ -144,16 +167,26 @@ namespace chim {
     }
 
     std::string VampireFeed::victimState(RE::Actor& argActor) {
-        // A humanoid adult that is not the player and not a vampire, bleeding out or asleep.
+        // A living humanoid adult that is not the player, a child or a vampire. Every such actor is named: the
+        // state says what it is doing, and start() refuses any state that is not helpless().
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsPlayerRef() || argActor.IsDead() || argActor.IsChild() || argActor.IsInKillMove() ||
             !argActor.HasKeywordByEditorID("ActorTypeNPC") || isVampireActor(argActor)) {
             return {};
         }
+        if (state->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
+            return STATE_RESTRAINED;
+        }
+        if (state->GetLifeState() == RE::ACTOR_LIFE_STATE::kUnconcious) {
+            return STATE_UNCONSCIOUS;
+        }
         if (state->IsBleedingOut()) {
             return STATE_BLEEDING_OUT;
         }
-        return state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSleeping ? STATE_SLEEPING : std::string();
+        if (state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSleeping) {
+            return STATE_SLEEPING;
+        }
+        return inKneesBoundIdle(argActor) ? STATE_TIED : STATE_AWAKE;
     }
 
     bool VampireFeed::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
@@ -368,7 +401,7 @@ namespace chim {
             return;
         }
         const auto state = victimState(*victim);
-        if (state.empty()) {
+        if (!helpless(state)) {
             takeAndFinish(ActionReceipts::Outcome::REFUSED, "target_unavailable");
             return;
         }

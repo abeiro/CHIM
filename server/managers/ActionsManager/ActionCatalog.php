@@ -1212,7 +1212,7 @@ final class ActionCatalog
             'inputs' => [
                 ['field' => 'target', 'text' => 'Two-step: one exact offered name. It becomes action_target after the check.'],
             ],
-            'inputs_note' => 'The target must be one frozen ' . VampireFeedAction::TARGETS . ' row within ' . VampireFeedAction::CANDIDATE_RANGE . ' units of the NPC, bleeding out or sleeping. The player, the NPC itself, a repeated runtime id, an ambiguous name, an item and a nonzero amount drop the action.',
+            'inputs_note' => 'The target must be one frozen ' . VampireFeedAction::TARGETS . ' row within ' . VampireFeedAction::CANDIDATE_RANGE . ' units of the NPC; the game refuses one that is not helpless (bleeding out, restrained, unconscious, asleep or tied up). The player, the NPC itself, a repeated runtime id, an ambiguous name, an item and a nonzero amount drop the action.',
             'two_step' => 'Resolver lines only. The reply names an intent and the closed choice picks one victim from the frozen list.',
             'gates' => [
                 'On by default. Turn it off with this action\'s enabled switch in action metadata.',
@@ -1226,7 +1226,7 @@ final class ActionCatalog
             'tech' => [
                 ['Game flag', VampireFeedAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1 and ' . ActionReceipt::CAPABILITY . ': 1'],
                 ['Health capability', 'server.capabilities.' . VampireFeedAction::CAPABILITY . ' = true'],
-                ['Targets', VampireFeedAction::TARGETS . ' = [{rid, name, state, distance}], state bleeding_out or sleeping'],
+                ['Targets', VampireFeedAction::TARGETS . ' = [{rid, name, state, distance}], state from VampireFeedAction::STATES'],
                 ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
                 ['Enabled default', 'true'],
                 ['Receipt', 'Declared in ActionDefinitions; VampireFeedAction::coversReceipt checks result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
