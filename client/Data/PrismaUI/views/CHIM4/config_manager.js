@@ -86,7 +86,10 @@
         'llm.dialogue_fallback_connector_id': 'Dialogue Fallback', 'bgl.llm_connector_id': 'Background Life Model',
         'stt.connector_id': 'Speech-To-Text Connector', 'player.tts_connector_id': 'Player Text-To-Speech Connector'};
     // Names of global settings whose key alone reads badly, such as the one switch of automatic item descriptions.
-    var SETTING_LABELS = {'vision.items.enabled': 'Item Descriptions'};
+    var SETTING_LABELS = {'vision.items.enabled': 'Item Descriptions', 'background_life.runs.interval_minutes': 'Run Every (Minutes)',
+        'context.history.ambient': 'Include Ambient Dialogue'};
+    // Hints shown in empty text boxes whose empty value has a meaning.
+    var SETTING_PLACEHOLDERS = {'stt.open_mic.device': 'Default microphone'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'It changed on the server meanwhile. Press Refresh, check the value and save again.',
@@ -468,6 +471,7 @@
             node.readOnly = kind === 'readonly';
         }
         if (typeof spec.maxLength === 'number' && (kind === 'text' || kind === 'multiline')) { node.maxLength = spec.maxLength; }
+        if (spec.placeholder && kind === 'text') { node.placeholder = spec.placeholder; }
         var control = {node: node};
         control.set = function (value) {
             if (kind === 'bool') {
@@ -545,7 +549,7 @@
                 return box;
             }
             if (help.endsWith(WEB_NOTE)) {
-                var link = el('button', 'button compact', 'Edit on the web');
+                var link = el('button', 'button compact', 'Edit On Web');
                 link.type = 'button';
                 link.dataset.web = scope === 'globals' ? (/connector_id|^llm\./.test(field) ? 'models' : 'settings')
                     : scope.indexOf('profile:') === 0 ? 'profiles' : 'npcs';
@@ -583,11 +587,11 @@
         }
         var options = [];
         if (setting.present && !setting.mode) {
-            options.push({value: RESET, label: 'Use the default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
+            options.push({value: RESET, label: 'Use Default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
         }
-        if (setting.value === null) { options.push({value: null, label: 'Not selected'}); }
+        if (setting.value === null) { options.push({value: null, label: 'Not Selected'}); }
         if (setting.allowsNone) {
-            options.push({value: 0, label: setting.mode ? (setting.standard ? 'Not selected' : 'Use Standard') : 'Off'});
+            options.push({value: 0, label: setting.mode ? (setting.standard ? 'Not Selected' : 'Use Standard') : 'Off'});
         }
         setting.options.forEach(function (option) { options.push({value: option.value, label: nameOf(option.value)}); });
         var isListed = options.some(function (option) { return option.value === setting.value; });
@@ -610,6 +614,9 @@
         var current = shown(scope, field, stored);
         var canEdit = editable(scope) && setting.control !== 'readonly' && typeof setting.revision === 'string';
         var row = el('div', 'override-field' + (current.present ? '' : ' disabled'));
+        var spec = settingSpec(setting);
+        // A switch override is captioned by what it switches ("Memory"), since its value already says On or Off.
+        var name = spec.control === 'bool' ? labelOf(setting.key).replace(/ Enabled$/, '') : labelOf(setting.key);
         var enable = el('label', 'override-enable');
         var toggle = el('input');
         toggle.type = 'checkbox';
@@ -617,7 +624,7 @@
         toggle.disabled = !canEdit;
         toggle.setAttribute('data-fid', scope + '|' + field + '|on');
         enable.appendChild(toggle);
-        var caption = el('span', '', labelOf(setting.key));
+        var caption = el('span', '', name);
         caption.title = setting.key;
         enable.appendChild(caption);
         row.appendChild(enable);
@@ -633,14 +640,13 @@
         var source = setting.source === 'profile' ? 'this profile' : String(setting.source || '');
         var inherited = el('small', 'override-inherited', source ? source.charAt(0).toUpperCase() + source.slice(1) + ': ' + effective : effective);
         inherited.hidden = current.present;
-        var spec = settingSpec(setting);
         spec.label = 'Value';
         spec.className = spec.control === 'bool' ? 'toggle-field' : 'field';
         var control = makeControl(spec, function (result) {
             edit(scope, field, stored, result.ok ? {ok: true, value: {present: true, value: result.value}} : result);
         });
         control.node.setAttribute('data-fid', scope + '|' + field);
-        control.node.setAttribute('aria-label', labelOf(setting.key) + ' value');
+        control.node.setAttribute('aria-label', name + ' Value');
         control.set(current.present ? current.value : setting.effective);
         control.node.disabled = !canEdit || !current.present;
         var box = el('div', 'field');
@@ -661,9 +667,9 @@
         if (scope.indexOf('profile:') === 0 && typeof setting.revision === 'string') {
             // Copies the stored override (or its absence) of this profile to every other profile.
             // Compact; config_manager.css shows it on a row whose override is off only on hover or focus.
-            var copy = el('button', 'override-copy', 'Copy to all');
+            var copy = el('button', 'override-copy', 'Copy To All');
             copy.type = 'button';
-            copy.setAttribute('aria-label', 'Copy ' + labelOf(setting.key) + ' to all profiles');
+            copy.setAttribute('aria-label', 'Copy ' + name + ' To All Profiles');
             copy.setAttribute('data-copy', setting.key);
             copy.disabled = !canSave || !!saving || !!profileAct.pending || count(drafts, scope) > 0;
             copy.title = count(drafts, scope) > 0 ? 'Save or undo this profile\'s edits first.' : 'Copies the saved value, not an unsaved edit.';
@@ -918,6 +924,8 @@
             if (page === 'npcs') { renderNpcs(); }
             if (page === 'mcm') { renderMcm(); }
             renderEditor();
+            var shownPage = byId(page + '-page');
+            shownPage.classList.toggle('page-scrolls', shownPage.scrollHeight > shownPage.clientHeight + 1);
         } catch (error) {
             // Data the page cannot draw is treated as a failed read, never shown half drawn.
             view.status = 'error';
@@ -1047,11 +1055,12 @@
             }
             var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, '');
             if (parts.length > 2 && !CONNECTOR_LABELS[setting.key]) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
+            if (SETTING_PLACEHOLDERS[setting.key]) { spec.placeholder = SETTING_PLACEHOLDERS[setting.key]; }
             var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
             // A small mark beside the label when the stored value differs from the default; nothing when default.
             if (setting.present && setting.default !== null && setting.default !== undefined && !same(setting.value, setting.default)) {
                 var caption = row.querySelector('span');
-                var changed = el('span', 'changed-mark', 'Changed');
+                var changed = el('span', 'changed-mark', 'Custom');
                 changed.title = 'Default: ' + (setting.default === true ? 'On' : setting.default === false ? 'Off' : String(setting.default));
                 if (caption) { caption.appendChild(changed); }
             }
@@ -1248,7 +1257,7 @@
         var chosen = select.value;
         clear(select);
         if (!presets.length) {
-            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading presets...' : 'No presets'));
+            select.appendChild(el('option', '', profileAct.presetsStatus === 'loading' ? 'Loading Presets...' : 'No Presets'));
         }
         presets.forEach(function (preset) {
             var option = el('option', '', preset.name);
@@ -1288,10 +1297,11 @@
         copyBox.hidden = !(profile && profileAct.mode === 'copy' && profileAct.copy);
         if (!copyBox.hidden) {
             var copy = profileAct.copy;
+            copyBox.title = copy.key;
             var names = copy.names.join(', ') + (copy.count > copy.names.length ? ' and ' + (copy.count - copy.names.length) + ' more' : '');
-            confirmBox(copyBox, (copy.present ? 'Copy the saved value of ' : 'Remove the override of ') + labelOf(copy.key) + ' (' + copy.key + ') '
+            confirmBox(copyBox, (copy.present ? 'Copy the saved value of ' : 'Remove the override of ') + labelOf(copy.key) + ' '
                 + (copy.present ? 'to ' : 'from ') + copy.count + (copy.count === 1 ? ' profile' : ' profiles') + (names ? ': ' + names : '') + '.',
-                copy.present ? 'Copy to all' : 'Remove from all', false, function () { startProfileAction('copy', {key: copy.key}); });
+                copy.present ? 'Copy To All' : 'Remove From All', false, function () { startProfileAction('copy', {key: copy.key}); });
         }
     }
 
@@ -1385,7 +1395,7 @@
         empty.hidden = !!profile && !busy;
         empty.textContent = isBroken('profile') ? 'This profile is unavailable.' : isLoading('profile') ? 'Loading profile...'
             : 'Select a profile to see its settings.';
-        byId('profile-editor-name').textContent = profile ? (shown('profile:' + profile.id, 'c:label', profile.label.value) || 'Profile ' + profile.id) : 'Select a profile';
+        byId('profile-editor-name').textContent = profile ? (shown('profile:' + profile.id, 'c:label', profile.label.value) || 'Profile ' + profile.id) : 'Select A Profile';
         if (!profile || busy) {
             byId('profile-save').disabled = true;
             return;
@@ -1396,7 +1406,7 @@
         clear(core);
         core.appendChild(fieldRow(scope, 'c:label', {control: 'text', label: 'Name', maxLength: 128, maxBytes: 128, required: true,
             note: profile.label.editable ? '' : 'Too long to edit here. ' + WEB_NOTE}, profile.label.value, canEdit && profile.label.editable));
-        var slots = [{value: null, label: 'No slot'}];
+        var slots = [{value: null, label: 'No Slot'}];
         [1, 2, 3, 4].forEach(function (number) {
             var owner = store.profiles && store.profiles.profiles.find(function (item) {
                 return item.slot === number && item.id !== profile.id;
@@ -1413,12 +1423,12 @@
         var connectors = byId('profile-connectors');
         clear(connectors);
         profile.connectors.forEach(function (connector) {
+            // The connector's name labels its list, so the card needs no title of its own.
             var card = el('section', 'settings-section');
-            card.appendChild(el('h2', '', connector.label));
-            var options = [{value: null, label: 'Same as default'}].concat(connector.options.map(function (option) {
+            var options = [{value: null, label: 'Use Global Settings'}].concat(connector.options.map(function (option) {
                 return {value: option.id, label: option.label + (option.model ? ' (' + option.model + ')' : '')};
             }));
-            card.appendChild(fieldRow(scope, 'c:' + connector.column, {control: 'select', label: 'Connector', options: options}, connector.value, canEdit));
+            card.appendChild(fieldRow(scope, 'c:' + connector.column, {control: 'select', label: connector.label, options: options}, connector.value, canEdit));
             connectors.appendChild(card);
         });
         if (!profile.connectors.length) { connectors.appendChild(el('p', 'field-note', 'No connector choices were returned.')); }
@@ -1516,9 +1526,11 @@
         var loading = byId('editor-loading');
         loading.hidden = !busy;
         loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Refresh to try again.' : 'Loading NPC...';
-        byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC profile';
+        byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
         byId('editor-subtitle').textContent = npc ? [npc.shown.race, profileLabel(npc.profileId)].filter(Boolean).join(' · ') : '';
         showPortrait(byId('editor-portrait'), npc);
+        // Actions and Schedules have nothing to save, so their footer has no Save.
+        byId('save-button').hidden = editorTab === 'actions' || editorTab === 'schedules';
         if (busy) {
             byId('save-button').disabled = true;
             return;
@@ -1535,7 +1547,7 @@
         // The voice filter is a choice among the filters the server lists; a stored filter outside
         // that list is shown as it is and can only be replaced by a listed one.
         var filterField = byId('npc-voicefilter-field');
-        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice filter', options: npc.voiceFilter.options,
+        var filter = fieldRow(scope, 'c:voicefilter', {control: 'select', label: 'Voice Filter', options: npc.voiceFilter.options,
             className: 'form-field', note: npc.voiceFilter.editable ? '' : 'Not editable here. ' + WEB_NOTE},
             npc.voiceFilter.value, canEdit && npc.voiceFilter.editable);
         filter.id = 'npc-voicefilter-field';
@@ -1722,28 +1734,19 @@
         return hours ? hours + ' h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min';
     }
 
-    // A destination key as the server writes it: "game:<plugin>:<form>", "curated:<id>" or "player:<id>".
-    function destinationOf(key) {
-        var parts = key.split(':');
-        if (parts[0] === 'game' && parts.length === 3) { return parts[1] + ' ' + parts[2]; }
-        if (parts[0] === 'curated' && parts.length === 2) { return 'Named place #' + parts[1]; }
-        if (parts[0] === 'player' && parts.length === 2) { return 'Player place #' + parts[1]; }
-        return key;
-    }
-
     // Draws the Schedules tab: one card per schedule, in the order the server keeps them.
     function renderSchedules() {
         var list = byId('schedules-list');
         clear(list);
         var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
-        byId('schedules-count').textContent = data ? 'CHIM Schedules: ' + data.schedules.length + ' Of ' + data.max : 'Schedules';
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of ' + data.max + ' CHIM schedules used' : 'Schedules';
         byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
         if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
             list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
             return;
         }
         if (!data) {
-            list.appendChild(el('p', 'field-note error', schedulesTab.status === 'malformed' ? 'Malformed: the server\'s answer cannot be shown.'
+            list.appendChild(el('p', 'field-note error', schedulesTab.status === 'malformed' ? 'Could not show this. Press Refresh to try again.'
                 : 'The schedules could not be read. Press Refresh to try again.'));
             return;
         }
@@ -1771,14 +1774,14 @@
             head.appendChild(el('span', 'pill', 'CHIM'));
             row.appendChild(head);
             if (schedule.conflict) row.appendChild(el('p', 'history-event-text', schedule.conflict));
-            // Sets out "travel" minutes before arriving, and leaves once the stay is over. A raw place id
-            // is left out when the schedule has a name; it stays in the tooltip.
+            // Sets out "travel" minutes before arriving, and leaves once the stay is over. The place key
+            // (a form or place id) stays in the tooltip only.
             var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
             var leaves = (schedule.arrive + schedule.duration) % 1440;
-            var place = schedule.name ? '' : ' at ' + destinationOf(schedule.destination);
-            row.title = destinationOf(schedule.destination);
+            var place = schedule.name ? '' : ' at an unnamed place';
+            row.title = schedule.destination;
             row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
-                + clockOf(schedule.arrive) + place + (schedule.kind === 'stay' ? ', stays until ' : ', visit window ends at ') + clockOf(leaves) + '.'));
+                + clockOf(schedule.arrive) + place + (schedule.kind === 'stay' ? ', stays until ' : ', leaves by ') + clockOf(leaves) + '.'));
             list.appendChild(row);
         });
     }
@@ -1855,7 +1858,7 @@
         } else if (historyTab.status === 'missing') {
             list.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have the playthrough of this game or this NPC.'));
         } else if (historyTab.status === 'malformed') {
-            list.appendChild(el('p', 'field-note error', 'Malformed: the server\'s answer cannot be shown.'));
+            list.appendChild(el('p', 'field-note error', 'Could not show this. Press Refresh to try again.'));
         } else {
             var shownEvents = historyTab.data.events.filter(function (event) { return !wanted || event.type === wanted; });
             if (!historyTab.data.events.length) {
@@ -1949,7 +1952,7 @@
         box.placeholder = value === null || value === undefined ? 'Cannot be shown' : 'Not set';
         wrapper.appendChild(box);
         if (value === null || value === undefined) {
-            wrapper.appendChild(el('small', 'field-note error', 'Malformed: the server\'s value for this field cannot be shown.'));
+            wrapper.appendChild(el('small', 'field-note error', 'Could not show this value. Press Refresh to try again.'));
         }
         return wrapper;
     }
@@ -2064,7 +2067,7 @@
         noteNode.id = 'relation-save-note';
         noteNode.setAttribute('role', 'status');
         bar.appendChild(noteNode);
-        var undo = el('button', 'button secondary compact', 'Undo changes');
+        var undo = el('button', 'button secondary compact', 'Undo Changes');
         undo.type = 'button';
         undo.id = 'relation-undo';
         undo.disabled = !!relation.saving;
@@ -2074,7 +2077,7 @@
             render();
         });
         bar.appendChild(undo);
-        var button = el('button', 'button primary', 'Save relationship');
+        var button = el('button', 'button primary', 'Save Relationship');
         button.type = 'button';
         button.id = 'relation-save-button';
         button.addEventListener('click', saveRelation);
@@ -2141,7 +2144,7 @@
         } else if (pair.status === 'missing') {
             box.appendChild(el('p', 'field-note error', 'Missing: the CHIM server does not have this pair. The playthrough of this game or one of the two NPCs is not stored there.'));
         } else if (pair.status === 'malformed') {
-            box.appendChild(el('p', 'field-note error', 'Malformed: the server\'s answer for this pair cannot be shown.'));
+            box.appendChild(el('p', 'field-note error', 'Could not show this. Press Refresh to try again.'));
         } else if (pair.status === 'ready') {
             var data = pair.data;
             var flags = el('div', 'relation-flags');
@@ -2167,7 +2170,7 @@
                 box.appendChild(relationField('Custom info', data.customInfo, 5));
                 box.appendChild(el('p', 'field-note', canSave ? 'A stored relationship value is invalid.' : READ_ONLY_NOTE));
                 if (canSave) {
-                    var editPair = el('button', 'button compact', 'Edit relationships on the web');
+                    var editPair = el('button', 'button compact', 'Edit On Web');
                     editPair.type = 'button';
                     editPair.dataset.web = 'npcs';
                     box.appendChild(editPair);
@@ -2409,16 +2412,24 @@
         var expanded = extra > 0 && more.getAttribute('aria-expanded') === 'true';
         more.hidden = extra <= 0;
         more.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        more.textContent = expanded ? 'Show fewer' : 'Show ' + extra + ' more';
+        more.textContent = expanded ? 'Show Fewer' : 'Show ' + extra + ' More';
         rest.hidden = !expanded;
         first.hidden = list.length === 0;
         var edits = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
-        byId('unsaved-title').textContent = list.length ? 'Discard unsaved changes?' : saving ? 'Close while saving?' : 'Close settings?';
-        var discard = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        var title = 'Close Settings?';
+        var discard = 'Close';
+        if (list.length) {
+            title = 'Discard Unsaved Changes?';
+            discard = 'Discard And Close';
+        } else if (saving) {
+            title = 'Close While Saving?';
+            discard = 'Close Anyway';
+        }
+        byId('unsaved-title').textContent = title;
         if (unsavedThen === 'visit') {
             discard = list.length ? 'Discard And Go To NPC' : 'Go To NPC';
         }
-        if (unsavedThen.indexOf('web:') === 0) { discard = 'Discard and open'; }
+        if (unsavedThen.indexOf('web:') === 0) { discard = 'Discard And Open'; }
         byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? edits + ' will be lost.' : '')
@@ -2662,7 +2673,7 @@
         {id: 'voice', label: 'Voice & Audio', columns: [
             {title: 'Playback', rows: [
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice.'},
-                {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Narrator and your own lines, on top of Main Volume.'},
+                {kind: 'number', label: 'Narrator & Player Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Narrator and your lines, added to Main Volume.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Plays each voice from the speaker. Off plays it centred.'},
                 {kind: 'flag', label: 'Lower Music During Speech', setting: 'Audio.DuckMusic', help: 'Lowers music while NPCs speak or bards sing.'},
                 {kind: 'flag', label: 'Muffle Obstructed Voices', setting: 'Audio.Muffle', help: 'Softens NPC voices out of sight or underwater.'},
@@ -2698,9 +2709,9 @@
                 {kind: 'number', label: 'Pets And Mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
             ]},
             {title: 'Restrictions', rows: [
-                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only narrow the actor categories.'},
-                {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only narrow the actor categories.'},
-                {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only narrow the actor categories.'},
+                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
+                {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
+                {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'flag', label: 'Named NPCs Only', setting: 'Npcs.NamedOnly', optional: true, help: 'Skips generic unnamed NPCs.'}
             ]}
         ]},
@@ -2719,7 +2730,7 @@
         ]},
         {id: 'status', label: 'Status', columns: [
             {title: 'Plugin', rows: [{kind: 'status'}], extra: [
-                {title: 'Server Catalog', rows: [{kind: 'factions'}]}
+                {title: 'Factions', rows: [{kind: 'factions'}]}
             ]},
             {title: 'Server Address', rows: [
                 {kind: 'address', label: 'API', setting: 'Connection.ApiUrl', help: 'Your CHIM server address, e.g. http://192.168.1.20.'},
@@ -2819,8 +2830,8 @@
     }
 
     // Asks a yes or no question over the tab, as the MCM's message boxes do; Yes runs onYes.
-    function askMcm(text, yesText, onYes) {
-        mcm.confirm = {text: text, yesText: yesText, onYes: onYes};
+    function askMcm(title, text, yesText, onYes) {
+        mcm.confirm = {title: title, text: text, yesText: yesText, onYes: onYes};
         render();
         var no = byId('mcm-confirm-no');
         if (no) { no.focus(); }
@@ -2850,9 +2861,9 @@
             // "CHIM Menu" already names CHIM; the other labels get it in front.
             var ownerName = owner.label.indexOf('CHIM') === 0 ? owner.label : 'CHIM ' + owner.label;
             var rowName = row.label.indexOf('CHIM') === 0 ? row.label : 'CHIM ' + row.label;
-            askMcm('This key is already used by ' + ownerName + '. Use it for ' + rowName + ' and unbind ' + ownerName + '?', 'Confirm', send);
+            askMcm('Key Already In Use', 'This key is already used by ' + ownerName + '. Use it for ' + rowName + ' and unbind ' + ownerName + '?', 'Use Key', send);
         } else if (control) {
-            askMcm('This key is already mapped to "' + control + '". Are you sure you want to continue?', 'Confirm', send);
+            askMcm('Key Already In Use', 'Skyrim uses this key for ' + control + '. Use it anyway?', 'Use Anyway', send);
         } else {
             send();
         }
@@ -2891,7 +2902,7 @@
         } else if (row.kind === 'key' || row.live) {
             ending = 'Applies now.';
         } else if (row.kind === 'address') {
-            ending = 'Use http:// or ws://. Restart to apply.';
+            ending = 'Press Save after typing. Use http:// or ws://. Restart to apply.';
         }
         if (!row.help) { return ending; }
         return ending ? row.help + ' ' + ending : row.help;
@@ -2995,7 +3006,7 @@
             line.appendChild(input);
             line.appendChild(mcmButton('Save', '', saveAddress));
             line.appendChild(mcmButton('Default', '', function () {
-                askMcm('Set ' + row.label + ' back to ' + addressText(stored.default) + '? Restart the game to apply.', 'Confirm',
+                askMcm('Reset Address?', 'Set ' + row.label + ' back to ' + addressText(stored.default) + '? Restart the game to apply.', 'Use Default',
                     function () { setMcm('setText', row, stored.default); });
             }, stored.default === stored.value));
         }
@@ -3037,7 +3048,7 @@
         var line = el('div', 'mcm-control');
         var label = mcm.faction.text || (running ? 'Running' : 'Send');
         line.appendChild(mcmButton(label, 'mcm-action', function () {
-            askMcm('Send all factions to the server? Takes up to a minute; stay on this page.', 'Send', startMcmFactions);
+            askMcm('Send All Factions?', 'Send all factions to the server? Takes up to a minute. Stay on this page.', 'Send', startMcmFactions);
         }, mcm.faction.waiting));
         box.appendChild(line);
         if (mcm.faction.note) {
@@ -3081,7 +3092,7 @@
         var progress = values.faction;
         if (!Array.isArray(progress) || progress.length !== 6) {
             stopMcmFactions();
-            mcm.faction.note = 'Faction send did not report back. Check chim.log.';
+            mcm.faction.note = 'Factions may not have sent. Press Send again.';
             mcm.faction.noteKind = 'error';
             return;
         }
@@ -3096,7 +3107,7 @@
         stopMcmFactions();
         if (progress[0] === 1) {
             mcm.faction.text = 'Running';
-            mcm.faction.note = 'Still sending (' + progress[2] + ' of ' + progress[1] + ' factions). It goes on in the background, and a notification reports the end.';
+            mcm.faction.note = 'Still sending (' + progress[2] + ' of ' + progress[1] + '). A notification shows when done.';
             mcm.faction.noteKind = '';
         } else {
             mcm.faction.text = progress[5] === 1 ? 'Done' : 'Failed';
@@ -3112,13 +3123,13 @@
         if (result.outcome !== 'done') { return {text: 'The plugin did not accept this change. Press Refresh and try again.', kind: 'error'}; }
         var code = result.code;
         if (result.op === 'setKey') {
-            if (code < 0) { return {text: 'Key not accepted. Check chim.log.', kind: 'error'}; }
+            if (code < 0) { return {text: 'Key not accepted. Try another key.', kind: 'error'}; }
             return code === 0 ? {text: 'Key works until you quit, but could not be saved.', kind: 'error'}
                 : {text: 'Saved. Applies now.', kind: 'ok'};
         }
         if (result.op === 'setFlag') { return code === 1 ? {text: MCM_NEXT_START, kind: 'ok'} : {text: MCM_NOT_SAVED, kind: 'error'}; }
         if (result.op === 'setNumber') {
-            if (code < 0) { return {text: 'Value not accepted. Check chim.log.', kind: 'error'}; }
+            if (code < 0) { return {text: 'Value not accepted. Try another value.', kind: 'error'}; }
             if (code === 0) { return {text: MCM_NOT_SAVED, kind: 'error'}; }
             return row && row.live ? {text: 'Saved. Applies now.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
@@ -3166,7 +3177,7 @@
             followMcmFactions(result.values);
         } else if (result.op === 'factionStart' && !valid) {
             stopMcmFactions();
-            mcm.faction.note = 'Faction send did not report back. Check chim.log.';
+            mcm.faction.note = 'Factions may not have sent. Press Send again.';
             mcm.faction.noteKind = 'error';
         }
         if (page === 'mcm') { render(); }
@@ -3183,6 +3194,7 @@
         box.hidden = !mcm.confirm;
         if (mcm.confirm) {
             var question = mcm.confirm;
+            if (question.title) { box.appendChild(el('h2', '', question.title)); }
             box.appendChild(el('p', '', question.text));
             var actions = el('div', 'mcm-confirm-actions');
             var yes = mcmButton(question.yesText, 'primary', function () {
@@ -3332,7 +3344,21 @@
         if (profileAct.presetsStatus === 'error') { profileAct.presetsStatus = 'idle'; profileAct.presetNote = ''; }
         reload();
     });
-    byId('editor-reload').addEventListener('click', function () { if (!saving && editorNpc) { reload(); } });
+    // On Relationships with an NPC picked, the footer Refresh reads that pair again, as the tab's own Refresh did;
+    // elsewhere it reads the NPC, and History and Schedules read again with it.
+    byId('editor-reload').addEventListener('click', function () {
+        if (saving || !editorNpc) { return; }
+        if (editorTab === 'relationships' && relation.other) {
+            if (!relation.saving && relation.pair.status !== 'loading') { readRelationPair(); }
+            return;
+        }
+        reload();
+    });
+    // Collapsing Overrides changes the page height outside render(), so the Save fade is worked out again.
+    document.querySelector('.profile-overrides').addEventListener('toggle', function () {
+        var p = byId('profiles-page');
+        p.classList.toggle('page-scrolls', p.scrollHeight > p.clientHeight + 1);
+    });
     // Keep the existing discard guard when leaving Settings for a server page.
     document.addEventListener('click', function (event) {
         var link = event.target.closest('[data-web]');

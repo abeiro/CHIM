@@ -260,12 +260,14 @@ window.ChimCharacterCreator = (() => {
     function open(token) {
         close();
         opening = token;
-        replaceContents(list,new Option('New character',''));
+        replaceContents(list,new Option('New Character',''));
         choose(0);
         request('list').then(({profiles}) => {
             for (const row of profiles) {
                 if (!Array.from(list.options).some(option => option.value === String(row.character_id))) {
-                    list.add(new Option(row.canonical_name+' #'+row.character_id,row.character_id));
+                    const option = new Option(row.canonical_name,row.character_id);
+                    option.title = '#'+row.character_id;
+                    list.add(option);
                 }
             }
         }).catch(error => { if (opening === token) message.textContent = error.message; });
@@ -301,7 +303,7 @@ window.ChimCharacterCreator = (() => {
         if (tip) option.title = tip;
         return option;
     }));
-    const slotNames = ['Head','Hair','Body','Hands','Forearms','Amulet','Ring','Feet','Calves','Shield','Tail','Long hair','Circlet','Ears'];
+    const slotNames = ['Head','Hair','Body','Hands','Forearms','Amulet','Ring','Feet','Calves','Shield','Tail','Long Hair','Circlet','Ears'];
     const slots = mask => slotNames.filter((_,i) => mask & (1 << i)).join(', ');
     const slotCount = mask => slotNames.filter((_,i) => mask & (1 << i)).length;
     const state = id => request('state',{id});
@@ -330,8 +332,8 @@ window.ChimCharacterCreator = (() => {
         const idea = tools.querySelector('textarea'), modes = tools.querySelectorAll('.cc-mode button');
         const locks = tools.querySelector('.cc-locks');
         const lockNames = {npc_name:'Name',occupation:'Occupation',npc_static_bio:'Backstory',personality:'Personality',
-            speechstyle:'Speech style',goal:'Goal',race:'Race',sex:'Sex',face:'Face and race/sex',voiceid:'Voice',
-            outfit:'Outfit',inventory:'Carried items',disposition:'Disposition',location:'Starting location'};
+            speechstyle:'Speech Style',goal:'Goal',race:'Race',sex:'Sex',face:'Face And Race/Sex',voiceid:'Voice',
+            outfit:'Outfit',inventory:'Carried Items',disposition:'Disposition',location:'Starting Location'};
         for (const [key,label] of Object.entries(lockNames)) {
             const wrap = document.createElement('label'), box = document.createElement('input');
             box.type = 'checkbox';
@@ -339,7 +341,7 @@ window.ChimCharacterCreator = (() => {
             wrap.append(box,' '+label);
             locks.append(wrap);
         }
-        const edit = button('Edit character',() => {
+        const edit = button('Edit Character',() => {
             openAdvanced();
             inputs.npc_name.focus();
         });
@@ -347,7 +349,7 @@ window.ChimCharacterCreator = (() => {
         function showReview() {
             review.hidden = !inputs.npc_name?.value.trim();
             if (review.hidden) return;
-            const [race,sex,faceName] = catalog.faces[recipe.face] || ['Missing face',''];
+            const [race,sex,faceName] = catalog.faces[recipe.face] || ['Missing Face',''];
             const outfit = get('outfit').value;
             const bio = document.createElement('div');
             const add = (tag,text) => {
@@ -369,7 +371,7 @@ window.ChimCharacterCreator = (() => {
             const face = portrait(recipe.face,race+' portrait');
             const clothing = document.createElement('div');
             clothing.className = 'cc-current';
-            clothing.textContent = catalog.outfits[outfit]?.[0] || 'Custom outfit';
+            clothing.textContent = catalog.outfits[outfit]?.[0] || 'Custom Outfit';
             if (outfit) clothing.prepend(outfitPreview(outfit));
             replaceContents(review,face,bio,clothing);
         }
@@ -395,9 +397,9 @@ window.ChimCharacterCreator = (() => {
         modes[1].onclick = openAdvanced;
         setMode(advanced || !!id || !!imported.export_version);
         tools.hidden = !!id;
-        const generate = button('Generate random',() => generateDraft('all'));
+        const generate = button('Generate Random',() => generateDraft('all'));
         tools.querySelector('.cc-idea').append(generate);
-        idea.oninput = () => { generate.textContent = idea.value.trim() ? 'Generate character' : 'Generate random'; };
+        idea.oninput = () => { generate.textContent = idea.value.trim() ? 'Generate Character' : 'Generate Random'; };
         for (const section of ['biography','appearance','equipment']) {
             tools.querySelector('.cc-sections').append(button(section,() => generateDraft(section)));
         }
@@ -470,13 +472,12 @@ window.ChimCharacterCreator = (() => {
             warning.hidden = !blocked;
             if (missing.length) {
                 const plugins = [...new Set(missing.map(row => row.id.split(':')[0]))];
-                warning.textContent = 'Unavailable items from '+plugins.join(', ')+'. Restore the plugin and asset pack, then reopen the creator.'+
+                warning.textContent = 'Unavailable items from '+plugins.join(', ')+'. Restore the plugin and asset pack, then reopen Create Character.'+
                     (saved?.locked ? ' This placement is locked.' : ' Or replace or remove the missing items in Advanced before saving.');
             }
             if (unsupported) warning.textContent = 'Restore the original face pack or choose a supported protection level.';
             if (missingFace) {
-                warning.textContent = 'Unavailable face '+recipe.face+'. Restore the pack and refresh.'+
-                    (saved?.locked ? ' This placement is locked.' : ' Or select a replacement in Advanced.');
+                warning.textContent = saved?.locked ? 'This face is unavailable. Restore its pack. This placement is locked.' : 'This face is unavailable. Restore its pack or pick another face in Advanced.';
             }
             fields.disabled = pending || !!saved?.locked;
             const basic = root.classList.contains('cc-basic');
@@ -506,7 +507,7 @@ window.ChimCharacterCreator = (() => {
                 Object.assign(descriptions,data.descriptions);
             }
             const absent = ids.find(key => !details[key]);
-            if (absent && !allowMissing) throw new Error('Missing item '+absent+'. Restore its pack and plugin, then reopen Create Character.');
+            if (absent && !allowMissing) throw new Error('An item from '+absent.split(':')[0]+' is missing. Restore its pack and plugin, then reopen Create Character.');
         };
         // Text choices stay usable even when an asset is missing.
         function unavailable() {
@@ -735,7 +736,7 @@ window.ChimCharacterCreator = (() => {
                 slotCount(details[b.id][2]) - slotCount(details[a.id][2]))[0];
             if (current.dataset.selection !== recipe.face+key+(main?.id || '')) {
                 current.dataset.selection = recipe.face+key+(main?.id || '');
-                const label = key ? catalog.outfits[key][0] : 'Custom pieces';
+                const label = key ? catalog.outfits[key][0] : 'Custom Pieces';
                 const title = document.createElement('strong');
                 title.textContent = label;
                 replaceContents(current,title);
@@ -770,7 +771,7 @@ window.ChimCharacterCreator = (() => {
                 search().catch(report);
             }
             get('replacement').hidden = !replacing;
-            if (replacing) get('replacement').textContent = 'Choose a replacement for '+replacing.id+' below.';
+            if (replacing) get('replacement').textContent = 'Choose a replacement for the '+(details[replacing.id]?.[0] || 'missing item')+' below.';
             for (const row of recipe.items) {
                 const line = document.createElement('div'), title = document.createElement('span');
                 const remove = button('Remove',() => {
@@ -779,7 +780,7 @@ window.ChimCharacterCreator = (() => {
                 });
                 if (!details[row.id]) {
                     line.className = 'cc-unavailable';
-                    title.textContent = 'Missing · '+row.id+' · '+(row.equip ? 'Worn' : 'Carried')+' × '+row.count;
+                    title.textContent = 'Missing Item · '+(row.equip ? 'Worn' : 'Carried')+' × '+row.count; title.title = row.id;
                     line.append(title);
                     if (!saved.locked) {
                         const active = replacing === row;
@@ -891,7 +892,7 @@ window.ChimCharacterCreator = (() => {
                 }));
                 if (replacing) {
                     const target = replacing;
-                    if (!target.equip || mask) line.append(button('Use instead',() => {
+                    if (!target.equip || mask) line.append(button('Use Instead',() => {
                         if (replacing === target) add(target.equip);
                     }));
                 } else {
@@ -916,7 +917,7 @@ window.ChimCharacterCreator = (() => {
             if (!id) {
                 // Import only portable biography fields. The server validates the recipe and assigns new IDs.
                 for (const [key,label] of [['npc_name','Name'],['occupation','Occupation'],['voiceid','Voice ID'],
-                    ['npc_static_bio','Backstory'],['personality','Personality'],['speechstyle','Speech style'],['goal','Current goal']]) {
+                    ['npc_static_bio','Backstory'],['personality','Personality'],['speechstyle','Speech Style'],['goal','Current Goal']]) {
                     const field = document.createElement('label');
                     field.textContent = label;
                     if (['voiceid','speechstyle','goal'].includes(key)) field.className = 'cc-advanced';
@@ -936,7 +937,7 @@ window.ChimCharacterCreator = (() => {
                 const transfer = document.createElement('details');
                 transfer.className = 'cc-advanced';
                 transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character JSON" placeholder="Paste a character export"></textarea>';
-                transfer.append(button('Load into form',() => {
+                transfer.append(button('Load Into Form',() => {
                     try {
                         const doc = JSON.parse(transfer.querySelector('textarea').value);
                         if (doc?.export_version !== '1.0' || typeof doc.npc_name !== 'string') throw new Error('Use a version 1.0 NPC export.');
@@ -951,7 +952,7 @@ window.ChimCharacterCreator = (() => {
             } else identity.textContent = saved.name;
             if (saved.linked && !saved.locked) {
                 actions.hidden = fields.hidden = true;
-                status.textContent = 'This profile already has an actor. Create a new profile to place a character.';
+                status.textContent = 'This character is already in your game. Create a new character to place one.';
                 return;
             }
             if (!catalog) catalog = await request('catalog');
@@ -962,14 +963,14 @@ window.ChimCharacterCreator = (() => {
             recipe = JSON.parse(JSON.stringify(saved.recipe)) || {face:catalog.faces['073FBE'] ? '073FBE' : faces[0][0],disposition:'neutral',protection:'normal',location:null,destination:null,background:false,items:[]};
             replacing = null;
             await fill(recipe.items.map(row => row.id),true);
-            fields.innerHTML = '<legend>Appearance</legend><div class="cc-preview"><div class="cc-options"><label>Race<select data-race></select></label><label>Sex<select data-sex></select></label><label>Face<select data-face></select></label><button type="button" data-random>Random face</button><label>Disposition<select data-disposition></select></label><label>Protection<select data-protection></select></label></div>'+
+            fields.innerHTML = '<legend>Appearance</legend><div class="cc-preview"><div class="cc-options"><label>Race<select data-race></select></label><label>Sex<select data-sex></select></label><label>Face<select data-face></select></label><button type="button" data-random>Random Face</button><label>Disposition<select data-disposition></select></label><label>Protection<select data-protection></select></label></div>'+
                 '<div class="cc-faces" data-portraits role="group" aria-label="Face presets"></div><div class="cc-current" data-current></div></div>'+
                 '<small>Colours and fit may vary in game.</small>'+
-                '<div class="cc-advanced"><h3>Outfit & inventory</h3><details data-packs hidden><summary>Asset packs</summary></details><div class="cc-actions"><button type="button" data-browse aria-expanded="false">Browse outfits</button><select aria-label="Outfit" data-outfit></select><button type="button" data-default></button><button type="button" data-shuffle>Random outfit</button><button type="button" data-clear>Clear worn</button></div>'+
-                '<div data-browser hidden><div class="cc-actions"><select data-outfitSource aria-label="Outfit source" hidden></select><input type="search" data-filter placeholder="Search outfits" aria-label="Search outfits"><button type="button" data-earlier>Previous outfits</button><span data-range aria-live="polite"></span><button type="button" data-later>Next outfits</button></div>'+
+                '<div class="cc-advanced"><h3>Outfit & Inventory</h3><details data-packs hidden><summary>Asset Packs</summary></details><div class="cc-actions"><button type="button" data-browse aria-expanded="false">Browse Outfits</button><select aria-label="Outfit" data-outfit></select><button type="button" data-default></button><button type="button" data-shuffle>Random Outfit</button><button type="button" data-clear>Clear Worn</button></div>'+
+                '<div data-browser hidden><div class="cc-actions"><select data-outfitSource aria-label="Outfit source" hidden></select><input type="search" data-filter placeholder="Search outfits" aria-label="Search outfits"><button type="button" data-earlier>Previous Outfits</button><span data-range aria-live="polite"></span><button type="button" data-later>Next Outfits</button></div>'+
                 '<div class="cc-wardrobe" data-wardrobe role="group" aria-label="Outfit presets"></div></div><div class="cc-list" data-inventory></div><small data-total></small><small data-replacement hidden></small>'+
                 '<div class="cc-actions"><select data-itemSource aria-label="Item source" hidden></select><input data-search type="search" aria-label="Find items" placeholder="Name, description or ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div>'+
-                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel to<select data-destination></select></label></div><label><input type="checkbox" data-background> Start Background Life When Spawned</label><small>Placement is fixed once saved.</small></div>';
+                '<h3>Placement</h3><div class="cc-grid"><label>Start<select data-location></select></label><label>Travel To<select data-destination></select></label></div><label class="cc-check"><input type="checkbox" data-background> Start Background Life When Spawned</label><small>Placement is fixed once saved.</small></div>';
             if (catalog.packs?.length || catalog.skippedPacks || catalog.itemSkips) {
                 const packs = get('packs');
                 packs.hidden = false;
@@ -977,7 +978,7 @@ window.ChimCharacterCreator = (() => {
                 const overflow = catalog.skippedPacks || 0;
                 const skipped = catalog.itemSkips;
                 packs.open = errors + overflow > 0;
-                packs.querySelector('summary').textContent = 'Asset packs · '+(catalog.packs.length-errors)+' active'
+                packs.querySelector('summary').textContent = 'Asset Packs · '+(catalog.packs.length-errors)+' active'
                     + (errors + overflow ? ' · '+(errors + overflow)+' skipped' : '')
                     + (skipped ? ' · '+skipped.count+(skipped.count === 1 ? ' item skipped' : ' items skipped') : '');
                 const note = text => {
@@ -985,7 +986,7 @@ window.ChimCharacterCreator = (() => {
                     line.textContent = text;
                     packs.append(line);
                 };
-                if (overflow) note('Pack limit reached. Only the first 32 folders in filename order were scanned. Disable unused packs and refresh.');
+                if (overflow) note('Too many asset packs. Disable unused packs and refresh.');
                 for (const pack of catalog.packs) note(pack.name+' · '+(pack.error || 'Loaded'));
                 if (skipped) {
                     const rows = Object.entries(skipped.examples);
@@ -995,7 +996,7 @@ window.ChimCharacterCreator = (() => {
                 for (const name of ['outfitSource','itemSource']) {
                     const filter = get(name);
                     filter.hidden = false;
-                    options(filter,[['','All sources'],['vanilla','Vanilla'],['custom','Custom']]);
+                    options(filter,[['','All Sources'],['vanilla','Vanilla'],['custom','Custom']]);
                 }
                 get('outfitSource').onchange = () => { outfitPage = 0; drawWardrobe(); };
                 get('itemSource').onchange = () => search().catch(report);
@@ -1031,7 +1032,7 @@ window.ChimCharacterCreator = (() => {
             const refresh = () => {
                 const faces = faceList();
                 options(get('face'),faces.map(([key,face]) => [key,face[6] ? face[2]+' · '+face[4] : 'Preset '+face[2],key]));
-                if (!catalog.faces[recipe.face]) get('face').add(new Option('Missing · '+recipe.face,recipe.face));
+                if (!catalog.faces[recipe.face]) { const option = new Option('Missing Face',recipe.face); option.title = recipe.face; get('face').add(option); }
                 get('random').disabled = faces.length < 2;
                 replaceContents(get('portraits'),...faces.map(([key,face]) => {
                     const card = button(face[6] ? face[2]+' · '+face[4] : 'Preset '+face[2],() => selectFace(key));
@@ -1054,8 +1055,12 @@ window.ChimCharacterCreator = (() => {
                 else status.textContent = 'Only one preset for this selection.';
             };
             for (const field of ['location','destination']) {
-                options(get(field),[['',field === 'location' ? 'Near player' : 'Stay here'],...Object.entries(catalog.locations).map(([key,name]) => [key,name,key])]);
-                if (recipe[field] && !catalog.locations[recipe[field]]) get(field).add(new Option('Unavailable · '+recipe[field],recipe[field]));
+                options(get(field),[['',field === 'location' ? 'Near Player' : 'Stay Here'],...Object.entries(catalog.locations).map(([key,name]) => [key,name,key])]);
+                if (recipe[field] && !catalog.locations[recipe[field]]) {
+                    const option = new Option('Unavailable Place',recipe[field]);
+                    option.title = recipe[field];
+                    get(field).add(option);
+                }
             }
             for (const field of ['disposition','protection','location','destination']) {
                 get(field).value = recipe[field] || '';
@@ -1072,12 +1077,12 @@ window.ChimCharacterCreator = (() => {
                 get('default').hidden = get('outfit').value === suggestion;
             };
             if (!id) inputs.occupation.oninput = () => { dirty(); recommend(); };
-            options(get('outfit'),[['','Custom pieces'],...Object.entries(catalog.outfits).map(([key,[label]]) => [key,key.includes(':') ? label+' · '+key.split(':')[0] : label]).sort((a,b) => a[1].localeCompare(b[1]))]);
+            options(get('outfit'),[['','Custom Pieces'],...Object.entries(catalog.outfits).map(([key,[label]]) => [key,key.includes(':') ? label+' · '+key.split(':')[0] : label]).sort((a,b) => a[1].localeCompare(b[1]))]);
             get('browse').onclick = () => {
                 const browser = get('browser');
                 browser.hidden = !browser.hidden;
                 get('browse').setAttribute('aria-expanded',String(!browser.hidden));
-                get('browse').textContent = browser.hidden ? 'Browse outfits' : 'Close gallery';
+                get('browse').textContent = browser.hidden ? 'Browse Outfits' : 'Close Gallery';
                 if (browser.hidden) { get('wardrobe').textContent = ''; return; }
                 get('filter').value = '';
                 const index = sortedOutfits().findIndex(option => option.value === get('outfit').value);
@@ -1115,8 +1120,8 @@ window.ChimCharacterCreator = (() => {
             let timer;
             get('search').oninput = () => { ++serial; clearTimeout(timer); timer = setTimeout(() => search().catch(report),200); };
             get('search').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); clearTimeout(timer); search().catch(report); } };
-            options(get('category'),[['','All items'],...catalog.categories.map(value => [value,value])]);
-            options(get('slot'),[[-1,'All slots'],...slotNames.map((value,i) => [i,value])]);
+            options(get('category'),[['','All Items'],...catalog.categories.map(value => [value,value])]);
+            options(get('slot'),[[-1,'All Slots'],...slotNames.map((value,i) => [i,value])]);
             get('slot').onchange = () => {
                 if (get('slot').value !== '-1') get('category').value = 'Apparel';
                 search().catch(report);
@@ -1166,7 +1171,9 @@ window.ChimCharacterCreator = (() => {
                 tools.hidden = true;
                 list.hidden = false;
                 identity.textContent = saved.name;
-                list.add(new Option(saved.name+' #'+id,id),1);
+                const option = new Option(saved.name,id);
+                option.title = '#'+id;
+                list.add(option,1);
                 selected = list.value = String(id);
             } else saved = await request('save',{id,recipe,revision:saved.revision});
             changed = false;

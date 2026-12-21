@@ -545,8 +545,10 @@ namespace chim {
 
     // Send active diagnostics separately from the addresses saved for the next start.
     void MasterMenuView::sendConnection(std::string_view argNotice) {
+        // The header shows this as "Mod {version}", so send the mod version, not the commit.
+        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
-            {"build", BuildInfo::BUILD_COMMIT}, {"socket", !ServerSocket::get().clientId().empty()},
+            {"build", plugin ? std::format("{}.{}.{}", plugin->GetVersion().major(), plugin->GetVersion().minor(), plugin->GetVersion().patch()) : std::string()}, {"socket", !ServerSocket::get().clientId().empty()},
             {"health", health}, {"version", serverBuild}, {"notice", argNotice},
             {"apiUrl", Papyrus::getConfigText(nullptr, "Connection.ApiUrl")},
             {"socketUrl", Papyrus::getConfigText(nullptr, "Connection.SocketUrl")}}

@@ -69,7 +69,7 @@
         document.body.classList.toggle('utilities-place', placeOnly);
         var title = document.getElementById('utilities-group-title');
         if (title) {
-            title.textContent = placeOnly ? 'Custom location' : 'Utilities';
+            title.textContent = placeOnly ? 'Custom Location' : 'Utilities';
         }
     };
 
@@ -140,7 +140,7 @@
     var questStopCard = questStopButton.parentNode;
     var QUEST_STOP_LABEL = 'Stop All';
     var QUEST_STOP_CONFIRM_LABEL = 'Confirm Stop';
-    var QUEST_STOP_IDLE = 'Press twice to end every AI quest.';
+    var QUEST_STOP_IDLE = 'Press twice to stop every AI quest.';
     // Idle status lines: when each tool should be run.
     var LOCATIONS_IDLE = 'Run once, and after adding location mods.';
     var MAP_TILES_IDLE = 'Run once in each world.';
@@ -323,7 +323,7 @@
             questStopArmedAt = Date.now();
             statusBeforeQuestStop = questStopStatus.textContent;
             questStopButton.textContent = QUEST_STOP_CONFIRM_LABEL;
-            questStopStatus.textContent = 'Press ' + QUEST_STOP_CONFIRM_LABEL + ' to end every AI quest.';
+            questStopStatus.textContent = 'Press ' + QUEST_STOP_CONFIRM_LABEL + ' to stop every AI quest.';
             if (typeof questStopStatus.scrollIntoView === 'function') {
                 questStopStatus.scrollIntoView({block: 'nearest'});
             }
@@ -578,7 +578,7 @@
             removeArmedAt = Date.now();
             statusBeforeRemove = placeStatus.textContent;
             placeRemoveButton.textContent = REMOVE_CONFIRM_LABEL;
-            placeStatus.textContent = 'Press ' + REMOVE_CONFIRM_LABEL + ' again to delete ' + placeShown
+            placeStatus.textContent = 'Press ' + REMOVE_CONFIRM_LABEL + ' to delete ' + placeShown
                 + (placeIsShared ? ' from all saves.' : '.');
             // In a short or narrow window the question may sit below the visible part of the content.
             if (typeof placeStatus.scrollIntoView === 'function') {
