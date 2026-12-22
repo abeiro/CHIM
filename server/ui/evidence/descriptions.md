@@ -5,7 +5,7 @@
 Pinned donor: HerikaServer `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`,
 `ui/description_upload.php`.
 
-| Donor action | CHIM 4 contract | Current status |
+| Donor action | CHIM contract | Current status |
 | --- | --- | --- |
 | Combined table, search, A–Z | `ItemDescriptionAdmin::page` | Dedicated screen, 50-row pages, retained filters |
 | Add/edit one custom row | Exact-key detail and revision-guarded PUT | Current-key review, separate supplied/custom text, explicit null controls |
@@ -17,7 +17,7 @@ Pinned donor: HerikaServer `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`,
 The donor does not have per-row Delete. The new guarded custom removal endpoint
 supports restoring supplied text and is scoped to one reviewed override. Supplied
 rows are immutable through this contract. Donor wildcard keys cannot be silently
-converted to exact CHIM 4 identities; CSV review must refuse them and explain why.
+converted to exact CHIM identities; CSV review must refuse them and explain why.
 Do not strip a runtime load-order byte or infer plugin identity from an item name.
 
 The admin list follows donor whole-row display-name precedence while retaining

@@ -22,6 +22,8 @@ namespace chim {
 
     // One object NPC found in this load, as plain values that may leave the game thread.
     struct ObjectNpcPresence {
+        // The reference the NPC was created on: its identity for the server, speech and targeting, even after the
+        // player carried the item away (location says where it is now).
         RE::FormID  reference = 0;
         RE::FormID  base = 0;
         std::string rid;
@@ -31,6 +33,8 @@ namespace chim {
         float       distance = 0.0f;
         // Only the player hears it: it is never listed as present to another NPC and opens no Rechat.
         bool        isPrivate = false;
+        // The world reference it lies on now (the original, or the one made when the player dropped it); 0 while held.
+        RE::FormID  location = 0;
     };
 
     // Game thread for every method that reads game objects; onObjectChanged and onLineEnded take only plain IDs and
@@ -93,10 +97,24 @@ namespace chim {
         // audience holds that object (DialogueResults::onObjectChanged).
         static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
 
+        // Any thread, plain IDs only: the player dropped an item of argBase, as reference argHandle (0 when the event
+        // names none). When the dropped reference carries the name of an object NPC the player was carrying, that NPC
+        // lives on it from now on.
+        static void onDropped(RE::RefHandle argHandle, RE::FormID argBase);
+
+        // How far from the player a dropped item is looked for when the drop event names no reference.
+        static constexpr float DROP_DISTANCE = 1024.0f;
+
+        // Any thread: the server's stored settings of an object NPC ({"private": bool, "talk_while_carried": bool}),
+        // from an npc.add.result (argRid) or an npc.settings push after the NPC editor saved them (argCharacterId).
+        // They replace the saved ones; the entry is found by its character ID when known, else by argRid.
+        static void applySettings(std::int64_t argCharacterId, const std::string& argRid, const nlohmann::json& argSettings);
+
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
         static void onLineEnded(RE::FormID argSpeakerId);
 
-        // Co-save: writes {binding, name, bio, character_id, private, voice} of every object NPC of this save.
+        // Co-save: writes {binding, name, bio, character_id, private, talk_while_carried, voice, moved} of every object
+        // NPC of this save.
         static void write(SKSE::SerializationInterface& argInterface);
 
         // Co-save: reads the object NPCs of the save being loaded.
@@ -115,17 +133,26 @@ namespace chim {
             std::string    rid;
             std::string    previousName;
             bool           isPrivate = false;
+            // False when the NPC editor turned off Talk while carried: carried, it is not present and never answers.
+            bool           talkWhileCarried = true;
             // The voice type the player picked; empty when the server chose one at random.
             std::string    voice;
+            // The binding of the reference made when the player dropped the item, or null while the NPC is still on
+            // (or carried from) its original reference. binding stays the NPC's identity either way.
+            nlohmann::json moved;
         };
 
         // The reply being watched, by plain IDs and the load it belongs to.
         struct Watch {
             RE::FormID                            reference = 0;
             RE::FormID                            base = 0;
+            RE::FormID                            location = 0;
             std::uint64_t                         epoch = 0;
             std::chrono::steady_clock::time_point deadline;
         };
+
+        // The binding of the reference argEntry lies on or was carried from: its dropped reference, or its original.
+        static const nlohmann::json& place(const Entry& argEntry);
 
         // Game thread: where argEntry is now, or nothing when it is not loaded and not held.
         static std::optional<ObjectNpcPresence> presence(const Entry& argEntry);

@@ -19,7 +19,7 @@ Data/
 
 - A mod may ship more than one plugin folder. Each folder is one plugin.
 - A mod with no game half is fine.
-- Do **not** ship `CHIM_API.pex`. The CHIM 4 mod ships it.
+- Do **not** ship `CHIM_API.pex`. The CHIM mod ships it.
 - Install the plugin as one MO2 or Vortex mod. Do not split a plugin folder across mods. Loose files
   directly in `CHIM/Plugins/` are ignored.
 
@@ -459,7 +459,7 @@ Answer yes only if the player has done the shrine a service.
 ```
 
 - **`scripts`:** saved NPC scripts, `{"scripts": [{"name", "description", "params",
-  "program"}]}`, as many as you need. Each has the format the CHIM 4 assistant's `npc_script save` takes: the
+  "program"}]}`, as many as you need. Each has the format the CHIM assistant's `npc_script save` takes: the
   program is a list of script nodes and `{"param": "name"}` stands for an argument. Shapes, values
   (including role actors such as `{"role": "innkeeper"}`), nodes, triggers and limits are in
   [automations.md](automations.md).

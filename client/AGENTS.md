@@ -1,4 +1,4 @@
-# Coding standards for CHIM 4.0
+# Coding standards for CHIM
 
 The parent MonoRepo/AGENTS.md applies. These instructions add the user's repository-specific coding standards.
 
@@ -33,7 +33,7 @@ window shows a load error even though the server answered 200.
 
 ## Release packages
 
-- Build every CHIM 4 release installer with `-DCHIM_SKQE_W=<skqe-w.exe>`, so the `installer`
+- Build every CHIM release installer with `-DCHIM_SKQE_W=<skqe-w.exe>`, so the `installer`
   target checks `CHIM.esp` and the staged scripts and assets before it writes the archive. See
   "Build the pictured installer" in [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - A refusal is fixed in the source, never bypassed by building without the setting. Report the

@@ -13,7 +13,7 @@ return [
     'database' => '',
     'username' => '',
     'password' => '',
-    'internal_api' => 'http://127.0.0.1:8079',
+    'internal_api' => 'http://127.0.0.1:8102',
     // How long queued work stays useful, and how long finished messages are kept.
     'message_lifetime_seconds' => 600,
     'message_retention_days' => 7,

@@ -13005,8 +13005,6 @@ function startPlayerSynthesis(
         voiceId: $voiceId,
         mood: (string) ($input['dialogue']['mood'] ?? ''),
         language: is_string($input['dialogue']['lang'] ?? null) ? $input['dialogue']['lang'] : null,
-        // The player's provider settings, for this connector's driver only; the driver puts them in its cache key.
-        options: ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName()),
         omitPayloadLogs: $omitPayloadLogs,
     );
 

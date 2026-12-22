@@ -65,7 +65,7 @@ final class CombatAction
     /** Resolver kind for brawl and surrender: no model argument; the opponent is the player. */
     public const RESOLUTION_PLAYER = 'combat_player';
 
-    /** Reason codes the game reports on a receipt, shared with CHIM_4 CombatActions and its ActionReceipts allowlist. */
+    /** Reason codes the game reports on a receipt, shared with CHIM CombatActions and its ActionReceipts allowlist. */
     public const RECEIPT_REASONS = [
         'applied' => ['combat_started', 'brawl_started', 'surrendered'],
         'refused' => ['binding_mismatch', 'actors_unavailable', 'already_in_combat', 'not_in_combat', 'busy'],

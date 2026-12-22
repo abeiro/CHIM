@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves the in-game distro assistant for the CHIM 4 plugin: assistant/game, assistant/audio and assistant/cancel.
+ * Serves the in-game distro assistant for the CHIM plugin: assistant/game, assistant/audio and assistant/cancel.
  *
  * Like the private narrator, these plugin routes have no login (CHIM runs on the player's machine) and
  * are answered before the plugin host, so no plugin sees the player's words or the answer. Each

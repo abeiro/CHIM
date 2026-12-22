@@ -12,7 +12,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 
 | Group | Settings |
 | --- | --- |
-| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset`, `player.elevenlabs.*` |
+| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset` |
 | `director` | `llm.director_connector_id` is global. Director Mode is always on. It uses Standard when unassigned in Single Model Mode. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
@@ -593,7 +593,7 @@ player addresses, independent of `nearby_actors` and its keys, see
 [Dialogue API, "Addressed NPC equipment"](../../api/v1/dialogue/PLAN.md#addressed-npc-equipment)),
 and `nearby_actors.custom_state` (a short public fact a plugin attached to
 one admitted nearby actor; `nearby_actors` leaves those facts out as well, see
-Plugins, "Nearby actor custom state" (CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
+Plugins, "Nearby actor custom state" (CHIM [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
 `character.equipment` still controls only the NPC's existing stored equipment
 and inventory text, independently of `dialogue_target.equipment`: leaving out
 either one never leaves out the other. The three description keys only remove description text: names,

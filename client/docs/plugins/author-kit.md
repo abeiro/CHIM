@@ -138,7 +138,7 @@ builds a bigger one.
 
 ## Build a plugin with the assistant
 
-The CHIM 4 assistant can build a content-only plugin for you. Ask it something like "make a plugin
+The CHIM assistant can build a content-only plugin for you. Ask it something like "make a plugin
 where guards remark on stolen goods". It writes a draft, checks it, switches it on and gives you a
 download link.
 
@@ -188,12 +188,12 @@ can change them and copy them back.
 
 | File | What it is for | Where to get it |
 |---|---|---|
-| `CHIM_API.psc` | Compiling your Papyrus scripts | The CHIM 4 mod ships it as `Source\Scripts\CHIM_API.psc` (in MO2: `<MO2 folder>\mods\<CHIM mod>\Source\Scripts`). The same file is [CHIM_API.psc](CHIM_API.psc) here. |
-| `CHIM_API.h` | An SKSE DLL that calls the game API ([game-api.md](game-api.md#c-api)) | The CHIM 4 mod ships it as `Source\CHIM\CHIM_API.h`. The same file is [CHIM_API.h](CHIM_API.h) here. |
-| `plugin.schema.json` | Checking `plugin.json` in your editor | The CHIM 4 mod ships it as `Source\CHIM\plugin.schema.json` ([below](#schema-in-your-editor)). The same file is [plugin.schema.json](plugin.schema.json) here. |
+| `CHIM_API.psc` | Compiling your Papyrus scripts | The CHIM mod ships it as `Source\Scripts\CHIM_API.psc` (in MO2: `<MO2 folder>\mods\<CHIM mod>\Source\Scripts`). The same file is [CHIM_API.psc](CHIM_API.psc) here. |
+| `CHIM_API.h` | An SKSE DLL that calls the game API ([game-api.md](game-api.md#c-api)) | The CHIM mod ships it as `Source\CHIM\CHIM_API.h`. The same file is [CHIM_API.h](CHIM_API.h) here. |
+| `plugin.schema.json` | Checking `plugin.json` in your editor | The CHIM mod ships it as `Source\CHIM\plugin.schema.json` ([below](#schema-in-your-editor)). The same file is [plugin.schema.json](plugin.schema.json) here. |
 
-All three come with every CHIM 4 install, so you need no access to the repository. These docs live in
-the CHIM_4 repository under `client/docs/plugins/`.
+All three come with every CHIM install, so you need no access to the repository. These docs live in
+the CHIM repository under `client/docs/plugins/`.
 
 To compile, add the folder with `CHIM_API.psc` to the compiler's imports, together with Skyrim's own
 script sources:
@@ -203,7 +203,7 @@ script sources:
 ```
 
 `build.ps1 -Compile` does the same with `-ImportDirs` ([below](#buildps1)). Never ship
-`CHIM_API.pex`: the CHIM 4 mod ships it.
+`CHIM_API.pex`: the CHIM mod ships it.
 
 ## `build.ps1`
 
@@ -261,7 +261,7 @@ No new harness is needed. In order of cost:
 | Papyrus log: `Documents\My Games\Skyrim Special Edition\Logs\Script\Papyrus.0.log`, with `bEnableLogging=1` under `[Papyrus]` in `Skyrim.ini` | Your `Debug.Trace` lines and script errors |
 
 `<ApiUrl>` is `ApiUrl` under `[Connection]` in `Data\SKSE\Plugins\chim.ini`, such as
-`http://192.168.1.20:8081/chim`. Open these pages from any machine that reaches the server.
+`http://192.168.1.20:8100/chim`. Open these pages from any machine that reaches the server.
 
 ## Schema in your editor
 
@@ -300,5 +300,5 @@ The browser caches the list and the latest tags for 6 hours.
 1. Raise `version` in `plugin.json`, matching the tag.
 2. Add a migration for every schema change, with a `.down.sql` if downgrades should work.
 3. Run `build.ps1 -Zip <id>-<version>.zip`.
-4. Publish the release, and say on your mod page that it needs CHIM 4 with plugin API 1.x (the minor
+4. Publish the release, and say on your mod page that it needs CHIM with plugin API 1.x (the minor
    in your `api` range) and game API level N if you set `requires.game_api_level`.

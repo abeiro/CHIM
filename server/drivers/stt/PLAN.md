@@ -3,7 +3,7 @@
 ## 1. Purpose
 
 The `drivers/stt` directory turns a short player recording (push-to-talk in the
-CHIM 4 DLL) into text. It is used only by `api/v1/speech/transcribe.php`.
+CHIM DLL) into text. It is used only by `api/v1/speech/transcribe.php`.
 Application code never creates a concrete driver; it goes through `STTWrapper`.
 
 | File | Responsibility |
@@ -224,7 +224,7 @@ then refuses the connector):
 
 ```sh
 # Example only: replace 7 with your connector ID; copy the other keys from the stored connector.
-curl -X PATCH 'http://localhost/api/v1/edit/stt-connector/7' \
+curl -X PATCH 'http://localhost:8100/chim/api/v1/edit/stt-connector/7' \
      -H 'Content-Type: application/json' \
      -d '{"metadata": {"model": "whisper-1", "language": "en",
                        "vocabulary": ["Dragonborn", "Whiterun"]}}'
@@ -295,9 +295,9 @@ time limit is fixed at 15 seconds.
 ### Listener name hint
 
 The original CHIM prompt started with the character's name, then `Dragonborn`
-and `Whiterun`. CHIM 4's DLL tells the route who the player is speaking to with
+and `Whiterun`. CHIM's DLL tells the route who the player is speaking to with
 two optional request headers, taken when the push-to-talk key went down (see
-the CHIM 4 repository's `docs/design/push-to-talk.md`):
+the CHIM repository's `docs/design/push-to-talk.md`):
 
 | Header | Accepted form |
 | --- | --- |
@@ -370,7 +370,7 @@ by hand, through the edit API (or the UI built on it), and keep the original
    number; the key itself stays in the badge and is never copied:
 
    ```sh
-   curl -X POST http://localhost/api/v1/edit/stt-connector         -H 'Content-Type: application/json'         -d '{"driver": "openai", "label": "Speech input",
+   curl -X POST http://localhost:8100/chim/api/v1/edit/stt-connector         -H 'Content-Type: application/json'         -d '{"driver": "openai", "label": "Speech input",
              "url": "http://127.0.0.1:8000/v1/audio/transcriptions",
              "api_badge_id": null,
              "metadata": {"model": "whisper-1", "language": "en"}}'
@@ -383,7 +383,7 @@ by hand, through the edit API (or the UI built on it), and keep the original
 
    ```sh
    # Example only: <connector-id> is a placeholder, not a value to copy.
-   curl -X PATCH http://localhost/api/v1/edit/config/stt.connector_id         -H 'Content-Type: application/json' -d '{"value": <connector-id>}'
+   curl -X PATCH http://localhost:8100/chim/api/v1/edit/config/stt.connector_id         -H 'Content-Type: application/json' -d '{"value": <connector-id>}'
    ```
 
 4. Send one recording to `POST /api/v1/speech/transcribe` before removing
@@ -529,6 +529,6 @@ stay in the game's `chim.ini`.
   retries at once, the new request may get 429 until the earlier provider call
   finishes or reaches the fixed 15 second provider limit. Nothing is
   retried automatically, on the server or in the DLL. The client half is
-  described in the CHIM 4 repository's `docs/design/push-to-talk.md`, which
+  described in the CHIM repository's `docs/design/push-to-talk.md`, which
   links back here.
 - The choice is install-wide; there is no per-profile speech provider.

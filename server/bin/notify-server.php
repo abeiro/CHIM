@@ -10,23 +10,23 @@ use Chim\Managers\MessageHandler\Message\MessageNotification;
 
 /**
  * Small process server:
- *   - WebSocket listener: 0.0.0.0:8090
- *   - Internal notification HTTP listener: 127.0.0.1:8079
+ *   - WebSocket listener: 127.0.0.1:8101
+ *   - Internal notification HTTP listener: 127.0.0.1:8102
  *
  * Run:
- *   php bin/notify-server.php [--ws-address=tcp://0.0.0.0:8090] [--http-address=tcp://127.0.0.1:8079]
+ *   php bin/notify-server.php [--ws-address=tcp://127.0.0.1:8101] [--http-address=tcp://127.0.0.1:8102]
  *
  * There is no authentication: the internal listener is bound to 127.0.0.1
  * for local use. A remote installation should be reached through an SSH tunnel.
  *
- * POST JSON to http://127.0.0.1:8079/notify:
+ * POST JSON to http://127.0.0.1:8102/notify:
  *   {"type":"message_available","message_id":123,"message_type":"dialogue","request_id":"<uuid>"}
  *                                               Tell clients a queued message is ready
  *   {"message":"hello"}                         Broadcast
  *   {"client_id":"client-1","message":{"x":1}} Send to one client
  *   {"client_ids":["client-1","client-2"],"data":"hello"}  Send to several
  *
- * POST JSON to http://127.0.0.1:8079/rpc to call the game and wait for its answer:
+ * POST JSON to http://127.0.0.1:8102/rpc to call the game and wait for its answer:
  *   {"method":"actor.inventory.get","params":{"plugin":"Skyrim.esm","refid":"0001A694"},"timeout_ms":3000}
  * The request stays open until the game client sends a matching
  * {"type":"rpc.response","id":...} or the time limit passes. Answers:
@@ -40,8 +40,8 @@ use Chim\Managers\MessageHandler\Message\MessageNotification;
  * "welcome" message.
  */
 
-const WS_ADDRESS = 'tcp://0.0.0.0:8090';
-const HTTP_ADDRESS = 'tcp://127.0.0.1:8079';
+const WS_ADDRESS = 'tcp://127.0.0.1:8101';
+const HTTP_ADDRESS = 'tcp://127.0.0.1:8102';
 const MAX_HTTP_BODY_BYTES = 1048576;
 const MAX_FRAME_BYTES = 1048576;
 // Methods the game client implements; anything else is refused before it reaches the game.

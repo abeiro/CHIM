@@ -375,7 +375,7 @@ ChimUi.page('automations', ctx => {
             <p class="auto-sentence">${triggerSentence(item)}</p>
             ${asked.map(param => field(param.name, paramLabel(param), typeof args[param.name] === 'string' ? args[param.name] : '',
                 `${PARAM_TYPES[param.type]}; empty: ${clip(val(args[param.name] && typeof args[param.name] === 'object' ? args[param.name] : param.default), 30)}`)).join('')}
-            <label class="auto-check"><input type="checkbox" name="once"${item.once ? ' checked' : ''}> Run only once</label>
+            <label class="auto-check"><input type="checkbox" name="once"${item.once ? ' checked' : ''}> Run Only Once</label>
             <label class="auto-field"><span>Rest time <span class="auto-dim">game minutes between runs; 0 for none</span></span><input type="number" name="cooldown" min="0" max="10080" step="1" value="${escape(item.cooldown_minutes ?? 0)}"></label>
             <p class="error" data-form-error role="alert" hidden></p>
             <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="submit" class="btn-base btn-primary">Save</button></div></form>`, 'auto-edit-title', opener);
@@ -734,15 +734,15 @@ ChimUi.page('automations', ctx => {
                 <label class="auto-field" data-who-box><span>Who <span class="auto-dim chim-keep-case">(optional)</span></span><input type="text" data-new-who autocomplete="off" maxlength="80" placeholder="${PICK_HINTS.npc}"${pickAttrs('npc')}></label>
                 <label class="auto-field"><span>What Should Happen</span><textarea data-new-what rows="3" required maxlength="600" placeholder="Hulda raises a toast to me and tells the room about my last adventure."></textarea></label>
                 <div class="auto-new-options">
-                    <label class="auto-check"><input type="checkbox" data-new-once> Only Once</label>
+                    <label class="auto-check"><input type="checkbox" data-new-once> Run Only Once</label>
                     <label class="auto-field auto-rest"><span>Rest Between Runs (Game Minutes)</span><span class="auto-rest-input"><input type="number" data-new-rest min="0" max="10080" step="1" inputmode="numeric" placeholder="0"></span></label>
                 </div>
                 <h3>The Assistant Will Get</h3>
                 <p class="auto-new-preview" data-new-preview></p>
                 <p class="auto-dim auto-template-note" data-template-note></p>
                 <p class="error" data-form-error role="alert" hidden></p>
-                <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-primary" data-template-add hidden>Add</button><button type="submit" class="btn-base btn-primary">Send to assistant</button></div>
-            </div><datalist id="auto-new-scripts">${scripts}</datalist><datalist id="auto-pick-npc"></datalist><datalist id="auto-pick-place"></datalist>
+            </div>
+            <div class="auto-dialog-actions"><button type="button" class="btn-base btn-secondary" data-close>Cancel</button><button type="button" class="btn-base btn-primary" data-template-add hidden>Add</button><button type="submit" class="btn-base btn-primary">Send to assistant</button></div><datalist id="auto-new-scripts">${scripts}</datalist><datalist id="auto-pick-npc"></datalist><datalist id="auto-pick-place"></datalist>
             <datalist id="auto-pick-types">${types.map(tag => `<option value="${escape(tag)}">`).join('')}</datalist>
             <datalist id="auto-pick-events">${events.map(item => `<option value="${escape(item.name)}">${escape(clip(item.description, 80))}</option>`).join('')}</datalist></form>`, 'auto-new-title', opener);
         const form = dialog.querySelector('form');

@@ -19,7 +19,7 @@
 /* ---- List view: the bordered list Background Life History uses, newest first under date header rows ---- */
 [data-requested-diary] .rd-list { border: 1px solid #393939; border-radius: 7px; background: #181818; overflow: hidden; }
 [data-requested-diary] .rd-day + .rd-day { border-top: 1px solid #303030; }
-[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid rgba(242, 124, 17, 0.5); background: #202020; color: #efb47d; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid rgba(242, 124, 17, 0.5); background: #202020; color: #efb47d; font-size: 0.8rem; font-weight: 600; text-transform: none; }
 [data-requested-diary] .rd-entry { padding: 10px 12px; }
 [data-requested-diary] .rd-entry:hover { background: #1f1f1f; }
 [data-requested-diary] .rd-day .rd-entry + .rd-entry { border-top: 1px solid #303030; }
@@ -29,7 +29,7 @@
 [data-requested-diary] .rd-older { display: block; margin: 12px auto 0; }
 
 /* chim-theme.css sets heading fonts and spacing with !important; the list's date headers keep theirs. */
-body.herika-pilot [data-requested-diary] .rd-day > h3 { font: 600 0.8rem/1.3 var(--chim-font-body, sans-serif) !important; letter-spacing: 0.06em !important; word-spacing: normal !important; text-transform: uppercase !important; color: #efb47d !important; }
+body.herika-pilot [data-requested-diary] .rd-day > h3 { font: 600 0.8rem/1.3 var(--chim-font-body, sans-serif) !important; letter-spacing: normal !important; word-spacing: normal !important; text-transform: none !important; color: #efb47d !important; }
 
 @media (max-width: 760px) {
     [data-requested-diary] .rd-toolbar { gap: 8px; }

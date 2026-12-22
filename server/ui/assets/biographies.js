@@ -204,8 +204,8 @@
     const renderProfile = (values,{matching=null}={}) => {
         const profile = element('div','bio-profile');
         const lead = element('section','bio-profile-group bio-profile-lead');
-        lead.append(element('h3','','Summary bio'));
-        lead.append(hasText(values.core) ? element('div','bio-profile-text',String(values.core)) : element('div','bio-profile-text bio-empty','No summary bio.'));
+        lead.append(element('h3','','Summary'));
+        lead.append(hasText(values.core) ? element('div','bio-profile-text',String(values.core)) : element('div','bio-profile-text bio-empty','No summary.'));
         const tags = element('section','bio-profile-group');
         tags.append(element('h3','','Oghma tags'));
         const tagBox = element('div','bio-profile-tags'); tagBox.append(tagsCell(values.oghma_knowledge_tags ?? null)); tags.append(tagBox);
@@ -707,7 +707,7 @@
                 + `<td><div class="button-group bio-row-actions"><button type="button" class="action-button edit" data-action="edit" data-index="${index}" data-focus="edit:${escape(key)}" aria-label="${escape(actionLabel + ' ' + name)}">${actionLabel}</button></div></td></tr>`;
         }).join('');
         content.innerHTML = (list.items.length ? count : `<p class="bio-refresh-line">No ${escape(nouns[view])} found. ${refresh}</p>`)
-            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary Bio</th><th scope="col">Details</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
+            + (list.items.length ? `<div id="npc-table-container" class="table-container" role="region" aria-label="NPC biographies" tabindex="0"><table><caption class="visually-hidden">${escape(list.total + ' ' + nouns[view])}</caption><thead><tr><th scope="col">Name</th><th scope="col">Summary</th><th scope="col">Details</th><th scope="col">Oghma Tags</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div>` : `${q || prefix || source ? `<p><a href="${escape(url(view === 'deleted' ? {view,order} : {order}))}">Clear search and show all</a></p>` : ''}`)
             + pager;
         for (const [index,item] of rows) {
             const row = content.querySelector(`[data-index="${index}"]`).closest('tr');

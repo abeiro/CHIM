@@ -496,6 +496,11 @@
                 make('span', { 'aria-hidden': 'true', text: glyph }), ` ${CATALOG[state.key].family === 'cloud' && CLOUD_OP_LABEL[op] ? CLOUD_OP_LABEL[op] : OP_LABEL[op]}`,
                 make('span', { class: 'tts-visually-hidden', text: spoken }));
         }));
+        // The ○ mark gets a visible key; otherwise its meaning is only in the screen-reader text.
+        if (!pending && (noConnector || !ops)) {
+            const why = noConnector ? 'needs a saved connector' : 'known after Check Status';
+            p.ops.append(make('li', { class: 'tts-prov-op tts-prov-op-key', text: `○ ${why}` }));
+        }
         if (pending) {
             p.ops.append(make('li', { class: 'tts-prov-op is-pending tts-prov-op-note', text: `The ${CATALOG[state.key].label} Studio routes are not on this server yet; the voices below are the local samples only.` }));
         }
@@ -642,7 +647,7 @@
         p.title.textContent = state.key === 'pockettts' && modeOf(state) ? `PocketTTS (${MODE_LABEL[modeOf(state)]})` : label;
         showError(p.loadError, shared.loadError);
         p.intro.textContent = textFor(state).intro;
-        p.cacheTitle.textContent = state.key === 'omnivoice' ? 'OmniVoice Voice Library' : state.key === 'higgs' ? 'Higgs TTS 3 Voices' : `${label} Voice Cache`;
+        p.cacheTitle.textContent = state.key === 'higgs' ? 'Higgs TTS 3 Voices' : `${label} Voice Cache`;
         p.cacheIntro.textContent = `${textFor(state).cache}${state.report ? ` Last refreshed ${state.report.at.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}${state.report.truncated ? '; the provider listed more voices than are shown' : ''}.` : ''}`;
         renderConnector(state);
         renderLibrary(state);

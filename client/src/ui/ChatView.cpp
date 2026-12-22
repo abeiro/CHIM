@@ -156,7 +156,7 @@ namespace chim {
                 const auto retired = std::exchange(active, 0);
                 state = ChatView::CueState::Unavailable;
                 if (retired != 0 && bridge) {
-                    call = {bridge, view, "chim4ChatClearCue",
+                    call = {bridge, view, "chimChatClearCue",
                         nlohmann::json{{"page", page}, {"cue", std::to_string(retired)}}.dump()};
                 }
                 return call;
@@ -614,7 +614,7 @@ namespace chim {
             cuePage.epoch = argEpoch;
             cuePage.deadline = argDeadline;
             cuePage.state = CueState::Offered;
-            offer = {cuePage.bridge, cuePage.view, "chim4ChatOfferCue",
+            offer = {cuePage.bridge, cuePage.view, "chimChatOfferCue",
                 nlohmann::json{{"page", cuePage.page}, {"cue", std::to_string(id)}}.dump()};
         }
         clear.dispatch();
@@ -635,7 +635,7 @@ namespace chim {
             }
             cuePage.state = CueState::Pending;
             const auto expires = duration_cast<milliseconds>(system_clock::now().time_since_epoch() + remaining).count();
-            show = {cuePage.bridge, cuePage.view, "chim4ChatShowCue",
+            show = {cuePage.bridge, cuePage.view, "chimChatShowCue",
                 nlohmann::json{{"page", cuePage.page}, {"cue", std::to_string(argCue)}, {"expires", expires}, {"text", argText}}
                     .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)};
         }
@@ -801,7 +801,7 @@ namespace chim {
             const nlohmann::json data{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
                 {"token", std::to_string(epoch)}, {"checkpoint", checkpoint}, {"object", object},
                 {"history", current->addressedHistory}};
-            callPage("chim4ChatSetObjectHistory", data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            callPage("chimChatSetObjectHistory", data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         });
     }
 
@@ -1245,7 +1245,7 @@ namespace chim {
             return;
         }
         if (!pageCompatible) {
-            RE::SendHUDMessage::ShowHUDMessage("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM from this CHIM version.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -1445,7 +1445,7 @@ namespace chim {
         captureProblem.clear();
         ChatProfilePanel::close();
         ChatHypnosis::close();
-        callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
+        callPage("chimChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
             api(prisma)->Unfocus(view);
@@ -1860,7 +1860,7 @@ namespace chim {
         const auto show = [page = domGeneration, opening = openingSequence, epoch = argSession.localEpoch, rid, argRequest]
             (const nlohmann::json& argReplies) {
             if (page == domGeneration && opening == openingSequence && isOpen && LoadEpoch::isReady(epoch)) {
-                callPage("chim4ChatSuggestions", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(opening)},
+                callPage("chimChatSuggestions", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(opening)},
                     {"request", argRequest}, {"rid", rid}, {"replies", argReplies}}.dump());
             }
         };
@@ -2180,7 +2180,7 @@ namespace chim {
         if (argOutcome == "posted") {
             addLine({}, "Scene note posted for eligible NPCs in this game.", "system");
         } else if (argOutcome == "unconfirmed") {
-            addLine({}, "Not sure the note arrived. Reopen chat to check.", "system");
+            addLine({}, "Not sure the note arrived. Reopen the chat to check.", "system");
         } else if (argOutcome != "other_game") {
             addLine({}, argMessage.empty() ? std::string("The scene note was not posted.") : "The scene note was not posted: " + argMessage, "system");
         }

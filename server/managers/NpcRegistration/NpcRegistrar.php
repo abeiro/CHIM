@@ -82,6 +82,30 @@ final class NpcRegistrar
     }
 
     /**
+     * Pushes an object NPC's settings the NPC editor changed to the game at once.
+     *
+     * The DLL applies {"type": "npc.settings", "character_id": id, "object_settings": {...}} to its saved object NPC.
+     * A game that is not connected, or a notify-server that is down, only logs: the next registration result
+     * carries the same values.
+     *
+     * @param array{private: bool, talk_while_carried: bool} $settings
+     */
+    public static function pushObjectSettings(int $characterId, array $settings): void
+    {
+        try {
+            HttpMessageNotifier::fromConfig(require self::CONFIG_FILE)->push(
+                ['type' => 'npc.settings', 'character_id' => $characterId, 'object_settings' => $settings]
+            );
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, self::LOG_CLASSIFIER, sprintf(
+                'Settings of object NPC %d not pushed to the game: %s',
+                $characterId,
+                $exception->getMessage()
+            ));
+        }
+    }
+
+    /**
      * Registers the NPC, pushes the result to the DLL, and returns it.
      *
      * An unexpected error still produces a "failed" result that is pushed, so
@@ -247,7 +271,8 @@ final class NpcRegistrar
             $registration['created'],
             $this->policy->managerFor($actor, $request),
             $activation['active'],
-            $activation['reason']
+            $activation['reason'],
+            objectSettings: $request->isObject ? Npc::objectSettings($registration['character_id']) : null
         );
     }
 
@@ -347,7 +372,8 @@ final class NpcRegistrar
             $this->policy->managerFor($actor, $request),
             $activation['active'],
             $activation['reason'],
-            $template
+            $template,
+            $request->isObject ? Npc::objectSettings($registration['character_id']) : null
         );
     }
 

@@ -153,7 +153,7 @@
             const offset = Number(options.offset), first = result.items.length ? offset + 1 : 0, last = offset + result.items.length;
             const filtered = Boolean(offset || options.q || options.letter || options.source);
             const lists = window.ChimLibraryList;
-            content.innerHTML = (result.total > 0 ? lists.countHtml({first, last, total: result.total, noun: result.total === 1 ? 'entry' : 'entries', size: PAGE, offset}) : '')
+            content.innerHTML = (result.total > 0 ? lists.countHtml({first, last, total: result.total, noun: result.total === 1 ? 'item' : 'items', size: PAGE, offset}) : '')
                 + '<div id="item-table-container" class="table-container" tabindex="0" role="region" aria-label="Items database"><table><thead><tr><th scope="col">Form ID</th><th scope="col">Plugin</th><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>'
                 + result.items.map((item, index) => '<tr><td>' + escape(item.baseid) + '</td><td>' + escape(item.plugin) + '</td><td>' + (item.name ? escape(item.name) : '<span class="desc-none">(unnamed)</span>') + (item.tags ? '<br><small>' + escape(item.tags) + '</small>' : '') + '</td>' + listedText(item) + '<td>' + sourceHtml(item) + '</td><td><button type="button" class="action-button edit" data-edit="' + index + '" aria-label="Edit ' + escape(item.name || item.baseid) + ' (' + escape(item.plugin) + ' ' + escape(item.baseid) + ')">Edit</button></td></tr>').join('')
                 + '</tbody></table></div>'
@@ -175,7 +175,7 @@
     // Edit Item (key fixed, current revision read first) or Add New Item (key typed, then checked).
     async function openEditor(opener, key = null) {
         if (blocked()) return;
-        const m = modal(key ? 'Edit item' : 'Add new item', opener);
+        const m = modal(key ? 'Edit item' : 'Add item', opener);
         if (!key) {
             // Two steps: which item, then what NPCs know about it. Saved as your own (Manual) description.
             m.body.innerHTML = '<form data-new novalidate>'
@@ -186,7 +186,7 @@
                 + '<small>Find both in xEdit. Use the item\'s own Form ID without its load-order number in front.</small></fieldset>'
                 + '<fieldset class="chim-edit-section"><legend>2. What NPCs know</legend>'
                 + '<label for="new_name">Name <span class="chim-edit-optional">optional</span></label><small>The item\'s name as NPCs say it.</small><input type="text" name="name" id="new_name" maxlength="510">'
-                + '<label for="new_tags">Tags (optional)</label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 UTF-8 bytes.</small><input type="text" name="tags" id="new_tags" maxlength="120">'
+                + '<label for="new_tags">Tags <span class="chim-edit-optional">optional</span></label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 characters.</small><input type="text" name="tags" id="new_tags" maxlength="120">'
                 + '<label for="new_description">Description</label><small>One or two sentences: what it looks like and anything notable about it.</small><textarea name="description" id="new_description" rows="5" maxlength="8000"></textarea></fieldset>'
                 + footer('Add item') + '</form>';
             const form = m.body.querySelector('form');
@@ -201,7 +201,7 @@
                 if (!plugin) { m.status('Enter the plugin file, for example Skyrim.esm.', true); form.elements.namedItem('plugin').focus(); return; }
                 if (!/^00[0-9A-Fa-f]{6}$/.test(baseid)) { m.status('Enter the Form ID as 8 characters starting with 00, for example 00012EB7.', true); form.elements.namedItem('baseid').focus(); return; }
                 const tags = form.elements.namedItem('tags').value;
-                if (new TextEncoder().encode(tags).length > 120) { m.status('Tags support up to 120 UTF-8 bytes.', true); return; }
+                if (new TextEncoder().encode(tags).length > 120) { m.status('Tags support up to 120 characters.', true); return; }
                 if ([...name].length > 255 || [...description].length > 4000) { m.status('Name supports up to 255 characters; description supports up to 4000.', true); return; }
                 const controls = [...form.querySelectorAll('input,textarea,button')];
                 const focused = document.activeElement;
@@ -257,7 +257,7 @@
                 + (item.supplied.description === null || item.supplied.description === '' ? '<span class="desc-none">(no description)</span>' : escape(item.supplied.description)) + '</div></fieldset>' : '')
             + '<fieldset class="chim-edit-section"><legend>Your version' + (item.custom ? ' ' + sources.badgeHtml(item.source ?? 'manual') : '') + '</legend><small>' + yours + '</small>'
             + '<label for="edit_name">Name <span class="chim-edit-optional">optional</span></label><small>The item\'s name as NPCs say it.</small><input type="text" name="name" id="edit_name" maxlength="510">'
-            + '<label for="edit_tags">Tags (optional)</label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 UTF-8 bytes.</small><input type="text" name="tags" id="edit_tags" maxlength="120">'
+            + '<label for="edit_tags">Tags <span class="chim-edit-optional">optional</span></label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 characters.</small><input type="text" name="tags" id="edit_tags" maxlength="120">'
             + '<label for="edit_description">Description</label><small>One or two sentences: what it looks like and anything notable about it.' + (item.supplied ? ' Leave it blank to use the stock description.' : '') + '</small>'
             + '<textarea name="description" id="edit_description" rows="5" maxlength="8000"></textarea></fieldset>'
             + footer('Save changes', removeButton) + '</form>';
@@ -278,7 +278,7 @@
             const values = {};
             for (const field of ['name', 'description', 'tags']) values[field] = form.elements.namedItem(field).value === baseline[field] ? (source[field] ?? (field === 'tags' ? '' : null)) : form.elements.namedItem(field).value;
             // Browser maxlength counts UTF-16 units; the domain limits count Unicode characters.
-            if (new TextEncoder().encode(values.tags).length > 120) { m.status('Tags support up to 120 UTF-8 bytes.', true); return; }
+            if (new TextEncoder().encode(values.tags).length > 120) { m.status('Tags support up to 120 characters.', true); return; }
             if ((values.name !== null && [...values.name].length > 255) || (values.description !== null && [...values.description].length > 4000)) { m.status('Name supports up to 255 characters; description supports up to 4000.', true); return; }
             const focused = document.activeElement;
             await save(m, form, item, values, [...form.querySelectorAll('input:not([readonly]),textarea,button')], focused, synchronize);

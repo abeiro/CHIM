@@ -26,7 +26,7 @@ EndEvent
 ; A shrine blessing landed on the player: record the prayer and ask a nearby NPC to react.
 Event OnMagicEffectApply(ObjectReference akCaster, MagicEffect akEffect)
     Int index = BlessingEffects.Find(akEffect)
-    ; The SKSE check comes first, so CHIM_API is never called when CHIM 4 is missing.
+    ; The SKSE check comes first, so CHIM_API is never called when CHIM is missing.
     If index < 0 || SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 1
         Return
     EndIf

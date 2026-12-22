@@ -491,7 +491,7 @@ namespace chim {
         }
         pageCompatible = false;
         domGeneration = argGeneration;
-        const auto script = "String(window.chim4InteractVersion) + '/" + std::to_string(domGeneration) + "'";
+        const auto script = "String(window.chimInteractVersion) + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 std::string_view answer = result;
@@ -1169,7 +1169,7 @@ namespace chim {
         phase = Phase::Awaiting;
         setPaused(false);
         spdlog::info("interact_plan_requested request={} view={}", attemptId, viewRequestId);
-        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Finding what you can do…"}};
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Finding what you can do..."}};
         if (!targetLabel.empty()) {
             model["targetLabel"] = targetLabel;
         }

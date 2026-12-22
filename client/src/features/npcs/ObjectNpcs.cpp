@@ -109,12 +109,26 @@ namespace chim {
         if (!registerEntry(entry, found->reference, found->base)) {
             return "CHIM could not send the new NPC to the server. Try again.";
         }
+        bool glow = false;
+        if (auto* reference = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference)) {
+            // The custom name goes with the item into the inventory and back out, which is how a carried or dropped
+            // object NPC is found again.
+            entry.previousName = Text::from(reference->GetDisplayFullName());
+            reference->SetDisplayName(RE::BSFixedString(entry.name), true);
+            // A short Soul Trap glow (Skyrim.esm SoulTrapFXShader) shows which item became the NPC; nothing plays when
+            // it is missing.
+            constexpr RE::FormID SOUL_TRAP_SHADER = 0x0506D7;
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (auto* shader = data ? PluginForms::lookup<RE::TESEffectShader>(*data, SOUL_TRAP_SHADER, "Skyrim.esm") : nullptr) {
+                glow = reference->ApplyEffectShader(shader, 2.0f) != nullptr;
+            }
+        }
         {
             std::lock_guard lock(mutex);
             entries.push_back(std::move(entry));
         }
-        spdlog::info("object_npc_created reference={:08X} base={:08X} held={} private={} voice={}", found->reference, found->base, held,
-            argPrivate, argVoice.empty() ? "random" : argVoice);
+        spdlog::info("object_npc_created reference={:08X} base={:08X} held={} private={} voice={} glow={}", found->reference, found->base, held,
+            argPrivate, argVoice.empty() ? "random" : argVoice, glow);
         return {};
     }
 
@@ -192,7 +206,8 @@ namespace chim {
                 continue;
             }
             const auto object = presence(*entry);
-            auto* reference = object ? RE::TESForm::LookupByID<RE::TESObjectREFR>(object->reference) : nullptr;
+            // A carried object keeps its name on the inventory item; only a world reference is renamed here.
+            auto* reference = object && object->location != 0 ? RE::TESForm::LookupByID<RE::TESObjectREFR>(object->location) : nullptr;
             if (!reference) {
                 ++entry;
                 continue;
@@ -253,9 +268,15 @@ namespace chim {
         if (!argEntry.rid.empty()) {
             return true;
         }
+        // The server knows the NPC by its original reference, wherever the item is now.
+        const auto identity = NarratorObject::identity(argEntry.binding);
         bool held = false;
-        const auto found = NarratorObject::find(argEntry.binding, held);
-        return found && registerEntry(argEntry, found->reference, found->base);
+        return identity && NarratorObject::find(place(argEntry), held, argEntry.name) &&
+               registerEntry(argEntry, identity->reference, identity->base);
+    }
+
+    const Json& ObjectNpcs::place(const Entry& argEntry) {
+        return argEntry.moved.is_null() ? argEntry.binding : argEntry.moved;
     }
 
     void ObjectNpcs::dropRefused() {
@@ -275,21 +296,25 @@ namespace chim {
     }
 
     std::optional<ObjectNpcPresence> ObjectNpcs::presence(const Entry& argEntry) {
-        // Only an entry registered in this load, found again as the same reference, is present.
-        if (argEntry.rid.empty()) {
+        // Only an entry registered in this load, found on its world reference or carried by the player, is present.
+        const auto identity = ReferenceResolver::parseRid(argEntry.rid);
+        if (!identity) {
             return std::nullopt;
         }
         bool held = false;
-        const auto found = NarratorObject::find(argEntry.binding, held);
-        if (!found || ReferenceResolver::toRid(found->reference) != argEntry.rid) {
+        const auto found = NarratorObject::find(place(argEntry), held, argEntry.name);
+        if (!found) {
             return std::nullopt;
         }
-        auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
-        if (!reference) {
+        if (held && !argEntry.talkWhileCarried) {
             return std::nullopt;
         }
-        return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference),
-            argEntry.isPrivate};
+        auto* world = held ? nullptr : RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+        if (!held && !world) {
+            return std::nullopt;
+        }
+        return ObjectNpcPresence{*identity, found->base, argEntry.rid, argEntry.name, held, world ? distanceToPlayer(*world) : 0.0f,
+            argEntry.isPrivate, world ? found->reference : 0};
     }
 
     std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld) {
@@ -301,17 +326,19 @@ namespace chim {
         std::lock_guard lock(mutex);
         for (auto& entry : entries) {
             resolve(entry);
-            if (entry.rid.empty() || !NarratorObject::locate(entry.binding, argSelection)) {
+            auto found = presence(entry);
+            if (!found) {
                 continue;
             }
-            if (auto found = presence(entry)) {
-                if (!found->held) {
+            if (!found->held) {
+                if (NarratorObject::locate(place(entry), argSelection, entry.name)) {
                     return found;
                 }
-                // Keep looking for an aimed item even when a held item registered first.
-                if (argAllowHeld && !held) {
-                    held = std::move(found);
-                }
+                continue;
+            }
+            // Keep looking for an aimed item even when a held item registered first.
+            if (argAllowHeld && !held) {
+                held = std::move(found);
             }
         }
         return held;
@@ -352,13 +379,13 @@ namespace chim {
         if (found->held) {
             return RE::PlayerCharacter::GetSingleton();
         }
-        return RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+        return RE::TESForm::LookupByID<RE::TESObjectREFR>(found->location);
     }
 
     void ObjectNpcs::watchReply(const ObjectNpcPresence& argObject, const LoadSession& argSession) {
         // One watch at a time, as only the newest player line is answered.
         std::lock_guard lock(mutex);
-        watch = Watch{argObject.reference, argObject.base, argSession.localEpoch, std::chrono::steady_clock::now() + REPLY_WATCH};
+        watch = Watch{argObject.reference, argObject.base, argObject.location, argSession.localEpoch, std::chrono::steady_clock::now() + REPLY_WATCH};
     }
 
     void ObjectNpcs::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
@@ -368,7 +395,8 @@ namespace chim {
         RE::FormID reference = 0;
         {
             std::lock_guard lock(mutex);
-            if (!watch || ((argReference == 0 || argReference != watch->reference) && (argBase == 0 || argBase != watch->base))) {
+            if (!watch || ((argReference == 0 || (argReference != watch->reference && argReference != watch->location)) &&
+                              (argBase == 0 || argBase != watch->base))) {
                 return;
             }
             const bool current = watch->epoch == LoadEpoch::ready() && std::chrono::steady_clock::now() < watch->deadline;
@@ -386,6 +414,71 @@ namespace chim {
         spdlog::info("object_npc_reply_cancelled reference={:08X} reason=object_changed", reference);
     }
 
+    void ObjectNpcs::onDropped(RE::RefHandle argHandle, RE::FormID argBase) {
+        // The drop is still running when its event arrives, so the dropped item is looked for in the next task: the
+        // event's reference, else the references of the base near the player.
+        GameTask::add(SKSE::GetTaskInterface(), [argHandle, argBase, epoch = LoadEpoch::ready()] {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!LoadEpoch::isReady(epoch) || !player) {
+                return;
+            }
+            std::vector<RE::NiPointer<RE::TESObjectREFR>> candidates;
+            if (RE::NiPointer<RE::TESObjectREFR> dropped; argHandle != 0 && RE::TESObjectREFR::LookupByHandle(argHandle, dropped) && dropped) {
+                candidates.push_back(std::move(dropped));
+            }
+            auto* cell = player->GetParentCell();
+            if (candidates.empty() && cell) {
+                // The visitor holds the cell's lock, so the references are only collected there. Outdoors a persistent
+                // reference belongs to the world's persistent cell.
+                const auto collect = [&candidates, argBase](RE::TESObjectREFR* argReference) {
+                    const auto* base = argReference ? argReference->GetBaseObject() : nullptr;
+                    if (base && base->GetFormID() == argBase && !argReference->IsDeleted()) {
+                        candidates.emplace_back(argReference);
+                    }
+                    return candidates.size() < MAX_ENTRIES ? RE::BSContainer::ForEachResult::kContinue : RE::BSContainer::ForEachResult::kStop;
+                };
+                const auto origin = player->GetPosition();
+                cell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
+                const auto* world = cell->IsInteriorCell() ? nullptr : player->GetWorldspace();
+                if (world && world->persistentCell && world->persistentCell != cell) {
+                    world->persistentCell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
+                }
+            }
+            std::lock_guard lock(mutex);
+            for (auto& entry : entries) {
+                const auto identity = NarratorObject::identity(entry.binding);
+                if (!identity || identity->base != argBase) {
+                    continue;
+                }
+                // An entry still carried, or lying somewhere in the world, was not the item dropped.
+                bool held = false;
+                if (NarratorObject::find(place(entry), held, entry.name)) {
+                    continue;
+                }
+                const auto dropped = std::ranges::find_if(candidates, [&entry](const auto& argCandidate) {
+                    return Text::from(argCandidate->GetDisplayFullName()) == entry.name;
+                });
+                if (dropped == candidates.end()) {
+                    const auto seen = candidates.empty() ? std::string() : Text::limit(Text::from(candidates.front()->GetDisplayFullName()), 64);
+                    spdlog::info("object_npc_drop_unmatched rid={} handle={:08X} candidates={} first_name=\"{}\"", entry.rid, argHandle,
+                        candidates.size(), seen);
+                    continue;
+                }
+                const auto droppedId = (*dropped)->GetFormID();
+                if (identity->reference == droppedId) {
+                    entry.moved = nullptr;
+                } else if (ReferenceResolver::isRuntimeForm(droppedId)) {
+                    entry.moved = {{"ref_plugin", nullptr}, {"ref_id", ReferenceResolver::toRid(droppedId)},
+                        {"base_plugin", entry.binding["base_plugin"]}, {"base_id", entry.binding["base_id"]}};
+                } else {
+                    continue;
+                }
+                spdlog::info("object_npc_moved rid={} reference={:08X} from_event={}", entry.rid, droppedId, argHandle != 0);
+                return;
+            }
+        });
+    }
+
     void ObjectNpcs::onLineEnded(RE::FormID argSpeakerId) {
         // The reply was heard (or stopped); later moves of the object no longer cancel anything.
         std::lock_guard lock(mutex);
@@ -395,7 +488,7 @@ namespace chim {
     }
 
     void ObjectNpcs::write(SKSE::SerializationInterface& argInterface) {
-        // One JSON text: [{binding, name, bio, character_id, previous_name, private, voice}]. Nothing is written while the
+        // One JSON text: [{binding, name, bio, character_id, previous_name, private, talk_while_carried, voice}]. Nothing is written while the
         // save has no object NPC.
         Json saved = Json::array();
         {
@@ -407,7 +500,11 @@ namespace chim {
                     entry.characterId = agent->characterId;
                 }
                 saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId},
-                    {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"voice", entry.voice}});
+                    {"previous_name", entry.previousName}, {"private", entry.isPrivate}, {"talk_while_carried", entry.talkWhileCarried},
+                    {"voice", entry.voice}});
+                if (!entry.moved.is_null()) {
+                    saved.back()["moved"] = entry.moved;
+                }
             }
         }
         if (saved.empty()) {
@@ -453,11 +550,37 @@ namespace chim {
             }
             // A save made before private and voice existed has neither: the object is public with the voice it has.
             entries.back().isPrivate = row.value("private", Json()).is_boolean() && row["private"].get<bool>();
+            // A save made before Talk while carried existed lets it talk while carried.
+            entries.back().talkWhileCarried = !row.value("talk_while_carried", Json()).is_boolean() || row["talk_while_carried"].get<bool>();
             if (row.contains("voice") && row["voice"].is_string() && isGenericVoice(row["voice"].get<std::string>())) {
                 entries.back().voice = row["voice"].get<std::string>();
             }
+            // Only a save whose object was dropped after being carried has one; NarratorObject checks its shape.
+            if (row.contains("moved") && row["moved"].is_object()) {
+                entries.back().moved = row["moved"];
+            }
         }
         spdlog::info("object_npcs_loaded count={}", entries.size());
+    }
+
+    void ObjectNpcs::applySettings(std::int64_t argCharacterId, const std::string& argRid, const Json& argSettings) {
+        if (!argSettings.is_object() || !argSettings.value("private", Json()).is_boolean() ||
+            !argSettings.value("talk_while_carried", Json()).is_boolean()) {
+            spdlog::warn("object_npc_settings_ignored character_id={} rid={} reason=malformed", argCharacterId, argRid);
+            return;
+        }
+        std::lock_guard lock(mutex);
+        const auto entry = std::ranges::find_if(entries, [argCharacterId, &argRid](const Entry& argEntry) {
+            return (argCharacterId > 0 && argEntry.characterId == argCharacterId) || (!argRid.empty() && argEntry.rid == argRid);
+        });
+        if (entry == entries.end()) {
+            spdlog::info("object_npc_settings_ignored character_id={} rid={} reason=not_in_save", argCharacterId, argRid);
+            return;
+        }
+        entry->isPrivate = argSettings["private"].get<bool>();
+        entry->talkWhileCarried = argSettings["talk_while_carried"].get<bool>();
+        spdlog::info("object_npc_settings character_id={} rid={} private={} talk_while_carried={}", argCharacterId, entry->rid, entry->isPrivate,
+            entry->talkWhileCarried);
     }
 
     void ObjectNpcs::reset() {

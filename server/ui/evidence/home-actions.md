@@ -63,7 +63,7 @@ sample retained the required UTC/six-digit format. Screenshots:
 Home CHIM Stats now reads a count of plugins with nonempty recorded prefixes
 and opens a paged Detected Mods dialog. The mapping is the pinned donor's
 `game_plugins` count/table: Load Order, Plugin, FormID Prefix and Full/Light.
-CHIM 4 retains missing plugins instead of deleting their identities, so the new
+CHIM retains missing plugins instead of deleting their identities, so the new
 read projection explicitly excludes their empty-prefix rows and reports that
 retained count separately. This is the server's latest recorded manifest, not
 playthrough-scoped state or evidence that the game is currently running.
@@ -111,7 +111,7 @@ URL-policy gate. Locations and the other missing Home widgets remain separate.
 ## Recorded Locations follow-up
 
 The donor Home available-location table shows names and FormIDs, without a
-teleport action. CHIM 4 identifies game locations by plugin/local FormID and
+teleport action. CHIM identifies game locations by plugin/local FormID and
 curated/player places by a stable catalog ID. Home now exposes that native
 identity model without treating `last_seen_rid` as a current travel destination.
 The location exporter, resolver, computed map/marker state and registration are

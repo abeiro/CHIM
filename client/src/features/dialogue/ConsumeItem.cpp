@@ -1,5 +1,5 @@
 // Consume. The donor command in CHIM Plugin/Commands.cpp calls Actor::DrinkPotion once for a food,
-// drink or non-poison potion, then shows a notification and refreshes that NPC's inventory. CHIM_4
+// drink or non-poison potion, then shows a notification and refreshes that NPC's inventory. CHIM
 // keeps the drink on the game thread. The next listener_inventory read is the fresh inventory.
 // The donor IdlePickup is not requested: that feedback returns before playing it when a scene is
 // open, and this action is a dialogue action. Effects of the potion are logged as not observed.

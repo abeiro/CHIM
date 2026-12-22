@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts, stops and checks the two long-running chim processes:
-#   notify-server     (bin/notify-server.php: WebSocket :8090, internal HTTP 127.0.0.1:8079)
+#   notify-server     (bin/notify-server.php: WebSocket :8101, internal HTTP 127.0.0.1:8102)
 #   worker-supervisor (bin/worker-supervisor.php: background workers)
 #
 # Usage: chim-services.sh start|stop|restart|status

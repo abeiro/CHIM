@@ -35,7 +35,7 @@ Keep both protection columns **out of the header** for this format. CHIM offers 
 On first placement CHIM reserves one of 128 persistent face slots shared across saves. Reordering the CSV or removing a row does not reassign a used slot. Back up `CHIM/FaceSlots` beside the SKSE folder under My Games with your saves, including when changing machines. Never delete or renumber these files while keeping saves that depend on them. A missing donor can leave placed actors with a fallback appearance. Restore the original mod and restart Skyrim.
 
 - Include `plugin`, `form_id` and a short `name` for the selector. The display name does not set the new character's identity. Optional tags describe the appearance for AI selection. Names and tags can be sent to the model.
-- Install an optional 360 × 400 PNG portrait at `Data/PrismaUI/views/CHIM4/creator/packs/NorthFaces/freya.png`. Use a filename only. Without a portrait, the face remains selectable by name.
+- Install an optional 360 × 400 PNG portrait at `Data/PrismaUI/views/CHIM/creator/packs/NorthFaces/freya.png`. Use a filename only. Without a portrait, the face remains selectable by name.
 - Refresh **Create Character**. Select the matching race and sex in **Advanced → Appearance**. The new card shows the preset and pack names. A missing pack blocks saving and placement until restored or the face is replaced. Placed characters require their original dependencies.
 
 ### Existing dedicated face packs
@@ -52,7 +52,7 @@ NorthFaces.esp,000807,Halvar,grey hair|beard,halvar.png,,
 
 A plain portrait uses a labelled outfit reference of the same race and sex. For matching head tiles, name the portrait `freya-layers.png` in the CSV. Put these optional transparent 128 × 160 PNGs beside it. Clip each tile to the collar and headwear at x=96, y=0 on the 320 × 512 body.
 
-- Vanilla outfits use `freya-<body>.png`. Read the first value of the outfit entry in [previews.js](../../Data/PrismaUI/views/CHIM4/creator/previews.js) for that sex. For example, the female body for `09593C` uses `freya-09593C.png`. Outfits sharing a body share a tile. Fully enclosed helmets omit the head.
+- Vanilla outfits use `freya-<body>.png`. Read the first value of the outfit entry in [previews.js](../../Data/PrismaUI/views/CHIM/creator/previews.js) for that sex. For example, the female body for `09593C` uses `freya-09593C.png`. Outfits sharing a body share a tile. Fully enclosed helmets omit the head.
 - Layered custom outfits use `freya-<outfitPack>-<outfitId>.png`, for example `freya-Merchants-silk.png`. Static outfit artwork remains unchanged. Missing tiles fall back to the reference model or piece list.
 
 ## Inventory from Items
@@ -108,7 +108,7 @@ silk,Silk Finery,Travellers.esp,000801,merchant|noble,silk.png
 silk,,Skyrim.esm,012E4B,,
 ```
 
-For a pack named `Merchants`, keep the CSV under `Data/CHIM/CharacterAssets/Merchants/`. Put the PNGs under `Data/PrismaUI/views/CHIM4/creator/packs/Merchants/` so both UI hosts can read them locally. Include both folder trees in the same mod. Use a base name of 1–48 letters, digits, underscores or hyphens with a lowercase extension. Paths and URLs are rejected.
+For a pack named `Merchants`, keep the CSV under `Data/CHIM/CharacterAssets/Merchants/`. Put the PNGs under `Data/PrismaUI/views/CHIM/creator/packs/Merchants/` so both UI hosts can read them locally. Include both folder trees in the same mod. Use a base name of 1–48 letters, digits, underscores or hyphens with a lowercase extension. Paths and URLs are rejected.
 
 - **Single picture** — use `silk.png` for a fixed reference. A 320 × 512 portrait works well. Other aspect ratios fit without stretching.
 - **Matching face** — use `silk.layers` to select a set of PNGs. No file named `silk.layers` is needed. Supply `silk-male.png` and `silk-female.png` as 320 × 512 body renders. Add one transparent 128 × 160 head tile per supported preset, for example `silk-108431.png`. The UI places that tile at x=96, y=0. Clip the head against the collar and headwear before exporting. Use a transparent tile for a fully closed helmet. The six-character face IDs appear in Advanced mode.

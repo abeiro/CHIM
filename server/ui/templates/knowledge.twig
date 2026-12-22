@@ -2,7 +2,7 @@
   Oghma Infinium: HerikaServer 47eaae92 ui/oghma_upload.php (and ui/oghma_reset.php for catalog sync), rendered in the
   pilot shell. Donor order: compact page head (as on Descriptions), collapsible Batch Upload and Database Management cards, then the entries
   section with the shared library toolbar (filters above Add New Entry and search), the article table and the Edit / Add New Oghma Entry modals.
-  CHIM 4 keeps stock (supplied) articles immutable, and editing one writes a Manual entry beside it. Every row has a
+  CHIM keeps stock (supplied) articles immutable, and editing one writes a Manual entry beside it. Every row has a
   Source, named as on every library page (library-source.js): Stock, Custom (uploaded) or Manual (typed here).
   knowledge.js fills one list of stock articles and your entries from /api/v1/edit/oghma-library; the catalog-admin and
   authored-admin views keep their own scripts (oghma-catalog.js, oghma-authored.js).
@@ -80,7 +80,7 @@
             <section data-dyn-import-report aria-live="polite"></section>
             <details class="header-note">
                 <summary>Rule writing tips</summary>
-                <p>A rule names a quest stage (<code>plugin</code>, six-digit <code>form_id</code>, <code>editor_id</code>, <code>stage</code>) and appends to existing articles. Reusing a stock rule's <code>id</code> replaces it with yours. The Add New Rule form writes rules for you (shown as <strong>Manual</strong>).</p>
+                <p>A rule names a quest stage (<code>plugin</code>, six-digit <code>form_id</code>, <code>editor_id</code>, <code>stage</code>) and appends to existing articles. Reusing a stock rule's <code>id</code> replaces it with yours. The Add Rule form writes rules for you (shown as <strong>Manual</strong>).</p>
                 <p>Appends only add: no <code>!</code> tags, and no <code>common</code> on the advanced level. Text says what the world knows once that stage is done.</p>
                 <p><code>requires</code> lists other stages that must also be reached, such as the side a player joined.</p>
             </details>

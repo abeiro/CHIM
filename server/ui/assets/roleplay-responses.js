@@ -88,7 +88,7 @@
                     manual.rows = 8;
                     manual.setAttribute('aria-label', 'Prompt text for manual copying');
                     manual.value = text;
-                    view.node.append(manual);
+                    view.node.querySelector('.chim-dialog-foot').before(manual);
                 }
                 view.status.textContent = 'Clipboard unavailable. Copy the selected prompt text manually.';
                 manual.focus();

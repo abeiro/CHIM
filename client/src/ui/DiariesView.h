@@ -13,7 +13,7 @@
 namespace chim {
     class DiariesView {
     public:
-        // diaries.js sets window.chim4DiariesVersion; a page that answers another version is never shown.
+        // diaries.js sets window.chimDiariesVersion; a page that answers another version is never shown.
         static constexpr auto PAGE_VERSION = "1";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;

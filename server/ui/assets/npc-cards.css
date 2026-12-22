@@ -98,9 +98,10 @@
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > :is(input[readonly], textarea[readonly]) { background:#222; }
 /* Inline qualifiers such as "(leave empty to clear)" stay small and quiet beside the orange label. */
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > .muted { color:#b9b9b9; font-size:12px; font-weight:400; }
-/* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face. */
-:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; }
-:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; }
+/* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face.
+   The text is regular weight: inside a label it otherwise inherited the label's bold. */
+:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; font-weight:400; }
+:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; font-weight:400; }
 /* Donor long-text fields are 134px tall (96px x 1.4). The one-line name stays compact. */
 :is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="relationships"], [name="occupation"]) { min-height:134px; }
 /* Donor hints sit under their control in light 12px text. */
@@ -1025,10 +1026,13 @@
 /* The head is the shared .chim-dialog-head (title font, × close); the titles block takes the free width. */
 .npc-versions-dialog .npc-versions-head { margin:0; padding:14px 16px 10px; }
 .npc-versions-titles { flex:1 1 auto; min-width:0; }
-.npc-versions-dialog.is-empty { height:auto; }
+/* fit-content, not auto: a modal dialog is inset 0, so "auto" stretched the empty window to the full viewport. */
+.npc-versions-dialog.is-empty { height:fit-content; }
 .npc-versions-dialog.is-empty .npc-versions-detail { display:none; }
 .npc-versions-dialog.is-empty .npc-versions-list { flex:1 1 auto; max-width:none; border-right:0; }
 .npc-versions-dialog.is-empty .npc-versions-list { padding:10px 16px 14px; }
+/* Close footer: the dialog has no padding of its own, so the footer carries the side and bottom space. */
+.npc-versions-dialog .npc-versions-foot { flex:0 0 auto; margin:0; padding:10px 16px 14px; }
 .npc-versions-head h2:focus-visible, .npc-versions-outcome h3:focus-visible, .npc-version-confirm h4:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .npc-versions-head h2:focus:not(:focus-visible) { outline:none; }
 .npc-versions-sub { margin:2px 0 0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
@@ -1111,7 +1115,7 @@
 .npc-version-goal-status { margin-right:6px; padding:0 4px; border:1px solid #555; border-radius:4px; color:#cfd9ea; font-size:.7rem; }
 @media (max-width: 760px) {
     .npc-versions-dialog { width:calc(100vw - 1rem); height:calc(100vh - 1rem); height:calc(100dvh - 1rem); max-height:calc(100vh - 1rem); max-height:calc(100dvh - 1rem); }
-    .npc-versions-dialog.is-empty { height:auto; }
+    .npc-versions-dialog.is-empty { height:fit-content; }
     .npc-versions-body { flex-direction:column; overflow:auto; }
     .npc-versions-list { flex:0 0 auto; max-width:none; max-height:34vh; max-height:34dvh; border-right:0; border-bottom:1px solid #4a4a4a; }
     .npc-versions-detail { flex:0 0 auto; overflow:visible; }

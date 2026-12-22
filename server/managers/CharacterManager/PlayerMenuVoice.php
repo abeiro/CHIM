@@ -310,11 +310,11 @@ final class PlayerMenuVoice
     }
 
     /**
-     * Describes the player's current voice: connector, driver, voice, provider options and filter.
+     * Describes the player's current voice: connector, driver, voice and filter.
      *
      * Null when the player connector cannot be used; the failure is logged once per call.
      *
-     * @return array{connector_id: int, tts: TTSWrapper, voice_id: string, options: array<string, mixed>, filter: string, fingerprint: string}|null
+     * @return array{connector_id: int, tts: TTSWrapper, voice_id: string, filter: string, fingerprint: string}|null
      */
     private function voiceProfile(?string $playthroughId): ?array
     {
@@ -330,11 +330,11 @@ final class PlayerMenuVoice
                     SoftFailure::log('PlayerMenuVoice', 'the character voice type', $exception);
                 }
             }
-            $options = ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName());
             $filter = ConfigManager::getPlayerTtsFilterPreset();
-            $fingerprint = hash('sha256', json_encode([$connectorId, $tts->getDriverName(), $voiceId, $options, $filter], JSON_THROW_ON_ERROR));
+            // Keep the old empty options slot so cached lines retain the same identity.
+            $fingerprint = hash('sha256', json_encode([$connectorId, $tts->getDriverName(), $voiceId, [], $filter], JSON_THROW_ON_ERROR));
 
-            return ['connector_id' => $connectorId, 'tts' => $tts, 'voice_id' => $voiceId, 'options' => $options, 'filter' => $filter, 'fingerprint' => $fingerprint];
+            return ['connector_id' => $connectorId, 'tts' => $tts, 'voice_id' => $voiceId, 'filter' => $filter, 'fingerprint' => $fingerprint];
         } catch (Throwable $exception) {
             SoftFailure::log('PlayerMenuVoice', 'the player TTS connector', $exception);
 
@@ -454,8 +454,6 @@ final class PlayerMenuVoice
             text: $spoken,
             cacheKey: hash('sha256', 'player-menu|' . $spoken . '|' . $voice['voice_id']) . '.wav',
             voiceId: $voice['voice_id'],
-            // The player's provider settings for this driver; the driver puts them in its own cache key.
-            options: $voice['options'],
         );
         $job = $tts->open($request);
         try {

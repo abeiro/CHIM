@@ -163,22 +163,6 @@ namespace chim {
             return true;
         }
 
-        // An expression name the playback controller accepts. Empty leaves the face unchanged.
-        bool expressionToken(std::string_view argText) {
-            if (argText.empty() || argText.size() > DirectorScenePlayback::MAX_TOKEN_BYTES) {
-                return false;
-            }
-            for (const unsigned char character : argText) {
-                const bool digit = character >= '0' && character <= '9';
-                const bool upper = character >= 'A' && character <= 'Z';
-                const bool lower = character >= 'a' && character <= 'z';
-                if (!digit && !upper && !lower && character != '_' && character != '-') {
-                    return false;
-                }
-            }
-            return true;
-        }
-
         // A name the server target check keeps: trimmed, one space, no controls, at most 160 bytes.
         std::optional<std::string> sceneLabel(const std::string& argName) {
             std::string cleaned;

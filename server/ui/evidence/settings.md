@@ -25,7 +25,7 @@ all editor fields, and neither manifest establishes native field parity.
   installation prefix and did not load the generic editor script simultaneously.
 - Existing profile editor responses still loaded their generic client.
 - An isolated PostgreSQL database applied all 52 existing migrations.
-  Fresh disposable records were edited through the real CHIM 4 API.
+  Fresh disposable records were edited through the real CHIM API.
 - API checks passed for global inheritance, explicit profile zero override,
   reload, preservation of an untouched setting, rejection of a stale revision,
   and revert to the global value.

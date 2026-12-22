@@ -2,7 +2,7 @@
 
 The donor `ui/core/npc_master.php` at
 `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab` offers a free-text Goals textarea
-around line 3470 and describes dialogue/Background Life use. Native CHIM 4 has
+around line 3470 and describes dialogue/Background Life use. Native CHIM has
 a different contract: `NpcProfileValues::validateGoals()` accepts null or up to
 20 structured id/text/status entries, and retains legacy strings unchanged only.
 Only active structured entries reach `goalsText()`; a stored list does not

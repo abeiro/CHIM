@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -57,12 +58,20 @@ namespace chim {
 
         // Finds the exact bound reference and confirms the player can address it now: it is under the
         // crosshair, held as the one count-1 inventory entry that names it, or revalidated from the current
-        // paused chat opening. The caller must not supply a snapshot outside that opening's focus.
-        static std::optional<Located> locate(const nlohmann::json& argBinding, const NarratorObjectSelection* argSelection = nullptr);
+        // paused chat opening. The caller must not supply a snapshot outside that opening's focus. argName is the
+        // Item NPC's name: a carried item is the one count-1 inventory item of the base with that custom name, and a
+        // dropped (non-persistent runtime) reference counts only while it still carries it.
+        static std::optional<Located> locate(const nlohmann::json& argBinding, const NarratorObjectSelection* argSelection = nullptr,
+            std::string_view argName = {});
 
         // Finds the exact bound reference in this load whether or not the player addresses it: an enabled single
         // object whose 3D is loaded in an attached cell, or one the player holds as the one count-1 inventory entry
         // that names it (argHeld then becomes true). Nothing else with the same base or name is ever adopted.
-        static std::optional<Located> find(const nlohmann::json& argBinding, bool& argHeld);
+        // argName works as for locate(); a carried item whose world reference is gone is found with reference 0.
+        static std::optional<Located> find(const nlohmann::json& argBinding, bool& argHeld, std::string_view argName = {});
+
+        // The reference and base a binding names, wherever the object is now (placed, picked up or deleted), or
+        // nothing when the binding no longer resolves in this load.
+        static std::optional<Located> identity(const nlohmann::json& argBinding);
     };
 }

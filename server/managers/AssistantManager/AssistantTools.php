@@ -1,13 +1,13 @@
 <?php
 
 /**
- * The tools of the distro assistant: DwemerDistro state and logs, CHIM 4 settings, connectors and database,
+ * The tools of the distro assistant: DwemerDistro state and logs, CHIM settings, connectors and database,
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
  * change tools (set_setting, sql_write, chim_api, service_operation, game_action, console, and the CHANGE_ACTIONS of
  * npc_plan, npc_script and npc_trigger) run at once, with no approval, and write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
- * included; only the distro and server logs are still redacted. chim_api calls any CHIM 4 web API route as a page
+ * included; only the distro and server logs are still redacted. chim_api calls any CHIM web API route as a page
  * would, and chim_source reads the server's own code so the model can find what a page sends. Writing files, shell
  * and DDL stay out of reach.
  */
@@ -73,7 +73,7 @@ final class AssistantTools
     private const API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
     private const API_TIMEOUT_SECONDS = 60;
     // Where chim_api reaches this server when the request it runs in does not say (both assistant routes are HTTP).
-    private const API_FALLBACK_BASE = 'http://127.0.0.1:18090/chim/api/v1';
+    private const API_FALLBACK_BASE = 'http://127.0.0.1:8100/chim/api/v1';
     // chim_source reads only the server's code: never its config (secrets), dependencies, logs, cache or data.
     private const SOURCE_DIRS = ['api', 'bin', 'core', 'drivers', 'lib', 'managers', 'plugins', 'resources', 'tools', 'ui', 'workers'];
     private const SOURCE_EXTENSIONS = ['php', 'twig', 'js', 'css', 'md', 'sql', 'json', 'txt'];
@@ -97,27 +97,27 @@ final class AssistantTools
     public static function definitions(array $context): array
     {
         $tools = [
-            'distro_status' => ['description' => 'DwemerDistro summary: installed servers, branches, services and their state.', 'args' => ['product' => 'optional: herika, stobe, dialectic, lorkhan or reign (CHIM 4 itself: chim_server)']],
+            'distro_status' => ['description' => 'DwemerDistro summary: installed servers, branches, services and their state.', 'args' => ['product' => 'optional: herika, stobe, dialectic, lorkhan or reign (CHIM itself: chim_server)']],
             'distro_health' => ['description' => 'Health checks of the distro or one server (ports, processes, database).', 'args' => ['product' => 'optional server id']],
             'distro_inventory' => ['description' => 'Installed components (TTS, STT, LLM helpers, MCP) with versions and ports.', 'args' => []],
             'service_list' => ['description' => 'Services the distro can report on, with their verbs.', 'args' => []],
             'service_status' => ['description' => 'Live state of one service (process, ports).', 'args' => ['service' => 'service id from service_list']],
             'distro_logs' => ['description' => 'Recent lines of a server, apache or postgres log, optionally filtered.', 'args' => ['source' => 'server id, apache or postgres', 'lines' => '1-200, default 60', 'query' => 'optional plain text filter']],
             'operation_targets' => ['description' => 'Services and components service_operation can restart, start or stop.', 'args' => []],
-            'chim_settings' => ['description' => 'Every CHIM 4 setting with its key, type and current value.', 'args' => ['query' => 'optional text the key must contain, such as "tts" or "llm.background"; also adds descriptions']],
+            'chim_settings' => ['description' => 'Every CHIM setting with its key, type and current value.', 'args' => ['query' => 'optional text the key must contain, such as "tts" or "llm.background"; also adds descriptions']],
             'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model, endpoint and API badge id (the keys are in core_api_badge).', 'args' => ['kind' => 'llm, tts or stt']],
-            'chim_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
-            'server_logs' => ['description' => 'CHIM 4 server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
-            'chim_pages' => ['description' => 'Where things are in the CHIM 4 web UI and how to act on any page.', 'args' => []],
+            'chim_server' => ['description' => 'CHIM server version and protocol.', 'args' => []],
+            'server_logs' => ['description' => 'CHIM server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
+            'chim_pages' => ['description' => 'Where things are in the CHIM web UI and how to act on any page.', 'args' => []],
             'chim_source' => [
-                'description' => 'Reads the CHIM 4 server\'s own code (api, ui, managers, core and the other code folders; never config, logs or data).'
+                'description' => 'Reads the CHIM server\'s own code (api, ui, managers, core and the other code folders; never config, logs or data).'
                     . ' search finds a text in every file, such as a route ("edit/narrators"), a page script ("narrators-roster"), "X-Chim-Request" or a default value;'
                     . ' path reads ' . self::SOURCE_READ_LINES . ' lines of one file from line start. Use it to learn what a page shows and sends: its API route, method,'
                     . ' JSON body and X-Chim-Request marker (ui/assets/<page>.js, api/routes.php, api/v1/...), and where a value is stored or defaulted.',
                 'args' => ['search' => 'text to find (case-insensitive)', 'path' => 'or a file path relative to the server folder, such as ui/assets/narrators-roster.js', 'start' => 'optional first line for path, default 1'],
             ],
             'chim_api' => [
-                'description' => 'CHANGE (except GET): calls any CHIM 4 web API route exactly as a CHIM web page does, so you can do anything the pages can:'
+                'description' => 'CHANGE (except GET): calls any CHIM web API route exactly as a CHIM web page does, so you can do anything the pages can:'
                     . ' read a page\'s data with GET, then save, create, delete, test, generate or import with the method and body the page uses.'
                     . ' Find the route, method, body and marker with chim_source first, and read the current state with GET before changing it.',
                 'args' => [
@@ -127,10 +127,10 @@ final class AssistantTools
                     'marker' => 'the X-Chim-Request value the page sends for this route, when it sends one',
                 ],
             ],
-            'db_schema' => ['description' => 'The CHIM 4 database: every table with its column count, or the columns of one table.', 'args' => ['table' => 'optional table name, to list its columns (name, type, nullable, default)']],
-            'sql_read' => ['description' => 'Runs one read-only query (SELECT) on the CHIM 4 PostgreSQL database and returns up to ' . self::MAX_QUERY_ROWS . ' rows. Check column names with db_schema first.', 'args' => ['sql' => 'one SELECT statement']],
-            'set_setting' => ['description' => 'CHANGE: sets any CHIM 4 setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
-            'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM 4 database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
+            'db_schema' => ['description' => 'The CHIM database: every table with its column count, or the columns of one table.', 'args' => ['table' => 'optional table name, to list its columns (name, type, nullable, default)']],
+            'sql_read' => ['description' => 'Runs one read-only query (SELECT) on the CHIM PostgreSQL database and returns up to ' . self::MAX_QUERY_ROWS . ' rows. Check column names with db_schema first.', 'args' => ['sql' => 'one SELECT statement']],
+            'set_setting' => ['description' => 'CHANGE: sets any CHIM setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
+            'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
             'service_operation' => ['description' => 'CHANGE: restarts, starts or stops a distro service or component through DwemerDistro, at once (use operation_targets first).', 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start or stop']],
             'npc_plan' => [
                 'description' => 'NPC errands; "npc_plan create" means action create. create (CHANGE) gives one NPC an errand of 1-' . NpcPlanValidator::MAX_STEPS . ' steps that it carries out in the game, one after another,'
@@ -343,7 +343,7 @@ final class AssistantTools
     public static function manifestProblem(array $tools, string $instructions): ?string
     {
         if (count($tools) > self::MAX_CORE_TOOLS) {
-            return 'CHIM 4 has ' . count($tools) . ' assistant tools and DwemerDistro takes at most ' . self::MAX_CORE_TOOLS . '.';
+            return 'CHIM has ' . count($tools) . ' assistant tools and DwemerDistro takes at most ' . self::MAX_CORE_TOOLS . '.';
         }
         foreach ($tools as $tool) {
             if (strlen($tool['description']) > self::MAX_CORE_DESCRIPTION) {
@@ -387,7 +387,7 @@ final class AssistantTools
             'operation_targets' => self::targets(),
             'chim_settings' => self::settings($args['query'] ?? null),
             'chim_connectors' => self::connectors($args['kind'] ?? null),
-            'chim_server' => ['summary' => 'CHIM 4 server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
+            'chim_server' => ['summary' => 'CHIM server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
             'server_logs' => self::serverLogs($args),
             'chim_pages' => ['summary' => 'Page map', 'text' => self::pages()],
             'chim_source' => self::source($args),
@@ -428,7 +428,7 @@ final class AssistantTools
     private static function distro(string $command, array $rest, string $summary): array
     {
         if (!DistroCli::available()) {
-            return ['summary' => ucfirst($summary) . ' (DwemerDistro tools not found)', 'text' => 'DwemerDistro Core tools are not installed here, so distro state cannot be read. Answer from the CHIM 4 tools or tell the user to update DwemerDistro.'];
+            return ['summary' => ucfirst($summary) . ' (DwemerDistro tools not found)', 'text' => 'DwemerDistro Core tools are not installed here, so distro state cannot be read. Answer from the CHIM tools or tell the user to update DwemerDistro.'];
         }
         try {
             $data = DistroCli::read([$command, ...$rest]);
@@ -485,13 +485,13 @@ final class AssistantTools
 
         return [
             'summary' => 'Changeable targets (distro changes unavailable)',
-            'text' => 'This DwemerDistro does not offer the typed operations endpoint for CHIM 4 yet (' . (CoreOperations::unavailableReason() ?? 'unknown')
+            'text' => 'This DwemerDistro does not offer the typed operations endpoint for CHIM yet (' . (CoreOperations::unavailableReason() ?? 'unknown')
                 . '). Settings and database rows can still be changed. For services, tell the user to update DwemerDistro or use the DwemerDistro launcher.',
         ];
     }
 
     /**
-     * Lists every published CHIM 4 setting with its current value, or only the keys containing $query.
+     * Lists every published CHIM setting with its current value, or only the keys containing $query.
      *
      * Values are shown as stored, secrets included. A query also adds each setting's description.
      *
@@ -512,7 +512,7 @@ final class AssistantTools
             'value' => $values[$definition['key']] ?? null,
         ] + ($query === '' ? [] : ['description' => $definition['description']]), $definitions);
 
-        return ['summary' => 'CHIM 4 settings' . ($query === '' ? '' : " matching {$query}"), 'text' => self::forModel([
+        return ['summary' => 'CHIM settings' . ($query === '' ? '' : " matching {$query}"), 'text' => self::forModel([
             'settings' => $rows,
             'note' => 'Connector values are connector ids (chim_connectors). Narrow with query when the list is clipped.',
         ])];
@@ -559,7 +559,7 @@ final class AssistantTools
     }
 
     /**
-     * Runs one of the CHIM 4 server log tools.
+     * Runs one of the CHIM server log tools.
      *
      * @param array<mixed> $args
      * @return array{summary: string, text: string}
@@ -642,7 +642,7 @@ final class AssistantTools
     }
 
     /**
-     * Writes any CHIM 4 setting at once (ConfigManager checks its type) and audits it.
+     * Writes any CHIM setting at once (ConfigManager checks its type) and audits it.
      *
      * @param array<mixed> $args
      * @return array{summary: string, text: string}
@@ -663,7 +663,7 @@ final class AssistantTools
     }
 
     /**
-     * Calls one CHIM 4 web API route on this server, as a page of it would, and audits every call but a GET.
+     * Calls one CHIM web API route on this server, as a page of it would, and audits every call but a GET.
      *
      * A server-internal hop: it goes to this server's own loopback address with the page's Origin and marker, so the
      * route's own checks (SameOriginRequest) and save logic run unchanged. Assistant routes are refused, so a turn
@@ -847,7 +847,7 @@ final class AssistantTools
             throw new InvalidArgumentException('That would stop the CHIM server itself in the middle of this answer. Tell the user to use the DwemerDistro launcher for it.');
         }
         if (!CoreOperations::available()) {
-            throw new InvalidArgumentException('This DwemerDistro cannot take service changes from CHIM 4 yet (reason '
+            throw new InvalidArgumentException('This DwemerDistro cannot take service changes from CHIM yet (reason '
                 . (CoreOperations::unavailableReason() ?? 'unavailable') . '). Tell the user to update DwemerDistro or use the DwemerDistro launcher.');
         }
         try {
@@ -1226,7 +1226,7 @@ final class AssistantTools
     }
 
     /**
-     * Encodes CHIM 4 data for the model as stored (no redaction), clipped to MAX_TEXT_CHARS.
+     * Encodes CHIM data for the model as stored (no redaction), clipped to MAX_TEXT_CHARS.
      *
      * @param array<string, mixed> $data
      */
@@ -1270,7 +1270,7 @@ final class AssistantTools
     }
 
     /**
-     * Returns the CHIM 4 web UI page map, read from the top bar's menus (ui/nav.php), and how to act on any page.
+     * Returns the CHIM web UI page map, read from the top bar's menus (ui/nav.php), and how to act on any page.
      */
     private static function pages(): string
     {

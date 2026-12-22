@@ -258,7 +258,7 @@
                     <div class="ac-advanced-body" data-ac-advanced></div>
                 </details>
             </div>
-            <div class="ac-editor-bar">
+            <div class="ac-editor-bar chim-dialog-foot">
                 <span class="ac-meta-status" data-ac-status role="status" tabindex="-1"></span>
                 <div class="ac-meta-buttons">
                     <button type="button" class="action-button secondary" data-ac-close>Cancel</button>
@@ -316,6 +316,8 @@
                 <div data-ac-preview-body></div>
             </div>
         </div>
+        {# Read-only window: it ends with Close in the shared footer, outside the scrolling body. #}
+        <div class="chim-dialog-foot ac-dialog-foot"><button type="button" class="action-button secondary" data-ac-dialog-close>Close</button></div>
     {% endset %}
     {{ ui.modal('ac-test-dialog', 'Test An NPC', {class: 'ac-wide-dialog', subtitle: 'Which actions one NPC was offered on a recorded turn, and why.', subtitle_id: 'ac-test-subtitle', close_attrs_html: 'data-ac-dialog-close', content_html: test_content}) }}
 {% endblock %}

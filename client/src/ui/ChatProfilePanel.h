@@ -20,9 +20,9 @@ namespace chim {
     // back to it before they act, and an answer of an earlier opening, page load or game is dropped.
     class ChatProfilePanel {
     public:
-        static constexpr auto SET_PROFILE_FUNCTION = "chim4ChatSetProfile";
-        static constexpr auto SET_BGL_FUNCTION = "chim4ChatSetBgl";
-        static constexpr auto SET_NARRATOR_PROFILES_FUNCTION = "chim4ChatSetNarratorProfiles";
+        static constexpr auto SET_PROFILE_FUNCTION = "chimChatSetProfile";
+        static constexpr auto SET_BGL_FUNCTION = "chimChatSetBgl";
+        static constexpr auto SET_NARRATOR_PROFILES_FUNCTION = "chimChatSetNarratorProfiles";
         static constexpr auto EDIT_PATH = "/api/v1/edit/";
         // The two switches the menu offers, as ConfigManager names them.
         static constexpr auto RANDOM_KEY = "dialogue.connector.rotate";

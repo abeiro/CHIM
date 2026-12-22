@@ -1,7 +1,7 @@
 Doctrine Installation
 ======================
 
-These steps install and validate Doctrine ORM for CHIM 4. Run all
+These steps install and validate Doctrine ORM for CHIM. Run all
 commands from the project root:
 
     cd /var/www/html/chim
@@ -146,7 +146,7 @@ Verify that Composer can load the entity:
 After section 7, check the database health endpoint. It checks the release
 history, required objects and defaults as well as connectivity.
 
-    curl http://localhost/chim/api/v1/health/db
+    curl http://localhost:8100/chim/api/v1/health/db
 
 
 6. Doctrine metadata

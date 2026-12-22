@@ -39,6 +39,7 @@ final class NpcRegistrationResult
         public readonly bool $active = false,
         public readonly ?string $activationReason = null,
         public readonly ?PluginFormId $template = null,
+        public readonly ?array $objectSettings = null,
     ) {
     }
 
@@ -48,6 +49,7 @@ final class NpcRegistrationResult
      * @param PluginFormId|null $actor The decoded rid; null for a runtime (FF) actor.
      * @param string|null $activationReason How it was activated ("policy" or "manual"), or why it is not.
      * @param PluginFormId|null $template A runtime actor's decoded template record, when known.
+     * @param array{private: bool, talk_while_carried: bool}|null $objectSettings An object NPC's stored settings.
      */
     public static function managed(
         NpcRegistrationRequest $request,
@@ -58,7 +60,8 @@ final class NpcRegistrationResult
         string $managedBy,
         bool $active,
         ?string $activationReason,
-        ?PluginFormId $template = null
+        ?PluginFormId $template = null,
+        ?array $objectSettings = null
     ): self {
         return new self(
             self::MANAGED,
@@ -71,7 +74,8 @@ final class NpcRegistrationResult
             $managedBy,
             $active,
             $activationReason,
-            $template
+            $template,
+            $objectSettings
         );
     }
 
@@ -106,13 +110,15 @@ final class NpcRegistrationResult
      * actors, which have no plugin, reported_plugin, or refid. session_id
      * and request_id echo the request unchanged, at the top level, on every
      * status (managed, rejected and failed), so the DLL can drop a result of
-     * another load or of an older attempt.
+     * another load or of an older attempt. object_settings is only set for an
+     * object NPC: the private and talk_while_carried values the NPC editor
+     * stored, which the DLL applies in place of its saved ones.
      *
      * @return array<string, mixed>
      */
     public function toPayload(): array
     {
-        return [
+        $payload = [
             'type' => 'npc.add.result',
             'session_id' => $this->request->sessionId,
             'request_id' => $this->request->requestId,
@@ -138,5 +144,10 @@ final class NpcRegistrationResult
                 'activation_reason' => $this->activationReason,
             ],
         ];
+        if ($this->objectSettings !== null) {
+            $payload['npc']['object_settings'] = $this->objectSettings;
+        }
+
+        return $payload;
     }
 }

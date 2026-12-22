@@ -1,7 +1,7 @@
 # Home recorded event-type breakdown
 
 The pinned donor Home groups every `eventlog` row by `type`, ordered by count,
-and opens a Total Events dialog. CHIM 4 stores the corresponding recorded type
+and opens a Total Events dialog. CHIM stores the corresponding recorded type
 in `core_context_event.event_type`, indexed with `playthrough_id`. The adapter
 groups the complete selected timeline in SQL before paging; it does not group
 one Event Log page or infer donor gameplay categories.

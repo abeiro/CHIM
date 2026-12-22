@@ -1,8 +1,8 @@
-# CHIM Evolution
+# CHIM
 
 ## About
 
-CHIM Evolution is a PHP backend for a Skyrim AI mod. It connects the game DLL
+CHIM is a PHP backend for a Skyrim AI mod. It connects the game DLL
 to game data, AI providers, and supporting services through HTTP and WebSocket
 notifications.
 
@@ -34,7 +34,7 @@ Component documentation lives alongside its code:
   SaveState, CharacterManager, PromptManager, WorldManager, and
   ConfigManager).
 - Background workers: [`workers/README.md`](./workers/README.md).
-- Server plugins: CHIM_4 [`client/docs/plugins/`](../client/docs/plugins/README.md) for authors and
+- Server plugins: CHIM [`client/docs/plugins/`](../client/docs/plugins/README.md) for authors and
   [`managers/PluginManager`](./managers/PluginManager/) for the host.
 
 ## Recent changes
@@ -54,7 +54,7 @@ Component documentation lives alongside its code:
   (`"companion_orders": 1`); the model picks `follow_player`, `wait_here` or `end_order`,
   and the first reply line carries an allowlisted `companion_order` verb bound to that line
   and NPC, which the game checks again and applies. Published Follow and Wait orders start
-  separate cooldowns of 60 and 300 in-game seconds. Needs the matching CHIM 4 client.
+  separate cooldowns of 60 and 300 in-game seconds. Needs the matching CHIM client.
   Gameplay and live model behavior remain unverified. See
   [`managers/ActionsManager`](./managers/ActionsManager/README.md).
 

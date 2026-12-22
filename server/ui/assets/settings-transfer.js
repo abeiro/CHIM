@@ -171,7 +171,7 @@ window.ChimSettingsTransfer = (() => {
         catch { throw new Error('Choose a valid JSON settings file.'); }
         if (page !== 'profiles' || !parsed || parsed.format !== 'CHIM4-settings' || parsed.version !== 1 || parsed.scope !== page
             || !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
-            throw new Error('Choose an export for this CHIM 4 settings page.');
+            throw new Error('Choose an export for this CHIM settings page.');
         }
         const data = parsed.data;
         // The dropped Default NPC / Narrator profile flags may sit in older files; they are ignored without a warning.
@@ -481,7 +481,7 @@ window.ChimSettingsTransfer = (() => {
         const data = parsed?.data;
         if (!parsed || parsed.format !== 'CHIM4-settings' || parsed.version !== 1 || parsed.scope !== scope
             || !data || typeof data !== 'object' || Array.isArray(data)) {
-            throw new Error(scope === 'player' ? 'Choose a Player export from CHIM 4.' : 'Choose a Global Settings export from CHIM 4.');
+            throw new Error(scope === 'player' ? 'Choose a Player export from CHIM.' : 'Choose a Global Settings export from CHIM.');
         }
         const settings = data.settings ?? {};
         const defaults = data.defaults ?? [];

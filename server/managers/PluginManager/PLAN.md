@@ -51,5 +51,5 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    its migrations and enables it (`PluginSync`, full sync, sticky off,
    bundled-versus-mod rule, downgrades through `.down.sql`, worker reload,
    health `plugins` map, `bin/plugins.php pack`). The spec and the later
-   steps (UI pages, the Plugins page, talking to the game) are in CHIM_4
+   steps (UI pages, the Plugins page, talking to the game) are in CHIM
    [`client/docs/plugins/`](../../../client/docs/plugins/README.md).

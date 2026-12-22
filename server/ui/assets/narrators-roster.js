@@ -71,7 +71,7 @@
         style: {label: 'Speech style', tab: 'roleplay', rows: 4, hint: 'How it talks: length, tone, wording.'},
         prompt_head: {label: 'Author direction', tab: 'prompts', rows: 4, optional: true, hint: 'Added to this narrator’s own turns. Blank adds nothing.'},
         goals: {label: 'Goals', tab: 'prompts', rows: 3, optional: true, hint: 'What this narrator wants. Left out when its profile leaves out character goals.'},
-        oghma_knowledge_tags: {label: 'Skyrim knowledge tags', tab: 'prompts', rows: 2, optional: true, hint: 'Oghma knowledge this narrator may use in replies, for example lore, places.'},
+        oghma_knowledge_tags: {label: 'Skyrim knowledge tags', tab: 'prompts', rows: 2, optional: true, hint: 'Leave empty and this narrator knows all Oghma lore. Add tags, for example scholar, court, to limit it to what an NPC with those tags knows.'},
         welcome_prompt: {label: 'Welcome prompt', tab: 'prompts', rows: 2, optional: true, hint: 'Leads the welcome request; its own rules still follow.'},
         random_prompt: {label: 'Random line prompt', tab: 'prompts', rows: 2, optional: true, hint: 'Leads the random scene request; its own rules still follow.'},
         bored_prompt: {label: 'Bored line prompt', tab: 'prompts', rows: 2, optional: true, hint: 'Leads the bored remark request; its own rules still follow.'},

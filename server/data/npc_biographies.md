@@ -1,4 +1,4 @@
-# CHIM 4 stock NPC biographies
+# CHIM stock NPC biographies
 
 The first release has 1,293 English profiles in `npc_biographies.json`.
 Each key owns one biography. The reviewed map `npc_biography_identities.json`
@@ -7,7 +7,7 @@ Of the remaining 395 profiles, 38 allow a guarded name and race match. The
 other 357 remain available to browse and copy manually.
 
 The source credits, original database provenance and MIT license are in
-`npc_biographies.LICENSE.txt`. The English data includes CHIM 4 corrections
+`npc_biographies.LICENSE.txt`. The English data includes CHIM corrections
 to misplaced fields, race tags, encoding, goals and assumed player relationships.
 The 1,158 original Spanish reference rows in `npc_biography_translations.json`
 are preserved separately. They do not participate in matching or registration.

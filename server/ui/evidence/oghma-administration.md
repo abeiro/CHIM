@@ -2,12 +2,12 @@
 
 ## Confirmed product boundary
 
-The user chose to preserve CHIM 4's additive Oghma model and expose supported
+The user chose to preserve CHIM's additive Oghma model and expose supported
 native actions, with incompatible donor actions explicitly blocked. The donor
 is HerikaServer `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`, principally
 `ui/oghma_upload.php`, `ui/oghma_reset.php` and `ui/oghma_audit.php`.
 
-| Donor operation | Native CHIM 4 boundary | Port state |
+| Donor operation | Native CHIM boundary | Port state |
 | --- | --- | --- |
 | Browse/search/category/sort, View | Supplied catalog and separate authored additions | Existing #114 adapter; further acceptance pending |
 | Add/edit text and knowledge classes | Four additive authored fields; supplied text stays immutable | Existing #114 adapter; no factory replacement |

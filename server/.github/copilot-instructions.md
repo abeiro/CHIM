@@ -1,4 +1,4 @@
-# CHIM Evolution Repository Guidelines
+# CHIM Repository Guidelines
 
 ## Architecture
 

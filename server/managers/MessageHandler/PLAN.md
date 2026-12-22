@@ -434,8 +434,8 @@ Differences from the plan above:
   `message_type`, `request_id`, `request_created_at`, `completed_at`,
   `delivered_at`. PostgreSQL `jsonb` may return object keys in a different
   order; the object is otherwise unchanged.
-- **No authentication.** CHIM Evolution is meant to run on the player's own
-  machine, so neither the API nor notify-server's `POST /notify` checks
+- **No authentication.** The host controls access to CHIM.
+  Neither the API nor notify-server's `POST /notify` checks
   credentials; the notify listener is bound to 127.0.0.1. A remote
   installation should be reached through SSH tunnels, never exposed directly.
   This replaces the authentication items in sections 9, 10, and 12.

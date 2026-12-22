@@ -130,7 +130,7 @@ is deleted; a failed one waits 1, 2, 4… minutes (at most one hour) and is
 given up after 5 failures, keeping its last error. Queuing an event
 (`DatabaseEventQueue`) wakes the worker (`WorkerWake`), so it runs within
 seconds instead of waiting out its idle backoff. See
-CHIM_4 [`client/docs/plugins/`](../../client/docs/plugins/README.md).
+CHIM [`client/docs/plugins/`](../../client/docs/plugins/README.md).
 
 ## `item-pictures`
 

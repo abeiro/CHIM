@@ -60,15 +60,10 @@
         overall.querySelector('[data-overall-text]').textContent = text;
     };
 
+    // The same wording as every save list ("4 minutes ago"), from save-label.js.
     const ago = iso => {
-        const time = Date.parse(iso);
-        if (!Number.isFinite(time)) return null;
-        const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
-        if (minutes < 1) return 'just now';
-        if (minutes < 60) return minutes + ' min ago';
-        const hours = Math.round(minutes / 60);
-        if (hours < 48) return hours + ' h ago';
-        return Math.round(hours / 24) + ' days ago';
+        if (!Number.isFinite(Date.parse(iso))) return null;
+        return window.SaveLabel?.relative(iso) || null;
     };
 
     // Server tile: the application and database health routes together.

@@ -167,7 +167,7 @@
         dialog = current;
         current.className = 'event-dialog';
         current.setAttribute('aria-labelledby', 'activity-detail-title');
-        current.innerHTML = '<header class="chim-dialog-head"><h2 id="activity-detail-title"></h2><div class="event-actions"></div><button type="button" class="chim-dialog-close" aria-label="Close">&times;</button></header><p role="status"></p><pre></pre>';
+        current.innerHTML = '<header class="chim-dialog-head"><h2 id="activity-detail-title"></h2><div class="event-actions"></div><button type="button" class="chim-dialog-close" aria-label="Close">&times;</button></header><p role="status"></p><pre></pre><footer class="chim-dialog-foot"><button type="button" class="btn-cancel" data-close>Close</button></footer>';
         const heading = current.querySelector('h2');
         const status = current.querySelector('[role=status]');
         heading.textContent = title;
@@ -179,7 +179,7 @@
             syncRecord(null, scope);
             (opener?.isConnected ? opener : root).focus();
         };
-        current.querySelector('.chim-dialog-close').addEventListener('click', dismiss);
+        for (const close of current.querySelectorAll('.chim-dialog-close, [data-close]')) close.addEventListener('click', dismiss);
         current.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
         // Only a pointer press and release that both land outside the dialog box count as a backdrop click, so the
         // dialog's own padding and a text selection dragged past its edge never dismiss it.
@@ -212,7 +212,7 @@
         return form.querySelector('.activity-tools');
     };
 
-    // A donor operation with no CHIM 4 contract is named with its reason, and offers no control.
+    // A donor operation with no CHIM contract is named with its reason, and offers no control.
     const unavailable = (label, items) => `<details class="activity-unavailable"><summary>${escape(label)}</summary><ul>${items.map(([name, reason]) => `<li><strong>${escape(name)}</strong>: ${escape(reason)}</li>`).join('')}</ul></details>`;
 
     window.ChimRoleplayActivity = {addTools, api, count, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal:requests.signal};
@@ -578,6 +578,14 @@
             showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType || hidden.length ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
             // roleplay-event-edits.js adds the delete controls to this page of events.
             document.dispatchEvent(new CustomEvent('chim:eventlog-page', {detail:{scope, content, list:content.querySelector('[data-event-list]'), total:list.total}}));
+        }
+        // Auto Refresh (or Stop Live) sits with the page's Refresh link, or before Pause while live.
+        const tools = form.querySelector('.activity-tools');
+        const pages = content.querySelector('.activity-pager > nav.activity-pages, .activity-pager > .event-actions:not(.event-edit-bar)');
+        if (tools && pages) {
+            tools.classList.remove('activity-tools-start');
+            if (live) pages.prepend(tools);
+            else pages.lastElementChild.before(tools);
         }
         const reference = content.querySelector('[data-event-reference]');
         reference.addEventListener('toggle', () => { loadReference(reference); });

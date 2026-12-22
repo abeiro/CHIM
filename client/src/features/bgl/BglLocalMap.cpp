@@ -208,7 +208,7 @@ namespace chim {
                 return true;
             }
             std::error_code error;
-            const auto      path = std::filesystem::current_path(error) / "Data" / "PrismaUI" / "views" / "CHIM4" / "cache" / "localmap";
+            const auto      path = std::filesystem::current_path(error) / "Data" / "PrismaUI" / "views" / "CHIM" / "cache" / "localmap";
             if (error) {
                 return false;
             }
