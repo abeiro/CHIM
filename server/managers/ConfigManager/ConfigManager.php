@@ -283,6 +283,7 @@ final class ConfigManager
     public const BOOK_PASSAGES_BEFORE_COMMENT = 'book.passages_before_comment';
     public const DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT = 3;
     // Off by default; only an NPC's assigned named profile enables it (isNamedProfileConsent()). It never generates a diary entry.
+    public const DIARY_PHYSICAL_ENABLED = 'diary.physical.enabled';
     public const DIARY_LATEST_CONTEXT_ENABLED = 'diary.latest_context.enabled';
     public const DIALOGUE_LANGUAGES = [
         'auto' => 'Automatic',
@@ -1440,6 +1441,10 @@ final class ConfigManager
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 10], 'default' => self::DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Read this many passages before commenting. Applies when starting or resuming a reading.',
+        ],
+        self::DIARY_PHYSICAL_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
+            'description' => 'Give each NPC assigned this profile a readable inventory diary with their ten latest entries. Anyone who takes it can read it. Turning this off hides the text but leaves issued books in the save. Does not generate entries.',
         ],
         self::DIARY_LATEST_CONTEXT_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
@@ -4496,7 +4501,7 @@ final class ConfigManager
      */
     public static function isNamedProfileConsent(string $key): bool
     {
-        return self::normalizeKey($key) === self::DIARY_LATEST_CONTEXT_ENABLED;
+        return in_array(self::normalizeKey($key), [self::DIARY_LATEST_CONTEXT_ENABLED, self::DIARY_PHYSICAL_ENABLED], true);
     }
 
     /**
@@ -4504,11 +4509,11 @@ final class ConfigManager
      *
      * @param array<string, mixed>|null $metadata
      */
-    public static function namedProfileConsentValue(?array $metadata): ?bool
+    public static function namedProfileConsentValue(?array $metadata, string $key = self::DIARY_LATEST_CONTEXT_ENABLED): ?bool
     {
         $overrides = $metadata[self::OVERRIDES_FIELD] ?? null;
-        $value = is_array($overrides) && array_key_exists(self::DIARY_LATEST_CONTEXT_ENABLED, $overrides)
-            ? $overrides[self::DIARY_LATEST_CONTEXT_ENABLED] : null;
+        $value = is_array($overrides) && array_key_exists($key, $overrides)
+            ? $overrides[$key] : null;
 
         return is_bool($value) ? $value : null;
     }
@@ -4522,11 +4527,17 @@ final class ConfigManager
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
     {
         $profileId = $owner['profile_id'];
+        // A temporary follower profile must never put a permanent item in someone's inventory.
+        if ($key === self::DIARY_PHYSICAL_ENABLED) {
+            $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+
+            return $this->namedProfileConsentOf($key, $assigned, $assigned === null ? null : Profile::findById($assigned)?->getMetadata());
+        }
         // Only the current follower profile or assigned profile can grant consent.
         $assigned = $owner['follower'] ? $profileId : Npc::findByCharacterId($characterId)?->getProfileId();
         // Profile::findById() never returns the NPC defaults profile.
         $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
-        $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
+        $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata(), $key);
         if ($value !== null) {
             return ['key' => $key, 'value' => $value, 'source' => $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : self::SCOPE_PROFILE,
                 'profile_id' => $profileId];
@@ -4554,7 +4565,7 @@ final class ConfigManager
     private function namedProfileConsentOf(string $key, ?int $profileId, ?array $metadata): array
     {
         $ownDefaults = $profileId !== null && $profileId === $this->npcDefaults()['id'];
-        $value = $ownDefaults ? null : self::namedProfileConsentValue($metadata);
+        $value = $ownDefaults ? null : self::namedProfileConsentValue($metadata, $key);
         if ($value !== null) {
             return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
         }

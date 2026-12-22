@@ -6,6 +6,7 @@
  * POST /api/v1/context/diaries with one of:
  *   {"type": "diary.diarists", "playthrough_id", "session_id"}
  *       the NPCs with entries, most recent writer first (RequestedDiaries::diarists).
+ *   {"type": "diary.physical", "playthrough_id", "session_id", "revision"?} reads opted-in inventory diaries.
  *   {"type": "diary.book", "playthrough_id", "session_id", "character_id", "offset"?}
  *       one page of that NPC's diary book, newest first (RequestedDiaries::book).
  * Automatic entries are included, so the page shows every entry the server's Diaries page can show.
@@ -33,12 +34,18 @@ try {
     $type = $input['type'] ?? null;
     if ($type === 'diary.book') {
         $values += ['character_id' => $input['character_id'] ?? null, 'offset' => $input['offset'] ?? 0];
+    } elseif ($type === 'diary.physical') {
+        unset($values['include_automatic']);
     } elseif ($type !== 'diary.diarists') {
         throw new InvalidArgumentException();
     }
     Database::boot();
     $diaries = new RequestedDiaries();
-    $answer = $type === 'diary.book' ? $diaries->book($values) : $diaries->diarists($values);
+    $answer = match ($type) {
+        'diary.physical' => $diaries->physical($values, $input['revision'] ?? ''),
+        'diary.book' => $diaries->book($values),
+        default => $diaries->diarists($values),
+    };
     if ($type === 'diary.diarists') {
         $portraits = SoulgazeImageDAO::portraitsOf(array_column($answer['diarists'], 'character_id'));
         foreach ($answer['diarists'] as $index => $author) {

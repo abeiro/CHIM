@@ -10,6 +10,24 @@ automatic entry, cut to 1,200 characters, in its ordinary single-call reply to t
 (`api/v1/dialogue/request.php`, `latestDiaryContext()`; see "Latest entry in
 dialogue").
 
+## Physical NPC diaries
+
+Turn on **Physical NPC diary** under **NPC diaries** in a named profile. It starts off and
+is excluded from presets. Only permanent assignments count. An NPC with a single actor
+reference and a written requested, wait or sleep entry receives a journal when loaded.
+This does not write an entry or enable dialogue context. Background Life notes stay separate.
+
+On Skyrim SE 1.6.1170 with the native book menu installed, the client checks the loaded
+game through `context/diaries` (`diary.physical`) every 15 seconds. A matching revision
+skips sending the pages. The ten most recent entries follow the book when taken or dropped.
+Turning off the setting leaves the book in place and blanks it on the next sync. Open books
+refresh when reopened. Text expires after 30 seconds without a successful refresh.
+
+The generated CHIM.esp reserves local BOOK forms 0xC00 through 0xCFF. A co-save stores
+the author of each issued form. Slots are never recycled in that save, even after loss or
+sale. Up to 256 authors can have books. Preserve the matching co-save. The book menu
+receives the text directly and ordinary book history, lookup and summaries skip these forms.
+
 ## Routes
 
 `api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most

@@ -1,6 +1,7 @@
 // Book reads. See BookReads.h.
 
 #include "features/books/BookReads.h"
+#include "features/books/PhysicalDiaries.h"
 
 #include "features/bgl/BglLetterNotes.h"
 #include "skyrim/GameTask.h"
@@ -66,6 +67,9 @@ namespace chim {
             return false;
         }
         const auto* book = RE::BookMenu::GetTargetForm();
+        if (PhysicalDiaries::owns(book)) {
+            return true;
+        }
         if (!book) {
             spdlog::warn("book_summary_skipped reason=no_target_book");
             return true;
@@ -99,6 +103,9 @@ namespace chim {
             return false;
         }
         const auto* book = RE::BookMenu::GetTargetForm();
+        if (PhysicalDiaries::owns(book)) {
+            return true;
+        }
         if (!book) {
             spdlog::warn("narrator_book_refused reason=no_target_book");
             return true;
@@ -143,6 +150,9 @@ namespace chim {
         // none. The server only accepts reads for the playthrough it follows, so nothing is sent while a
         // save is still loading.
         auto* book = RE::BookMenu::GetTargetForm();
+        if (PhysicalDiaries::owns(book)) {
+            return;
+        }
         if (!book) {
             spdlog::warn("book_read_skipped reason=no_target_book");
             return;

@@ -324,6 +324,35 @@ final class RequestedDiaries
     }
 
     /**
+     * The client already holds the previous pages for this load. Skip sending unchanged text.
+     * The revision also changes when a profile opts out or a book loses its actor.
+     */
+    public function physical(array $values, mixed $previous): array
+    {
+        $input = self::input($values, ['playthrough_id', 'session_id']);
+        if (!is_string($previous) || ($previous !== '' && !preg_match('/\A[0-9a-f]{64}\z/', $previous))) {
+            throw new InvalidArgumentException('invalid_input');
+        }
+        $books = RequestedDiary::physicalBooks($input['playthrough_id'], $input['session_id']);
+        $revision = hash('sha256', json_encode($books, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $answer = ['type' => 'diary.physical', 'revision' => $revision] + $input;
+        if ($previous === $revision) {
+            return $answer;
+        }
+        foreach ($books as $index => $book) {
+            $pages = [];
+            foreach ($book['entries'] as $entry) {
+                $clock = self::withGameClock($entry);
+                $pages[] = $clock['game_date'] . '  ' . $clock['game_time'] . "\n" . $entry['text'];
+            }
+            unset($books[$index]['entries']);
+            $books[$index]['text'] = implode("\n\n", $pages);
+        }
+
+        return $answer + ['books' => $books];
+    }
+
+    /**
      * Lists the NPCs with diary entries in the loaded playthrough for the Diaries page's diarist chooser, most recent first.
      *
      * @param array<string, mixed> $values {"playthrough_id", "session_id", "include_automatic"?}

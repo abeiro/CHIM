@@ -1,6 +1,7 @@
 // Letters from Background Life NPCs to the player, carried by the vanilla courier. See BglLetterNotes.h.
 
 #include "features/bgl/BglLetterNotes.h"
+#include "features/books/PhysicalDiaries.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -79,6 +80,8 @@ namespace chim {
         // Without the patch the letter still shows, by closing and reopening the menu.
         if (!BookMenuPatch::install(&BglLetterNotes::textToOpen)) {
             spdlog::warn("bgl_letter_note_reopen_mode reason=book_menu_patch_unavailable");
+        } else {
+            PhysicalDiaries::enable();
         }
     }
 
@@ -92,7 +95,7 @@ namespace chim {
             notes.shown.reset();
         }
         if (!note || &argBook != note) {
-            return std::nullopt;
+            return PhysicalDiaries::open(argBook);
         }
         // The name is the reference's when it lies in the world, or the item stack's when read from a menu.
         std::string title;
