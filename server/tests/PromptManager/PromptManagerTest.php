@@ -187,7 +187,7 @@ final class PromptManagerTest extends TestCase
             . "Those marked far away are out of earshot: they cannot hear you, so never speak to them or answer as if they did.\n</nearby_creatures>",
             $system
         );
-        $this->assertStringContainsString("<adventuring_party>\nSvenja\n</adventuring_party>", $system);
+        $this->assertStringContainsString("<adventuring_party>\nPlayer (the player)\nSvenja\n</adventuring_party>", $system);
         $this->assertStringNotContainsString('<knowledge>', $system);
         $this->assertStringNotContainsString('<spells>', $messages[0]['content']);
         $this->assertStringNotContainsString('<available_actions_list>', $system);
@@ -272,6 +272,23 @@ final class PromptManagerTest extends TestCase
             ],
             ...$extra,
         ]);
+    }
+
+    /**
+     * The player leads the adventuring party, so the section names the player first; without companions there is none.
+     */
+    public function testAdventuringPartyNamesThePlayerFirst(): void
+    {
+        PlayerName::set('Varek');
+        try {
+            $system = (new PromptManager())->render($this->layoutContext(['party' => ['Selveni', '  ']]), 'Rebecca')[2]['content'];
+            $this->assertStringContainsString("<adventuring_party>\nVarek (the player)\nSelveni\n</adventuring_party>", $system);
+
+            $system = (new PromptManager())->render($this->layoutContext(['party' => []]), 'Rebecca')[2]['content'];
+            $this->assertStringNotContainsString('<adventuring_party>', $system);
+        } finally {
+            PlayerName::set('');
+        }
     }
 
     /**
