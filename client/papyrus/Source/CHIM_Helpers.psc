@@ -1106,7 +1106,7 @@ endFunction
 function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) global
 	; Walks npc (never runs) to victim, plays the paired vanilla feeding idle with victim, then heals npc. The victim
 	; lives and stays as it was. Reports once through notifyVampireFeed: fed, actors_unavailable, interrupted,
-	; out_of_reach, engine_refused or not_observed.
+	; out_of_reach.
 	; Evaluate the use of native Papyrys Function StartVampireFeed(Actor akTarget) native
 
 	if (!npc || !victim || !feedIdle || !token || npc.IsDead() || victim.IsDead())
@@ -1155,7 +1155,10 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	ActorUtil.AddPackageOverride(npc, doNothing,100)
 	npc.EvaluatePackage()
 			
-	;AIAgentFunctions.setAnimationBusy(1,npcname)
+	; Keep any lock another mod set on npc while it walked here: release only what this ritual takes.
+	bool wasBusy = CHIM_API.IsAnimationBusy(npc)
+	bool wasLocked = CHIM_API.IsLocked(npc)
+	CHIM_API.SetAnimationBusy(npc, true)
 	npc.SetLookAt(victim,true)
 
 	MiscObject sacrifficeCoin=Game.GetForm(0x0000000f)	as MiscObject; Necklace
@@ -1177,7 +1180,7 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 			
 	Utility.Wait(5)
 	Debug.SendAnimationEvent(npc, "IdleRitualSkull2")
-	;AIAgentFunctions.setLocked(1,npcname)
+	CHIM_API.SetLocked(npc, true)
 			
 	Spell absorbHealthSpell = Game.GetForm(0x0008d5c3) as Spell ; Replace with the actual FormID and plugin name
 	if absorbHealthSpell
@@ -1191,8 +1194,12 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 			
 	npc.SetDontMove(false)
 	
-	;AIAgentFunctions.setLocked(0,npcname)
-	;AIAgentFunctions.setAnimationBusy(0,npcname)
+	if (!wasLocked)
+		CHIM_API.SetLocked(npc, false)
+	endIf
+	if (!wasBusy)
+		CHIM_API.SetAnimationBusy(npc, false)
+	endIf
 
 	npc.activate(sacrifficeCoinRef)
 	npc.ClearLookAt()
@@ -1200,9 +1207,6 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	ActorUtil.RemovePackageOverride(npc, doNothing)
 	npc.EvaluatePackage()
 			
-	Debug.Trace("[CHIM] VampireFeed " + token + ": paired idle not observed")
-	CHIM_Functions.notifyVampireFeed(npc, token, "not_observed")
-
 	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
 	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
 	npc.EvaluatePackage()
