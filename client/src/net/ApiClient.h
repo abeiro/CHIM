@@ -179,6 +179,9 @@ namespace chim {
         // The wheel previews or submits a requested diary off the ordered gameplay queue.
         ApiResponse postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const;
 
+        // Reads one bounded WAV section outside the gameplay queue. Only a successful answer sets argAudio.
+        ApiResponse postDiaryAudio(const std::string& argBody, std::stop_token argStop, std::string& argAudio, bool& argMore) const;
+
         // One cancellable model call for an unsaved draft. Only use from a worker.
         ApiResponse postCharacterDraft(const std::string& argBody, std::stop_token argStop) const;
 
@@ -221,7 +224,8 @@ namespace chim {
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,
             std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
-            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES, bool argPut = false) const;
+            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES, bool argPut = false,
+            std::string* argAudio = nullptr, bool* argMore = nullptr) const;
         enum class Method { GET, POST, PATCH, PUT, DELETE_ };
 
         struct Request {

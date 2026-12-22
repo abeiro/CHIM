@@ -444,6 +444,12 @@ namespace chim {
             {{"Origin", hostAndPort}, {"X-Chim-Request", "requested-diary"}}, std::chrono::seconds(argSubmit ? 120 : 15), 256 * 1024);
     }
 
+    ApiResponse ApiClient::postDiaryAudio(const std::string& argBody, std::stop_token argStop, std::string& argAudio, bool& argMore) const {
+        // Match the voice preview byte limit and leave room for the provider deadline.
+        return postBinary("/api/v1/diary/audio", argBody, "application/json", argStop,
+            {{"Origin", hostAndPort}, {"X-Chim-Request", "requested-diary"}}, std::chrono::seconds(60), 8 * 1024 * 1024, false, &argAudio, &argMore);
+    }
+
     ApiResponse ApiClient::postCharacterDraft(const std::string& argBody, std::stop_token argStop) const {
         // Leave time for game approval and the server's 90 second connector deadline.
         return postBinary("/api/v1/edit/npc/creator", argBody, "application/json", argStop, {}, std::chrono::seconds(110), 64 * 1024);
@@ -485,7 +491,8 @@ namespace chim {
     }
 
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
-        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut) const {
+        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut,
+        std::string* argAudio, bool* argMore) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
         // comes before the whole body is written only sets a flag, and the upload progress callback
         // abandons the request; once the body is written the lock is free and stop() closes the
@@ -525,7 +532,7 @@ namespace chim {
         };
         const httplib::Headers headers(argHeaders.begin(), argHeaders.end());
         const auto startedAt = std::chrono::steady_clock::now();
-        const auto result = argPut ? client.Put(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress)
+        auto result = argPut ? client.Put(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress)
                                    : client.Post(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress);
 
         bool cancelled = false;
@@ -549,6 +556,16 @@ namespace chim {
         }
         response.connected = result->status != 502 && result->status != 503 && result->status != 504;
         response.status = result->status;
+        if (argAudio && argMore && result->status == 200) {
+            const auto more = result->get_header_value("X-Chim-More");
+            if (result->get_header_value("Content-Type") == "audio/wav" && (more == "0" || more == "1")) {
+                *argAudio = std::move(result->body);
+                *argMore = more == "1";
+            } else {
+                response.error = "invalid_audio_answer";
+            }
+            return response;
+        }
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {
             response.body = nullptr;

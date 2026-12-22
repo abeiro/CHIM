@@ -25,6 +25,11 @@ use Chim\Managers\Diary\DiaryConsentScope;
 
 class RequestedDiary extends AbstractNpcDiary
 {
+    /** Read a written entry by stable ID, independent of the current book page. */
+    public static function audioText(string $playthroughId, string $sessionId, int $characterId, int $entryId): string {
+        return RequestedDiaryDAO::audioText($playthroughId, $sessionId, $characterId, $entryId);
+    }
+
     /** Return the pages that may appear in physical books in this load. */
     public static function physicalBooks(string $playthroughId, string $sessionId): array
     {

@@ -3,12 +3,26 @@
 `RequestedDiaries` lets the player ask one NPC to write a
 diary entry about played dialogue involving that NPC, and read those entries
 back. It is the explicit Roleplay diary slice only. Automatic diaries,
-player and narrator diaries, in-game books and audio are not part of it. The
+player and narrator diaries, inventory books and voice playback have separate handlers. The
 one prompt use is the dialogue route's: an NPC whose assigned named profile
 turns on `diary.latest_context.enabled` gets its own newest requested or
 automatic entry, cut to 1,200 characters, in its ordinary single-call reply to the player's direct line
 (`api/v1/dialogue/request.php`, `latestDiaryContext()`; see "Latest entry in
 dialogue").
+
+## Read an entry aloud
+
+Select **Play** in Diaries in the game or on the web to send a written entry to
+the author's configured voice service. Each section can incur provider charges.
+**Stop**, closing the diary or changing pages cancels playback and prevents
+further sections. A call already sent to the provider may still finish.
+The inventory books stay silent.
+
+`POST diary/audio` takes `playthrough_id`, `session_id`, `author_kind` (`npc`),
+`character_id`, `entry_id` (decimal string) and zero-based `part`. It checks the
+loaded game and published entry before and after synthesis. It returns one WAV
+(up to 300 characters) with `X-Chim-More: 1` if another section follows.
+No client text or voice override is accepted.
 
 ## Physical NPC diaries
 

@@ -463,6 +463,25 @@ final class RequestedDiaryDAO
         });
     }
 
+    /** Read the same published text as the book, only while this load and author match. */
+    public static function audioText(string $playthroughId, string $sessionId, int $characterId, int $entryId): string {
+        $row = self::connection()->fetchAssociative(
+            'SELECT d.text FROM core_playthrough p LEFT JOIN core_npc_diary d ON d.playthrough_id = p.playthrough_id '
+            . 'AND d.character_id = ? AND d.id = ? AND d.status = ? AND d.source IN (?) '
+            . 'WHERE p.active AND p.playthrough_id = ? AND p.companion_comment_session = ?',
+            [$characterId, $entryId, self::WRITTEN, self::bookSources(true), $playthroughId, $sessionId],
+            [3 => ArrayParameterType::STRING]
+        );
+        if ($row === false) {
+            throw new DomainException('no_loaded_game');
+        }
+        if (trim((string) $row['text']) === '') {
+            throw new DomainException('entry_unavailable');
+        }
+
+        return mb_substr($row['text'], 0, self::MAX_ENTRY_CHARS);
+    }
+
     /**
      * Reads one page of an NPC's diary book: requested entries, automatic after_wait/after_sleep entries when asked for,
      * and the entries it wrote in Background Life, merged newest first like readEntries.
