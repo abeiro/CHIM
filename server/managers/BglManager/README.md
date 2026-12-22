@@ -376,7 +376,7 @@ merchant reads would fail. A chim.dll or notify-server that does not know
 | Mode | The model writes |
 | --- | --- |
 | `standard` | A thought; the first run of each game day also writes the day's diary entry (`BglLifeWorker::diaryDue()`: no entry yet, or none this game day), and the others are told not to. |
-| `daily` | The same, plus at most one letter to the player, never while the player is close. |
+| `daily` | The same, plus at most one letter to the player, never while the player is close. With `bgl.control = drive` it may also travel or stay (see Drive mode), but never trade. |
 
 The prompt has the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, its place (from its newest position), the game date and
@@ -953,8 +953,11 @@ which fails the deal (or, for the list, leaves the catalog to the reads).
 
 ## Drive mode: travel and stay
 
-Phase 5a. With `bgl.control = drive` a **standard** NPC may also go somewhere
-(one action per run, so instead of working or selling):
+Phase 5a. With `bgl.control = drive` an NPC may also go somewhere
+(one action per run, so instead of working or selling). This holds for both
+schedules: a `daily` NPC is offered travel, return home, find and stay on its
+one run a game day (it still never trades), and its arrival queues a run as for
+a standard NPC:
 `"action": {"name": "travel", "place": "...", "reason": "..."}` or
 `{"name": "stay"}`. The prompt lists up to 25 places it knows the way to:
 its home first (see Return home; left out while it is there), then the places

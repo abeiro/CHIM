@@ -1027,7 +1027,7 @@ window.ChimSettings = (() => {
         'bgl.auto_enroll.min_events':'Lines and actions you and the NPC were both present for in this playthrough before it is added.',
         'bgl.auto_drive.enabled':'CHIM can send automatically added NPCs on trips. This can break quests and other mods that move NPCs. Each NPC\'s own setting wins.',
         'bgl.auto_drive.min_events':'Lines and actions you and the NPC were both present for before CHIM may move it. It must also be added first.',
-        'bgl.schedule':'Standard runs several times a day with actions. Daily runs once a game day: thoughts and letters only.',
+        'bgl.schedule':'Standard runs several times a day with actions. Daily runs once a game day: thoughts, letters and, with Drive control, travel.',
         'bgl.control':'Observe keeps the NPC\'s normal routine. Drive lets Background Life move the NPC.',
         'bgl.relation':'Companion: remembers recent talks and carries out your orders. Detached: lives its own life. Any NPC with letters on may write to you.',
         'bgl.llm_enabled':'Background Life uses your Background Life model for thoughts, diaries, letters and Run now. Each request is a model call. Off pauses it.',

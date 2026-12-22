@@ -253,7 +253,7 @@ simulates the skipped hours and applies packages in bulk and in odd ways.
 | Mode | Period | What a run does | Follow-ups |
 | --- | --- | --- | --- |
 | `standard` | `bgl.standard.period_hours`, default 8 game hours | Inner thought, then at most one goal action, then optional diary entry. | Yes: an action can schedule a `bgl_task` due now; the next worker pass handles it without waiting a full period. Max chain depth 3. |
-| `daily` | 24 game hours | Inner thought and optionally a letter to the player. No actions. | No. |
+| `daily` | 24 game hours | Inner thought and optionally a letter to the player. With drive control, one travel or stay action (no trade). | Only an arrival's queued run. |
 
 - A unit is `(npc, slot)`, where the slot is `floor(gamets / period)`. A unit
   is pending when the NPC is enabled, active, alive, not in the player's

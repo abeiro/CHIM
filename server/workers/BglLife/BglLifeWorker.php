@@ -40,9 +40,10 @@
  * is read from the game before the run, with nothing locked; BglEconomy checks
  * the proposal and writes it to the ledger, and nothing changes in the game.
  *
- * With bgl.control = drive a standard NPC may also travel to a place it knows
+ * With bgl.control = drive an NPC of either schedule may also travel to a place it knows
  * or stay where it is (one action per run), again only when bgl.auto_actions
- * is on. BglDrive checks the proposal and logs it with the run; the game is
+ * is on. A daily NPC gets the same offer once a game day, and an arrival still
+ * queues a run of its own. BglDrive checks the proposal and logs it with the run; the game is
  * asked to carry it out after the run is stored, with nothing locked.
  *
  * Off, the same run still writes the thought, the diary and any letter, and a
@@ -275,7 +276,8 @@ final class BglLifeWorker implements WorkerInterface
                 $unit['economy'] = $unit['trade_orders'] && $autoActions;
                 $unit['real'] = $unit['economy'] && $economyMode === 'real';
                 $unit['inventory'] = $unit['economy'] ? $this->readInventory($characterId, $unit['name']) : null;
-                $unit['drive'] = $autoActions && $unit['mode'] === 'standard' && $this->drive()->isDriven($characterId);
+                // Travel is open to daily NPCs too; only the economy stays standard-only.
+                $unit['drive'] = $autoActions && $this->drive()->isDriven($characterId);
                 $unit['merchants'] = $unit['economy'] ? $this->merchantsNearby($playthroughId, $characterId, $unit['relation'], $unit['inventory']) : [];
                 $unit['product'] = $unit['economy'] ? $this->product($characterId) : null;
                 $capture = $this->capture($playthroughId, $unit);
