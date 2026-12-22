@@ -147,11 +147,14 @@ int main() {
     expect(ConsumeSelection::classify(stale, 2) == ConsumeSelection::Kind::Stale, "changed count is stale");
     auto lists = food;
     lists.extraLists = 2;
-    expect(ConsumeSelection::classify(lists, 2) == ConsumeSelection::Kind::Ambiguous, "two extra lists are ambiguous");
+    expect(ConsumeSelection::classify(lists, 2) == ConsumeSelection::Kind::Ok, "two extra lists are one drink, picked on the game thread");
     auto mixed = food;
     mixed.extraLists = 1;
     mixed.decoratedCount = 1;
-    expect(ConsumeSelection::classify(mixed, 2) == ConsumeSelection::Kind::Ambiguous, "decorated and plain copies are ambiguous");
+    expect(ConsumeSelection::classify(mixed, 2) == ConsumeSelection::Kind::Ok, "decorated and plain copies are one drink, picked on the game thread");
+    auto twice = food;
+    twice.multipleEntries = true;
+    expect(ConsumeSelection::classify(twice, 2) == ConsumeSelection::Kind::Ambiguous, "two inventory entries for one base stay ambiguous");
     mixed.decoratedCount = 2;
     expect(ConsumeSelection::classify(mixed, 2) == ConsumeSelection::Kind::Ok, "a decorated list covering every unit is one stack");
     expect(ConsumeSelection::classify(ConsumeSelection::LiveFacts{}, 2) == ConsumeSelection::Kind::Absent, "missing stack is absent");

@@ -786,6 +786,15 @@ is not added: the next direct line's `listener_inventory` read is the fresh inve
 
 Not verified in game. Equip gear and the other actions keep their previous handlers.
 
+
+A drink is food whose consumption sound is `ITMPotionUse` (`0x000B6435`, used by every vanilla and DLC
+drink), or food with a keyword whose EditorID contains `drink` or `alcohol`. Its inventory row carries
+`consume_kind: "drink"`. One base split over several extra lists (an owned bottle beside plain ones)
+is one drink: the plugin drinks a plain copy first, then the first extra list. It is no longer refused
+as `ambiguous_stack`. After an applied drink the NPC plays the stock drink idle: `ChairDrinkingStart`
+(`0x00065D07`) when seated, `IdleDrinkPotion` (`0x000D33B0`) when standing. `IdleStop_Loose` follows
+after ten seconds seated or six standing, while that idle is still the actor's own. Food and potions
+play no idle. Not verified in game.
 ## Toast
 
 ```json
@@ -812,9 +821,17 @@ native handle, the load and the chain are checked again before the first request
 second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
 Toast skips the start if the actor already has a current idle or a game scene. During the gap,
 the current idle takes priority. When that slot clears, the last played idle can still identify
-`0x0010528A` on the same actor. A different idle or a game scene ends tracking without a release.
+`0x0010528A` on the same actor. Only a game scene ends tracking without a release. Skyrim.esm names
+the pair `IdleMQ201ToastStart` and `IdleMQ201Drink`: the second one is the drink that ends the toast.
+The talk idles of the spoken line take the idle slot while the glass stays raised, so a replaced or
+unknown idle no longer ends the toast early; that early end left the actor stuck with the glass up.
 Cancellation can still request `0x00103656` for an eligible actor in the toast pose. If that request
-is refused, the plugin stops only a still-current `0x0010528A`. Cleanup is logged as cancellation.
+is refused, the plugin stops only a still-current `0x0010528A` and requests the stock standing drink
+`IdleDrinkPotion` (`0x000D33B0`) instead. Six seconds after the drink, `IdleStop_Loose`
+(`0x0010D9EE`) is requested while the actor's current or last idle is still one of those, so the
+pose always ends. After the drink idle the NPC drinks one carried drink (wine, ale, mead) when it has
+one, and that drink is posted as its `consume_item`. An NPC with no drink only plays the animation.
+Cleanup is logged as cancellation.
 
 `PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
 means both requests were recorded. Neither line means the idle started on screen or finished.

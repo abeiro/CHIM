@@ -3,6 +3,7 @@
 #include "skyrim/VrHaptics.h"
 #include "skyrim/VrWrist.h"
 #include "skyrim/Subtitles.h"
+#include "skyrim/DrinkAnimation.h"
 #include <filesystem>
 #include "skyrim/GameEvents.h"
 #include "audio/AudioManager.h"
@@ -378,6 +379,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // A toast waiting for its release idle is checked here. It returns at once when none has started.
             Toast::get().onPlayerUpdate();
+            // A drink or toast pose waiting for its timed IdleStop ends here. Returns at once when none waits.
+            DrinkAnimation::get().onPlayerUpdate();
             // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
             TakeHeldItem::get().onPlayerUpdate();
             ActionEvents::pollGrabs();
@@ -1212,6 +1215,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1271,6 +1275,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
