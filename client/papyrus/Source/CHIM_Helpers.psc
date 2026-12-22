@@ -1104,6 +1104,8 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	; Walks npc (never runs) to victim, plays the paired vanilla feeding idle with victim, then heals npc. The victim
 	; lives and stays as it was. Reports once through notifyVampireFeed: fed, actors_unavailable, interrupted,
 	; out_of_reach, engine_refused or not_observed.
+	; Evaluate the use of native Papyrys Function StartVampireFeed(Actor akTarget) native
+
 	if (!npc || !victim || !feedIdle || !token || npc.IsDead() || victim.IsDead())
 		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
 		return
