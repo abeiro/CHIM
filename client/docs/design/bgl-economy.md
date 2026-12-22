@@ -19,6 +19,15 @@ shape of `bgl.transfer` and `bgl.item.find`.
   `buys_stolen`, `buys_non_stolen`, `unrolled_leveled` (units of leveled lists the game has not rolled
   yet, so they are not goods), and the container's `items`, `gold` and `truncated` in the shape of
   `actor.inventory.get` (at most 200 stacks; `ActorInventory::read` now takes any reference).
+- **Restock:** Skyrim refills a merchant container (goods and gold) every `iDaysToRespawnVendor` game
+  days (2 in vanilla), but only when the container's cell loads, so a merchant the player never visits
+  kept what the last Background Life deal left (Belethor stayed at 17 gold for weeks, 2026-12). Before
+  the read, `BglMerchantRestock` resets the container (`ResetInventory`) once that many game days have
+  passed since its last refill. A container whose cell is attached counts as refilled by the game and is
+  never reset; neither is one while a barter, container or gift menu is open. A container with no refill
+  noted is reset at its first read. The refill days are kept per save in the co-save (record `BGLM`, at
+  most 512 containers). The answer's `restock` says what happened: `restocked`, `not_due`, `loaded` or
+  `menu_open`; the log line `bgl_merchant_restocked` names the container.
 - **Errors:** `bad_params`, `actor_not_found`, `not_a_merchant`.
 
 ## `bgl.merchant.list`

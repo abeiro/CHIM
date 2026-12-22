@@ -651,7 +651,7 @@ final class BglEconomy
         if (!is_int($row['count']) || $row['count'] < 1 || $row['count'] > $loose) {
             return 'bad_count';
         }
-        $row['unit_price'] = (int) floor($item['value'] * (float) $this->config->get(ConfigManager::BGL_TRADE_SELL_FACTOR));
+        $row['unit_price'] = $this->sellPrice($item['value']);
         if ($row['unit_price'] < 1) {
             return 'worthless';
         }
@@ -769,6 +769,36 @@ final class BglEconomy
     public function buyPrice(int $value): int
     {
         return max(1, (int) ceil($value * (float) $this->config->get(ConfigManager::BGL_TRADE_BUY_FACTOR)));
+    }
+
+    /**
+     * Returns what one unit of an item of this base value pays the NPC: base value times bgl.trade.sell_factor, rounded down.
+     *
+     * Below 1 the item is worthless and cannot be sold.
+     */
+    public function sellPrice(int $value): int
+    {
+        return (int) floor($value * (float) $this->config->get(ConfigManager::BGL_TRADE_SELL_FACTOR));
+    }
+
+    /**
+     * Returns the lowest price one unit of anything the NPC could sell pays, or null when it carries nothing to sell.
+     *
+     * A merchant with less gold than this cannot buy anything from the NPC, so the prompt says so.
+     *
+     * @param array{items: list<array<string, mixed>>} $inventory
+     */
+    public function cheapestSale(array $inventory): ?int
+    {
+        $prices = [];
+        foreach ($inventory['items'] as $item) {
+            $price = $item['equipped'] ? 0 : $this->sellPrice((int) $item['value']);
+            if ($price >= 1) {
+                $prices[] = $price;
+            }
+        }
+
+        return $prices === [] ? null : min($prices);
     }
 
     /**

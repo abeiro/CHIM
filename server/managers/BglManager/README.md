@@ -841,7 +841,12 @@ run, with nothing locked, the goods of at most 2 merchants that are here (last
 seen in the NPC's place or one that holds it, `BglDrive::peopleHere()`) and
 that its open orders name or that it is staying beside (a find in the same
 place). `bgl.merchant.get` answers the merchant's vendor faction and the items
-and gold of its merchant container; an NPC without one is left out. The
+and gold of its merchant container; an NPC without one is left out. The game
+refills that container first when its vendor refill is due, since Skyrim
+itself only does that when the container's cell loads (CHIM_4
+`docs/design/bgl-economy.md`, "Restock"). A merchant whose gold is less than
+the sale price of anything the NPC carries is marked "too little to buy
+anything ... carries". The
 prompt lists `Merchants here` with up to 25 goods each, the ones whose names
 share the most words with the open orders first, at the price the NPC pays:
 base value × `bgl.trade.buy_factor` (1.5), rounded up. The model answers

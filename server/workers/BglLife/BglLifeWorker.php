@@ -2345,9 +2345,12 @@ final class BglLifeWorker implements WorkerInterface
         if ($input['merchants'] !== []) {
             $orders = array_column($input['orders'], 'text');
             $hour = BglNeeds::hour((int) $input['gamets']);
+            // A merchant whose gold pays for none of the NPC's goods is marked, so the model does not offer it a sale it must refuse.
+            $cheapest = $input['inventory'] === null ? null : $this->economy()->cheapestSale($input['inventory']);
             $lines[] = "Merchants here:\n" . implode("\n", array_map(fn (array $merchant): string => "## {$merchant['name']}"
                 . self::merchantOpening($merchant['hours'] ?? null, $hour)
                 . ", has {$merchant['goods']['gold']} gold to buy with"
+                . ($cheapest !== null && (int) $merchant['goods']['gold'] < $cheapest ? " (too little to buy anything {$name} carries)" : '')
                 . "; sells\n"
                 . (($goods = $this->economy()->goodsLines($merchant, $orders)) === [] ? 'Nothing now.' : implode("\n", $goods)), $input['merchants']));
         }
