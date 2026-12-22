@@ -41,6 +41,8 @@ final class IncrementalJsonDecoder
     /** @var array<int, string> Closing brackets expected inside a nested value. */
     private array $nestingStack = [];
     private bool $inNestedString = false;
+    /** @var array<string, true> Fields with multiple entries before json_decode collapses duplicate keys. */
+    private array $multipleEntries = [];
 
     /** @var array<string, true> */
     private array $seenKeys = [];
@@ -48,6 +50,11 @@ final class IncrementalJsonDecoder
     private array $completedFields = [];
     /** @var array<string, string> */
     private array $stringFragments = [];
+
+    public function hasMultipleEntries(string $field): bool
+    {
+        return isset($this->multipleEntries[$field]);
+    }
 
     /**
      * Consumes the next piece of JSON text.
@@ -408,7 +415,7 @@ final class IncrementalJsonDecoder
         $length = strlen($text);
 
         while ($index < $length) {
-            $specialCharacters = $this->inNestedString ? '"\\' : '"{}[]';
+            $specialCharacters = $this->inNestedString ? '"\\' : '"{}[],';
             $runLength = $this->escapePending ? 0 : strcspn($text, $specialCharacters, $index);
             if ($runLength > 0) {
                 $this->rawToken .= substr($text, $index, $runLength);
@@ -434,6 +441,10 @@ final class IncrementalJsonDecoder
                 $this->inNestedString = true;
             } elseif ($character === '{' || $character === '[') {
                 $this->nestingStack[] = $character === '{' ? '}' : ']';
+            } elseif ($character === ',') {
+                if (count($this->nestingStack) === 1) {
+                    $this->multipleEntries[$this->currentKey] = true;
+                }
             } elseif (array_pop($this->nestingStack) !== $character) {
                 $this->fail("mismatched '{$character}' in field \"{$this->currentKey}\"");
             } elseif ($this->nestingStack === []) {

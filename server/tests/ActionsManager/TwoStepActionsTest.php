@@ -139,6 +139,16 @@ final class TwoStepActionsTest extends TestCase
         $this->assertSame(['action' => ''], ActionResolver::fieldsFor($answer, $offers, [], []));
     }
 
+    /** Duplicate keys must not select the last actor, even across stream chunks. */
+    public function testAttackRejectsDuplicateNestedTargets(): void
+    {
+        $parser = new ActionResolutionParser(['attack']);
+        $parser->feed('{"arguments":{"target":"Guard"');
+        $this->expectException(ResponseParseException::class);
+        $parser->feed(',"target":"Bandit"},"action":"attack"}');
+        $parser->finish();
+    }
+
     /** Reject competing targets instead of picking one to attack. */
     public function testAttackRejectsConflictingTargets(): void
     {

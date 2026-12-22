@@ -68,6 +68,7 @@ final class ActionResolutionParser extends ResponseParser
         if ($fields['action'] === 'attack' && array_key_exists('arguments', $fields)) {
             $arguments = $fields['arguments'];
             if (count($fields) !== 2 || !is_array($arguments) || array_keys($arguments) !== ['target']
+                || $this->hasMultipleEntries('arguments')
                 || !is_string($arguments['target']) || trim($arguments['target']) === '') {
                 throw new ResponseParseException('Attack requires exactly one target.');
             }
