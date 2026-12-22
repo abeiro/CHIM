@@ -7,11 +7,11 @@
  *
  * - "game": a BGSLocation sent by the DLL export. plugin and baseid identify
  *   it and are unique among game rows only (partial unique index).
- * - "curated": a sub-area created by hand, placed by an anchor reference.
+ * - "curated": a sub-area created by hand, placed by coordinates.
  * - "player": a place the player created; it belongs to one playthrough.
  *
- * Curated and player rows have no plugin/baseid and may share their parent or
- * anchor with other rows. parent_plugin/parent_baseid keep the parent as the
+ * Curated and player rows have no plugin/baseid and may share their parent with other rows.
+ * parent_plugin/parent_baseid keep the parent as the
  * game reported it, so the link (parent_location_id) can be made when the
  * parent arrives later. map_worldspace_id, map_x and map_y are the global
  * position computed by the LocationManager from the markers or the hierarchy;
@@ -74,12 +74,6 @@ class AbstractLocation
     /** @var list<string> */
     #[ORM\Column(type: 'json', options: ['jsonb' => true, 'default' => '[]'])]
     protected array $tags = [];
-
-    #[ORM\Column(name: 'anchor_plugin', type: 'string', length: 255, nullable: true)]
-    protected ?string $anchorPlugin = null;
-
-    #[ORM\Column(name: 'anchor_baseid', type: 'string', length: 8, nullable: true)]
-    protected ?string $anchorBaseid = null;
 
     #[ORM\Column(name: 'map_worldspace_id', type: 'bigint', nullable: true)]
     protected ?int $mapWorldspaceId = null;

@@ -765,9 +765,7 @@
             clearNotification();
             page.innerHTML = '<h1 tabindex="-1">Global settings</h1><section id="settings-container" class="panel"></section>';
             page.querySelector('h1').focus();
-            // player.elevenlabs.* belong to the provider-aware Player editor, not generic Global settings rows.
-            renderSettings('/config', page.querySelector('#settings-container'), token,
-                entity.settings.filter((entry) => !entry.key.startsWith('player.elevenlabs.')));
+            renderSettings('/config', page.querySelector('#settings-container'), token, entity.settings);
             return;
         }
         const params = new URLSearchParams({ limit: String(state.limit), offset: String(state.offset) });
@@ -4664,32 +4662,12 @@ ${escapeHtml(value)}</textarea>`;
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
         'player.spectator': ['Spectator mode', 'NPCs act as if you are not there.'],
         'player.auto_chat': ['Auto Chat', 'The chat’s Auto Chat mode (or a ** line) writes your spoken line from a short instruction. Off refuses those lines; nothing is said.'],
-        'player.elevenlabs.model_id': ['Model', ''],
-        'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
-        'player.elevenlabs.stability': ['Stability', '0 to 1. Blank uses the default.'],
-        'player.elevenlabs.similarity_boost': ['Similarity boost', '0 to 1. Blank uses the default.'],
-        'player.elevenlabs.style': ['Style exaggeration', '0 to 1. Blank uses the default.'],
-        'player.elevenlabs.use_speaker_boost': ['Speaker boost', ''],
-        'player.elevenlabs.v3_audio_tags': ['Audio tags', 'Eleven v3 only, such as [whispers] [curious]. Blank sends none.'],
-        'player.elevenlabs.language_code': ['Language', 'Two letters, such as en. Blank lets the model detect it.'],
     };
     // The rows shown at once; every other voice setting sits under More voice options.
     const playerMainVoiceKeys = ['player.tts', 'player.tts_connector_id', 'player.voice_id', 'player.respeech', 'player.menu_voice'];
-    // ElevenLabs request values for the player's lines (player.elevenlabs.*). They are never generic rows: the Player
-    // page shows them only when the configuration read carries player_provider_settings, which the playback route that
-    // sends them adds. Without it they stay saved and untouched, and nothing on this page edits them.
-    const playerProviderPrefix = 'player.elevenlabs.';
-    const usablePlayerProvider = (provider) => provider?.provider === 'elevenlabs' && typeof provider.default_model === 'string'
-        && [provider.keys, provider.language_models, provider.audio_tag_models, provider.no_speed_boost_models].every(Array.isArray)
-        && Number.isInteger(provider.audio_tags_max_bytes);
-    // The ElevenLabs driver's audio tags check; [ \t\n\v\f\r] is PCRE's \s, which in JavaScript would also take Unicode spaces.
-    const playerAudioTagsPattern = /^\[[^\[\]\x00-\x1f\x7f]{1,40}\](?:[ \t\n\v\f\r]*\[[^\[\]\x00-\x1f\x7f]{1,40}\])*$/u;
 
-    // The Player page's Voice card. Each row is still saved on its own with the existing guarded write,
-    // PATCH /config/{key}: present false falls back to the built-in default, and the saved presence and value go as
-    // expected, so a change made elsewhere is refused (409) instead of overwritten. Editing a row sets it; Reset stages
-    // the built-in default. ElevenLabs rows have no Reset: their blank value or Default choice is the built-in default.
-    // ElevenLabs rows follow the saved connector and saved model; rows they do not take are hidden, their values kept.
+    // Save each voice setting against its last known value so concurrent edits return 409.
+    // Reset clears the saved override and restores the built-in default.
     const renderPlayerVoice = async (container, token) => {
         let config;
         try {
@@ -4700,53 +4678,38 @@ ${escapeHtml(value)}</textarea>`;
         }
         if (token !== pageToken || !container.isConnected) return;
         const definitions = state.entities.find((entry) => entry.name === 'config')?.settings.filter((entry) => entry.group === 'player' && !movedPlayerRows.includes(entry.key)) || [];
-        const provider = usablePlayerProvider(config.player_provider_settings) ? config.player_provider_settings : null;
-        const connectorKey = 'player.tts_connector_id', modelKey = 'player.elevenlabs.model_id';
-        const languageKey = 'player.elevenlabs.language_code', tagsKey = 'player.elevenlabs.v3_audio_tags';
-        const speedKey = 'player.elevenlabs.speed', boostKey = 'player.elevenlabs.use_speaker_boost';
+        const connectorKey = 'player.tts_connector_id';
         const connectorChoices = config.choices?.[connectorKey] || [];
         const asText = (value) => (value === null || value === undefined ? '' : String(value));
-        const modelSchema = definitions.find((entry) => entry.key === modelKey)?.json_schema;
-        const modelName = (id) => {
-            const index = modelSchema?.enum?.indexOf(id) ?? -1;
-            return index >= 0 ? (modelSchema.enumNames?.[index] ?? id) : String(id);
-        };
 
         // A row: its definition, saved state and how its control reads, shows and checks a value.
         const rows = [];
         for (const definition of definitions) {
             const item = config.items.find((candidate) => candidate.key === definition.key);
             if (!item) continue;
-            const providerRow = definition.key.startsWith(playerProviderPrefix);
-            if (providerRow && (!provider || !provider.keys.includes(definition.key))) continue;
             const schema = definition.json_schema || {};
             const [label, help] = playerVoiceText[definition.key] ?? [definition.key, definition.description || ''];
             const row = {
-                key: definition.key, unit: definition.unit, label, help, schema, providerRow, item, declaredDefault: definition.default ?? null, busy: false,
+                key: definition.key, unit: definition.unit, label, help, schema, item, declaredDefault: definition.default ?? null, busy: false,
                 saved: { present: item.source === 'global', value: item.value ?? null },
-                group: providerRow ? 'provider' : playerMainVoiceKeys.includes(definition.key) ? 'main' : 'more',
+                group: playerMainVoiceKeys.includes(definition.key) ? 'main' : 'more',
                 id: `player-voice-${definition.key.replace(/[^a-z0-9]+/gi, '-')}`,
-                // ElevenLabs rows treat blank as the built-in default; their text is trimmed as before.
-                blankDefault: providerRow, trim: providerRow, options: null, kind: 'text',
+                options: null, kind: 'text',
             };
-            if (schema.type === 'boolean' && !providerRow) row.kind = 'bool';
+            if (schema.type === 'boolean') row.kind = 'bool';
             else if (definition.key === connectorKey) {
                 row.kind = 'select';
                 row.options = connectorChoices.map((option) => [String(option.id), connectorTitle(option)]);
-            } else if (providerRow && schema.type === 'boolean') {
-                row.kind = 'select';
-                row.options = [['', 'Default'], ['true', 'On'], ['false', 'Off']];
             } else if (Array.isArray(schema.enum)) {
                 row.kind = 'select';
-                row.options = [...(providerRow ? [['', definition.key === modelKey ? `Default (${modelName(provider.default_model)})` : 'Default']] : []),
-                    ...schema.enum.map((value, index) => [String(value), String(schema.enumNames?.[index] ?? value)])];
+                row.options = schema.enum.map((value, index) => [String(value), String(schema.enumNames?.[index] ?? value)]);
             } else if (schema.type === 'number' || schema.type === 'integer') row.kind = 'number';
             else if (schema.type !== 'string') continue;
             rows.push(row);
         }
         const rowOf = (key) => rows.find((row) => row.key === key);
         // The control's text when the built-in default applies: the effective value read, else the declared default.
-        const inheritedText = (row) => (row.blankDefault ? '' : row.saved.present ? asText(row.declaredDefault) : asText(row.item.value));
+        const inheritedText = (row) => (row.saved.present ? asText(row.declaredDefault) : asText(row.item.value));
         const savedText = (row) => (row.saved.present ? asText(row.saved.value) : inheritedText(row));
 
         const controlHtml = (row) => {
@@ -4767,14 +4730,13 @@ ${escapeHtml(value)}</textarea>`;
                 const { minimum, maximum } = row.schema;
                 return `<input ${attributes} type="number" inputmode="decimal"${minimum !== undefined && minimum !== null ? ` min="${minimum}"` : ''}`
                     + `${maximum !== undefined && maximum !== null ? ` max="${maximum}"` : ''} step="${row.schema.type === 'integer' ? 1 : 0.01}"`
-                    + `${row.blankDefault ? ' placeholder="Default"' : ''} value="${escapeHtml(current)}">`;
+                    + ` value="${escapeHtml(current)}">`;
             }
-            const limit = row.key === tagsKey ? provider.audio_tags_max_bytes : row.schema.maxLength;
-            const placeholder = row.key === tagsKey ? 'None' : row.blankDefault ? 'Default' : '';
+            const limit = row.schema.maxLength;
             return `<input ${attributes} type="text"${limit ? ` maxlength="${limit}"` : ''} autocomplete="off" spellcheck="false"`
-                + `${placeholder ? ` placeholder="${placeholder}"` : ''} value="${escapeHtml(current)}">`;
+                + ` value="${escapeHtml(current)}">`;
         };
-        // novalidate: the range, language and tag checks answer in the row's status, not a browser bubble.
+        // Show validation errors beside the setting.
         const rowHtml = (row) => `<form class="player-voice-row" data-setting="${escapeHtml(row.key)}" novalidate>
                 <label class="player-voice-label" for="${row.id}">${escapeHtml(row.label)}</label>
                 <div class="player-voice-control">${controlHtml(row)}</div>
@@ -4790,28 +4752,22 @@ ${escapeHtml(value)}</textarea>`;
         const placed = (row) => { const index = Object.keys(playerVoiceText).indexOf(row.key); return index < 0 ? 1e9 : index; };
         const main = rows.filter((row) => row.group === 'main').sort((left, right) => placed(left) - placed(right));
         const more = rows.filter((row) => row.group === 'more').sort((left, right) => placed(left) - placed(right));
-        const tuning = rows.filter((row) => row.group === 'provider');
         const summary = config.connectors?.['Player voice'] ? connectorSummaryHtml({ 'Player voice': config.connectors['Player voice'] }) : '';
         container.innerHTML = `<div class="player-voice-rows">${main.map(rowHtml).join('')}</div>
             <details class="player-voice-more">
                 <summary>More voice options<span class="player-more-count" data-more-count></span></summary>
                 ${more.length ? `<div class="player-voice-rows">${more.map(rowHtml).join('')}</div>` : ''}
-                ${provider ? `<div class="player-voice-provider" data-player-provider>
-                    <h3>ElevenLabs</h3>
-                    <p class="muted" data-provider-note></p>
-                    <div class="player-voice-rows" data-provider-rows>${tuning.map(rowHtml).join('')}</div>
-                </div>` : ''}
                 ${summary ? `<div class="player-voice-service"><h3>Voice service status</h3><ul data-connectors>${summary}</ul></div>` : ''}
             </details>`;
         const moreDetails = container.querySelector('.player-voice-more');
         const moreCount = container.querySelector('[data-more-count]');
 
-        const textOf = (row) => (row.kind === 'bool' ? String(row.control.checked) : row.trim ? row.control.value.trim() : row.control.value);
+        const textOf = (row) => (row.kind === 'bool' ? String(row.control.checked) : row.control.value);
         const show = (row, text) => {
             if (row.kind === 'bool') row.control.checked = text === 'true';
             else row.control.value = text;
         };
-        const wanted = (row) => (row.blankDefault ? textOf(row) !== '' : row.mode === 'override');
+        const wanted = (row) => row.mode === 'override';
         const changed = (row) => wanted(row) !== row.saved.present || (wanted(row) && textOf(row) !== asText(row.saved.value));
         // Checks and converts the value a row would save; null with the row's message when it cannot be sent.
         const parse = (row, text) => {
@@ -4822,25 +4778,16 @@ ${escapeHtml(value)}</textarea>`;
                 if (!Number.isFinite(value) || (row.schema.type === 'integer' && !Number.isInteger(value))
                     || (typeof minimum === 'number' && value < minimum) || (typeof maximum === 'number' && value > maximum)) {
                     return { error: typeof minimum === 'number' && typeof maximum === 'number'
-                        ? `Use a number from ${minimum} to ${maximum}${row.blankDefault ? ', or leave it blank for the default' : ''}.` : 'Use a number.' };
+                        ? `Use a number from ${minimum} to ${maximum}.` : 'Use a number.' };
                 }
                 return { value };
-            }
-            if (row.key === boostKey) return { value: text === 'true' };
-            if (row.key === languageKey) {
-                const value = text.toLowerCase();
-                return /^[a-z]{2}$/.test(value) ? { value } : { error: 'Use a two-letter language code such as en or de, or leave it blank.' };
-            }
-            if (row.key === tagsKey) {
-                return new TextEncoder().encode(text).length <= provider.audio_tags_max_bytes && playerAudioTagsPattern.test(text) ? { value: text }
-                    : { error: `Use bracketed tags such as [whispers] [curious], up to ${provider.audio_tags_max_bytes} bytes, or leave it blank.` };
             }
             return { value: text };
         };
 
         const paint = (row) => {
             const dirty = changed(row);
-            row.control.disabled = row.busy || row.form.hidden;
+            row.control.disabled = row.busy;
             row.save.hidden = !dirty && !row.busy;
             row.save.disabled = row.busy || !dirty;
             row.undo.hidden = !dirty || row.busy;
@@ -4859,36 +4806,6 @@ ${escapeHtml(value)}</textarea>`;
             if (problem && row.group !== 'main' && moreDetails) moreDetails.open = true;
         };
 
-        // The ElevenLabs list follows the saved connector and saved model, as playback does.
-        const note = container.querySelector('[data-provider-note]');
-        const providerRows = container.querySelector('[data-provider-rows]');
-        const layout = () => {
-            if (!provider || !note) return;
-            const connectorId = rowOf(connectorKey)?.saved.value ?? config.items.find((item) => item.key === connectorKey)?.value;
-            const elevenLabs = connectorChoices.find((choice) => Number(choice.id) === Number(connectorId))?.driver === 'elevenlabs';
-            providerRows.hidden = !elevenLabs;
-            const modelRow = rowOf(modelKey);
-            const model = modelRow?.saved.present ? modelRow.saved.value : provider.default_model;
-            const takes = {
-                [languageKey]: provider.language_models.includes(model), [tagsKey]: provider.audio_tag_models.includes(model),
-                [speedKey]: !provider.no_speed_boost_models.includes(model), [boostKey]: !provider.no_speed_boost_models.includes(model),
-            };
-            const kept = [];
-            for (const [key, taken] of Object.entries(takes)) {
-                const row = rowOf(key);
-                if (!row) continue;
-                // A row the model cannot use is hidden and disabled; its saved value stays as it is.
-                row.form.hidden = !taken;
-                paint(row);
-                if (!taken && row.saved.present) kept.push(`${row.label} ${asText(row.saved.value)}`);
-            }
-            const savedCount = tuning.filter((row) => row.saved.present).length;
-            note.textContent = !elevenLabs
-                ? `Used only with an ElevenLabs voice service.${savedCount ? ` ${savedCount} saved ${savedCount === 1 ? 'value is' : 'values are'} kept.` : ''}`
-                : kept.length ? `Saved but not sent with ${modelName(model)}: ${kept.join('; ')}.` : '';
-            note.hidden = note.textContent === '';
-        };
-
         const refreshSummary = (connectors) => {
             const list = container.querySelector('[data-connectors]');
             if (list && connectors?.['Player voice']) list.innerHTML = connectorSummaryHtml({ 'Player voice': connectors['Player voice'] });
@@ -4903,10 +4820,7 @@ ${escapeHtml(value)}</textarea>`;
             });
             const edited = () => {
                 row.control.removeAttribute('aria-invalid');
-                if (!row.blankDefault) {
-                    // Editing sets the value; editing back to the default of a row that has none saved leaves it unset.
-                    row.mode = !row.saved.present && textOf(row) === inheritedText(row) ? 'inherit' : 'override';
-                }
+                row.mode = !row.saved.present && textOf(row) === inheritedText(row) ? 'inherit' : 'override';
                 if (!row.busy) setStatus(row, '');
                 paint(row);
             };
@@ -4959,7 +4873,6 @@ ${escapeHtml(value)}</textarea>`;
                     show(row, savedText(row));
                     setStatus(row, row.saved.present ? 'Saved.' : 'Saved. The default applies.');
                     refreshSummary(result.connectors);
-                    if (row.key === connectorKey || row.key === modelKey) layout();
                 } catch (error) {
                     if (token !== pageToken || !container.isConnected) return;
                     const unknown = !error.status || error.status >= 500;
@@ -4976,7 +4889,6 @@ ${escapeHtml(value)}</textarea>`;
             });
             paint(row);
         }
-        layout();
         settingsDirty = () => container.isConnected && rows.some((row) => row.busy || changed(row));
 
         // Export and Import: the character of the open save (when one is open) and these voice settings, without the

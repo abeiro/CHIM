@@ -366,7 +366,6 @@ namespace chim {
             }
             try {
                 if (support == ServerSupport::Available) {
-                    syncing.store(true);
                     runSync(generation, stop);
                 } else if (support == ServerSupport::Missing) {
                     // No sync without the capability: every scanned plugin waits for a newer server.
@@ -380,7 +379,6 @@ namespace chim {
             } catch (const std::exception& argError) {
                 spdlog::error("plugin_sync_failed reason=exception error=\"{}\"", argError.what());
             }
-            syncing.store(false);
             // Even a failed sync must not hide a confirmed release mismatch.
             {
                 std::lock_guard lock(mutex);

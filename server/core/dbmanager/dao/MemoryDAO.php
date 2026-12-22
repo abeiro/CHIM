@@ -72,53 +72,6 @@ final class MemoryDAO
     }
 
     /**
-     * Stores the episodes summarized from one window of context events, all or none.
-     *
-     * Nothing is stored when either end of the window no longer exists (a
-     * save was loaded while the summary was being written) or when the window
-     * was already stored by another run. Returns whether the episodes were stored.
-     *
-     * @param array<int, int> $characterIds
-     * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string}> $episodes
-     */
-    public static function addContextWindow(
-        string $playthroughId,
-        int $firstEventId,
-        int $lastEventId,
-        int $fromGamets,
-        int $gamets,
-        int $gametm,
-        array $characterIds,
-        ?int $locationId,
-        array $episodes
-    ): bool {
-        $connection = self::getInstance()->connection();
-
-        $store = static function (Connection $connection) use (
-            $playthroughId, $firstEventId, $lastEventId, $fromGamets, $gamets, $gametm, $characterIds, $locationId, $episodes
-        ): bool {
-            $ends = array_values(array_unique([$firstEventId, $lastEventId]));
-            $found = (int) $connection->fetchOne(
-                'SELECT COUNT(*) FROM core_context_event WHERE playthrough_id = :playthrough AND id IN (:ids)',
-                ['playthrough' => $playthroughId, 'ids' => $ends],
-                ['ids' => ArrayParameterType::INTEGER]
-            );
-            if ($found !== count($ends)) {
-                return false;
-            }
-            self::insertContextEpisodes($connection, $playthroughId, $firstEventId, $lastEventId, $fromGamets, $gamets, $gametm, $characterIds, $locationId, $episodes);
-
-            return true;
-        };
-
-        try {
-            return $connection->transactional($store);
-        } catch (UnexpectedValueException) {
-            return false;
-        }
-    }
-
-    /**
      * Reads, and locks, what one context window's summary is built from, in the worker's shared-control capture.
      *
      * Transaction-neutral. Locks the named characters' rows, then the

@@ -10,21 +10,9 @@ declare(strict_types=1);
 
 namespace Chim\Managers\Diary;
 
-use InvalidArgumentException;
-
 enum DiaryConsentScope: string
 {
     case PartyWait = 'party_wait';
     case NearbyWait = 'nearby_wait';
     case NearbySleep = 'nearby_sleep';
-
-    /**
-     * Returns the scope named by this exact value, or refuses any other text.
-     */
-    public static function fromExact(string $value): self
-    {
-        return self::tryFrom($value) ?? throw new InvalidArgumentException(
-            'A diary consent scope must be party_wait, nearby_wait or nearby_sleep.'
-        );
-    }
 }

@@ -16,16 +16,6 @@ use Chim\Core\DbManager\Dao\OghmaSubjectDAO;
 final class OghmaSubject
 {
     /**
-     * Returns the topics bound to the base records of the NPC's actors, sorted; empty for an NPC with none.
-     *
-     * @return list<string>
-     */
-    public static function topicsAbout(int $characterId): array
-    {
-        return OghmaSubjectDAO::topicsForCharacter($characterId);
-    }
-
-    /**
      * Returns the topics of the NPC's own articles and the tags they give it when it reads, both sorted; empty without
      * a binding.
      *

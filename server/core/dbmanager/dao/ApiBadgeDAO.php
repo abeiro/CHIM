@@ -52,16 +52,6 @@ class ApiBadgeDAO
     }
 
     /**
-     * Returns all configured API badges.
-     *
-     * @return array<int, AbstractApiBadge>
-     */
-    public static function findAll(): array
-    {
-        return self::getInstance()->getRepository()->findAll();
-    }
-
-    /**
      * Returns the number of configured API badges.
      */
     public static function count(): int

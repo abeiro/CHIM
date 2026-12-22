@@ -110,8 +110,6 @@ function processPlayerTts(array $input, MessageRequest $request, int $messageId)
                 cacheKey: $cacheKey,
                 voiceId: $voiceId,
                 language: is_string($input['language'] ?? null) ? $input['language'] : null,
-                // The player's provider settings, for this connector's driver only; the driver puts them in its cache key.
-                options: ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName()),
             );
             $job = $tts->open($ttsRequest);
             try {

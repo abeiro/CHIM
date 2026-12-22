@@ -290,12 +290,9 @@ final class AssistantStore
             'surface' => $surface,
             'actor' => $clip($actor, 80) ?: 'local',
             'event' => $clip($event, 40),
-            'proposal_id' => $row['proposal_id'] ?? null,
             'kind' => $clip($row['kind'] ?? null, 40),
             'target' => $clip($row['target'] ?? null, 120),
-            'plan_hash' => $row['plan_hash'] ?? null,
             'outcome' => $clip($row['outcome'] ?? null, 40),
-            'receipt' => $clip($row['receipt'] ?? null, 120),
         ]);
     }
 
