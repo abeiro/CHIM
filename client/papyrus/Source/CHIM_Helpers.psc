@@ -1174,13 +1174,13 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 			
 	npc.PathToReference(sacrifficeCoinRef, 1);Move it next to it
 	
+	CHIM_API.SetLocked(npc, true)
 	Utility.Wait(1)
 	Debug.SendAnimationEvent(npc, "IdleRitualSkull1")
 	npc.SetDontMove(true)
-			
 	Utility.Wait(5)
 	Debug.SendAnimationEvent(npc, "IdleRitualSkull2")
-	CHIM_API.SetLocked(npc, true)
+	
 			
 	Spell absorbHealthSpell = Game.GetForm(0x0008d5c3) as Spell ; Replace with the actual FormID and plugin name
 	if absorbHealthSpell
@@ -1201,7 +1201,7 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		CHIM_API.SetAnimationBusy(npc, false)
 	endIf
 
-	npc.activate(sacrifficeCoinRef)
+	sacrifficeCoinRef.enable(false)
 	npc.ClearLookAt()
 			
 	ActorUtil.RemovePackageOverride(npc, doNothing)
