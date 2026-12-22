@@ -7034,11 +7034,6 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
-        // An end order may come without words. The NPC then answers with a short acknowledgement, so the order still
-        // goes out with one spoken line, as every other reply does.
-        if (($modelData['message'] ?? null) === '' && DialogueResponseParser::allowsEmptyMessage($modelData['action'] ?? null)) {
-            $modelData['message'] = CompanionOrders::WORDLESS_RELEASE_LINE;
-        }
         if ($pluginReplyFields !== [] && $plugins->isUsed(Hooks::DIALOGUE_REPLY_CHECKED)) {
             // Plugins read the validated reply and may change only their own extra fields; lines already sent stay sent.
             $checked = $plugins->filter(Hooks::DIALOGUE_REPLY_CHECKED, new ReplyCheckedPayload($request->requestId, $npcId, $modelData, $pluginReplyFields));
@@ -7256,7 +7251,7 @@ function processDialogue(
                 // plugin actions can still change the ending, so keep their original ordering.
                 [$primary, $fallback] = $singleModel && $twoStep ? ActionResolver::decisionConnectors($config) : [null, null];
                 if ($singleModel && $twoStep && !$inRechat && !$offersSong && $admittedActionOffers === []
-                    && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
+                    && ($modelData['message'] ?? null) !== '' && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
                     && ModelSlot::sameModel($llmConnectorId, $primary ?? $fallback)) {
                     $lines = $tail;
                     $fields = $receivedFields;
@@ -7690,7 +7685,12 @@ function processDialogue(
             }
             $replyData['listener'] = $input['dialogue']['speaker_name'] ?? '';
         }
-        $generatedText = requiredString($replyData['message'] ?? null, 'LLM response message');
+        // An end order the model chose without words (DialogueResponseParser::allowsEmptyMessage()) says nothing at all:
+        // the order alone leaves, in its own dialogue.action message, and the reply has no line.
+        $wordless = !$bookAction && ($replyData['message'] ?? null) === '';
+        $wordlessRelease = $wordless && ($offersOrders || $resolveOrders) && $companionOrderOrigin !== null && is_array($dialogueActionsOrigin)
+            && CompanionOrders::verbFor($replyData['action'] ?? null, $offersSeats) === 'release';
+        $generatedText = $wordless ? '' : requiredString($replyData['message'] ?? null, 'LLM response message');
         // The same canonical name and request are read again immediately before the action is built.
         // The fare and roster are read again inside hireCarriageQuote().
         foreach ($paidRides as $ride => $state) {
@@ -7754,9 +7754,9 @@ function processDialogue(
                 $modelData['action'] = '';
             }
         }
-        $dialogueAction = ($twoStep || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
+        $dialogueAction = ($twoStep || $wordlessRelease || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
             $input, $npcId, $replyData,
-            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $seatAction || $sleepAction ? $companionOrderOrigin : null),
+            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $wordlessRelease || $seatAction || $sleepAction ? $companionOrderOrigin : null),
             $resolveTrade ? $confirmedTradingTwoStepOrigin : null,
             $inspectTarget,
             $offersSeats,
@@ -7932,6 +7932,13 @@ function processDialogue(
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
             $sendRemainingLines($tail, $receivedFields);
+        } elseif ($wordless) {
+            if ($dialogueAction === null || !$wordlessRelease) {
+                // Nothing to say and no order to send. Close the pending reply before reserving anything.
+                throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
+            }
+            Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: wordless {$dialogueAction['action']}, no line sent.");
+            $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
         } else {
             if ($bookAction) {
                 // A book control replaces the reply's words, so its lines keep their single speech.
@@ -8103,10 +8110,15 @@ function processDialogue(
             }
             $actionMessageId = null;
         }
+        if ($wordless) {
+            // The reply's line message was only a placeholder for words that never came.
+            cancelDialogueMessages($messages, $messageIds);
+            $messageIds = [];
+        }
         // Every line is out: the thought is kept on the reply's first line, while this playthrough, its load and this turn
         // are still current (attachThoughtInTurn()), if that line is still pending or was heard and the spoken words are
         // the model's own. It never fails the reply.
-        if ($thought !== null && $thoughtEventId !== null && !$bookAction && $generatedText === ($modelData['message'] ?? null)) {
+        if ($thought !== null && $thoughtEventId !== null && !$bookAction && !$wordless && $generatedText === ($modelData['message'] ?? null)) {
             try {
                 attachThoughtInTurn($thoughtOwner, $messages, $request, $thoughtEventId, $thought);
             } catch (Throwable $exception) {
