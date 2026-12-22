@@ -3866,7 +3866,7 @@
                 const offered = encounterRules.filter(rule => rule.supported);
                 if (!offered.length) return 'Combat Participation, Initiate Combat, Lethal Outcomes and Loot Encounters are not offered by this server, so they cannot be changed here.';
                 const missing = encounterRules.filter(rule => !rule.supported).map(rule => rule.title);
-                return 'Each encounter rule is a separate consent of this NPC, Off unless set for it. Changing one starts no encounter.'
+                return 'Both NPCs must allow combat. Starting a fight also requires Auto Actions. Death applies only to this NPC, and loot lets this NPC take items after winning. All four rules start off.'
                     +(missing.length ? ' Not offered by this server: '+missing.join(', ')+'.' : '');
             };
             const renderEncounter = rule => {

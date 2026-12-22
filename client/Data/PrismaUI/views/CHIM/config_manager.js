@@ -232,6 +232,10 @@
 
     // "context.max_events" -> "Max Events"; the full key stays in the tooltip.
     function labelOf(key) {
+        if (key === 'bgl.encounter.participate') return 'Combat Participation';
+        if (key === 'bgl.encounter.initiate') return 'Initiate Combat';
+        if (key === 'bgl.encounter.lethal') return 'Lethal Outcomes';
+        if (key === 'bgl.encounter.loot') return 'Loot Encounters';
         if (key === 'memory.middle_term.enabled') return 'Recollections';
         if (key === 'memory.middle_term.llm_connector_id') return 'Recollections Model';
         if (key === 'memory.middle_term.min_memories') return 'New Memories Per Recollections Update';
@@ -708,20 +712,24 @@
         var caption = el('span', 'toggle-label', labelOf(setting.key));
         caption.title = setting.key;
         if (setting.description) { card.dataset.help = setting.description; }
-        var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? 'Inherit' : 'Inherited');
+        // Encounter permissions belong only to this NPC. Removing a value always turns it off.
+        var encounter = setting.key.indexOf('bgl.encounter.') === 0;
+        var resetLabel = encounter ? 'Reset' : 'Inherit';
+        var defaultLabel = encounter ? 'Default' : 'Inherited';
+        var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? resetLabel : defaultLabel);
         inherit.type = 'button';
         inherit.disabled = !canEdit || !current.present;
-        inherit.setAttribute('aria-label', 'Inherit ' + labelOf(setting.key) + ' from the profile');
+        inherit.setAttribute('aria-label', encounter ? 'Reset ' + labelOf(setting.key) + ' to Off' : 'Inherit ' + labelOf(setting.key) + ' from the profile');
         inherit.setAttribute('data-fid', scope + '|' + field + '|inherit');
         function update(value) {
             edit(scope, field, stored, {ok: true, value: value});
-            inherit.textContent = value.present ? 'Inherit' : 'Inherited';
+            inherit.textContent = value.present ? resetLabel : defaultLabel;
             inherit.classList.toggle('inherited', !value.present);
             inherit.disabled = !value.present;
         }
         toggle.addEventListener('change', function () { update({present: true, value: toggle.checked}); });
         inherit.addEventListener('click', function () {
-            toggle.checked = setting.effective === true;
+            toggle.checked = !encounter && setting.effective === true;
             update({present: false, value: null});
         });
         card.appendChild(toggle);

@@ -1,17 +1,28 @@
 // People near a Background Life NPC, and their registration with CHIM. See BglNearbyRpc.h.
+// Nearby pairs with explicit permission also support load-bound combat outcomes and loot.
 
 #include "features/bgl/BglNearbyRpc.h"
 
 #include "core/Text.h"
+#include "core/Uuid.h"
+#include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/bgl/BglRoster.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/PlayerFollowers.h"
+#include "skyrim/PluginForms.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <deque>
 #include <format>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,11 +98,347 @@ namespace chim {
         }
     }
 
+    // A separate set of handlers for the stable, enrolled subset of nearby actors.
+    namespace encounters {
+        using Json = nlohmann::json;
+        constexpr std::int64_t SIX_HOURS = 2'500'000;
+        constexpr std::size_t MAX_OBSERVATIONS = 64;
+        constexpr std::size_t MAX_RECEIPTS = 2048;
+
+        // Keep only ids and plain values between calls. A fresh observation identifies one fight.
+        struct Observation {
+            std::string id;
+            std::int64_t time;
+            RE::FormID anchor = 0;
+            std::map<RE::FormID, std::set<RE::FormID>> belongings;
+            std::map<RE::FormID, std::string> outcomes;
+            std::set<RE::FormID> transferred;
+        };
+
+        struct Receipt {
+            Json request;
+            Json result;
+        };
+
+        // No receipt eviction within a load. A full log refuses new effects until the next load.
+        struct Session {
+            std::string id;
+            std::deque<Observation> observations;
+            std::map<std::string, Receipt> receipts;
+        };
+
+        // Resolve a stable reference in both directions. Never accept a runtime form or an alias of a local id.
+        RE::TESForm* resolve(const Json& key, const char* field) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto plugin = key.at("plugin").get<std::string>();
+            const auto local = ReferenceResolver::parseRid(key.at(field).get<std::string>());
+            if (!data || !local || !*local || *local > 0xFFFFFF || plugin.empty() || key.size() != 2) {
+                return nullptr;
+            }
+            auto* form = PluginForms::lookup(*data, *local, plugin);
+            if (!form || form->IsDeleted() || ReferenceResolver::isRuntimeForm(form->GetFormID()) ||
+                ReferenceResolver::localFormId(form->GetFormID()) != *local ||
+                Text::folded(ReferenceResolver::owningPlugin(form->GetFormID())) != Text::folded(plugin)) {
+                return nullptr;
+            }
+            return form;
+        }
+
+        // Reject quest aliases even when they do not confer essential status. Both ends must still be enrolled.
+        RE::Actor* participant(const Json& key) {
+            auto* form = resolve(key, "refid");
+            auto* actor = form ? form->As<RE::Actor>() : nullptr;
+            auto* base = actor ? actor->GetActorBase() : nullptr;
+            if (!base || actor->IsPlayerRef() || actor->IsChild() || actor->IsDisabled() || !actor->Is3DLoaded() ||
+                !actor->GetParentCell() || !BglRoster::contains(actor->GetFormID()) || actor->IsCommandedActor() ||
+                actor->IsSummoned() || actor->IsInCombat() || actor->GetCurrentScene() || PlayerFollowers::isFollower(*actor) ||
+                actor->IsEssential() || actor->IsProtected() || base->IsEssential() || base->IsProtected() ||
+                actor->extraList.HasType(RE::ExtraDataType::kAliasInstanceArray)) {
+                return nullptr;
+            }
+            return actor;
+        }
+
+        // Interior coordinates only compare within a cell. Exterior actors may straddle a cell boundary.
+        bool nearby(RE::Actor& first, RE::Actor& second) {
+            const bool sameWorld = first.GetWorldspace() && first.GetWorldspace() == second.GetWorldspace();
+            return (first.GetParentCell() == second.GetParentCell() || sameWorld) &&
+                first.GetPosition().GetDistance(second.GetPosition()) <= 4096.0f;
+        }
+
+        // Plain stacks only. Reject the entire base form if even one unit has an owner, enchantment or other extra data.
+        bool plain(RE::TESBoundObject& object, RE::InventoryEntryData& entry) {
+            if (!object.GetPlayable() || object.IsDeleted() || object.IsGold() || object.Is(RE::FormType::LeveledItem) ||
+                object.Is(RE::FormType::KeyMaster) || entry.IsWorn() || entry.IsQuestObject() || entry.IsEnchanted()) {
+                return false;
+            }
+            if (entry.extraLists) {
+                for (auto* list : *entry.extraLists) {
+                    if (!list) {
+                        return false;
+                    }
+                    for (const auto& extra : *list) {
+                        if (extra.GetType() != RE::ExtraDataType::kCount) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Observe only eligible nearby actors. Dead sources can be read for loot but never acquire an initiation distance.
+        Json observe(const Json& params, Session& session, std::int64_t now) {
+            const auto& actors = params.at("actors");
+            Observation sample{params.at("request_id").get<std::string>(), now};
+            auto* anchor = participant(actors.front());
+            Json rows = Json::array();
+            for (const auto& key : actors) {
+                auto* actor = participant(key);
+                const auto health = actor ? ActorCondition::read(actor, false).health : std::nullopt;
+                if (!anchor || !actor || !nearby(*anchor, *actor) || (!actor->IsDead() && (!health || health->current <= 0))) {
+                    auto row = key;
+                    row.update({{"status", "unavailable"}, {"reason", "not_loaded"}});
+                    rows.push_back(std::move(row));
+                    continue;
+                }
+                auto row = key;
+                const auto id = actor->GetFormID();
+                row.update({{"status", "observed"}, {"rid", ReferenceResolver::toRid(id)}, {"is_dead", actor->IsDead()},
+                    {"in_party", false}, {"is_essential", false}, {"is_protected", false}, {"level", actor->GetLevel()}});
+                if (!actor->IsDead() && !anchor->IsDead()) {
+                    sample.anchor = anchor->GetFormID();
+                    sample.belongings.try_emplace(id);
+                    row["anchor_distance"] = actor->GetPosition().GetDistance(anchor->GetPosition());
+                    row["health"] = {{"current", health->current}, {"maximum", health->maximum}};
+                }
+
+                Json items = Json::array();
+                Json worn = Json::array();
+                bool truncated = false;
+                int gold = 0;
+                for (const auto& [object, data] : actor->GetInventory()) {
+                    if (!object || !data.second || data.first <= 0) {
+                        continue;
+                    }
+                    if (object->IsGold()) {
+                        gold = data.first;
+                        continue;
+                    }
+                    const auto form = object->GetFormID();
+                    const auto plugin = ReferenceResolver::owningPlugin(form);
+                    auto name = Text::limit(Text::from(object->GetName()), 160);
+                    if (items.size() >= 16 || plugin.empty() || name.empty() || ReferenceResolver::isRuntimeForm(form)) {
+                        truncated = true;
+                        continue;
+                    }
+                    const bool equipped = data.second->IsWorn();
+                    const bool eligible = plain(*object, *data.second);
+                    if (!equipped && !eligible) {
+                        truncated = true;
+                        continue;
+                    }
+                    Json item = {{"plugin", plugin}, {"base_id", std::format("{:08X}", ReferenceResolver::localFormId(form))},
+                        {"count", data.first}};
+                    if (equipped) {
+                        worn.push_back(item);
+                    } else if (sample.belongings.contains(id)) {
+                        sample.belongings.at(id).insert(form);
+                    }
+                    item.update({{"name", name}, {"equipped", equipped}, {"is_quest_item", data.second->IsQuestObject()}});
+                    items.push_back(std::move(item));
+                }
+                row["inventory"] = {{"items", std::move(items)}, {"gold", gold}, {"truncated", truncated}};
+                row["equipment"] = std::move(worn);
+                rows.push_back(std::move(row));
+            }
+            if (actors.size() == 2 && sample.belongings.size() == 2) {
+                session.observations.push_back(std::move(sample));
+                if (session.observations.size() > MAX_OBSERVATIONS) {
+                    session.observations.pop_front();
+                }
+            }
+            return {{"playthrough_id", params.at("playthrough_id")}, {"session_id", params.at("session_id")},
+                {"request_id", params.at("request_id")}, {"gamets", now}, {"actors", std::move(rows)}};
+        }
+
+        // Apply the reserved injury without healing or dropping a living actor below the nonlethal floor.
+        void apply(const Json& params, Observation& sample, Json& reply) {
+            auto* actor = participant(params.at("actor"));
+            auto* other = participant(params.at("other"));
+            if (!actor || !other || actor == other || actor->IsDead() || !nearby(*actor, *other)) {
+                return;
+            }
+            const auto id = actor->GetFormID();
+            const auto peer = other->GetFormID();
+            if (!sample.belongings.contains(id) || !sample.belongings.contains(peer) || sample.outcomes.contains(id) ||
+                (id != sample.anchor && peer != sample.anchor) || (!sample.outcomes.empty() && !sample.outcomes.contains(peer)) ||
+                other->IsDead() != (sample.outcomes.contains(peer) && sample.outcomes.at(peer) == "dead")) {
+                return;
+            }
+            const auto health = ActorCondition::read(actor, false).health;
+            if (!health || health->current <= 0 || health->current > 1'000'000) {
+                return;
+            }
+            const auto outcome = params.at("outcome").get<std::string>();
+            float target = health->current;
+            if (outcome == "dead") {
+                actor->KillImpl(nullptr, health->current + 1.0f, true, false);
+            } else if (outcome == "minor_wound" || outcome == "serious_wound" || outcome == "incapacitated") {
+                const float fraction = outcome == "minor_wound" ? 0.65f : outcome == "serious_wound" ? 0.35f : 0.1f;
+                target = std::min(target, std::max(1.0f, health->maximum * fraction));
+                if (target < health->current) {
+                    actor->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
+                        target - health->current);
+                }
+            } else if (outcome != "unhurt" && outcome != "escaped" && outcome != "surrendered") {
+                return;
+            }
+            const float after = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+            const bool dead = actor->IsDead();
+            const bool applied = outcome == "dead" ? dead : !dead && after > 0 && std::abs(after - target) < 0.01f;
+            reply["mutated"] = dead || after != health->current;
+            reply["dead"] = dead;
+            reply["reason"] = "not_exact";
+            if (applied) {
+                sample.outcomes.emplace(id, outcome);
+                reply["status"] = "applied";
+                reply["reason"] = nullptr;
+            }
+            spdlog::info("bgl_encounter_actor actor={:08X} outcome={} health_before={} health_after={} dead={} applied={}",
+                id, outcome, health->current, after, dead, applied);
+        }
+
+        // Missing stacks count as zero. An ambiguous stack cannot witness either end of a transfer.
+        int countOf(RE::Actor& actor, RE::TESBoundObject* item) {
+            auto inventory = actor.GetInventory([item](RE::TESBoundObject& object) { return &object == item; });
+            const auto found = inventory.find(item);
+            if (found == inventory.end() || found->second.first == 0) {
+                return 0;
+            }
+            return found->second.second && plain(*item, *found->second.second) ? found->second.first : -1;
+        }
+
+        // One engine transfer, never a remove followed by a grant. An uncertain result stays consumed.
+        void loot(const Json& params, Observation& sample, Json& reply) {
+            auto* source = participant(params.at("source"));
+            auto* recipient = participant(params.at("recipient"));
+            auto* form = resolve(params.at("item"), "baseid");
+            auto* item = form ? form->As<RE::TESBoundObject>() : nullptr;
+            if (!source || !recipient || source == recipient || !item || recipient->IsDead() || !nearby(*source, *recipient) ||
+                !sample.outcomes.contains(source->GetFormID()) || !sample.outcomes.contains(recipient->GetFormID()) ||
+                !sample.belongings.at(source->GetFormID()).contains(item->GetFormID())) {
+                return;
+            }
+            const auto& outcome = sample.outcomes.at(source->GetFormID());
+            if ((outcome != "dead" && outcome != "incapacitated" && outcome != "surrendered") ||
+                (outcome == "dead") != source->IsDead()) {
+                return;
+            }
+            const int count = params.at("count").get<int>();
+            const int from = countOf(*source, item);
+            const int to = countOf(*recipient, item);
+            if (count < 1 || count > 999 || from < count || to < 0 || to > INT_MAX - count ||
+                !sample.transferred.insert(item->GetFormID()).second) {
+                return;
+            }
+            static_cast<void>(source->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, recipient));
+            const int remaining = countOf(*source, item);
+            const int received = countOf(*recipient, item);
+            spdlog::info("bgl_encounter_loot source={:08X} recipient={:08X} item={:08X} from={} to={} remaining={} received={}",
+                source->GetFormID(), recipient->GetFormID(), item->GetFormID(), from, to, remaining, received);
+            if (remaining < 0 || received < 0) {
+                return;
+            }
+            reply["source_count"] = {{"before", from}, {"after", remaining}};
+            reply["recipient_count"] = {{"before", to}, {"after", received}};
+            if (from - remaining == count && received - to == count) {
+                reply["applied_count"] = count;
+                reply["status"] = "applied";
+            }
+        }
+
+        // Only a server reservation tied to a recent native observation can change the game.
+        // Reserve the reply slot before touching the actor so a lost reply never repeats an effect.
+        RpcOutcome handle(const Json& params, bool read, bool transfer) {
+            RpcOutcome failure;
+            const auto load = BglDrive::requireLoad(params, failure);
+            if (!load) {
+                return failure;
+            }
+            static Session session;
+            if (session.id != load->sessionId) {
+                session = Session{load->sessionId};
+            }
+            const auto now = SaveState::exactGamets();
+            const auto id = params.at(read ? "request_id" : "operation_id").get<std::string>();
+            if (!now || !Uuid::isValid(id)) {
+                return RpcOutcome::failure("bad_params", "Missing game time or operation.");
+            }
+            if (read) {
+                const auto& actors = params.at("actors");
+                if (!actors.is_array() || actors.empty() || actors.size() > 6) {
+                    return RpcOutcome::failure("bad_params", "Invalid encounter roster.");
+                }
+                return RpcOutcome::success(observe(params, session, *now));
+            }
+            auto request = params;
+            const bool allowed = request.at("allowed").get<bool>();
+            request.erase("allowed");
+            if (auto saved = session.receipts.find(id); saved != session.receipts.end()) {
+                if (request != saved->second.request) {
+                    return RpcOutcome::failure("bad_params", "Operation changed.");
+                }
+                auto repeat = saved->second.result;
+                repeat["repeat"] = true;
+                return RpcOutcome::success(std::move(repeat));
+            }
+            auto result = request;
+            result["repeat"] = false;
+            result["gamets"] = *now;
+            if (transfer) {
+                const Json unknown = {{"before", nullptr}, {"after", nullptr}};
+                result.update({{"status", "unknown"}, {"requested_count", params.at("count")}, {"applied_count", nullptr},
+                    {"source_count", unknown}, {"recipient_count", unknown}});
+            } else {
+                result.update({{"status", "failed"}, {"reason", "target_changed"}, {"intended_outcome", params.at("outcome")},
+                    {"applied_outcome", params.at("outcome")}, {"downgraded", false}, {"dead", false}, {"mutated", false}});
+            }
+            if (session.receipts.size() >= MAX_RECEIPTS) {
+                return RpcOutcome::success(std::move(result));
+            }
+            auto& reply = session.receipts.emplace(id, Receipt{std::move(request), std::move(result)}).first->second.result;
+            for (auto& sample : session.observations) {
+                if (allowed && sample.id == params.at("observation_id") && *now >= sample.time && *now - sample.time <= SIX_HOURS) {
+                    if (transfer) {
+                        loot(params, sample, reply);
+                    } else {
+                        apply(params, sample, reply);
+                    }
+                    break;
+                }
+            }
+            spdlog::info("bgl_encounter_receipt operation={} status={}", id, reply.at("status").get<std::string>());
+            return RpcOutcome::success(reply);
+        }
+    }
+
     void BglNearbyRpc::install() {
         // Both read actors and their cells, which only the game thread may do.
         RpcDispatcher::get().add(NEARBY_METHOD, RpcDispatcher::Thread::Game, getNearby);
         RpcDispatcher::get().add(REGISTER_METHOD, RpcDispatcher::Thread::Game, registerNpc);
         RpcDispatcher::get().add(FIND_METHOD, RpcDispatcher::Thread::Game, findActors);
+        // Writes and their observations expire on disconnect or load before running on a player update.
+        auto& dispatcher = RpcDispatcher::get();
+        dispatcher.add("bgl.encounter.observe", RpcDispatcher::Thread::BoundGame, [](const nlohmann::json& params) {
+            return encounters::handle(params, true, false);
+        });
+        dispatcher.add("bgl.encounter.apply", RpcDispatcher::Thread::BoundGame, [](const nlohmann::json& params) {
+            return encounters::handle(params, false, false);
+        });
+        dispatcher.add("bgl.encounter.loot", RpcDispatcher::Thread::BoundGame, [](const nlohmann::json& params) {
+            return encounters::handle(params, false, true);
+        });
     }
 
     RpcOutcome BglNearbyRpc::findActors(const nlohmann::json& argParams) {

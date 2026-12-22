@@ -523,9 +523,21 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
-     * A stored bgl.encounter.loot value does not reserve or move loot while that setting is unpublished.
+     * Loot permission alone cannot make a nonparticipant take items.
      */
-    public function testStoredLootConsentDoesNotAuthorizeWhileUnpublished(): void
+    public function testLootConsentAloneCannotAuthorizeTransfer(): void
+    {
+        $this->verifyEncounterLoot(false);
+    }
+
+    /** A repeated pass must consume the one exact transfer receipt. */
+    public function testWinnerTakesOneReservedStackOnce(): void
+    {
+        $this->verifyEncounterLoot(true);
+    }
+
+    /** Run the same proposal with and without the required participation rules. */
+    private function verifyEncounterLoot(bool $participate): void
     {
         $session = '22222222-2222-4222-8222-222222222222';
         $clock = 9 * self::HOUR;
@@ -538,7 +550,10 @@ final class BglLifeWorkerTest extends TestCase
             $db->executeStatement('UPDATE core_npc_actor SET refid = ? WHERE character_id = ?', [$ref, $id]);
             $this->addPosition($id, $clock, true);
         }
-        $this->setNpc($this->lydia, ['bgl.encounter.loot' => true]);
+        $this->setNpc($this->lydia, [
+            'bgl.encounter.loot' => true, 'bgl.encounter.participate' => $participate, 'bgl.encounter.initiate' => true,
+        ]);
+        $this->setNpc($this->farengar, ['bgl.encounter.participate' => $participate]);
         $this->database->addLocation($clock, 'Whiterun');
         $ledger = new \Chim\Core\DbManager\Dao\BglEncounterDAO($db);
         $actors = [
@@ -566,8 +581,10 @@ final class BglLifeWorkerTest extends TestCase
             encounterRpc: static function (string $method, array $params) use ($clock, &$reads, &$transfers): array {
                 if ($method === 'bgl.encounter.loot') {
                     ++$transfers;
+                    self::assertTrue($params['allowed']);
                     self::assertSame(['plugin' => 'skyrim.esm', 'baseid' => '0001397E'], $params['item']);
                     return array_diff_key($params, ['count' => true]) + [
+                        'gamets' => $clock,
                         'status' => 'applied', 'repeat' => false,
                         'requested_count' => $params['count'], 'applied_count' => $params['count'],
                         'source_count' => ['before' => $params['count'], 'after' => 0],
@@ -588,6 +605,15 @@ final class BglLifeWorkerTest extends TestCase
             },
         );
         $worker->run(new WorkerLimits(1, 60));
+        if ($participate) {
+            self::assertSame(2, $reads);
+            self::assertSame('loot_pending', $db->fetchOne('SELECT state FROM core_bgl_encounter'));
+            $worker->run(new WorkerLimits(1, 60));
+            $worker->run(new WorkerLimits(1, 60));
+            self::assertSame(1, $transfers);
+            self::assertSame('complete', $db->fetchOne('SELECT state FROM core_bgl_encounter'));
+            return;
+        }
         self::assertSame(0, $reads);
         self::assertSame(0, $transfers);
         self::assertSame([], $completion->calls);
@@ -595,7 +621,7 @@ final class BglLifeWorkerTest extends TestCase
         self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM core_bgl_encounter_loot'));
     }
 
-    public function testUnpublishedEncounterConsentDoesNotOfferOrReserve(): void
+    public function testOptedInPairReservesAndAppliesEncounter(): void
     {
         $session = '22222222-2222-4222-8222-222222222222';
         $clock = 9 * self::HOUR;
@@ -625,7 +651,10 @@ final class BglLifeWorkerTest extends TestCase
             encounterRpc: static function (string $method, array $params) use (&$calls, $clock): array {
                 $calls[] = $method;
                 if ($method === 'bgl.encounter.apply') {
-                    return array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'actor'])) + [
+                    self::assertTrue($params['allowed']);
+                    self::assertNotSame($params['actor'], $params['other']);
+                    return array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'actor', 'other', 'observation_id'])) + [
+                        'gamets' => $clock,
                         'intended_outcome' => 'unhurt', 'applied_outcome' => 'unhurt', 'status' => 'applied', 'reason' => null,
                         'downgraded' => false, 'repeat' => false, 'mutated' => false, 'dead' => false,
                     ];
@@ -642,13 +671,14 @@ final class BglLifeWorkerTest extends TestCase
             },
         );
         self::assertSame(1, $worker->run(new WorkerLimits(1, 60))->unitsDone);
-        self::assertStringNotContainsString('attack_npc', $completion->promptText(0));
-        self::assertSame([], $calls);
-        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM core_bgl_encounter'));
-        $effective = (new ConfigManager())->effectiveValuesForCharacter($this->lydia, ...ConfigManager::BGL_ENCOUNTER_PREFERENCES);
-        foreach (ConfigManager::BGL_ENCOUNTER_PREFERENCES as $key) {
-            self::assertFalse($effective[$key], $key);
-        }
+        self::assertStringContainsString('attack_npc', $completion->promptText(0));
+        self::assertSame(['bgl.encounter.observe', 'bgl.encounter.observe'], $calls);
+        self::assertSame('resolving', $db->fetchOne('SELECT state FROM core_bgl_encounter'));
+        $worker->run(new WorkerLimits(1, 60));
+        self::assertSame(['bgl.encounter.apply', 'bgl.encounter.apply'], array_slice($calls, 2, 2));
+        self::assertSame('applied', $db->fetchOne('SELECT state FROM core_bgl_encounter'));
+        $entries = BglManager::createDefault()->journal(self::PLAYTHROUGH, $this->farengar, 10);
+        self::assertContains('encounter', array_column($entries, 'kind'));
     }
 
     public function testInceptionDrivesTheNextRun(): void

@@ -8,8 +8,8 @@
  * per actor. An observed record carries the bound runtime id, an explicit is_dead, and an
  * inventory; meters, protections, level, gold and worn gear are kept only when they are the
  * same shape the game emits. A missing or unavailable record carries status and reason and
- * no stand-in facts. Nothing here admits a fight, reads NPC encounter preferences, proves
- * that anyone is nearby, writes a ledger, or asks the game to run an outcome.
+ * no stand-in facts. Only a reserved pair can dispatch effects. Match the receipt
+ * against its original request before advancing the ledger.
  *
  * Wiring this into a worker is constructing the three bindings. $call is
  * GameRpcClient::callUntil once the socket is allowed to forward bgl.encounter.observe.
@@ -206,6 +206,7 @@ final class BglEncounterBroker
         string $encounterKey,
         string $operationId,
         array $runtimeIds,
+        ?Closure $permitted = null,
     ): array {
         $scope = $this->scope($playthroughId, $sessionId);
         if ($scope === null) {
@@ -230,7 +231,10 @@ final class BglEncounterBroker
                 continue;
             }
             $character = $participant['character_id'];
-            $result = $this->apply($playthroughId, $sessionId, $operationId, $runtimeIds[$character], $participant['intended_outcome']);
+            $result = $this->apply(
+                $playthroughId, $sessionId, $operationId, $runtimeIds[$character], $participant['intended_outcome'],
+                $permitted !== null && $permitted($encounter),
+            );
             if ($result['state'] !== self::ACCEPTED) {
                 return $result;
             }
@@ -242,7 +246,7 @@ final class BglEncounterBroker
             $gate = $receipt['status'] === 'applied' ? BglEncounterDAO::GATE_APPLY_OUTCOME : BglEncounterDAO::GATE_FAIL_OUTCOME;
             $ack = $ledger->acknowledgeOutcome(
                 $playthroughId, $sessionId, $encounterKey, $operationId, $gate,
-                $character, $receipt['status'], $receipt['intended_outcome'], $receipt['applied_outcome'], $scope['gamets']
+                $character, $receipt['status'], $receipt['intended_outcome'], $receipt['applied_outcome'], max($scope['gamets'], $receipt['gamets'], $encounter['latest_gamets'])
             );
             if ($ack['outcome'] !== BglEncounterDAO::ACCEPTED) {
                 return self::unavailable($ack['reason']);
@@ -260,9 +264,10 @@ final class BglEncounterBroker
     public function transferLoot(
         string $playthroughId, string $sessionId, string $encounterOperationId,
         string $sourceRid, string $recipientRid, string $itemKey, int $count,
+        string $observationId, bool $allowed,
     ): array {
         $item = explode(':', $itemKey);
-        if (!self::isUuid($encounterOperationId) || count($item) !== 2 || !self::isPluginFile($item[0])
+        if (!self::isUuid($observationId) || !self::isUuid($encounterOperationId) || count($item) !== 2 || !self::isPluginFile($item[0])
             || !self::isLocalRef(strtoupper($item[1])) || $sourceRid === $recipientRid || $count < 1 || $count > 999) {
             return self::unavailable(self::INVALID_REPLY);
         }
@@ -284,6 +289,7 @@ final class BglEncounterBroker
         $params = [
             'playthrough_id' => $playthroughId, 'session_id' => $sessionId, 'operation_id' => $operation,
             'source' => $source, 'recipient' => $recipient, 'item' => $object, 'count' => $count,
+            'observation_id' => $observationId, 'allowed' => $allowed,
         ];
         try {
             $reply = ($this->call)(self::LOOT_METHOD, $params, self::GAME_TIMEOUT_MS, hrtime(true) + self::DEADLINE_MS * 1_000_000);
@@ -315,7 +321,8 @@ final class BglEncounterBroker
             'unknown' => $applied === null,
             default => false,
         };
-        if (!$valid || !array_key_exists('applied_count', $reply) || !is_bool($reply['repeat'] ?? null)
+        if (!is_int($reply['gamets'] ?? null) || $reply['gamets'] < 1 || ($reply['observation_id'] ?? null) !== $observationId
+            || !$valid || !array_key_exists('applied_count', $reply) || !is_bool($reply['repeat'] ?? null)
             || ($reply['requested_count'] ?? null) !== $count) {
             return self::unavailable(self::INVALID_REPLY);
         }
@@ -347,7 +354,7 @@ final class BglEncounterBroker
      * Applies one reserved actor's outcome. A retry reuses the actor's operation UUID.
      * An unavailable or mismatched reply is not a receipt and must not close the ledger.
      */
-    public function apply(string $playthroughId, string $sessionId, string $encounterOperationId, string $rid, string $outcome): array
+    public function apply(string $playthroughId, string $sessionId, string $encounterOperationId, string $rid, string $outcome, bool $allowed = false): array
     {
         if (!self::isUuid($encounterOperationId) || !in_array($outcome, BglEncounterResolution::OUTCOMES, true)) {
             return self::unavailable(self::INVALID_REPLY);
@@ -363,11 +370,14 @@ final class BglEncounterBroker
         if (count($matches) !== 1) {
             return self::unavailable(self::INVALID_ROSTER);
         }
+        $others = array_values(array_filter($roster, static fn (array $row): bool => $row['rid'] !== $rid));
         $actor = ['plugin' => $matches[0]['plugin'], 'refid' => $matches[0]['refid']];
         $operation = self::actorOperationId($encounterOperationId, $actor['plugin'] . "\0" . $actor['refid']);
         $params = [
             'playthrough_id' => $playthroughId, 'session_id' => $sessionId,
             'operation_id' => $operation, 'actor' => $actor, 'outcome' => $outcome,
+            'observation_id' => $encounterOperationId, 'allowed' => $allowed && count($others) === 1,
+            'other' => array_intersect_key($others[0] ?? [], $actor),
         ];
         try {
             $reply = ($this->call)(self::APPLY_METHOD, $params, self::GAME_TIMEOUT_MS, hrtime(true) + self::DEADLINE_MS * 1_000_000);
@@ -385,6 +395,8 @@ final class BglEncounterBroker
         $status = $reply['status'] ?? null;
         $downgraded = $outcome === 'dead' && $applied === 'incapacitated';
         if (($reply['playthrough_id'] ?? null) !== $playthroughId || ($reply['session_id'] ?? null) !== $sessionId
+            || !is_int($reply['gamets'] ?? null) || $reply['gamets'] < 1 || ($reply['observation_id'] ?? null) !== $encounterOperationId
+            || ($reply['other'] ?? null) !== $params['other']
             || ($reply['operation_id'] ?? null) !== $operation || ($reply['intended_outcome'] ?? null) !== $outcome
             || !is_array($receiptActor) || self::objectKeys($receiptActor) !== ['plugin', 'refid']
             || !is_string($receiptActor['plugin']) || !self::samePlugin($receiptActor['plugin'], $actor['plugin'])
@@ -506,7 +518,8 @@ final class BglEncounterBroker
         if ($reply['gamets'] < $gamets) {
             return ['reason' => self::STALE_CLOCK];
         }
-        if ($reply['gamets'] > $gamets) {
+        // The newest recorded event predates the live calendar. Reject time skips beyond six game hours.
+        if ($reply['gamets'] - $gamets > 2_500_000) {
             return ['reason' => self::FUTURE_CLOCK];
         }
         if (!is_array($reply['actors']) || !array_is_list($reply['actors'])) {

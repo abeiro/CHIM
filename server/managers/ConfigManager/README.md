@@ -833,10 +833,10 @@ These settings drive `BglManager` (see `managers/BglManager/README.md`).
 A `choice` setting takes one of a fixed list of strings.
 
 `bgl.encounter.participate`, `bgl.encounter.initiate`, `bgl.encounter.lethal` and
-`bgl.encounter.loot` are NPC-only booleans and default to off. They are
-unpublished: `definitions()` and `all()` omit them, so Settings and the NPC
-editor do not list them. `BglEncounterAdmission` is their reader. Storing one
-does not start an encounter.
+`bgl.encounter.loot` are NPC-only booleans and default to off. Edit each
+participant separately. Initiation also needs Auto Actions. Lethal permission
+belongs to the victim and loot permission belongs to the winner. See
+[encounters](../BglManager/README.md#encounter-consent).
 
 | Key | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
