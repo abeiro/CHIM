@@ -208,7 +208,7 @@ not expose server files, keys or private narrator data through new public APIs.
 | Standard, Fast, Powerful, Experimental LLM | Four profile connector columns; conditional `expected_<column>` PATCH | Implemented backend; UI acceptance pending. Null means inherit, not dialogue failover. |
 | Profile Diary and Formatter connectors | Native stored columns, inactive in dialogue | Dedicated Profiles shows escaped stored IDs as read-only references with explicit inactive status. No selectors, readiness/provider calls or routing are added. Native activation and donor behavior remain unverified; see `evidence/settings-native-crosswalk.md`. |
 | Profile Fallback LLM (`llm_fallback_id` + metadata `LLM_FALLBACK_ENABLED`) | Native dialogue backup, one retry before any reply reaches the game | Dedicated Profiles has a Dialogue Fallback card (switch + connector select) staged into Save All; it sends `expected_llm_fallback_id` and, for the switch, `expected_metadata`, keeping other metadata and overrides. The generic profile editor also sends `expected_llm_fallback_id`. A new choice is server-checked as a configured dialogue connector; a stored one is not re-checked and is skipped at runtime if unusable. Contract in `api/v1/editing/README.md`. |
-| Profile Slots | Profile `slot` column | Distinct from four chat models. Do not claim game-wheel support from an editable column. |
+| Profile Slots | Not shown (profile `slot` column kept, unused) | CHIM Chat's Profile menu lists every profile, so the four quick slots were removed from Profiles, the Config Manager and the chat menu. The column stays for old databases and files. |
 | Default NPC / Narrator flags | Dropped (`core_profiles.default_npc`, `default_narrator`) | The stored display flags were never read and are gone. A default-switch control needs an explicit supported runtime configuration operation. The selected narrator is chosen per save in CHIM Chat. Old profile files that carry the keys still import; the keys are ignored. |
 | Profile override / revert to inherit | `/edit/profile/{id}/settings/{key}` | Guarded one-key PATCH with previous revision; preserves other metadata. Verify false, zero, blank, stale writes and reload. |
 | Assignment rules dialog | `/edit/npc-profile-rule`; reviewed DELETE; preview, choices, order, apply-preview, apply | A ladder of rules with a Basic sentence editor and Advanced exact fields, live preview, atomic reorder and a reviewed, undoable "Apply to existing NPCs". Dedicated deletion compares all ten saved fields; rule saves remain unguarded. Donor regex, name and metadata semantics have no CHIM equivalent. See `evidence/profile-rules.md` and `evidence/profile-rule-delete-guard.md`. |
@@ -328,8 +328,7 @@ known mappings and gaps rather than declaring that pass complete.
 
 - Profiles and Rules now have bounded 50-row navigation that preserves the
   current editor and drafts. Profiles retains its selected ID and list offset
-  in record links/history; Rules retains temporary deletion recovery. Stored
-  profile slots are read independently of the sidebar page. Browser acceptance
+  in record links/history; Rules retains temporary deletion recovery. Browser acceptance
   remains open. Rules' profile choices now also page 50 records and pin the
   selected ID outside the current page; registration is unchanged.
 - Profile named presets now have a native slice over native profile settings

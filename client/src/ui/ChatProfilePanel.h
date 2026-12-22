@@ -51,7 +51,7 @@ namespace chim {
         static bool onCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
     private:
-        // Reads, one after another, the LLM Model, the slotted profiles, the NPC record, the NPC's settings and
+        // Reads, one after another, the LLM Model, the profiles, the NPC record, the NPC's settings and
         // the profile's settings, then shows the menu. Any failure shows it as unavailable.
         static void read();
         // Reads every profile's label for the narrator form's Profile choice, whoever answers. A failed read is
@@ -88,7 +88,7 @@ namespace chim {
         static inline bool          narrator = false;
         // What the last read found, shown to the page as it was read; null before a read finished.
         static inline nlohmann::json shown;
-        static inline std::set<std::int64_t> slotProfiles;
+        static inline std::set<std::int64_t> listedProfiles;
         static inline std::int64_t  profileInUse = 0;
         static inline bool          profileLocked = false;
         static inline std::string   randomRevision;

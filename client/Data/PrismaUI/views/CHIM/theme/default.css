@@ -1226,25 +1226,18 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 
 #settings-shell h3,
 #editor-modal h3,
-#settings-shell .slot-summary-row strong,
 #settings-shell .notice strong,
 #settings-shell .advanced-metadata summary,
 #settings-shell .connector-selection-grid > .settings-section h2,
 #settings-shell .npc-card-profile,
-#settings-shell .profile-badge,
 #editor-modal .voice-filter-status,
 #editor-modal .inherit-button.inherited {
     color: var(--chim-speaker-player);
 }
 
-#settings-shell .profile-badge,
 #editor-modal .inherit-button.inherited,
 #editor-modal .editor-header {
     border-color: var(--chim-frame-dim);
-}
-
-#settings-shell .profile-badge {
-    background: var(--chim-surface-sunken);
 }
 
 #settings-shell .top-tabs,

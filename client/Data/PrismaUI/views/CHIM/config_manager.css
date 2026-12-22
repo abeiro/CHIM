@@ -330,12 +330,6 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 #profiles-page .profile-preset-row .profile-action-box { grid-column: 1 / -1; margin-bottom: 0; }
 .profile-action-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .override-copy { justify-self: start; margin-top: 4px; }
-.profile-slot-panel { margin-bottom: 9px; padding: 9px; border: 1px solid #3d3d3d; border-radius: 7px; background: #202020; }
-.profile-slot-panel h2 { margin-bottom: 6px; }
-.profile-slot-summary { display: grid; gap: 4px; }
-.slot-summary-row { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 7px; color: var(--muted); font-size: .72rem; }
-.slot-summary-row strong { color: #f3bd7e; }
-.slot-summary-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-list { display: grid; gap: 7px; min-height: 0; overflow: auto; padding-right: 2px; }
 .profile-card { min-width: 0; text-align: left; border: 1px solid var(--line); border-radius: 6px; background: #2a2a2a; padding: 9px; cursor: pointer; }
 .profile-card:hover { border-color: rgba(242,124,17,.62); background: #312a25; }
@@ -344,8 +338,6 @@ input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: #3
 .profile-card strong, .profile-card small { display: block; }
 .profile-card strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-card small { color: var(--muted); margin-top: 5px; font-size: .7rem; }
-.profile-badges { display: flex; flex: 0 0 auto; gap: 4px; }
-.profile-badge { border: 1px solid #5b4a39; border-radius: 999px; padding: 2px 5px; color: #f3bd7e; background: #33271e; font-size: .61rem; font-weight: 700; }
 .profile-editor { min-width: 0; display: grid; gap: 11px; container-type: inline-size; }
 .profile-editor-toolbar { position: sticky; top: 0; z-index: 70; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid #404040; border-radius: 8px; background: rgba(31,31,31,.98); box-shadow: 0 5px 16px rgba(0,0,0,.35); }
 .profile-editor-toolbar span, .profile-editor-toolbar strong { display: block; }
