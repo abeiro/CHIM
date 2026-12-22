@@ -1092,6 +1092,18 @@ namespace chim {
                     if (argResponse.status == 200 && matches(argResponse.body, operation, id)) {
                         if (auto child = manifestOf(argResponse.body)) {
                             applied = apply ? apply(operation, std::move(*child)) : NarratorCheckpoint::apply(operation, std::move(*child));
+                            // Only an applied edit, selection or retirement can change the author seen by the diary.
+                            if (applied && argResponse.body.value("confirm_diary", Json()) == true) {
+                                Json confirmation{{"action", "confirm_diary"}, {"playthrough_id", operation.session.playthroughId},
+                                    {"session_id", operation.session.sessionId}, {"operation_id", id}};
+                                if (!ApiClient::get().post(PATH, std::move(confirmation), [](const ApiResponse& response) {
+                                        if (response.status != 200) {
+                                            spdlog::warn("narrator_diary_confirmation_failed status={}", response.status);
+                                        }
+                                    }, operation.session.localEpoch)) {
+                                    spdlog::warn("narrator_diary_confirmation_not_queued");
+                                }
+                            }
                         }
                     }
                     if (!applied && argResponse.status == 400 && promptTexts && !ServerHandshake::get().narratorPromptTexts()) {

@@ -2,6 +2,17 @@
    The book and its print copy are styled by journal-book.css. */
 
 /* ---- Toolbar ---- */
+#narrator-diary { margin-bottom: 12px; overflow-wrap: anywhere; }
+#narrator-diary summary { cursor: pointer; padding: 8px 0; color: #efb47d; }
+#narrator-diary [hidden] { display: none !important; }
+#narrator-diary select { min-width: 0; max-width: 100%; }
+#narrator-diary label { display: inline-flex; gap: 8px; align-items: center; margin: 0; }
+#narrator-diary input[type="checkbox"] { width: 22px; min-width: 22px; height: 22px; margin: 0; }
+#narrator-diary [data-nd="review"] { padding: 12px; border: 1px solid #393939; border-radius: 7px; }
+#narrator-diary [data-nd="sources"] { white-space: pre-wrap; max-height: 35vh; overflow: auto; }
+#narrator-diary [data-nd="entries"] { margin: 12px 0; }
+#narrator-diary [data-nd="status"]:empty { display: none; }
+[data-requested-diary].nd-embedded > [data-rd-book] { display: none; }
 [data-requested-diary] .rd-toolbar .rd-spacer { flex: 1 1 auto; }
 [data-requested-diary] .rd-toolbar select[hidden] { display: none; }
 [data-requested-diary] .rd-views { display: inline-flex; gap: 4px; }

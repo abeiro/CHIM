@@ -14,7 +14,7 @@ namespace chim {
     public:
         // The only server pages this view opens. Each maps to one fixed chim path in serverUrl; there is
         // no way to ask for any other path.
-        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, SERVER_PLUGINS, MODELS, PROFILES, PLAYER, PLAYER_DIARY, NARRATORS, PROMPTS, NPCS, SETTINGS };
+        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, SERVER_PLUGINS, MODELS, PROFILES, PLAYER, PLAYER_DIARY, NARRATOR_DIARY, NARRATORS, PROMPTS, NPCS, SETTINGS };
         // Page version checked against window.chimBrowserVersion before the view is used.
         static constexpr auto PAGE_VERSION = "4";
         // Creates only the local shell; no server page is loaded until an explicit open.

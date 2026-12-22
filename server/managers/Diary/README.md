@@ -1,5 +1,24 @@
 # Diary: requested NPC diary entries
 
+## Narrator Diary
+
+Open **Diaries → Narrator Diary** in game or **Roleplay → Diaries → Narrator Diary** on the server.
+Allow requests for the active narrator, choose **Preview events**, check the model and what it will
+receive, then choose **Write diary entry**. Each narrator starts off. No automatic requests run.
+The narrator's profile Diary Connector takes precedence over the Global diary model and its large
+background model fallback. The model receives the confirmed narrator's name, personality, background
+and style, the player's name and up to 30 recent events. These are public player conversations,
+displayed quest objectives and completed waits or sleeps. Model requests follow normal request logging.
+
+The active narrator comes from the settled game sync. A native edit, selection or retirement blocks
+writing until the client confirms it applied that exact operation. Speaking privately to another
+narrator does not change authors. The author list keeps earlier entries readable after retirement.
+Entries retain the original name, definition and decimal entry ID per playthrough. Loading an older
+save rewinds entries with their source events and removes later entries at known save points.
+Permission stays with the narrator in that playthrough. A change during generation discards the reply.
+
+## NPC diary requests
+
 `RequestedDiaries` lets the player ask one NPC to write a
 diary entry about played dialogue involving that NPC, and read those entries
 back. It is the explicit Roleplay diary slice only. Automatic diaries,

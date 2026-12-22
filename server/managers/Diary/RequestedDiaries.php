@@ -516,13 +516,13 @@ final class RequestedDiaries
     }
 
     /**
-     * Makes one private provider call for these lines and returns the checked entry text; shared with WaitDiaries.
+     * Makes one bounded provider call for requested, wait and narrator diaries.
      *
      * The caller has already checked that the connector holds the consented
-     * destination. No request log row is written and the driver leaves
+     * destination. The driver leaves
      * prompt and reply out of its file log.
      *
-     * @param array{character_id: int, name: string, connector_id: int} $subject
+     * @param array{name: string} $subject
      * @param list<array{event_id: int, gamets: int, gametm: int, text: string, context_line?: string}> $sources
      * @param string $purpose The request's meta purpose, which names the path that made the call.
      * @param Closure(): bool $cancelWhen Checked at every read of the call.

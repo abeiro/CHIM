@@ -246,6 +246,10 @@ if ($route === 'diary' || str_starts_with($route, 'diary/')) {
     require __DIR__ . '/v1/diary/index.php';
     return;
 }
+if (str_starts_with($route, 'narrator-diary/')) {
+    require __DIR__ . '/v1/diary/narrator.php';
+    return;
+}
 // The Player diary is answered here for the same reasons, by its own leaf (PlayerDiaries).
 if ($route === 'player-diary' || str_starts_with($route, 'player-diary/')) {
     require __DIR__ . '/v1/diary/player.php';
