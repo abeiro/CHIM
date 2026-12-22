@@ -374,6 +374,8 @@ namespace {
         {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
+        {"Audio.InteriorPlaybackDropoff", [](const chim::Config& argConfig) { return argConfig.audio.interiorPlaybackDropoff; }},
+        {"Audio.ExteriorPlaybackDropoff", [](const chim::Config& argConfig) { return argConfig.audio.exteriorPlaybackDropoff; }},
         {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
         {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
         {"VR.WristHand", [](const chim::Config& argConfig) { return argConfig.vrWristHand; }},

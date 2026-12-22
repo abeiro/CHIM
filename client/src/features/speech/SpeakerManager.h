@@ -335,6 +335,7 @@ namespace chim {
             bool  speakerGone = false;
             bool  gamePaused = false;
             float muffle = 0.0f;
+            float dropoff = 1.0f;
             float speakerX = 0, speakerY = 0, speakerZ = 0;
             float listenerX = 0, listenerY = 0, listenerZ = 0;
             float heading = 0;

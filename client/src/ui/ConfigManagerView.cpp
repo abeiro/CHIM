@@ -74,10 +74,11 @@ namespace chim {
         constexpr std::array<std::string_view, 12> MCM_FLAGS = {"Audio.DuckMusic", "Audio.Muffle", "Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "LipSync.DCMFEmotions", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled",
             "Dialogue.SceneSafety"};
-        constexpr std::array<std::string_view, 22> MCM_NUMBERS = {
+        constexpr std::array<std::string_view, 24> MCM_NUMBERS = {
             "Npcs.Humanoids", "Npcs.Followers", "Npcs.Undead", "Npcs.Daedra", "Npcs.Dragons", "Npcs.Automatons",
             "Npcs.Creatures", "Npcs.Wildlife", "Npcs.Pets", "Npcs.Children", "Npcs.Guards", "Npcs.Merchants",
             "Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "Audio.InteriorPlaybackDropoff", "Audio.ExteriorPlaybackDropoff",
             "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours", "Menu.UiScale"};
         constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};

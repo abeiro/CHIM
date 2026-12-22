@@ -2653,6 +2653,8 @@
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice.'},
                 {kind: 'number', label: 'Narrator & Player Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Narrator and your lines, added to Main Volume.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Plays each voice from the speaker. Off plays it centred.'},
+                {kind: 'number', label: 'Interior Playback Dropoff', setting: 'Audio.InteriorPlaybackDropoff', optional: true, min: 25, max: 200, step: 1, decimals: 0, unit: '%', zero: '', help: 'How quickly NPC voices fade with distance indoors. Higher fades faster. Requires Directional Audio.'},
+                {kind: 'number', label: 'Exterior Playback Dropoff', setting: 'Audio.ExteriorPlaybackDropoff', optional: true, min: 25, max: 200, step: 1, decimals: 0, unit: '%', zero: '', help: 'How quickly NPC voices fade with distance outdoors. Higher fades faster. Requires Directional Audio.'},
                 {kind: 'flag', label: 'Lower Music During Speech', setting: 'Audio.DuckMusic', help: 'Lowers music while NPCs speak or bards sing.'},
                 {kind: 'flag', label: 'Muffle Obstructed Voices', setting: 'Audio.Muffle', help: 'Softens NPC voices out of sight or underwater.'},
                 {kind: 'flag', label: 'Pause In Menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
