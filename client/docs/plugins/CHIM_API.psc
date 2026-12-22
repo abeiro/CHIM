@@ -48,6 +48,22 @@ Bool Function BeginOverride(Actor npc, String key, String value, String scopeId)
 ; Ends every override started with scopeId. Returns True when one was active.
 Bool Function EndOverride(String scopeId) Global Native
 
+; ----- Scene locks -----
+
+; While busy is True, CHIM sends npc no animation: no talking gestures, action idles, stumbles or paired idles.
+; Stays until SetAnimationBusy(npc, False) or a load.
+Function SetAnimationBusy(Actor npc, Bool busy) Global Native
+
+; Returns True while npc is marked animation-busy.
+Bool Function IsAnimationBusy(Actor npc) Global Native
+
+; While locked is True, npc does not talk: its AI lines are skipped and the server does not pick it.
+; A line already playing finishes. Refuses the player. Stays until SetLocked(npc, False) or a load.
+Function SetLocked(Actor npc, Bool locked) Global Native
+
+; Returns True while npc is locked from talking.
+Bool Function IsLocked(Actor npc) Global Native
+
 ; ----- NPC control -----
 
 ; Stops CHIM's companion orders, Background Life driving and schedule tasks for npc until ResumeActor

@@ -10,6 +10,7 @@
 
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/plugins/PluginApi.h"
 #include "features/plugins/NpcOverrides.h"
 #include "features/speech/NamedGesture.h"
@@ -1638,7 +1639,7 @@ namespace chim {
             performer = std::make_shared<RE::ActorHandle>();
             runOnGameThread([performer, originEpoch, id = argLine.speakerId]() {
                 auto* actor = isCurrent(originEpoch) ? speakerActor(id) : nullptr;
-                if (!canPerform(actor) || actor->IsInCombat() || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
+                if (!canPerform(actor) || ActorLocks::isLocked(ActorLocks::Kind::Animation, actor->GetFormID()) || actor->IsInCombat() || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
                     actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
                     return;
                 }

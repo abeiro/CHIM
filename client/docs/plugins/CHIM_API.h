@@ -199,5 +199,16 @@ namespace ChimApi {
         std::int32_t (*argInt)(const char* argsJson, const char* name, std::int32_t defaultValue);
         float (*argFloat)(const char* argsJson, const char* name, float defaultValue);
         bool (*argBool)(const char* argsJson, const char* name, bool defaultValue);
+
+        // Same rules as CHIM_API.SetAnimationBusy, IsAnimationBusy, SetLocked and IsLocked. The setters return
+        // false only for a refused actor. Check size before reading them.
+        bool (*setAnimationBusy)(RE::Actor* actor, bool busy);
+        bool (*isAnimationBusy)(RE::Actor* actor);
+        bool (*setLocked)(RE::Actor* actor, bool locked);
+        bool (*isLocked)(RE::Actor* actor);
+        bool (*setAnimationBusyById)(std::uint32_t actorFormId, bool busy);
+        bool (*isAnimationBusyById)(std::uint32_t actorFormId);
+        bool (*setLockedById)(std::uint32_t actorFormId, bool locked);
+        bool (*isLockedById)(std::uint32_t actorFormId);
     };
 }

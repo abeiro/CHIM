@@ -3,6 +3,7 @@
 #include "features/context/DrunkActors.h"
 
 #include "core/LoadEpoch.h"
+#include "features/plugins/ActorLocks.h"
 
 #include <spdlog/spdlog.h>
 
@@ -100,6 +101,7 @@ namespace chim {
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsDead() || argActor.IsDisabled() || !argActor.Is3DLoaded() || argActor.IsInCombat() ||
             argActor.IsOnMount() || argActor.GetCurrentScene() || state->IsBleedingOut() ||
+            ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor.GetFormID()) ||
             state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
             return false;
         }

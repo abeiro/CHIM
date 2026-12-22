@@ -11,6 +11,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
@@ -125,7 +126,8 @@ namespace chim {
         }
         argBlock = Block::Ineligible;
         const auto* state = argActor.AsActorState();
-        if (!state || argActor.IsInCombat() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
+        if (!state || argActor.IsInCombat() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive ||
+            ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor.GetFormID())) {
             return std::nullopt;
         }
         switch (state->GetSitSleepState()) {

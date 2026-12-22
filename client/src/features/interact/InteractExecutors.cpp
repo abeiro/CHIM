@@ -6,6 +6,7 @@
 
 #include "features/context/ActionEvents.h"
 #include "features/interact/InteractCompositions.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 
@@ -595,8 +596,10 @@ namespace chim {
             }
             owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(argStep.value));
             // The stagger is a request to the animation graph; the health change is the evidence.
-            actor->SetGraphVariableFloat("staggerMagnitude", 0.25f);
-            actor->NotifyAnimationGraph("staggerStart");
+            if (!ActorLocks::isLocked(ActorLocks::Kind::Animation, actor->GetFormID())) {
+                actor->SetGraphVariableFloat("staggerMagnitude", 0.25f);
+                actor->NotifyAnimationGraph("staggerStart");
+            }
             const float after = owner->GetActorValue(RE::ActorValue::kHealth);
             if (!std::isfinite(after)) {
                 return finished(unwitnessed());
@@ -675,7 +678,8 @@ namespace chim {
                 wait = 1500;
             } else if (effect == "stagger") {
                 const float magnitude = std::clamp(static_cast<float>(argStep.value), 0.0f, 1.0f);
-                const bool accepted = actor->SetGraphVariableFloat("staggerMagnitude", magnitude) &&
+                const bool accepted = !ActorLocks::isLocked(ActorLocks::Kind::Animation, actor->GetFormID()) &&
+                    actor->SetGraphVariableFloat("staggerMagnitude", magnitude) &&
                     actor->SetGraphVariableFloat("staggerDirection", 0.0f) && actor->NotifyAnimationGraph("staggerStart");
                 if (!accepted) {
                     return finished(failed(InteractRun::REASON_BLOCKED));

@@ -426,6 +426,19 @@ namespace chim {
         // CHIM_API.IsMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
 
+        // CHIM_API.SetAnimationBusy(npc, busy): CHIM sends npc no animation while it is busy. Safe from any thread.
+        static void setAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
+
+        // CHIM_API.IsAnimationBusy(npc): true while npc is marked animation-busy in this load. Safe from any thread.
+        static bool isAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_API.SetLocked(npc, locked): npc does not talk while locked, and the server is told
+        // (NpcOverrides::reportLock). Refuses the player. Safe from any thread.
+        static void setLocked(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argLocked);
+
+        // CHIM_API.IsLocked(npc): true while npc is locked from talking in this load. Safe from any thread.
+        static bool isLocked(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
         // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on
         // npc now (HeadTracking). Called by CHIM_Helpers.LookAtTracked before it turns the head. Safe from any thread.
         static bool headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken);
