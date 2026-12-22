@@ -64,7 +64,7 @@ namespace chim {
         if (argActorId == 0) {
             return refuse("actor");
         }
-        if (!std::regex_match(argScopeId, SCOPE_ID) || (argSource == Source::Papyrus && 
+        if (!std::regex_match(argScopeId, SCOPE_ID) || (argSource == Source::Papyrus &&
             (argScopeId.starts_with(MOUTH_SCOPE_PREFIX) || argScopeId.starts_with(LOCK_SCOPE_PREFIX)))) {
             return refuse("scope_id");
         }
