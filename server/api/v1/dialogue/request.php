@@ -59,6 +59,7 @@ use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
@@ -5844,6 +5845,25 @@ function processDialogue(
                     $privatePrompt = true;
                     $ephemeralFeaturePrompt = true;
                 }
+            }
+        }
+        // Sentiment relationships (trial): the labels and strongest feelings an enabled NPC learned toward the player.
+        // Private and ephemeral like the attitude above; the old relationships stay as they are.
+        if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
+            && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)
+        ) {
+            $sentiments = SentimentManager::promptBlock(
+                $config,
+                $playthroughId,
+                $npcId,
+                (int) $input['gamets'],
+                is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
+                PlayerName::forDisplay()
+            );
+            if ($sentiments !== null) {
+                array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $sentiments]]);
+                $privatePrompt = true;
+                $ephemeralFeaturePrompt = true;
             }
         }
         // A journal read is private to the selected follower and never exposed to the prompt filter.

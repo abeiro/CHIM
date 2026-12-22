@@ -152,6 +152,10 @@ final class ConfigManager
     public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
     // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
     public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
+    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
+    public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
+    // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
+    public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -1361,6 +1365,15 @@ final class ConfigManager
             'unit' => 'percent', 'control' => 'chance',
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationships keep working.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
+            'unit' => 'connector',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Decision connector that scores sentiment relationships. Empty uses the Decisions connector. Off (0) asks no model.',
         ],
         self::RELATIONSHIP_NEVER_CLEAR_DATA => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -3678,6 +3691,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
+            self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
@@ -3729,6 +3743,7 @@ final class ConfigManager
         self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID,
     ];
 
     /** Tells whether a setting may store only a decision connector. */

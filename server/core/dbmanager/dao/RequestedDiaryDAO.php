@@ -1089,6 +1089,34 @@ final class RequestedDiaryDAO
      *
      * @throws LogicException When configure() has not been called.
      */
+    /**
+     * Returns an NPC's written diary entries of every source after a (gamets, gametm, id) point, oldest first.
+     *
+     * The sentiments worker reads them as private reflection. Only written entries with text count; the row is
+     * returned as stored, never with its consent or digest columns.
+     *
+     * @return list<array{id: int, source: string, gamets: int, gametm: int, text: string}>
+     */
+    public static function findWrittenAfter(string $playthroughId, int $characterId, int $gamets, int $gametm, int $id, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, source, gamets, gametm, text FROM core_npc_diary WHERE playthrough_id = :playthrough '
+            . "AND character_id = :character AND status = :written AND text IS NOT NULL AND btrim(text) <> '' "
+            . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
+            . 'ORDER BY gamets, gametm, id LIMIT ' . max(1, min(500, $limit)),
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'written' => self::WRITTEN,
+                'gamets' => $gamets, 'gametm' => $gametm, 'id' => $id]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'source' => (string) $row['source'],
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+            'text' => (string) $row['text'],
+        ], $rows);
+    }
+
     private static function connection(): Connection
     {
         return (self::$entityManager ?? throw new LogicException('Database::boot() must be called before the database is used.'))

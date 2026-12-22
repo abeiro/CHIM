@@ -609,3 +609,12 @@ Authored relationships are not affected by either setting.
 
 The opt-in OS example and checkpoint behavior are documented in
 [Relationships](./Relationships/README.md).
+
+## Sentiment relationships (trial)
+
+The `sentiments` worker learns, for NPCs with `relationships.sentiments.enabled`, a 17-feeling vector toward the
+player from their dialogue chains, diaries, thoughts, combat starts and trades. A unit is one NPC; it evaluates at
+most 20 items per run with the decision connector (`relationships.sentiments.connector_id`, else the Decisions
+connector; idle without one), behind a temporary reply cache, and appends a snapshot only while its worker-control
+capture still holds. It is independent of the `relationships` worker. See
+[SentimentManager](../managers/SentimentManager/README.md).
