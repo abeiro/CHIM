@@ -111,6 +111,14 @@ namespace chim {
         table.argInt = &ChimCppApi::argInt;
         table.argFloat = &ChimCppApi::argFloat;
         table.argBool = &ChimCppApi::argBool;
+        table.setAnimationBusy = &ChimCppApi::setAnimationBusy;
+        table.isAnimationBusy = &ChimCppApi::isAnimationBusy;
+        table.setLocked = &ChimCppApi::setLocked;
+        table.isLocked = &ChimCppApi::isLocked;
+        table.setAnimationBusyById = &ChimCppApi::setAnimationBusyById;
+        table.isAnimationBusyById = &ChimCppApi::isAnimationBusyById;
+        table.setLockedById = &ChimCppApi::setLockedById;
+        table.isLockedById = &ChimCppApi::isLockedById;
     }
 
     void ChimCppApi::announce() {
@@ -223,6 +231,30 @@ namespace chim {
         }
         Papyrus::setMouthBusy(nullptr, argActor, argBusy);
         return true;
+    }
+
+    bool ChimCppApi::setAnimationBusy(RE::Actor* argActor, bool argBusy) {
+        if (!argActor) {
+            return false;
+        }
+        Papyrus::setAnimationBusy(nullptr, argActor, argBusy);
+        return true;
+    }
+
+    bool ChimCppApi::isAnimationBusy(RE::Actor* argActor) {
+        return Papyrus::isAnimationBusy(nullptr, argActor);
+    }
+
+    bool ChimCppApi::setLocked(RE::Actor* argActor, bool argLocked) {
+        if (!argActor || argActor->IsPlayerRef()) {
+            return false;
+        }
+        Papyrus::setLocked(nullptr, argActor, argLocked);
+        return true;
+    }
+
+    bool ChimCppApi::isLocked(RE::Actor* argActor) {
+        return Papyrus::isLocked(nullptr, argActor);
     }
 
     bool ChimCppApi::setActorState(RE::Actor* argActor, const char* argKey, const char* argText, std::uint32_t argTtlSeconds) {
@@ -599,6 +631,22 @@ namespace chim {
 
     bool ChimCppApi::isMouthBusyById(std::uint32_t argActorFormId) {
         return isMouthBusy(actorById(argActorFormId));
+    }
+
+    bool ChimCppApi::setAnimationBusyById(std::uint32_t argActorFormId, bool argBusy) {
+        return setAnimationBusy(actorById(argActorFormId), argBusy);
+    }
+
+    bool ChimCppApi::isAnimationBusyById(std::uint32_t argActorFormId) {
+        return isAnimationBusy(actorById(argActorFormId));
+    }
+
+    bool ChimCppApi::setLockedById(std::uint32_t argActorFormId, bool argLocked) {
+        return setLocked(actorById(argActorFormId), argLocked);
+    }
+
+    bool ChimCppApi::isLockedById(std::uint32_t argActorFormId) {
+        return isLocked(actorById(argActorFormId));
     }
 
     bool ChimCppApi::beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId) {

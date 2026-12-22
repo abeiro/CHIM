@@ -2,6 +2,7 @@
 // CHIM_Helpers.VampireFeed, which reports back through CHIM_Functions.notifyVampireFeed.
 
 #include "features/dialogue/VampireFeed.h"
+#include "features/plugins/ActorLocks.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
@@ -185,7 +186,7 @@ namespace chim {
         // Awake, standing, calm and in its normal form. A Vampire Lord has its own skeleton and no such idle.
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsDead() || argActor.IsChild() || argActor.IsInCombat() || argActor.IsOnMount() || argActor.IsInKillMove() ||
-            state->IsBleedingOut() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
+            ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor.GetFormID()) || state->IsBleedingOut() || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
             return false;
         }
         const auto voice = ActorCondition::readVoiceState(&argActor);
@@ -197,6 +198,7 @@ namespace chim {
         // actor is named: the state says what it is doing, and start() refuses any state that is not helpless().
         const auto* state = argActor.AsActorState();
         if (!state || argActor.IsPlayerRef() || argActor.IsDead() || argActor.IsChild() || argActor.IsInKillMove() ||
+            ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor.GetFormID()) ||
             !argActor.HasKeywordByEditorID("ActorTypeNPC")) {
             return {};
         }

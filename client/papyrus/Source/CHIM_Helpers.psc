@@ -13,7 +13,7 @@ function FakeDialogueWith(Actor npc,Actor listener, int animation,int movehead) 
 		ModEvent.Send(handle)
 	endIf
 	
-	if ((animation > 0) && !npc.IsInCombat())
+	if ((animation > 0) && !npc.IsInCombat() && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(Game.GetForm(animation) as Idle)
 	else
 		;Debug.SendAnimationEvent(npc, "IdleDialogueExpressiveStart")	
@@ -208,7 +208,8 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	endIf
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": arrived, target dead " + target.IsDead())
 
-	if (target.IsDead())
+	bool knelt = target.IsDead() && !CHIM_API.IsAnimationBusy(npc)
+	if (knelt)
 		; Kneels by the body while searching it.
 		Debug.SendAnimationEvent(npc, "IdleSearchingChest")
 		Utility.Wait(2.5)
@@ -217,7 +218,9 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	endIf
 
 	CHIM_Functions.completeInspect(npc, target, actionId, helperToken)
-	Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	if (!CHIM_API.IsAnimationBusy(npc))
+		Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	endIf
 	npc.ClearLookAt()
 endFunction
 
@@ -325,7 +328,7 @@ function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
 	endIf
 	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
 	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
-	if (takeIdle)
+	if (takeIdle && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(takeIdle)
 	endIf
 	Utility.Wait(1.0)
@@ -373,7 +376,7 @@ function PickUpLooseItem(Actor npc, ObjectReference item, String token) global
 	npc.SetLookAt(item)
 	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
 	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
-	if (takeIdle)
+	if (takeIdle && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(takeIdle)
 	endIf
 	Utility.Wait(1.0)
@@ -1125,6 +1128,10 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + npc.GetDistance(victim))
 		CHIM_Functions.notifyVampireFeed(npc, token, "out_of_reach")
 		;return ; Do not return, try to play idle. Teleport?
+	endIf
+	if (CHIM_API.IsAnimationBusy(npc) || CHIM_API.IsAnimationBusy(victim))
+		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
+		return
 	endIf
 	if (!npc.PlayIdleWithTarget(feedIdle, victim))
 		Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")

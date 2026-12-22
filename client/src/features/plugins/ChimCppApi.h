@@ -91,6 +91,10 @@ namespace chim {
         static bool requestTurn(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson, bool argInCombat,
             ChimApi::TurnResultCallback argCallback, void* argContext);
         static bool setMouthBusy(RE::Actor* argActor, bool argBusy);
+        static bool setAnimationBusy(RE::Actor* argActor, bool argBusy);
+        static bool isAnimationBusy(RE::Actor* argActor);
+        static bool setLocked(RE::Actor* argActor, bool argLocked);
+        static bool isLocked(RE::Actor* argActor);
         static bool setActorState(RE::Actor* argActor, const char* argKey, const char* argText, std::uint32_t argTtlSeconds);
         static int pluginStatus(const char* argId);
         static std::size_t pluginSetting(const char* argId, const char* argKey, char* argBuffer, std::size_t argBufferSize);
@@ -135,6 +139,10 @@ namespace chim {
             ChimApi::TurnResultCallback argCallback, void* argContext);
         static bool setMouthBusyById(std::uint32_t argActorFormId, bool argBusy);
         static bool isMouthBusyById(std::uint32_t argActorFormId);
+        static bool setAnimationBusyById(std::uint32_t argActorFormId, bool argBusy);
+        static bool isAnimationBusyById(std::uint32_t argActorFormId);
+        static bool setLockedById(std::uint32_t argActorFormId, bool argLocked);
+        static bool isLockedById(std::uint32_t argActorFormId);
         static bool beginOverrideById(std::uint32_t argActorFormId, const char* argKey, const char* argValue, const char* argScopeId);
         static bool releaseActorById(std::uint32_t argActorFormId, const char* argScopeId);
         static bool confirmById(std::uint32_t argActorFormId, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback,

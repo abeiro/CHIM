@@ -280,6 +280,7 @@ add_commonlibsse_plugin(
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
 		src/features/speech/HeadTracking.cpp src/features/speech/HeadTracking.h
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
+		src/features/plugins/ActorLocks.cpp src/features/plugins/ActorLocks.h
 		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
 		src/features/speech/SilentLineVoice.cpp src/features/speech/SilentLineVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
