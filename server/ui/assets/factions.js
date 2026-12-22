@@ -63,7 +63,7 @@ ChimUi.page('factions', ctx => {
         select.value = state.filters.plugin;
         const stored = counts.public + counts.secret + counts.hidden;
         el.status.textContent = stored === 0
-            ? 'No factions yet.'
+            ? 'No factions yet. They arrive when the game registers an NPC, or all at once with Send All Factions in the CHIM MCM.'
             : `${state.total} found of ${stored} (${counts.public} public, ${counts.secret} secret, ${counts.hidden} hidden).`;
     };
     const load = async (note = '') => {

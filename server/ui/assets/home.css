@@ -237,7 +237,7 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 
 /* Saved Playthroughs: donor .pth-picker (1060px, #242424 panel, text Close, sticky #303030 header, ruled rows,
    active row raised). The theme's table rules are !important, so the picker restates its own. */
-.home-catalog-dialog.home-saves-dialog { width: min(1060px, calc(100vw - 32px)); padding: 18px; border-color: #888; background: #242424; color: #eee; }
+.home-catalog-dialog.home-saves-dialog { width: min(1060px, calc(100vw - 32px)); padding: 18px; background: #242424; color: #eee; }
 .home-saves-dialog #home-saves-help { margin: 10px 0 12px; color: #ccc; }
 .home-saves-dialog .home-saves-table { max-height: min(60vh, calc(100dvh - 300px)); min-height: 160px; overflow: auto; }
 .home-saves-dialog table { table-layout: fixed; border: 0 !important; border-radius: 0; border-collapse: collapse; background: transparent !important; }
@@ -342,7 +342,7 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 
 /* Read-only dialogs (Event Types, Locations, Detected Mods, Recorded Server): donor 600px modal with × close.
    They open in the top layer, so the donor shell's sticky navbar never covers their heading or close control. */
-.home-catalog-dialog { box-sizing: border-box; width: min(640px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: calc(100dvh - 120px); margin: 10vh auto auto; padding: 20px; overflow: auto; border: 1px solid var(--chim-border); border-radius: 12px; background: #2d2d2d; color: var(--chim-text); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); font: 15px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
+.home-catalog-dialog { box-sizing: border-box; width: min(640px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: calc(100dvh - 120px); margin: 10vh auto auto; padding: 20px; overflow: auto; border-radius: 12px; background: #2d2d2d; color: var(--chim-text); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); font: 15px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
 .home-catalog-dialog::backdrop { background: rgba(0, 0, 0, .72); }
 .home-catalog-dialog p { margin: 0 0 8px; color: var(--chim-text-muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .home-catalog-dialog [data-counts] { color: #e0e0e0; }

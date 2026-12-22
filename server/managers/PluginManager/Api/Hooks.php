@@ -6,7 +6,7 @@
  * A filter runs while the game waits and returns its value object, changed or
  * not. An event tells handlers that something happened while the game waits.
  * A deferred event is handled later by a background worker, so it never slows
- * the game down. CHIM_4 client/docs/plugins/server-api.md says when each hook fires and
+ * the game down. CHIM client/docs/plugins/server-api.md says when each hook fires and
  * what its payload holds.
  *
  * @api

@@ -549,7 +549,7 @@ OpenRouter-specific options:
 - `safety_settings` with `BLOCK_NONE` for Google/Gemini models when
   `metadata.block_none` is `true`;
 - `usage: {include: true}`;
-- the `X-Title: CHIM Evolution` header;
+- the `X-Title: CHIM` header;
 - a required API key.
 
 Request options take priority over these defaults.

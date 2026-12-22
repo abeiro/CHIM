@@ -93,6 +93,7 @@ use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Managers\CharacterManager\NpcVision;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\ContextManager\EventMonitor;
+use Chim\Managers\NpcRegistration\NpcRegistrar;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\WorldManager\WorldManager;
@@ -1450,7 +1451,8 @@ final class EntityEditor
      * Columns left out keep their value. Key and server-set columns may be sent
      * back unchanged, so a client can send a whole record it has read, but they
      * cannot be changed. An NPC also takes voice_filter_preset (see npcVoiceFilter()).
-     * A saved NPC tells the plugins that declared npc.saved which of the sent columns changed.
+     * A saved NPC tells the plugins that declared npc.saved which of the sent columns changed. An
+     * object NPC whose private or talk_while_carried metadata changed tells the game at once.
      *
      * @param list<string> $key
      * @param array<string, mixed> $values Column name => new value.
@@ -1458,12 +1460,20 @@ final class EntityEditor
      */
     public function update(string $name, array $key, array $values): array
     {
-        if ($name !== self::NPC || !CoreEvents::listening(Hooks::NPC_SAVED)) {
+        $hooked = $name === self::NPC && CoreEvents::listening(Hooks::NPC_SAVED);
+        $objectSettings = $name === self::NPC && array_key_exists('metadata', $values);
+        if (!$hooked && !$objectSettings) {
             return $this->changeColumns($name, $key, $values);
         }
         $before = $this->read($name, $key);
         $after = $this->changeColumns($name, $key, $values);
-        CoreEvents::npcSaved($before, $after, array_keys($values));
+        if ($hooked) {
+            CoreEvents::npcSaved($before, $after, array_keys($values));
+        }
+        $settings = $objectSettings ? NpcDAO::objectSettingsOf($after['metadata'] ?? null) : null;
+        if ($settings !== null && $settings !== NpcDAO::objectSettingsOf($before['metadata'] ?? null)) {
+            NpcRegistrar::pushObjectSettings((int) $after['character_id'], $settings);
+        }
 
         return $after;
     }

@@ -121,7 +121,7 @@ namespace chim {
         // 2. Answer from memory, join a still already queued for that piece, or queue a new one.
         const auto answer = [this, &argOutfit, argFemale](const std::string& argUrl) {
             if (sink) {
-                sink("chim4CreatorStill", {{"outfit", argOutfit}, {"sex", argFemale ? "female" : "male"}, {"url", argUrl}});
+                sink("chimCreatorStill", {{"outfit", argOutfit}, {"sex", argFemale ? "female" : "male"}, {"url", argUrl}});
             }
         };
         if (!stillsAvailable()) {
@@ -162,7 +162,7 @@ namespace chim {
         if (waiting.size() >= MAX_WAITING) {
             for (const auto& outfit : waiting.front().outfits) {
                 if (sink) {
-                    sink("chim4CreatorStill", {{"outfit", outfit}, {"sex", waiting.front().female ? "female" : "male"}, {"url", ""}});
+                    sink("chimCreatorStill", {{"outfit", outfit}, {"sex", waiting.front().female ? "female" : "male"}, {"url", ""}});
                 }
             }
             waiting.pop_front();
@@ -188,7 +188,7 @@ namespace chim {
             spdlog::warn("creator_still_refused armor={:08X}", drawing.armor);
             for (const auto& outfit : drawing.outfits) {
                 if (sink) {
-                    sink("chim4CreatorStill", {{"outfit", outfit}, {"sex", drawing.female ? "female" : "male"}, {"url", ""}});
+                    sink("chimCreatorStill", {{"outfit", outfit}, {"sex", drawing.female ? "female" : "male"}, {"url", ""}});
                 }
             }
             drawing = {};
@@ -234,7 +234,7 @@ namespace chim {
         }
         for (const auto& outfit : drawing.outfits) {
             if (sink) {
-                sink("chim4CreatorStill", {{"outfit", outfit}, {"sex", drawing.female ? "female" : "male"}, {"url", argUrl}});
+                sink("chimCreatorStill", {{"outfit", outfit}, {"sex", drawing.female ? "female" : "male"}, {"url", argUrl}});
             }
         }
         drawingRequest = 0;
@@ -251,7 +251,7 @@ namespace chim {
         const auto client = Phantasm::client();
         const auto refuse = [this, &argRid](const char* argReason) {
             if (sink) {
-                sink("chim4CreatorFigure", {{"rid", argRid}, {"url", ""}, {"reason", argReason}});
+                sink("chimCreatorFigure", {{"rid", argRid}, {"url", ""}, {"reason", argReason}});
             }
         };
         if (!figuresAvailable() || !client) {
@@ -307,7 +307,7 @@ namespace chim {
         figureRequest = 0;
         spdlog::info("creator_figure_finished rid={} shown={} reason={}", figureRid, !argUrl.empty(), argReason);
         if (sink) {
-            sink("chim4CreatorFigure", {{"rid", figureRid}, {"url", std::move(argUrl)}, {"reason", argReason}});
+            sink("chimCreatorFigure", {{"rid", figureRid}, {"url", std::move(argUrl)}, {"reason", argReason}});
         }
     }
 }

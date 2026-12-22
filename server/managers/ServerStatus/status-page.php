@@ -29,7 +29,7 @@ $labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerS
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CHIM Evolution: server status</title>
+    <title>CHIM: server status</title>
     <style>
         :root { color-scheme: light dark; --ok: #1f8a4c; --pending: #b7791f; --error: #c53030; --line: #8884; }
         body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
@@ -47,7 +47,7 @@ $labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerS
     </style>
 </head>
 <body>
-    <h1>CHIM Evolution</h1>
+    <h1>CHIM</h1>
     <?php if ($allPassed): ?>
         <p class="summary ok">Everything is up to date. <a href="<?= $escape($uiUrl) ?>">Open the UI</a>.</p>
     <?php else: ?>

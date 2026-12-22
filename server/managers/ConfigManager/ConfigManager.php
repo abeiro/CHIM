@@ -113,41 +113,6 @@ final class ConfigManager
     public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
     public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
     public const MUSIC_CONNECTOR_ID = 'music.connector_id';
-    /*
-     * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
-     * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
-     * default, applies. A value that the saved model cannot take (a language outside v3/Flash v2.5/Turbo v2.5; audio
-     * tags outside v3; speed or speaker boost on v3)
-     * is kept as saved and left out of the request, so switching the model or the connector and back loses nothing.
-     */
-    public const PLAYER_ELEVENLABS_MODEL_ID = 'player.elevenlabs.model_id';
-    public const PLAYER_ELEVENLABS_SPEED = 'player.elevenlabs.speed';
-    public const PLAYER_ELEVENLABS_STABILITY = 'player.elevenlabs.stability';
-    public const PLAYER_ELEVENLABS_SIMILARITY_BOOST = 'player.elevenlabs.similarity_boost';
-    public const PLAYER_ELEVENLABS_STYLE = 'player.elevenlabs.style';
-    public const PLAYER_ELEVENLABS_SPEAKER_BOOST = 'player.elevenlabs.use_speaker_boost';
-    public const PLAYER_ELEVENLABS_AUDIO_TAGS = 'player.elevenlabs.v3_audio_tags';
-    public const PLAYER_ELEVENLABS_LANGUAGE_CODE = 'player.elevenlabs.language_code';
-    public const PLAYER_ELEVENLABS_KEYS = [
-        self::PLAYER_ELEVENLABS_MODEL_ID, self::PLAYER_ELEVENLABS_SPEED, self::PLAYER_ELEVENLABS_STABILITY,
-        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, self::PLAYER_ELEVENLABS_STYLE, self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
-        self::PLAYER_ELEVENLABS_AUDIO_TAGS, self::PLAYER_ELEVENLABS_LANGUAGE_CODE,
-    ];
-    // The model the ElevenLabs driver uses when none is saved.
-    public const ELEVENLABS_DEFAULT_MODEL = 'eleven_multilingual_v2';
-    public const ELEVENLABS_MODELS = [
-        'eleven_multilingual_v2' => 'Multilingual v2', 'eleven_v3' => 'Eleven v3',
-        'eleven_flash_v2_5' => 'Flash v2.5', 'eleven_turbo_v2_5' => 'Turbo v2.5',
-    ];
-    // Models that accept a two-letter language_code; Multilingual v2 reads the language from the text.
-    public const ELEVENLABS_LANGUAGE_MODELS = ['eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'];
-    // Models that read v3 audio tags such as [whispers] instead of speaking them.
-    public const ELEVENLABS_AUDIO_TAG_MODELS = ['eleven_v3'];
-    // Eleven v3 takes no speed or speaker boost; the ElevenLabs driver never sends either to it.
-    public const ELEVENLABS_NO_SPEED_BOOST_MODELS = ['eleven_v3'];
-    // The ElevenLabs driver's own check for v3 audio tags text: bracketed tags such as "[whispers] [curious]".
-    public const ELEVENLABS_AUDIO_TAGS_PATTERN = '/^\[[^\[\]\x00-\x1f\x7f]{1,40}\](?:\s*\[[^\[\]\x00-\x1f\x7f]{1,40}\])*$/u';
-    public const ELEVENLABS_MAX_AUDIO_TAGS_BYTES = 200;
     public const DIALOGUE_REPLY_LANGUAGE = 'dialogue.reply_language';
     public const DIALOGUE_REPLY_LANGUAGE_FROM_VOICE = 'dialogue.reply_language_from_voice';
     public const DIALOGUE_REPLY_WORD_TARGET = 'dialogue.reply_word_target';
@@ -1188,7 +1153,7 @@ final class ConfigManager
         ],
         'bard.singing_voice' => [
             'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
+            'description' => 'Blank keeps the original singer. Enter an authorised ElevenLabs voice ID for conversion. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
         ],
         'bard.performer' => [
             'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Follow Only bards sing', 'Always', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
@@ -1239,44 +1204,6 @@ final class ConfigManager
         self::NPC_SILENT_VOICE_HOLD_NEXT_CHOICE => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Holds your next dialogue-menu choice until the NPC finishes a reply CHIM voiced, so the two lines do not overlap.',
-        ],
-        self::PLAYER_ELEVENLABS_MODEL_ID => [
-            'type' => 'choice', 'choices' => ['eleven_multilingual_v2', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'],
-            'choice_labels' => ['Multilingual v2', 'Eleven v3', 'Flash v2.5', 'Turbo v2.5'],
-            'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "ElevenLabs model for the player's lines. Unset uses Multilingual v2.",
-        ],
-        self::PLAYER_ELEVENLABS_SPEED => [
-            'unit' => 'factor',
-            'type' => 'float', 'range' => [0.7, 1.2], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Speaking speed, from 0.7 to 1.2. Unset uses the connector's speed, else the provider default. Eleven v3 never gets it; the saved value is kept.",
-        ],
-        self::PLAYER_ELEVENLABS_STABILITY => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Stability, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Similarity boost, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_STYLE => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Style exaggeration, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_SPEAKER_BOOST => [
-            'type' => 'bool', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Speaker boost on or off. Unset uses the connector's setting, else the provider default. Eleven v3 never gets it; the saved value is kept.",
-        ],
-        self::PLAYER_ELEVENLABS_AUDIO_TAGS => [
-            'type' => 'audio_tags', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Bracketed audio tags such as [whispers] [curious], up to 200 bytes, put before each line for Eleven v3. Other models never get them; the saved text is kept. Unset sends none.',
-        ],
-        self::PLAYER_ELEVENLABS_LANGUAGE_CODE => [
-            'type' => 'two_letter_language', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Two-letter language code, such as en or de, sent only to Eleven v3, Flash v2.5 and Turbo v2.5. Unset lets the model detect it.',
         ],
         self::DIALOGUE_REPLY_LANGUAGE => [
             'type' => 'dialogue_language', 'default' => 'auto', 'scopes' => self::EVERY_SCOPE,
@@ -2944,155 +2871,6 @@ final class ConfigManager
         }
     }
 
-    /**
-     * Projects the saved Player ElevenLabs settings onto the request values the saved model can take.
-     *
-     * Only set values are returned, so an unset one leaves the voice's or the
-     * model's own setting in place; explicit 0 and false are returned as set.
-     * language_code is returned only for a model that accepts it and
-     * v3_audio_tags (text) only for Eleven v3, which gets no speed or
-     * use_speaker_boost; a saved value the model cannot take is listed in
-     * "kept" and stays saved. A stored value that no longer
-     * validates is skipped and listed in "invalid". Reads settings only: no
-     * connector, driver or provider is touched.
-     *
-     * @return array{model_id: string, model_source: string, voice_settings: array<string, float|bool>,
-     *     language_code: ?string, v3_audio_tags: ?string, kept: list<string>, invalid: list<string>}
-     */
-    public static function playerElevenLabsRequest(): array
-    {
-        $config = new self();
-        $stored = ConfigSetting::readValues(self::PLAYER_ELEVENLABS_KEYS);
-        $values = [];
-        $invalid = [];
-        foreach (self::PLAYER_ELEVENLABS_KEYS as $key) {
-            if (!array_key_exists($key, $stored) || $stored[$key] === null) {
-                $values[$key] = self::SETTINGS[$key]['default'];
-                continue;
-            }
-            try {
-                $values[$key] = $config->validateValue($key, $stored[$key]);
-            } catch (InvalidArgumentException) {
-                $values[$key] = self::SETTINGS[$key]['default'];
-                $invalid[] = $key;
-            }
-        }
-
-        $model = $values[self::PLAYER_ELEVENLABS_MODEL_ID] ?? self::ELEVENLABS_DEFAULT_MODEL;
-        $voiceSettings = [];
-        foreach ([
-            'speed' => self::PLAYER_ELEVENLABS_SPEED, 'stability' => self::PLAYER_ELEVENLABS_STABILITY,
-            'similarity_boost' => self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, 'style' => self::PLAYER_ELEVENLABS_STYLE,
-            'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
-        ] as $name => $key) {
-            if ($values[$key] !== null) {
-                $voiceSettings[$name] = $values[$key];
-            }
-        }
-        $kept = [];
-        if (in_array($model, self::ELEVENLABS_NO_SPEED_BOOST_MODELS, true)) {
-            foreach (['speed' => self::PLAYER_ELEVENLABS_SPEED, 'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST] as $name => $key) {
-                if (array_key_exists($name, $voiceSettings)) {
-                    unset($voiceSettings[$name]);
-                    $kept[] = $key;
-                }
-            }
-        }
-        $language = $values[self::PLAYER_ELEVENLABS_LANGUAGE_CODE];
-        if ($language !== null && !in_array($model, self::ELEVENLABS_LANGUAGE_MODELS, true)) {
-            $kept[] = self::PLAYER_ELEVENLABS_LANGUAGE_CODE;
-            $language = null;
-        }
-        $tags = $values[self::PLAYER_ELEVENLABS_AUDIO_TAGS];
-        if ($tags !== null && !in_array($model, self::ELEVENLABS_AUDIO_TAG_MODELS, true)) {
-            $kept[] = self::PLAYER_ELEVENLABS_AUDIO_TAGS;
-            $tags = null;
-        }
-
-        return [
-            'model_id' => $model,
-            'model_source' => $values[self::PLAYER_ELEVENLABS_MODEL_ID] === null ? self::SOURCE_DEFAULT : self::SCOPE_GLOBAL,
-            'voice_settings' => $voiceSettings,
-            'language_code' => $language,
-            'v3_audio_tags' => $tags,
-            'kept' => $kept,
-            'invalid' => $invalid,
-        ];
-    }
-
-    /**
-     * Returns the request options for the player's own line on a connector of the given driver, or [] for none.
-     *
-     * The one safe read for both Player speech routes. Only the elevenlabs
-     * driver gets options: playerElevenLabsRequest() as the flat map under
-     * "elevenlabs" that the driver reads, holding only the set values. The
-     * model is left out while it is the built-in default, so a player with no
-     * saved value sends, and caches, the same request as before. If the
-     * settings cannot be read, or a stored value no longer validates, the
-     * error is logged (key names only) and [] is returned, so the line is
-     * spoken as without these settings. A saved language_code is sent with
-     * the other values the model can take.
-     *
-     * @return array<string, array<string, string|float|bool>>
-     */
-    public static function getPlayerTtsRequestOptions(string $driver): array
-    {
-        if ($driver !== 'elevenlabs') {
-            return [];
-        }
-        try {
-            $request = self::playerElevenLabsRequest();
-        } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'ConfigManager',
-                'Player ElevenLabs settings unavailable (' . $exception::class . '), speaking without them.');
-
-            return [];
-        }
-        if ($request['invalid'] !== []) {
-            Logger::log(Logger::ERROR, 'ConfigManager',
-                'Player ElevenLabs settings not usable (' . implode(', ', $request['invalid']) . '), speaking without them.');
-
-            return [];
-        }
-        $options = array_filter([
-            'model_id' => $request['model_source'] === self::SOURCE_DEFAULT ? null : $request['model_id'],
-            ...$request['voice_settings'],
-            'language_code' => $request['language_code'],
-            'v3_audio_tags' => $request['v3_audio_tags'],
-        ], static fn (mixed $value): bool => $value !== null);
-
-        return $options === [] ? [] : ['elevenlabs' => $options];
-    }
-
-    /**
-     * Describes the Player ElevenLabs settings for an editor: the keys, the model capabilities and the current request.
-     *
-     * The Player page shows its ElevenLabs controls only when the configuration
-     * read carries this object. GET /api/v1/edit/config adds it because both
-     * player speech routes send these values (getPlayerTtsRequestOptions()).
-     *
-     * @return array{provider: string, keys: list<string>, default_model: string, language_models: list<string>,
-     *     audio_tag_models: list<string>, no_speed_boost_models: list<string>, audio_tags_max_bytes: int, request: array<string, mixed>} The request as playerElevenLabsRequest()
-     *     returns it, with voice_settings as an object so that it reads as {} in JSON when empty.
-     */
-    public static function playerProviderSettings(): array
-    {
-        $request = self::playerElevenLabsRequest();
-        // A JSON object even when no value is set.
-        $request['voice_settings'] = (object) $request['voice_settings'];
-
-        return [
-            'provider' => 'elevenlabs',
-            'keys' => self::PLAYER_ELEVENLABS_KEYS,
-            'default_model' => self::ELEVENLABS_DEFAULT_MODEL,
-            'language_models' => self::ELEVENLABS_LANGUAGE_MODELS,
-            'audio_tag_models' => self::ELEVENLABS_AUDIO_TAG_MODELS,
-            'no_speed_boost_models' => self::ELEVENLABS_NO_SPEED_BOOST_MODELS,
-            'audio_tags_max_bytes' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
-            'request' => $request,
-        ];
-    }
-
     /** Reads the selected player connector and rejects malformed stored values. */
     public static function getPlayerTtsConnectorId(): int
     {
@@ -4315,10 +4093,6 @@ final class ConfigManager
                 // Comma-separated keys, so both settings windows can save it as one text value.
                 'setting_key_list' => ['type' => 'string', 'maxLength' => self::MAX_FAVORITE_SETTINGS * 64,
                     'pattern' => '^([a-z0-9_.]+(,[a-z0-9_.]+)*)?$'],
-                'two_letter_language' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 2, 'pattern' => '^[a-z]{2}$'],
-                // The driver's pattern without delimiters; maxLength counts characters, the 200-byte limit is checked on save.
-                'audio_tags' => ['type' => 'string', 'maxLength' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
-                    'pattern' => substr(self::ELEVENLABS_AUDIO_TAGS_PATTERN, 1, -2)],
                 'dialogue_language' => [
                     'type' => 'string',
                     'enum' => array_keys(self::DIALOGUE_LANGUAGES),
@@ -5092,24 +4866,6 @@ final class ConfigManager
             }
             $value = implode(',', $keys);
         }
-        if ($type === 'two_letter_language') {
-            // Stored in lower case, as ElevenLabs takes it; blank is not a value, the setting is unset instead.
-            $value = is_string($value) ? strtolower(trim($value)) : $value;
-            if (!is_string($value) || preg_match('/^[a-z]{2}$/', $value) !== 1) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be a two-letter language code such as en or de.");
-            }
-        }
-        if ($type === 'audio_tags') {
-            // Checked as the ElevenLabs driver checks it; blank is not a value, the setting is unset instead.
-            $value = is_string($value) ? trim($value) : $value;
-            if (
-                !is_string($value) || strlen($value) > self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES
-                || preg_match(self::ELEVENLABS_AUDIO_TAGS_PATTERN, $value) !== 1
-            ) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be bracketed audio tags such as [whispers] [curious], up to "
-                    . self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES . ' bytes.');
-            }
-        }
         // Exact selectable IDs only; the internal book reading treatment is not one.
         if ($type === 'voice_filter' && (!is_string($value) || !VoiceFilterCatalog::isKnown($value))) {
             throw new InvalidArgumentException('Choose one of the voice filters: ' . implode(', ', VoiceFilterCatalog::ids()) . '.');
@@ -5134,7 +4890,7 @@ final class ConfigManager
             }
         }
         if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
-            throw new InvalidArgumentException('Enter auto, an ElevenLabs voice ID or leave the singing voice blank.');
+            throw new InvalidArgumentException('Enter an ElevenLabs voice ID or leave the singing voice blank.');
         }
         if ($type === 'multiline_text') {
             if (!is_string($value)) {

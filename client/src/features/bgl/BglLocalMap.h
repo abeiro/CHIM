@@ -4,7 +4,7 @@
 // while Background Life is in use (roster NPCs, or its page opened since the load) and the player stands
 // in a discovered town (BglPlaces::townAt, once the places are read) and opens the local map there, the
 // drawn image is copied once, read back without waiting on the GPU, and saved on a worker thread as
-//   Data/PrismaUI/views/CHIM4/cache/localmap/<playthrough>/<worldspace>/<town>.<time>.jpg
+//   Data/PrismaUI/views/CHIM/cache/localmap/<playthrough>/<worldspace>/<town>.<time>.jpg
 // with a sidecar <town>.json holding the world position of the image's corners, read from the local
 // map camera in the same frame, and the game date. A capture is taken again only once it is older than
 // RECAPTURE_DAYS of game time. The image is what the menu showed, so the game's fog of war is in it;
@@ -36,7 +36,7 @@ namespace chim {
         static constexpr float MIN_SPAN = 6000.0f;
         // How far the camera may be from the player, in game units, for the image to be the player's town.
         static constexpr float MAX_CAMERA_OFFSET = 3.0f * 4096.0f;
-        // Where the captures are saved, under the CHIM4 views folder, and the URL the page loads them by.
+        // Where the captures are saved, under the CHIM views folder, and the URL the page loads them by.
         static constexpr auto CACHE_URL = "cache/localmap/";
 
         // From the menu open/close event: the map menu opened or closed.

@@ -1,4 +1,4 @@
-// The chat window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/chat.html). A key opens it;
+// The chat window, a PrismaUI web view (Data/PrismaUI/views/CHIM/chat.html). A key opens it;
 // the player types a line and presses Enter; the line goes to the submit handler. Lines said by
 // the player and NPCs are shown in its log. Its Soulgaze button closes the window and hands the NPC
 // noted when it opened to SoulgazeHandoff. Everything PrismaUI-specific stays in src/ui.
@@ -21,25 +21,25 @@ namespace chim {
     // Chat methods run on the game's main thread. Cue methods and receipts use separate synchronized state.
     class ChatView {
     public:
-        static constexpr auto VIEW_PATH = "CHIM4/chat.html";
+        static constexpr auto VIEW_PATH = "CHIM/chat.html";
         // JavaScript functions: web -> native command, native -> web updates.
-        static constexpr auto COMMAND_FUNCTION = "chim4ChatCommand";
-        static constexpr auto ADD_LINE_FUNCTION = "chim4ChatAddLine";
-        static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
-        static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
-        static constexpr auto SEND_RESULT_FUNCTION = "chim4ChatSendResult";
-        static constexpr auto CLEAR_CONTEXT_FUNCTION = "chim4ChatClearContext";
-        static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
-        static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
-        static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
+        static constexpr auto COMMAND_FUNCTION = "chimChatCommand";
+        static constexpr auto ADD_LINE_FUNCTION = "chimChatAddLine";
+        static constexpr auto SET_TARGET_FUNCTION = "chimChatSetTarget";
+        static constexpr auto SET_STATUS_FUNCTION = "chimChatSetStatus";
+        static constexpr auto SEND_RESULT_FUNCTION = "chimChatSendResult";
+        static constexpr auto CLEAR_CONTEXT_FUNCTION = "chimChatClearContext";
+        static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chimChatSetContextVisible";
+        static constexpr auto SET_GROUP_FUNCTION = "chimChatSetGroup";
+        static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chimChatSceneNoteResult";
         // The standing scene note of the playthrough: {"page", "opening", "status", "text", "director"}.
-        static constexpr auto SET_STANDING_NOTE_FUNCTION = "chim4ChatSetStandingNote";
-        static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
-        static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
-        static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
-        static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
-        static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
-        static constexpr auto SET_SPECTATOR_FUNCTION = "chim4ChatSetSpectator";
+        static constexpr auto SET_STANDING_NOTE_FUNCTION = "chimChatSetStandingNote";
+        static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chimChatSetLineDelivery";
+        static constexpr auto SET_MODEL_FUNCTION = "chimChatSetModel";
+        static constexpr auto DELETE_RESULT_FUNCTION = "chimChatDeleteResult";
+        static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chimChatSetVisualContext";
+        static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chimChatSetVanillaDialogue";
+        static constexpr auto SET_SPECTATOR_FUNCTION = "chimChatSetSpectator";
         // The server setting behind the Spectator switch: NPCs act as if the player were not there.
         static constexpr auto SPECTATOR_KEY = "player.spectator";
         // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
@@ -61,7 +61,7 @@ namespace chim {
             {"bored_prompt", 600}, {"quest_comment_prompt", 600}}};
         // Longest NPC name the Soulgaze button shows.
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;
-        // chat.js sets window.chim4ChatVersion; the plugin only opens a page with this version. The
+        // chat.js sets window.chimChatVersion; the plugin only opens a page with this version. The
         // check script gets the page load's generation appended when it is run. Version 19 adds the book
         // reading cadence to the web edit review. Version 21 joins the Director scene note and the random and
         // bored narration trigger review, each of which shipped alone as version 20, so a version 20 page that
@@ -76,7 +76,7 @@ namespace chim {
         // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
         // one-line speech shortcuts. Version 30 was taken by five separate additions, each alone on its own
-        // branch: Delete Events with the delete button of each Recent Context line (chim4ChatDeleteResult); the
+        // branch: Delete Events with the delete button of each Recent Context line (chimChatDeleteResult); the
         // Profile menu and Add BGL button (ChatProfilePanel); the Mode dropdown and Continue Speaking; the
         // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
         // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
@@ -102,7 +102,7 @@ namespace chim {
         // chorus" item sending narratorPick with "narrator": "group", and lines sent with "target": "group".
         // Version 48 adds a separate preview request and binds a clicked reply to its intended NPC.
         static constexpr auto PAGE_VERSION = "48";
-        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
+        static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chimChatVersion) + '/' + window.chimChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
         // before any game-thread queue; the handler resolves its load from that original epoch, never

@@ -8,7 +8,7 @@ complete toolbar, editor, transfer or bulk-operation surface.
 ## Delivered list filters
 
 Donor lines 1471, 1472 and 1474 filter Favorites, Dynamic profile and Locked.
-CHIM 4 stores the corresponding scalar fields `npc_favorite`, `dynamic_profile`
+CHIM stores the corresponding scalar fields `npc_favorite`, `dynamic_profile`
 and `lock_profile` in `AbstractNpc`. The existing EntityEditor supports exact
 scalar predicates before count/paging. The list now exposes these three flags
 without adding backend operations or inferring a flag from unrelated settings.

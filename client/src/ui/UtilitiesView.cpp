@@ -255,7 +255,7 @@ namespace chim {
             return;
         }
         if (!pageCompatible) {
-            RE::SendHUDMessage::ShowHUDMessage("CHIM utilities files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM utilities files are outdated: reinstall PrismaUI/views/CHIM from this CHIM version.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();

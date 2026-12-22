@@ -969,6 +969,11 @@ namespace chim {
         const auto type = data->value("type", nlohmann::json());
         if (type == "npc.add.result") {
             NpcRegistration::onResult(*data);
+        } else if (type == "npc.settings") {
+            // The NPC editor saved new settings of an object NPC.
+            const auto id = data->find("character_id");
+            ObjectNpcs::applySettings(id != data->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0, std::string(),
+                data->value("object_settings", nlohmann::json()));
         } else if (type == "plugins.status") {
             // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
             PluginSync::get().onStatusPush(*data);
@@ -1984,6 +1989,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            // A carried object NPC lives on the reference its dropped item becomes; a scripted drop may name none.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0) {
+                ObjectNpcs::onDropped(argEvent.reference ? argEvent.reference.native_handle() : 0, argEvent.baseObj);
             }
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
                 // Letters already on the ground near the player are fixed too, so they are looked for.

@@ -272,24 +272,6 @@ final class DecisionModelDriver
     }
 
     /**
-     * Checks a complete reply body and returns the probability of every key, in the order given.
-     *
-     * Refused: invalid JSON, a duplicate key anywhere, a field the decision model does not document, another
-     * question, a model name that is not a model ID, a missing or unknown option, a probability outside 0 to 1,
-     * a sum away from 1, and a "choice" that is not one of the most likely options. The echoed model name
-     * may differ from the one sent: services resolve aliases (a "latest" name, a dated version), and the
-     * answers, not the name, are what is checked.
-     *
-     * @param list<string> $keys
-     * @return array<string, float>
-     * @throws ResponseParseException
-     */
-    public static function parseAnswer(string $body, array $keys): array
-    {
-        return self::parseAnswers($body, [self::QUESTION_ID => $keys])[self::QUESTION_ID];
-    }
-
-    /**
      * Checks the envelope once and validates each answer against its own options, in request order.
      *
      * @param array<string, list<string>> $keys

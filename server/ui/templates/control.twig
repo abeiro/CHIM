@@ -30,7 +30,7 @@
     database: 'Back up, restore and maintain the CHIM database',
 } %}
 <div class="control-page" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-control-tab="{{ control_tab|e }}">
-{{ ui.page_head(control_tabs[control_tab].label|default('Control Panel'), control_notes[control_tab]|default(control_tabs[control_tab].gap is defined ? 'Not available in CHIM 4 yet' : null)) }}
+{{ ui.page_head(control_tabs[control_tab].label|default('Control Panel'), control_notes[control_tab]|default(control_tabs[control_tab].gap is defined ? 'Not available in CHIM yet' : null)) }}
 <div class="control-card">
 {% if control_tab == 'requests' %}
 <div id="control-content"><p role="status">Loading requests…</p></div>
@@ -59,7 +59,7 @@
 {# One-line limitation per unported tab; links go only to pages that exist. #}
 {% set detail = [control_tabs[control_tab].gap, []] %}
 <section class="control-unavailable" aria-labelledby="control-unavailable">
-<h2 id="control-unavailable" class="visually-hidden">Unavailable in CHIM 4</h2>
+<h2 id="control-unavailable" class="visually-hidden">Unavailable in CHIM</h2>
 <p>{{ detail[0] }}</p>
 {% if detail[1] %}<p class="control-related">{% for link in detail[1] %}<a href="{{ ui_base_path|e }}{{ link[1]|e }}">{{ link[0] }}</a>{% endfor %}</p>{% endif %}
 </section>

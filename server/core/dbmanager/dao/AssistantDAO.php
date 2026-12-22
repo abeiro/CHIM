@@ -437,7 +437,7 @@ final class AssistantDAO
     /**
      * Appends one audit row.
      *
-     * @param array{surface: string, actor: string, event: string, proposal_id?: ?string, kind?: ?string, target?: ?string, plan_hash?: ?string, outcome?: ?string, receipt?: ?string} $row
+     * @param array{surface: string, actor: string, event: string, kind?: ?string, target?: ?string, outcome?: ?string} $row
      */
     public static function audit(array $row): void
     {

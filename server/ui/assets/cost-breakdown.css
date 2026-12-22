@@ -25,7 +25,7 @@
 .control-page[data-control-tab="audit"] :is(.cost-total-label, .cost-facts dt) { color:#aaa; font-size:12px; font-weight:400; }
 .control-page[data-control-tab="audit"] .cost-total-value { color:#f27c11; font-size:1.6em; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
 .control-page[data-control-tab="audit"] .cost-total-value.is-missing { color:#bbb; font-size:1.15em; font-weight:600; }
-.control-page[data-control-tab="audit"] .cost-facts { flex:0 1 auto; grid-template-columns:repeat(auto-fit, minmax(110px, max-content)); column-gap:28px; margin:0; padding:0; border:0; }
+.control-page[data-control-tab="audit"] .cost-facts { display:flex; flex:1 1 auto; flex-wrap:wrap; gap:6px 28px; margin:0; padding:0; border:0; }
 .control-page[data-control-tab="audit"] .cost-section-title { margin:14px 0 8px; color:#f27c11; font-size:1.05em; font-weight:700; }
 
 /* Pie and legend: side by side on desktop, stacked on narrow frames. */

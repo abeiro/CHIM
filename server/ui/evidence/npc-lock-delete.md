@@ -40,7 +40,7 @@ audit, and existing editor behavior is unchanged.
 saved columns without a lock predicate; `npcColumns()` includes every column
 except the primary key. A locked NPC can therefore have its authored fields
 restored on load. This contradicts the donor card tooltip; copying that tooltip
-would claim a guarantee CHIM 4 does not provide.
+would claim a guarantee CHIM does not provide.
 
 Deletion is also more than removing a card. Migrations declare cascading NPC
 references from actor links (`Version20261028130000`), save history

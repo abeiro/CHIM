@@ -3,7 +3,7 @@
 An **automation** is a saved NPC script and the triggers that start it. A plugin can ship them in
 files (`content.scripts` and `content.triggers`, [layout.md](layout.md#content)) or make them from PHP
 while it runs (`core()->automations()`, [server-api.md](server-api.md#automations)). They are the same
-automations the player and the CHIM 4 assistant make, and they show on the Automations page.
+automations the player and the CHIM assistant make, and they show on the Automations page.
 
 ## A script
 
@@ -100,7 +100,7 @@ deep; an operand may be `{"call": {script, function, self?, args?}}`.
 
 The table above is a summary. Every field, the powers and worked examples are in the assistant's
 script reference, [script-help.md](../../../server/managers/NpcPlanManager/script-help.md) (topics
-`language`, `powers`, `examples`), in the CHIM 4 repository outside these docs. Its JSON shapes are
+`language`, `powers`, `examples`), in the CHIM repository outside these docs. Its JSON shapes are
 the ones above; ignore the `npc_script` tool names.
 
 ## Triggers

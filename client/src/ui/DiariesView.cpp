@@ -57,7 +57,7 @@ namespace chim {
         if (!prisma) {
             return;
         }
-        view = api(prisma)->CreateView("CHIM4/diaries.html", [](PrismaView argView) {
+        view = api(prisma)->CreateView("CHIM/diaries.html", [](PrismaView argView) {
             UiHost::scalePage(argView);
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });
@@ -68,7 +68,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
-        api(prisma)->RegisterJSListener(view, "chim4DiariesCommand", [](const char* argJson) {
+        api(prisma)->RegisterJSListener(view, "chimDiariesCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             const auto epoch = LoadEpoch::ready();
             auto json = Text::from(argJson);
@@ -76,7 +76,7 @@ namespace chim {
                 UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
             }
         });
-        spdlog::info("diaries_view_created path=CHIM4/diaries.html");
+        spdlog::info("diaries_view_created path=CHIM/diaries.html");
     }
 
     void DiariesView::onDomReady(std::uint64_t argGeneration) {
@@ -87,7 +87,7 @@ namespace chim {
         close();
         generation = argGeneration;
         compatible = false;
-        const auto check = "String(window.chim4DiariesVersion) + '/" + std::to_string(generation) + "'";
+        const auto check = "String(window.chimDiariesVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
@@ -270,7 +270,7 @@ namespace chim {
                 {"opening", std::to_string(opening)}, {"request", std::to_string(request)}, {"status", argStatus},
                 {"kind", argKind}, {"data", nlohmann::json::parse(argData, nullptr, false)}}
                                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-            api(prisma)->InteropCall(view, "chim4DiariesSetState", state.c_str());
+            api(prisma)->InteropCall(view, "chimDiariesSetState", state.c_str());
         }
     }
 

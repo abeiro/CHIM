@@ -230,7 +230,7 @@
     const savedList = el('ul', {class: 'quest-saved', 'aria-label': 'Saved quests'});
     const newButton = el('button', {type: 'button', class: 'secondary', text: 'New quest'});
     const progressButton = el('button', {type: 'button', class: 'secondary', text: 'Check progress'});
-    const progressStatus = el('p', {role: 'status', class: 'muted', text: 'Not checked yet. Check Progress asks the game for the current step of each active quest.'});
+    const progressStatus = el('p', {role: 'status', class: 'muted', text: 'Not checked yet.'});
     const progressList = el('ul', {class: 'quest-progress-list', 'aria-label': 'Active quest progress'});
 
     const updateStatus = () => {
@@ -679,7 +679,7 @@
         };
         progressList.replaceChildren();
         progressStatus.className = 'muted';
-        progressStatus.textContent = 'Not checked yet. Check Progress asks the game for the current step of each active quest.';
+        progressStatus.textContent = 'Not checked yet.';
         renderAside(true);
         // How quests work, and why there is no generator, sit under the editor title rather than above it.
         const notes = [el('p', {class: 'muted', text: 'Save a draft, then Activate it. Each step completes when its NPC hears the matching line; these are not Skyrim journal quests.'})];

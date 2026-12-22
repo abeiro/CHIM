@@ -377,6 +377,10 @@ namespace chim {
                 return;
             }
             spdlog::info("npc_managed rid={} character_id={} created={} request_id={}", rid, result.characterId, npc->value("created", false), requestId);
+            // An object NPC's settings as the server stores them; the NPC editor may have changed them since the save.
+            if (const auto settings = npc->find("object_settings"); settings != npc->end()) {
+                ObjectNpcs::applySettings(result.characterId, rid, *settings);
+            }
             // An NPC without a portrait gets one automatic headshot once it is loaded near the player.
             const auto portrait = npc->find("portrait_image_id");
             AutoPortraits::get().onManaged(rid, sessionId, portrait != npc->end() && portrait->is_string() ? portrait->get<std::string>() : std::string{});

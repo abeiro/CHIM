@@ -47,7 +47,7 @@ namespace chim {
         static bool figuresAvailable();
 
         // One page command, {"op": "still" | "figure", ...}; malformed ones are ignored. Answers reach the page
-        // through argSink as chim4CreatorStill and chim4CreatorFigure.
+        // through argSink as chimCreatorStill and chimCreatorFigure.
         void handle(const nlohmann::json& argCommand, PageSink argSink);
 
         // The page went away, the menu closed or the game is ending: drops waiting and running pictures.

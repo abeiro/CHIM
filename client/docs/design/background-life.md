@@ -87,7 +87,7 @@ too old.
 
 ## Background Life page
 
-`BackgroundLifeView` (`Data/PrismaUI/views/CHIM4/background_life.*`) is the
+`BackgroundLifeView` (`Data/PrismaUI/views/CHIM/background_life.*`) is the
 in-game page. The CHIM menu opens it; **Open on server** closes it
 and opens the server's own page in the Server browser. It has three tabs:
 
@@ -193,7 +193,7 @@ worldspaces, 2000 markers, 8000 doors, 200 towns and 120 buildings a town.
 Load doors that are not persistent are only in memory with their cell: the walk
 adds those of the cells loaded at that moment, and the cell attach event adds
 the rest as their cells load (`bgl_places_loaded_door`). The page gets the places
-through `chim4BglSetPlaces` with each opening's first state.
+through `chimBglSetPlaces` with each opening's first state.
 Every marker and town carries `discovered`: the marker's map data flag that lets
 the world map fast travel there (a marker only heard of, greyed on the world
 map, is not discovered). It is read again for each opening, so places
@@ -212,7 +212,7 @@ cover cells -96 to 95. The vanilla tiles are 256 pixels.
 
 - The page sends `{"action": "terrain", "level", "x0", "y0", "x1", "y1"}` for at
   most 64 tiles of one level. Native code checks the range and answers known
-  tiles at once through `chim4BglSetTerrain` (`{"opening", "tiles": [[level, x,
+  tiles at once through `chimBglSetTerrain` (`{"opening", "tiles": [[level, x,
   y, src]], "missing": [[level, x, y]], "retry": [[level, x, y]]}`), and the
   others as they are built, only while the page is open.
 - On the game thread only the two textures are read, through
@@ -225,7 +225,7 @@ cover cells -96 to 95. The vanilla tiles are 256 pixels.
 - One worker thread decodes the textures with DirectXTex (any DDS format,
   BC1 to BC7 or uncompressed), shades the colour with the normal map (light from
   the north-west), and writes a JPEG through WIC to
-  `Data/PrismaUI/views/CHIM4/cache/terrain/<level>.<x>.<y>.<signature>.jpg`,
+  `Data/PrismaUI/views/CHIM/cache/terrain/<level>.<x>.<y>.<signature>.jpg`,
   removing older builds of the same tile. The page loads it as
   `cache/terrain/...`. A changed texture has another signature, so its tile is
   built again. A failed write removes its partial file. The newest requests
@@ -279,14 +279,14 @@ one. It saves the image the player's own map opening drew, once per visit:
   applied over the page's ground colour only when it varies), refuses a flat
   image (`encode_blank`), scales to at most 1024 pixels and writes a JPEG
   through WIC to
-  `Data/PrismaUI/views/CHIM4/cache/localmap/<playthrough>/<worldspace>/<town>.<time>.jpg`, with
+  `Data/PrismaUI/views/CHIM/cache/localmap/<playthrough>/<worldspace>/<town>.<time>.jpg`, with
   `<town>.json` beside it: the town, the file, the corners, the size, the game
   day and date, and the capture facts. Older images of the town are removed, and
   past 120 captures or 48 MB the oldest go. The page loads the image as
   `cache/localmap/...`. Captures are keyed by playthrough, worldspace and town:
   a save is sent only its own playthrough's captures (the newest per town name),
   so another character's fog of war never shows.
-- **Page.** With the places, `chim4BglSetLocalMaps` sends `{"opening",
+- **Page.** With the places, `chimBglSetLocalMaps` sends `{"opening",
   "localMaps": {"now": {"day", "date"}, "maps": [{"town", "src", "nw", "ne",
   "sw", "w", "h", "day", "date"}]}}`. The page refuses the whole message when any
   entry is malformed or its `src` is not a `cache/localmap/...jpg` path.

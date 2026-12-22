@@ -44,7 +44,7 @@ those target commits; `target-composition.md` records separate compatibility
 checks. The older authoring audit is updated to distinguish that current state
 from its historical draft/source snapshot.
 
-## CHIM 4 Prompt & Rechat parity (2026-11-23)
+## CHIM Prompt & Rechat parity (2026-11-23)
 
 Donor: HerikaServer `origin/unstable` `47eaae92`, `lib/core/prisma_settings_catalog.php`
 lines 11–27 and 72. Each field is traced to its donor consumer and a native owner.

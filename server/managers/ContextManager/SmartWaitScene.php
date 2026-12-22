@@ -2,7 +2,7 @@
 
 /**
  * Smart Wait: the player describes in the chat what happens while they wait, then waits in the game's Wait menu,
- * and afterwards the selected private narrator tells only the player what happened.
+ * and afterwards the selected private narrator tells the player what happened.
  *
  * The game sends the description as smart_wait {"text"} on the finished, uninterrupted, identified time.skip of
  * that wait, and only to a server whose health reports smart_wait. WaitIngress keeps the text in that skip's
@@ -10,7 +10,8 @@
  * the game asks the narrator with a checkpoint generate carrying smart_wait {"request_id"} (the skip's own UUID,
  * also the operation_id, so one wait is narrated at most once). admit() then reads everything from the stored
  * skip: the hours, the description and the people the game named nearby. The client sends no words for that turn.
- * The narration is private: it enters only the narrator's own history, like any narrator line.
+ * The narration enters the narrator's own history and, through tell(), the history of the people who were nearby,
+ * so companions remember how the time was spent. The player's description itself never reaches an NPC.
  */
 declare(strict_types=1);
 
@@ -22,6 +23,8 @@ use Chim\Managers\Diary\WaitDiaries;
 use Chim\Managers\Diary\WaitIngress;
 use Chim\Managers\Narrator\NarratorAuthoring;
 use Chim\Managers\WorldManager\WorldManager;
+use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
 use InvalidArgumentException;
 
@@ -121,17 +124,7 @@ final class SmartWaitScene
             throw new DomainException();
         }
 
-        [$party] = WaitDiaries::nativeParty($event->getParty());
-        [$nearby] = array_key_exists(WaitIngress::DIARY_NEARBY_METADATA, $metadata)
-            ? WaitDiaries::resolvedNearby($metadata[WaitIngress::DIARY_NEARBY_METADATA]) : [[], 0];
-        $names = [];
-        foreach (array_values(array_unique([...$party, ...$nearby])) as $characterId) {
-            $name = Npc::findByCharacterId($characterId)?->getCanonicalName();
-            if (!is_string($name) || $name === '' || $name === NarratorAuthoring::DEFAULT_NAME) {
-                continue;
-            }
-            $names[] = $name;
-        }
+        $names = array_values(self::people($event, $metadata));
         $shown = array_slice($names, 0, self::MAX_NAMES);
         if (count($names) > count($shown)) {
             $shown[] = (count($names) - count($shown)) . ' more';
@@ -144,6 +137,56 @@ final class SmartWaitScene
         }
 
         return $wait;
+    }
+
+    /**
+     * Gives the narration of a told wait to the people who were nearby, so their histories hold how the time passed.
+     *
+     * It is one editor.event at the skip's own game time, with the same people admit() named, at most MAX_NAMES, party
+     * first. Called inside the publish of the narrator's line, so the two are kept together; a load from before the wait
+     * discards it with the skip.
+     */
+    public static function tell(string $playthroughId, string $requestId, string $text): void
+    {
+        $event = ContextEvent::findFirstByRequestId($playthroughId, $requestId);
+        $metadata = $event?->getContextMetadata();
+        $text = trim($text);
+        if ($event === null || !is_array($metadata) || $text === '') {
+            return;
+        }
+        $recipients = [];
+        foreach (array_slice(array_keys(self::people($event, $metadata)), 0, self::MAX_NAMES) as $characterId) {
+            $recipients[] = ['character_id' => $characterId, 'role' => 'recipient'];
+        }
+        if ($recipients === []) {
+            return;
+        }
+        ContextEvent::record($playthroughId, ContextEventType::EditorEvent->value, $event->getGamets(), $event->getGametm(), null,
+            $recipients, $event->getLocationId(), [], ['text' => $text], ['source' => self::FIELD], null, null,
+            new DateTimeImmutable('now', new DateTimeZone('UTC')));
+    }
+
+    /**
+     * The wait's party members and the NPCs the server resolved from its diary_nearby, by character ID, party first.
+     * The narrator's own legacy NPC record and nameless rows are left out.
+     *
+     * @return array<int, string> Canonical names by character ID.
+     */
+    private static function people(ContextEvent $event, array $metadata): array
+    {
+        [$party] = WaitDiaries::nativeParty($event->getParty());
+        [$nearby] = array_key_exists(WaitIngress::DIARY_NEARBY_METADATA, $metadata)
+            ? WaitDiaries::resolvedNearby($metadata[WaitIngress::DIARY_NEARBY_METADATA]) : [[], 0];
+        $people = [];
+        foreach (array_values(array_unique([...$party, ...$nearby])) as $characterId) {
+            $name = Npc::findByCharacterId($characterId)?->getCanonicalName();
+            if (!is_string($name) || $name === '' || $name === NarratorAuthoring::DEFAULT_NAME) {
+                continue;
+            }
+            $people[$characterId] = $name;
+        }
+
+        return $people;
     }
 
     /** Keep only the last visible scene lines the player witnessed in the game hour before the wait. */

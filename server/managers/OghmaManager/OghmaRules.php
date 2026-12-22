@@ -153,14 +153,15 @@ final class OghmaRules
      *
      * @param array{factory: ?array<string, string>, custom: ?array<string, mixed>, dynamic?: list<array<string, mixed>>} $article
      * @param list<string> $npcTags As returned by npcTags().
+     * @param bool $knowsAll Reads every level and every append whatever the tags, for a narrator left without tags.
      * @return array{topic: string, source: string, access: string, content: string, tail?: string}|null With "tail" (the
      *     dynamic text that ends content) when dynamic appends took part; boundArticles() removes it.
      */
-    public static function selectArticle(string $topic, array $article, array $npcTags): ?array
+    public static function selectArticle(string $topic, array $article, array $npcTags, bool $knowsAll = false): ?array
     {
         $factory = $article['factory'] ?? null;
         $custom = $article['custom'] ?? null;
-        $dynamic = self::readableAppends($article['dynamic'] ?? [], $npcTags);
+        $dynamic = $knowsAll ? ($article['dynamic'] ?? []) : self::readableAppends($article['dynamic'] ?? [], $npcTags);
         if ($factory === null && $custom === null) {
             return null;
         }
@@ -196,7 +197,7 @@ final class OghmaRules
                 ...OghmaValues::parseTags($custom[$level . '_tags'] ?? null),
                 ...$dynamicTags,
             ]));
-            if (!self::levelAllows($levelTags, $npcTags, $level, $factory === null)) {
+            if (!$knowsAll && !self::levelAllows($levelTags, $npcTags, $level, $factory === null)) {
                 continue;
             }
 
@@ -366,16 +367,17 @@ final class OghmaRules
      * @param list<string> $topics Candidates, best first.
      * @param array<string, array{factory: ?array<string, string>, custom: ?array<string, mixed>}> $combined
      * @param list<string> $npcTags As returned by npcTags().
+     * @param bool $knowsAll Reads every level and every append whatever the tags; see selectArticle().
      * @return list<array{topic: string, source: string, access: string, content: string}>
      */
-    public static function selectKnown(array $topics, array $combined, array $npcTags): array
+    public static function selectKnown(array $topics, array $combined, array $npcTags, bool $knowsAll = false): array
     {
         $known = [];
         foreach ($topics as $topic) {
             if (!isset($combined[$topic])) {
                 continue;
             }
-            $article = self::selectArticle($topic, $combined[$topic], $npcTags);
+            $article = self::selectArticle($topic, $combined[$topic], $npcTags, $knowsAll);
             if ($article !== null) {
                 $known[] = $article;
             }

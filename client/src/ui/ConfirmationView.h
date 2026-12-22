@@ -1,5 +1,5 @@
 // VR uses Skyrim message boxes for actions and arrests. The shared web view
-// (Data/PrismaUI/views/CHIM4/confirmation.html) asks Buy/Cancel for a confirmed purchase,
+// (Data/PrismaUI/views/CHIM/confirmation.html) asks Buy/Cancel for a confirmed purchase,
 // Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest,
 // Keep/Delete/Later for an archived save rollback, Confirm/Cancel for an
 // NPC action (attack, brawl, surrender), or Allow/Cancel for a typed narrator action or a plugin's CHIM_API.Confirm. It only asks: it reads no inventory, crime or jail state and
@@ -24,11 +24,11 @@ namespace chim {
         // Native prompts use the game factory only on supported builds.
         static bool supportsNativeBox();
 
-        static constexpr auto VIEW_PATH = "CHIM4/confirmation.html";
+        static constexpr auto VIEW_PATH = "CHIM/confirmation.html";
         // JavaScript functions: web -> native answer, native -> web state.
-        static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
-        static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
-        // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
+        static constexpr auto ANSWER_FUNCTION = "chimConfirmationAnswer";
+        static constexpr auto SET_STATE_FUNCTION = "chimConfirmationSetState";
+        // confirmation.js sets window.chimConfirmationVersion; only a page with this version is used.
         static constexpr auto PAGE_VERSION = "13";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;

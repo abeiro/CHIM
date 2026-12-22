@@ -4,7 +4,7 @@ Pinned donor `ui/home.php` selects the newest 10000 legacy chat lines, strips
 parenthetical context and speaker prefixes, applies English stop words and
 ASCII punctuation/lowercase/apostrophe rules, then shows the top 100 words.
 
-CHIM 4 records structured text for dialogue, ambient dialogue and menu dialogue.
+CHIM records structured text for dialogue, ambient dialogue and menu dialogue.
 `DialogueEventRecorder` records player input as spoken and NPC replies as pending;
 the simple native normalizers record game-played lines as spoken. The adapter
 includes all recorded delivery states, matching Home's recorded-dialogue scope.

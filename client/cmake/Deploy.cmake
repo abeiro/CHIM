@@ -116,7 +116,7 @@ else()
 	message(STATUS "Deploy: the repository has no Data folder yet, skipped.")
 endif()
 # Use the same star field as the server header for isolated actor portraits.
-file(COPY "${CHIM_SOURCE_DIR}/../server/ui/assets/navbarback.png" DESTINATION "${CHIM_DEPLOY_DIR}/PrismaUI/views/CHIM4")
+file(COPY "${CHIM_SOURCE_DIR}/../server/ui/assets/navbarback.png" DESTINATION "${CHIM_DEPLOY_DIR}/PrismaUI/views/CHIM")
 file(COPY "${CHIM_PLUGIN_FILE}" DESTINATION "${CHIM_DEPLOY_DIR}/SKSE/Plugins")
 
 # Papyrus: sources always, compiled scripts when this build produced them.

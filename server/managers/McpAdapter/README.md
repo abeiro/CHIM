@@ -35,14 +35,14 @@ Give the agent the URL of this server as it is reached from the agent's machine,
 with the transport called "HTTP" or "Streamable HTTP":
 
 ```
-http://localhost/api/v1/mcp
+http://localhost:8100/chim/api/v1/mcp
 ```
 
-Use the port your server listens on (for example `http://localhost:8081/api/v1/mcp`).
+Substitute the host, port and path of your CHIM installation.
 In an agent that takes a JSON list of servers this is usually:
 
 ```json
-{"mcpServers": {"chim": {"type": "http", "url": "http://localhost/api/v1/mcp"}}}
+{"mcpServers": {"chim": {"type": "http", "url": "http://localhost:8100/chim/api/v1/mcp"}}}
 ```
 
 No key or login is asked for. An agent that only speaks the older "SSE"
@@ -51,7 +51,7 @@ transport, or only a protocol revision other than `2025-06-18`, cannot connect.
 A quick check without an agent:
 
 ```sh
-curl -s http://localhost/api/v1/mcp -H 'Content-Type: application/json' \
+curl -s http://localhost:8100/chim/api/v1/mcp -H 'Content-Type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 

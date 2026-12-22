@@ -126,4 +126,6 @@ body .chim-dialog-foot > :first-child:not(button) { margin-right: auto; }
 /* herika/chim-theme.css paints .modal-header/.modal-footer as grey bands and forces h2 white with !important; the
    shared head and foot win over it so every dialog looks the same. */
 body .chim-dialog-head, body .chim-dialog-foot { background: transparent !important; box-shadow: none !important; }
+/* Every dialog box has the same orange frame. !important: page themes set their own grey dialog borders. */
+body :is(dialog[open], .modal .modal-content) { border: 1px solid var(--chim-accent, #f27c11) !important; }
 body .chim-dialog-head :is(h1, h2, h3, .modal-title, .chim-dialog-title) { color: var(--chim-accent, #f27c11) !important; font-family: 'MagicCards', serif !important; }

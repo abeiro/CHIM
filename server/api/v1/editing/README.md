@@ -1183,27 +1183,27 @@ entity of the catalog. Any browser may use it; a POST needs
 ## Examples
 
 ```sh
-curl http://localhost/api/v1/edit
-curl 'http://localhost/api/v1/edit/npc?q=lydia&limit=10'
-curl -X PATCH http://localhost/api/v1/edit/npc/12 \
+curl http://localhost:8100/chim/api/v1/edit
+curl 'http://localhost:8100/chim/api/v1/edit/npc?q=lydia&limit=10'
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/npc/12 \
      -H 'Content-Type: application/json' -d '{"occupation": "Housecarl"}'
-curl -X POST http://localhost/api/v1/edit/api-badge \
+curl -X POST http://localhost:8100/chim/api/v1/edit/api-badge \
      -H 'Content-Type: application/json' -d '{"label": "openrouter", "api_key": "sk-..."}'
-curl -X PATCH http://localhost/api/v1/edit/config/context.max_events \
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/config/context.max_events \
      -H 'Content-Type: application/json' -d '{"value": 50}'
-curl -X PUT http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/background \
+curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/background \
      -H 'Content-Type: application/json' -d '{"background": "A Nord raised in Riverwood.", "expected_revision": 0}'
-curl -X PUT http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' \
      -d '{"relation_detail": "Distrusts him since he cheated her at cards.", "custom_info": "", "private_notes": "",
           "automatic_updates_locked": false, "baseline_affinity": -30, "baseline_type": "suspicious", "expected_revision": 0}'
-curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"expected_revision": 1}'
-curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
+curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"confirm": true}'
-curl -X PATCH http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"target_character_id": 80, "expected_revision": 1}'
 ```
@@ -2024,7 +2024,7 @@ Routes enforce the listed methods, reject all query parameters/unknown fields,
 retain the ordinary request-body limit and answer `no-store`. Missing/malformed
 bundle errors do not expose paths or raw filesystem warnings.
 
-CHIM 4's additive authored model remains intact. Donor replacement, factory
+CHIM's additive authored model remains intact. Donor replacement, factory
 hiding/restoration, authored aliases/categories and dynamic quest entries are
 explicit incompatible actions, as approved for this port; they are not silently
 translated into additions. The native transfer contract follows below; see
@@ -2081,7 +2081,7 @@ Routes enforce their listed methods, reject query parameters and answer
 `no-store`. Native documents are capped at 16 MiB; the outer JSON request permits
 33 MiB to carry escaped document text. File paths and arbitrary server files are
 never accepted. Unsupported saved provenance refuses transfer/removal without
-conversion. These endpoints preserve CHIM 4's additive model; donor whole-article
+conversion. These endpoints preserve CHIM's additive model; donor whole-article
 CSV replacement and other incompatible actions remain blocked. The authored
 management page adapts these operations without reserializing document numbers.
 See [evidence and limits](../../../ui/evidence/oghma-administration.md).

@@ -3,10 +3,10 @@
 /**
  * Hands distro assistant turns to the DwemerDistro Launcher's assistant (DwemerDistro Core), the one brain.
  *
- * CHIM 4 supplies only tools and front ends. A web or game turn is stored as queued with its surface flags
- * (queue()), and the "assistant" worker (AssistantWorker) moves it on: it registers CHIM 4's tools and
+ * CHIM supplies only tools and front ends. A web or game turn is stored as queued with its surface flags
+ * (queue()), and the "assistant" worker (AssistantWorker) moves it on: it registers CHIM's tools and
  * instructions with Core, submits the question to the conversation's Core conversation, follows the request and
- * finishes the turn with Core's answer. No FPM request waits for Core. While the model works, Core calls each CHIM 4
+ * finishes the turn with Core's answer. No FPM request waits for Core. While the model works, Core calls each CHIM
  * tool back through POST /api/v1/assistant/tool (toolCall()), which runs it at once through AssistantTools::step and
  * keeps the game action and console commands for the answer. Core picks the engine the user chose in the Launcher.
  */
@@ -243,7 +243,7 @@ final class AssistantRelay
     }
 
     /**
-     * Runs one CHIM 4 tool for Core's model, within its turn, and returns {success, text} for Core.
+     * Runs one CHIM tool for Core's model, within its turn, and returns {success, text} for Core.
      *
      * @param array<mixed> $body {conversation, request, call, tool, arguments} from Core's callback
      * @return array{success: bool, text: string}
@@ -283,14 +283,14 @@ final class AssistantRelay
     }
 
     /**
-     * The CHIM 4 instructions Core gives its model beside the tools (Codex developer instructions, OpenRouter turn
+     * The CHIM instructions Core gives its model beside the tools (Codex developer instructions, OpenRouter turn
      * instructions).
      */
     private static function instructions(): string
     {
         return <<<TEXT
-These tools belong to CHIM 4, an AI NPC mod for Skyrim whose server runs in this DwemerDistro. With them you read and manage the user's CHIM 4 settings, connectors, database and logs, do anything the CHIM 4 web pages can do (chim_api), restart distro services, and act in the player's game.
-Each user message starts with where the user is and, when there is one, the active playthrough id. Many routes and rows are per playthrough: pass that id (playthrough_id or playthrough, as the page does) when you read or change them, because a list without it may show only built-in previews. [Web page: name] comes from the CHIM 4 web pages: plain text, short paragraphs or short lists. [In game] comes from inside Skyrim, by text or voice: answer in two or three short plain sentences, because the first ones are spoken aloud; never roleplay and never mention NPC private thoughts. game_action and console work only for [In game] messages; they run as your answer is shown, with no confirmation, so say them as done.
+These tools belong to CHIM, an AI NPC mod for Skyrim whose server runs in this DwemerDistro. With them you read and manage the user's CHIM settings, connectors, database and logs, do anything the CHIM web pages can do (chim_api), restart distro services, and act in the player's game.
+Each user message starts with where the user is and, when there is one, the active playthrough id. Many routes and rows are per playthrough: pass that id (playthrough_id or playthrough, as the page does) when you read or change them, because a list without it may show only built-in previews. [Web page: name] comes from the CHIM web pages: plain text, short paragraphs or short lists. [In game] comes from inside Skyrim, by text or voice: answer in two or three short plain sentences, because the first ones are spoken aloud; never roleplay and never mention NPC private thoughts. game_action and console work only for [In game] messages; they run as your answer is shown, with no confirmation, so say them as done.
 Rules:
 - npc_plan, npc_script and npc_trigger take an action argument: "npc_script save {name, ...}" means npc_script with action "save" and those arguments.
 - When the user asks for a change, make it with the change tool (set_setting, chim_api, sql_write, service_operation, game_action, console, npc_plan create or cancel, npc_script run, cancel, save or delete, npc_trigger add, edit or remove), then say plainly what you did and the result. Never say you changed something unless a tool did it in this turn.
@@ -298,8 +298,8 @@ Rules:
 - Before changing database rows, check the table with db_schema and the rows with sql_read, and use a WHERE clause that hits only the rows meant. sql_write never creates, alters, drops or truncates tables.
 - Settings, connectors and database rows are shown as stored, API keys included; show them when the user asks.
 - Before any additem or placeatme of an item, look its form ID up with sql_read as the console tool says; guess a vanilla ID only when the lookup finds nothing. Useful console commands: coc <cell editor ID>, killall, psb, fw <weather ID>, tgm, tcl, player.additem <form ID> <count>, player.placeatme <form ID> <count>, set gamehour to <0-23>, player.setlevel <n>, setav and modav.
-- For DwemerDistro state and logs (including CHIM 4's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM 4's request traces and LLM request logs.
-- Only name CHIM 4 pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
+- For DwemerDistro state and logs (including CHIM's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM's request traces and LLM request logs.
+- Only name CHIM pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
 - When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan create, tell them the plan in a sentence or two, and follow it with npc_plan status.
 - For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script help, write the script, run it with npc_script run and follow it with npc_script status.
 - To keep a script for later or start it when something happens in the game (the player arrives somewhere, a time of day, a fight, an NPC seeing the player, a line the player says), save it with npc_script save and add a trigger with npc_trigger add (npc_script help topics saved and triggers).
@@ -310,7 +310,7 @@ TEXT;
     }
 
     /**
-     * Says why DwemerDistro Core would refuse CHIM 4's tools and instructions, or null when they fit its limits.
+     * Says why DwemerDistro Core would refuse CHIM's tools and instructions, or null when they fit its limits.
      */
     public static function toolsProblem(): ?string
     {
@@ -324,8 +324,8 @@ TEXT;
     {
         return match ($exception->getMessage()) {
             'core_token_missing', 'core_unreachable' => 'The DwemerDistro assistant is not reachable. Update DwemerDistro and make sure it is running.',
-            'core_manifest_too_large', 'core_invalid_manifest' => 'The DwemerDistro assistant refused CHIM 4\'s tools. '
-                . (self::toolsProblem() ?? 'DwemerDistro may be older or stricter than this CHIM 4 server.') . ' Update CHIM 4 and DwemerDistro.',
+            'core_manifest_too_large', 'core_invalid_manifest' => 'The DwemerDistro assistant refused CHIM\'s tools. '
+                . (self::toolsProblem() ?? 'DwemerDistro may be older or stricter than this CHIM server.') . ' Update CHIM and DwemerDistro.',
             'core_request_limit', 'core_request_running', 'core_session_limit', 'core_queue_full' => 'The DwemerDistro assistant is busy. Try again in a moment.',
             default => 'The DwemerDistro assistant could not take the question. Please try again.',
         };

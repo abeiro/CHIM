@@ -272,8 +272,17 @@
         footer?.classList.add('npc-editor-actions');
         const rank = label => { const index = fieldOrder.indexOf(label.querySelector('[name]')?.name); return index < 0 ? fieldOrder.length : index; };
         const fields = [...form.children].filter(child => child.tagName === 'LABEL').sort((left,right) => rank(left)-rank(right));
+        // An Item NPC (metadata.kind "object", a talking item) gets the Item tab after General, and the tabs that never apply
+        // to an item are built but hidden, so every panel the code below fills still exists.
+        const itemNpc = (() => {
+            let metadata = saved?.metadata;
+            if (typeof metadata === 'string') { try { metadata = JSON.parse(metadata); } catch { metadata = null; } }
+            return metadata !== null && typeof metadata === 'object' && metadata.kind === 'object';
+        })();
+        const notForItems = new Set(['relationships','background-life','plans']);
         // Plugin tabs come after core's own, with Info still last.
-        const tabList = [...categories.slice(0,-1),...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
+        const tabList = [categories[0],...(itemNpc ? [['item','Item','\u{1F3FA}']] : []),...categories.slice(1,-1),
+            ...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
         for (const [key,title,glyph] of tabList) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
@@ -288,6 +297,7 @@
             // The selected tab already shows the category, so its heading is for assistive technology only.
             const heading = document.createElement('h2'); heading.className = 'visually-hidden'; heading.textContent = title; panel.append(heading);
             form.insertBefore(panel,footer); panels.set(key,panel);
+            if (itemNpc && notForItems.has(key)) button.hidden = true;
         }
         // Save, Cancel and Delete sit beside the title. The buttons stay form-owned (form attribute), so
         // submit, Enter, save-time disabling and the leave guard behave as before.
@@ -642,6 +652,52 @@
             metadataControl.addEventListener('input',sync);
             metadataControl.addEventListener('change',sync);
             sync();
+        }
+        // Item NPC settings: metadata.private and metadata.talk_while_carried (absent means on). Like Dynamic Profile fields,
+        // each switch edits only its own key inside the Metadata draft, so the ordinary Save stores it with expected_metadata,
+        // and the server then passes the new values to the game at once. Switching back to the saved state puts back the
+        // saved text, so the draft is clean again.
+        const itemPanel = panels.get('item');
+        if (itemPanel && metadataControl?.tagName === 'TEXTAREA') {
+            const objectOf = text => {
+                if (text.trim() === '') return {};
+                try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; }
+                catch { return null; }
+            };
+            const sorted = value => JSON.stringify(value,(key,entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
+                ? Object.fromEntries(Object.keys(entry).sort().map(name => [name,entry[name]])) : entry);
+            const intro = document.createElement('p'); intro.className = 'muted npc-field-note';
+            intro.textContent = 'Settings for this talking item. Saved changes reach the game straight away.';
+            itemPanel.append(intro);
+            const syncs = [];
+            for (const [key,title,note,fallback] of [
+                ['private','Private','Only you hear it. Other NPCs never know it exists.',false],
+                ['talk_while_carried','Talk while carried','When off, it only talks while it lies in the world, never from your inventory.',true]]) {
+                const cell = document.createElement('div'); cell.className = 'npc-field-cell'; cell.dataset.npcItemSetting = key;
+                const label = document.createElement('label'); label.className = 'npc-flag-label';
+                const box = document.createElement('input'); box.type = 'checkbox'; box.className = 'npc-flag-switch'; box.id = 'npc-item-'+key;
+                const hint = document.createElement('p'); hint.className = 'muted npc-field-note'; hint.id = box.id+'-note'; hint.textContent = note;
+                box.setAttribute('aria-describedby',hint.id);
+                label.htmlFor = box.id; label.append(box,title);
+                cell.append(label,hint); itemPanel.append(cell);
+                const isOn = metadata => fallback ? metadata[key] !== false : metadata[key] === true;
+                const sync = () => {
+                    const draft = objectOf(metadataControl.value);
+                    box.disabled = mode === 'view' || metadataControl.readOnly || metadataControl.disabled || !draft;
+                    box.checked = draft ? isOn(draft) : fallback;
+                };
+                box.addEventListener('change',() => {
+                    const draft = objectOf(metadataControl.value), loaded = objectOf(metadataControl.defaultValue);
+                    if (!draft || box.disabled) return;
+                    if (loaded && isOn(loaded) === box.checked) {
+                        if (Object.hasOwn(loaded,key)) draft[key] = loaded[key]; else delete draft[key];
+                    } else draft[key] = box.checked;
+                    metadataControl.value = loaded && sorted(loaded) === sorted(draft) ? metadataControl.defaultValue : JSON.stringify(draft,null,2);
+                    metadataControl.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                syncs.push(sync); sync();
+            }
+            for (const type of ['input','change']) metadataControl.addEventListener(type,() => { for (const sync of syncs) sync(); });
         }
         // Middle Term Memory and Auto Greeting, the donor's compact General toggles: Inherit, On or Off for this NPC's own
         // memory.middle_term.enabled and dialogue.auto_greeting.enabled in metadata.settings. Like Dynamic Profile fields
@@ -3038,6 +3094,8 @@
                     const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
                     const closeButton = make('button',{type:'button',class:'chim-dialog-close','data-versions-close':'','aria-label':'Close',text:'×'});
+                    // Read-only windows end with Close in the shared footer, as well as the × in the head.
+                    const footClose = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
                         title:'Note: this sends one AI request.',text:'Evolution Report'});
                     const status = make('p',{class:'npc-versions-status-line',role:'status','aria-live':'polite','data-versions-status':''});
@@ -3052,7 +3110,8 @@
                         make('div',{class:'npc-versions-head chim-dialog-head'},make('div',{class:'npc-versions-titles'},title,subtitle),
                             make('div',{class:'npc-versions-head-actions'},reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST})),closeButton),
                         make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring keeps the current profile as a new version first.'}),
-                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail));
+                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail),
+                        make('div',{class:'chim-dialog-foot npc-versions-foot'},footClose));
                     page.append(dialog);
                     // State of this window: the list as read, the selection, a pending write, a refusal to show and the
                     // evolution report (null, or {phase:'loading'|'done'|'error', ...} for the newest request).
@@ -3102,6 +3161,7 @@
                     };
                     const close = () => { if (!view.busy) teardown(); };
                     closeButton.addEventListener('click',close);
+                    footClose.addEventListener('click',close);
                     // The evolution report box. A report never changes the list, the selection or the restore state.
                     const renderReport = () => {
                         const report = view.report;
@@ -5001,14 +5061,15 @@
                 const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
-                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
+                        // The raw game time is an internal counter, so the row shows the local time and keeps game time in the tooltip.
+                        const when = item.recorded_at !== null ? localTime(item.recorded_at) : '';
                         const others = item.event_type === EDITOR_EVENT ? item.recipient_count-1 : 0;
                         const remove = removable(item) ? make('button',{type:'button',class:'secondary npc-history-remove','data-history-remove':String(item.id),
                             'aria-label':'Remove this event from '+ownerName+'\'s history',text:'Remove'}) : null;
                         remove?.addEventListener('click',() => removeEvent(item));
                         return make('li',{class:'npc-history-item','data-history-event':String(item.id)},
                             make('div',{class:'npc-history-meta'},make('span',{class:'npc-history-type',title:String(item.event_type ?? ''),text:item.event_type === EDITOR_EVENT ? 'Added event' : bounded(typeWords(item.event_type ?? ''))}),
-                                when ? make('span',{text:when,title:[item.recorded_at,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
+                                when ? make('span',{text:when,title:[item.recorded_at,item.gamets !== null ? 'game time '+item.gamets : null,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
                             item.text === null ? make('p',{class:'muted npc-history-text',text:'(No presentation text for this event.)'}) : make('p',{class:'npc-history-text',text:bounded(item.text)}),
                             others > 0 ? make('p',{class:'muted npc-history-shared',text:'Also in the history of '+others+(others === 1 ? ' other NPC.' : ' other NPCs.')}) : null);
                     }));
@@ -6157,7 +6218,7 @@
         }
 
         let selected = 'general';
-        try { const saved = window.localStorage.getItem('chim-npc-editor-tab'); if (panels.has(saved)) selected = saved; } catch {}
+        try { const saved = window.localStorage.getItem('chim-npc-editor-tab'); if (panels.has(saved) && !buttons.get(saved).hidden) selected = saved; } catch {}
         const activate = (key,focus = false) => {
             if (!form.isConnected || !panels.has(key)) return;
             selected = key;
@@ -6187,7 +6248,7 @@
         };
         for (const [key,button] of buttons) button.addEventListener('click',() => activate(key));
         tabs.addEventListener('keydown',event => {
-            const keys = tabList.map(([key]) => key), index = keys.indexOf(selected);
+            const keys = tabList.map(([key]) => key).filter(key => !buttons.get(key).hidden), index = keys.indexOf(selected);
             let next;
             if (event.key === 'ArrowRight') next = (index+1)%keys.length;
             else if (event.key === 'ArrowLeft') next = (index+keys.length-1)%keys.length;

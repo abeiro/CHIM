@@ -115,31 +115,6 @@ class Memory extends AbstractMemory
     }
 
     /**
-     * Stores the episodes summarized from one window of context events, all or none.
-     *
-     * Returns false, storing nothing, when an end of the window no longer
-     * exists or another run already stored the window.
-     *
-     * @param array<int, int> $characterIds
-     * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string}> $episodes
-     */
-    public static function recordContextWindow(
-        string $playthroughId,
-        int $firstEventId,
-        int $lastEventId,
-        int $fromGamets,
-        int $gamets,
-        int $gametm,
-        array $characterIds,
-        ?int $locationId,
-        array $episodes
-    ): bool {
-        return MemoryDAO::addContextWindow(
-            $playthroughId, $firstEventId, $lastEventId, $fromGamets, $gamets, $gametm, $characterIds, $locationId, $episodes
-        );
-    }
-
-    /**
      * Reads and locks one context window's events, the names used, and the previous window, in a worker capture.
      *
      * @param array<int, int> $eventIds

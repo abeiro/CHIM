@@ -124,7 +124,7 @@ duplicate or cancelled reply of a replaced exchange is still dropped.
 
 ## Chat page (version 15)
 
-- Native to page: `chim4ChatSetGroup({"page", "opening", "token", "limit", "choices": [{"rid", "name",
+- Native to page: `chimChatSetGroup({"page", "opening", "token", "limit", "choices": [{"rid", "name",
   "selected"}], "connection", "cell", "target"})`, sent when the chat opens and after each toggle.
   `connection` and `cell` are the conversation's server connection epoch and player cell FormID, as
   decimal text. A list for another page, opening or game token, or a malformed one, is ignored. A new

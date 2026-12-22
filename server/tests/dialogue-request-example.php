@@ -9,7 +9,7 @@
  *
  * Override the API URL when the project is served from another host or path:
  *
- *   php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
+ *   php tests/dialogue-request-example.php --api=http://localhost:8100/chim/api/v1
  *
  * The request names the playthrough it was spoken in, which must be the
  * active one (409 inactive_playthrough otherwise); pass it with
@@ -20,7 +20,7 @@
 declare(strict_types=1);
 
 $options = getopt('', ['api:', 'playthrough:']);
-$apiUrl = rtrim($options['api'] ?? 'http://localhost/chim/api/v1', '/');
+$apiUrl = rtrim($options['api'] ?? 'http://localhost:8100/chim/api/v1', '/');
 $payload = [
     'type' => 'dialogue.request',
     'playthrough_id' => $options['playthrough'] ?? '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77',

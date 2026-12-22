@@ -156,7 +156,7 @@ php /opt/chim/bin/plugins.php link /mnt/c/Mods/reply-language/CHIM/Plugins/reply
   `plugin.json` links the folder again by itself. A changed setting applies at once.
 - Open **Settings > Tools > Server Plugins** (`<ApiUrl>/ui/configuration?tab=serverplugins`). The
   card shows **Dev (linked folder)** and the two settings. `<ApiUrl>` is the `ApiUrl` in
-  `Data\SKSE\Plugins\chim.ini`, such as `http://192.168.1.20:8081/chim`.
+  `Data\SKSE\Plugins\chim.ini`, such as `http://192.168.1.20:8100/chim`.
 - Talk to an NPC. The answer comes in German, and "Whiterun" in a line becomes "Weißlauf".
 
 ## 7. Ship it

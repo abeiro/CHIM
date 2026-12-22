@@ -878,7 +878,7 @@ window.ChimSettings = (() => {
         'Books':'What companions say while a book is read aloud, and the voice used for reading.',
         'Recorded events':'Which game events NPCs see in their history.',
         'Background Life':'Times on this card are game hours.',
-        'Background Life NPC defaults':'Defaults for every Background Life NPC; an NPC can set its own. Times are game hours.',
+        'Background Life NPC defaults':'Defaults for every Background Life NPC; an NPC can set its own.',
         'Background vision':'Refresh times on this card are real hours, not game hours.',
         'Drunk NPCs':'Alcohol comes from the drink list and the alcohol tag on the Items page. Hours on this card are game hours.',
         'Dynamic Oghma':'What play teaches NPCs: who knows whom, witnessed deaths and crimes, and rumors. Days on this card are game days. Oghma Infinium → Dynamic Oghma shows what this playthrough has learned.',
@@ -1218,7 +1218,7 @@ window.ChimSettings = (() => {
         'conversations.sneaking':'Stops NPC follow-ups and nearby talk while you sneak.',
         'conversations.combat':'When you enter combat, NPCs finish the current sentence and drop pending turns.',
         'conversations.connector_id':'Decision model that picks which NPC answers in group talk. Empty uses your decision model.',
-        'bard.singing_voice':'Blank keeps the original singer. "auto" uses this NPC\'s ElevenLabs voice. Extra ElevenLabs charges apply.',
+        'bard.singing_voice':'Leave blank to keep the original singer. Enter an authorised ElevenLabs voice ID for conversion. Extra charges apply.',
         'bard.performer':'Overrides Only bards sing for this NPC or profile. Needs a bard music service.',
         'bard.restrict':'Only NPCs with the bard class or a bard faction sing, unless an NPC or profile overrides it.',
         'bard.autonomous':'Bards may sing during NPC conversations without being asked. May use paid credits.',
@@ -1250,7 +1250,7 @@ window.ChimSettings = (() => {
         'biography.dynamic.npc_default':'An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
         'dialogue.private_thoughts.enabled':'You can also turn this on or off for one NPC or profile; that choice wins over this one.',
-        'bard.singing_voice':'Auto uses the saved ElevenLabs dialogue voice. Songs, including local ones, go to ElevenLabs for conversion. Needs ElevenLabs conversion on the music service. Extra charges apply.',
+        'bard.singing_voice':'Conversion sends songs, including local ones, to ElevenLabs. Enable it on the music service. Extra charges apply.',
     };
     const helpNoteOf = (entry) => entry.key === 'diary.cooldown_seconds' ? diaryCooldownNote(entry) : helpNotes[entry.key];
     // Automatic NPC diary cooldown: what an attempt is, with the range the server declares for the row (its default is the row's Built-in default).
@@ -2610,7 +2610,7 @@ window.ChimSettings = (() => {
                 if (disposed || copyDialog || busy || writes || uncertainCopy || uncertainCreation || uncertainDeletion || drafts.some(draft=>draft.saving())) return;
                 notice.hidden = true; notice.textContent = '';
                 const dialog = document.createElement('dialog'); dialog.className = 'chim-settings transfer-dialog profile-copy-dialog'; dialog.setAttribute('aria-labelledby','chim-copy-setting-title');
-                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>Copies the saved value of this profile. Unsaved edits are not copied.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label class="chim-keep-case"><input type="checkbox" data-confirm> I checked every profile above. Replace this setting in all of them.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" class="btn-save" data-apply>Copy Setting</button></div>';
+                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>Copies the saved value of this profile. Unsaved edits are not copied.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label class="chim-keep-case"><input type="checkbox" data-confirm> I checked every profile above. Replace this setting in all of them.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh</button><button type="button" class="btn-save" data-apply>Copy Setting</button></div>';
                 dialog.querySelector('[data-key]').textContent = settingLabel(entry.key);
                 chimFrameDialog(dialog, {foot: dialog.querySelector('div.transfer-actions'), cancel: dialog.querySelector('[data-close]')});
                 let preview = null, page = 0, pending = false, reading = false, applied = false, unknown = false, closed = false, sequence = 0, controller = null;
@@ -2640,8 +2640,8 @@ window.ChimSettings = (() => {
                     rows.start = page*50+1;
                     for (const item of items.slice(page*50,(page+1)*50)) {
                         const row = document.createElement('li'), link = document.createElement('a'), value = document.createElement('pre');
-                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.className = 'chim-keep-case'; link.textContent = profileTitle(item);
-                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? shownValue(item.override.value) : 'Global'; row.append(link,document.createTextNode(' (opens in a new tab)'),value); rows.append(row);
+                        link.href = uiBase + '/configuration?' + new URLSearchParams({tab:'profiles',profile:String(item.id)}); link.target = '_blank'; link.rel = 'noopener'; link.className = 'chim-keep-case'; link.title = 'Opens in a new tab'; link.textContent = profileTitle(item) + ' ↗';
+                        value.textContent = !item.override.valid ? 'Invalid saved override (will be replaced)' : item.override.present ? shownValue(item.override.value) : 'Global'; row.append(link,value); rows.append(row);
                     }
                     controls();
                 };
@@ -2662,7 +2662,7 @@ window.ChimSettings = (() => {
                         preview = result;
                         dialog.querySelector('[data-source]').textContent = 'From: ' + profileTitle(result.source);
                         dialog.querySelector('[data-value]').textContent = result.copy.present ? 'Value: ' + shownValue(result.copy.value) : 'Value: Global (each profile goes back to Global).';
-                        status.textContent = result.items.length ? 'Check each profile above, then confirm.' : 'There are no other profiles to copy to.';
+                        status.textContent = result.items.length ? '' : 'There are no other profiles to copy to.';
                     } catch (error) { if (!disposed && !closed && token === sequence) status.textContent = error.message + ' No copy was attempted.'; }
                     finally { if (!disposed && !closed && token === sequence) { reading = false; render(); } }
                 };

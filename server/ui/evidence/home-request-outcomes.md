@@ -2,7 +2,7 @@
 
 The pinned donor Home counts `audit_request.result = 'Ok'` against all requests
 created in the last 24 hours, 72 hours, seven days and lifetime, then cycles the
-card through those periods. CHIM 4's `core_llm_request_log` stores native stream
+card through those periods. CHIM's `core_llm_request_log` stores native stream
 outcomes instead. `DatabaseLlmRequestRecorder::finished()` maps recorded errors
 to failed; `statusOf()` maps completed/cancelled streams and otherwise failed.
 New records begin running. The log has no playthrough identity.

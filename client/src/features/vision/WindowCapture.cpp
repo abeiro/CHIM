@@ -49,7 +49,7 @@ namespace chim {
             winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                 IID_PPV_ARGS(factory.put())));
             winrt::com_ptr<IWICBitmapDecoder> decoder;
-            winrt::check_hresult(factory->CreateDecoderFromFilename(L"Data/PrismaUI/views/CHIM4/navbarback.png",
+            winrt::check_hresult(factory->CreateDecoderFromFilename(L"Data/PrismaUI/views/CHIM/navbarback.png",
                 nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.put()));
             winrt::com_ptr<IWICBitmapFrameDecode> frame;
             winrt::check_hresult(decoder->GetFrame(0, frame.put()));

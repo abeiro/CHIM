@@ -107,6 +107,8 @@
 }
 .action-catalog-page .ac-row-main:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; border-radius: 4px; }
 .action-catalog-page .action-name-text { flex: 0 0 auto; max-width: 45%; color: #f6e5bf; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Action names show in Title Case (list rows and the editor title); the stored label keeps its own case. */
+.action-catalog-page :is(.action-name-text, #ac-detail-title) { text-transform: capitalize; }
 .action-catalog-page .ac-row-summary { flex: 1 1 auto; min-width: 0; color: #b9b4aa; font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-catalog-page .ac-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .action-catalog-page .ac-badge {
@@ -187,6 +189,13 @@
     cursor: pointer;
 }
 .action-catalog-page .action-modal-close:hover { border-color: var(--chim-accent, #f27c11); color: var(--chim-text, #f5f1e8); }
+/* The theme forces dialog titles white and restyles every button with !important, which hid the two rules above;
+   these match .chim-dialog-head / .chim-dialog-close in page-shell.css with the same weight. */
+.action-catalog-page .action-modal-header .action-modal-title { color: var(--chim-accent, #f27c11) !important; font-family: 'MagicCards', serif !important; font-size: 1.3rem !important; font-weight: normal !important; text-shadow: none !important; }
+.action-catalog-page .action-modal-header .action-modal-close { width: 32px !important; min-width: 32px !important; height: 32px !important; min-height: 32px !important; margin: 0 0 0 auto !important; padding: 0 !important; border: 1px solid var(--chim-border, #404040) !important; border-radius: 6px !important; background: transparent !important; box-shadow: none !important; color: var(--chim-text-muted, #aaa69e) !important; font: 400 20px/1 Arial, sans-serif !important; text-transform: none !important; }
+.action-catalog-page .action-modal-header .action-modal-close:hover { border-color: var(--chim-accent, #f27c11) !important; color: var(--chim-text, #f5f1e8) !important; }
+/* Test An NPC ends with the shared Close footer below its scrolling body. */
+.action-catalog-page .ac-dialog-foot { flex: 0 0 auto; margin: 0; padding: 10px 14px 12px; }
 .action-catalog-page .action-modal-body { flex: 1 1 auto; min-height: 0; padding: 10px 14px 12px; overflow: auto; }
 .action-catalog-page .ac-preview { display: grid; gap: 10px; align-content: start; }
 .action-catalog-page .action-modal-body h4 { margin: 6px 0 0; color: #f3d8a0; font-size: 0.95em; }
