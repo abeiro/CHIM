@@ -217,6 +217,8 @@ it answers `new_orders` and `done_orders`, kept as `core_bgl_task` rows of kind
 With `bgl.economy = simulate`, a standard NPC's inventory is read from the game
 before the run and the model may propose one `work` or `sell`; `BglEconomy`
 checks it and writes it to `core_bgl_ledger` (nothing changes in the game).
+With `bgl.control = drive`, standard and daily NPCs alike may travel, return
+home, find someone or stay (daily ones once a game day).
 Guards: `bgl.budget.calls_per_hour` (60) for all BGL workers, and an NPC that
 ran 6 times in 2 real minutes waits. See `managers/BglManager/README.md`.
 
