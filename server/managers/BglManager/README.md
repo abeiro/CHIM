@@ -69,7 +69,9 @@ Four NPC-only settings default to off. Each one is a separate consent:
 Set these under Background Life in Edit NPC or in the game's NPC settings.
 Existing explicit NPC overrides apply. Both NPCs need Background Life and Combat
 Participation. The attacker also needs Auto Actions and Initiate Combat. The
-worker may offer an attack during a normal run. It asks the model to resolve
+worker may offer an attack during a manual run. A scheduled run near the
+player requires a verified pair and only decides whether to fight. It leaves
+ordinary away tasks alone. The worker asks the model to resolve
 only that pair, then observes them again. A proposed death without the victim's
 permission becomes incapacitation. The game applies the injuries directly.
 It never starts an uncontrolled fight. Minor wounds, serious wounds and
@@ -380,7 +382,8 @@ requests a sync if a resolved actor is absent from the plugin roster.
 the slot is `floor(newest gamets / period)`, 8 game hours
 (`bgl.standard.period_hours`) for `standard` NPCs and one game day for
 `daily` ones. Game time must move for a new slot, so a paused game costs
-nothing. A loaded sighting defers scheduled work for up to one game hour.
+nothing. Except for the nearby encounter decision above, a loaded sighting
+defers scheduled work for up to one game hour.
 Before generating, the worker asks `bgl.position.get` for the NPC's actors.
 Every reference must resolve and report `loaded: false`. A timeout, missing
 actor or nearby actor leaves the slot open. This presence check does not

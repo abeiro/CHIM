@@ -554,6 +554,11 @@ final class BglLifeWorkerTest extends TestCase
             'bgl.encounter.loot' => true, 'bgl.encounter.participate' => $participate, 'bgl.encounter.initiate' => true,
         ]);
         $this->setNpc($this->farengar, ['bgl.encounter.participate' => $participate]);
+        // The scheduled decision that reserved this fight has already consumed its slot.
+        \Chim\Core\Entities\System\BglRun::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $this->lydia, 'gamets' => $clock, 'slot' => 1,
+            'mode' => 'standard', 'trigger' => 'schedule', 'status' => 'done', 'thought' => 'A fight.', 'error' => null,
+        ]);
         $this->database->addLocation($clock, 'Whiterun');
         $ledger = new \Chim\Core\DbManager\Dao\BglEncounterDAO($db);
         $actors = [
@@ -636,8 +641,9 @@ final class BglLifeWorkerTest extends TestCase
         }
         $this->database->addLocation($clock, 'Whiterun');
         $this->addPosition($this->farengar, $clock, true);
+        $this->addPosition($this->lydia, $clock, true);
         $completion = new FakeTextCompletion(fn (int $call): string => json_encode($call === 1 ? [
-            'thought' => 'An argument starts.', 'action' => ['name' => 'attack_npc', 'character_id' => $this->farengar],
+            'diary' => 'Ignore away tasks while nearby.', 'thought' => 'An argument starts.', 'action' => ['name' => 'attack_npc', 'character_id' => $this->farengar],
         ] : [
             'result' => 'draw', 'winning_side' => 'none',
             'participants' => [
@@ -647,7 +653,9 @@ final class BglLifeWorkerTest extends TestCase
         ], JSON_THROW_ON_ERROR));
         $calls = [];
         $worker = new BglLifeWorker(
-            BglManager::createDefault(), completion: $completion, gameState: self::running(),
+            BglManager::createDefault(), completion: $completion,
+            gameState: new BglGameState(static fn (string $method): array => $method === 'bgl.position.get'
+                ? ['samples' => [['loaded' => true]], 'missing' => []] : ['paused' => false]),
             encounterRpc: static function (string $method, array $params) use (&$calls, $clock): array {
                 $calls[] = $method;
                 if ($method === 'bgl.encounter.apply') {
@@ -672,6 +680,7 @@ final class BglLifeWorkerTest extends TestCase
         );
         self::assertSame(1, $worker->run(new WorkerLimits(1, 60))->unitsDone);
         self::assertStringContainsString('attack_npc', $completion->promptText(0));
+        self::assertSame(0, $this->database->count('core_npc_diary'));
         self::assertSame(['bgl.encounter.observe', 'bgl.encounter.observe'], $calls);
         self::assertSame('resolving', $db->fetchOne('SELECT state FROM core_bgl_encounter'));
         $worker->run(new WorkerLimits(1, 60));
