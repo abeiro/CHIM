@@ -181,6 +181,9 @@ final class CompanionOrders
         self::WAIT_ACTION => ['seconds' => self::WAIT_COOLDOWN_SECONDS, 'donor' => self::WAIT_DONOR_NAME],
     ];
 
+    /** Spoken when the model chose end_order but wrote no words. */
+    public const WORDLESS_RELEASE_LINE = 'Very well.';
+
     /** Action name the model writes => verb the game applies. */
     private const VERBS = [
         self::FOLLOW_ACTION => 'follow',

@@ -7034,6 +7034,11 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
+        // An end order may come without words. The NPC then answers with a short acknowledgement, so the order still
+        // goes out with one spoken line, as every other reply does.
+        if (($modelData['message'] ?? null) === '' && DialogueResponseParser::allowsEmptyMessage($modelData['action'] ?? null)) {
+            $modelData['message'] = CompanionOrders::WORDLESS_RELEASE_LINE;
+        }
         if ($pluginReplyFields !== [] && $plugins->isUsed(Hooks::DIALOGUE_REPLY_CHECKED)) {
             // Plugins read the validated reply and may change only their own extra fields; lines already sent stay sent.
             $checked = $plugins->filter(Hooks::DIALOGUE_REPLY_CHECKED, new ReplyCheckedPayload($request->requestId, $npcId, $modelData, $pluginReplyFields));

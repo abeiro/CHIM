@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Llm\Response;
 
+use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\ResponseParser;
 use Chim\Managers\PluginManager\Api\ActionArgument;
 
@@ -16,6 +17,15 @@ final class DialogueResponseParser extends ResponseParser
      * The fields speech generation needs before it can start.
      */
     public const SPEECH_FIELDS = ['character', 'listener', 'emotion', 'emotion_intensity', 'message'];
+
+    /**
+     * Actions a reply may take without words, written as the action name or as its free-text intent.
+     * The action field must come before the empty message; otherwise the empty message is rejected.
+     */
+    private const WORDLESS_ACTIONS = ['end_order'];
+
+    /** The action the reply wrote so far, or null before its action field arrives. */
+    private ?string $receivedAction = null;
 
     /**
      * Accepts extra optional text fields, such as those server plugins ask the model for.
@@ -41,6 +51,28 @@ final class DialogueResponseParser extends ResponseParser
     }
 
     /**
+     * Starts the copy without the action of the reply it was copied from.
+     */
+    public function __clone()
+    {
+        parent::__clone();
+        $this->receivedAction = null;
+    }
+
+    /**
+     * Tells whether an action, written as its name or as a free-text intent such as "end order", may go without words.
+     */
+    public static function allowsEmptyMessage(mixed $action): bool
+    {
+        if (!is_string($action)) {
+            return false;
+        }
+        $key = trim(preg_replace('/[\s_-]+/u', '_', strtolower(trim($action))) ?? '', '_');
+
+        return in_array($key, self::WORDLESS_ACTIONS, true);
+    }
+
+    /**
      * Returns the dialogue reply fields.
      *
      * The speech fields are required. The other fields are optional; when the model
@@ -57,7 +89,8 @@ final class DialogueResponseParser extends ResponseParser
             'emotion_intensity' => FieldDefinition::requiredString('Strength of the emotion, such as "strong".', true),
         ];
         $language = ['lang' => FieldDefinition::optionalString('Language code of the message, such as "en".')];
-        $message = ['message' => FieldDefinition::requiredString('The words the character says aloud.')];
+        // Outside speech-only replies the field may be empty for a wordless action; normalizeField() checks that.
+        $message = ['message' => FieldDefinition::requiredString('The words the character says aloud.', !$this->speechOnly)];
         $extras = array_map(static fn (string $instruction): FieldDefinition => FieldDefinition::optionalString($instruction), $this->extraFields);
         if ($this->speechOnly) {
             // A qualified Rechat sleep continuation asks for that one action before the spoken line.
@@ -95,6 +128,15 @@ final class DialogueResponseParser extends ResponseParser
     /** An unsupported model gesture is discarded while its speech is kept. */
     protected function normalizeField(string $name, mixed $value): mixed
     {
+        if ($name === 'action') {
+            $this->receivedAction = is_string($value) ? $value : null;
+        }
+        // An empty message is accepted only after an action that may go without words, such as end_order.
+        if ($name === 'message' && $value === '' && !self::allowsEmptyMessage($this->receivedAction)) {
+            $problem = 'Field "message" must not be empty.';
+            throw new ResponseParseException("The reply is invalid: {$problem}", [$problem]);
+        }
+
         if ($name === 'gesture' && $value !== '' && !in_array($value, $this->gestures, true)) {
             return '';
         }
