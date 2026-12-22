@@ -383,6 +383,7 @@ namespace chim {
                 return RpcOutcome::success(observe(params, session, *now));
             }
             auto request = params;
+            const auto observationId = params.at("observation_id").get<std::string>();
             const bool allowed = request.at("allowed").get<bool>();
             request.erase("allowed");
             if (auto saved = session.receipts.find(id); saved != session.receipts.end()) {
@@ -409,7 +410,7 @@ namespace chim {
             }
             auto& reply = session.receipts.emplace(id, Receipt{std::move(request), std::move(result)}).first->second.result;
             for (auto& sample : session.observations) {
-                if (allowed && sample.id == params.at("observation_id") && *now >= sample.time && *now - sample.time <= SIX_HOURS) {
+                if (allowed && sample.id == observationId && *now >= sample.time && *now - sample.time <= SIX_HOURS) {
                     if (transfer) {
                         loot(params, sample, reply);
                     } else {
