@@ -161,8 +161,8 @@ final class ProfileSettingsPreset
             throw new InvalidArgumentException('Preset inheritance must be a list of native setting keys.');
         }
         // A snapshot saved or exported before consent was excluded may hold it; it is dropped, never copied or cleared.
-        unset($settings[ConfigManager::DIARY_LATEST_CONTEXT_ENABLED]);
-        $inherit = array_values(array_filter($inherit, static fn (mixed $name): bool => $name !== ConfigManager::DIARY_LATEST_CONTEXT_ENABLED));
+        unset($settings[ConfigManager::DIARY_LATEST_CONTEXT_ENABLED], $settings[ConfigManager::DIARY_PHYSICAL_ENABLED]);
+        $inherit = array_values(array_filter($inherit, static fn (mixed $name): bool => !in_array($name, [ConfigManager::DIARY_LATEST_CONTEXT_ENABLED, ConfigManager::DIARY_PHYSICAL_ENABLED], true)));
         $retired = false;
         if (!$fresh) {
             // A retired prompt-part switch saved as off keeps its part out through the Prompt sections list.
@@ -351,7 +351,7 @@ final class ProfileSettingsPreset
     private static function checkRevisions(?array $metadata, array $expected, ConfigManager $manager): void
     {
         // Presets never read or write named-profile consent, so its revision is not compared; an older page may still send it.
-        unset($expected[ConfigManager::DIARY_LATEST_CONTEXT_ENABLED]);
+        unset($expected[ConfigManager::DIARY_LATEST_CONTEXT_ENABLED], $expected[ConfigManager::DIARY_PHYSICAL_ENABLED]);
         $keys = self::profileKeys($manager);
         $given = array_keys($expected);
         sort($given, SORT_STRING);

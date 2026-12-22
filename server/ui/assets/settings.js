@@ -97,8 +97,8 @@ window.ChimProfilePresets = (() => {
             return true;
         };
         // The editor's current override revisions; the server refuses them if the saved profile moved on.
-        // Presets never hold the named-profile Latest Diary opt-in, so the server compares every other revision only.
-        const expected = () => Object.fromEntries(entries.filter((entry) => entry.key !== 'diary.latest_context.enabled')
+        // Presets never hold the named-profile diary opt-ins, so the server compares every other revision only.
+        const expected = () => Object.fromEntries(entries.filter((entry) => entry.key !== 'diary.latest_context.enabled' && entry.key !== 'diary.physical.enabled')
             .map((entry) => [entry.key, entry.override.revision]));
         // An unknown answer may have written; block further preset writes until the page is reloaded.
         const failed = (error, prefix) => {
@@ -506,6 +506,7 @@ window.ChimSettings = (() => {
         'dialogue.bored_event.chance':['prompt-rechat','Unprompted speech'],
         'book.comments_enabled':['prompt-rechat','Books'],
         'book.passages_before_comment':['prompt-rechat','Books'],
+        'diary.physical.enabled':['ai-memory','NPC diaries'],
         'diary.latest_context.enabled':['ai-memory','NPC diaries'],
         'quest.npc_comments.chance':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.cooldown_minutes':['prompt-rechat','Unprompted speech'],
@@ -905,6 +906,7 @@ window.ChimSettings = (() => {
         'dialogue.bored_event.chance':'Chance, each time the game checks on an idle NPC, that it says a bored line. 0 turns idle chatter off.',
         'book.comments_enabled':'A companion comments while reading a book to you.',
         'book.passages_before_comment':'Spoken passages between two reading comments. Takes effect the next time a reading starts.',
+        'diary.physical.enabled':'Place a readable diary in the inventory of each NPC assigned this profile. Taking the book reveals the ten latest entries. Turning this off hides the text and leaves the book in place.',
         'diary.latest_context.enabled':'Adds the NPC\'s latest diary entry to its replies to you. Makes prompts longer.',
         'quest.npc_comments.chance':'Chance an NPC comments when your quests change. 0 is off.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
@@ -1518,6 +1520,7 @@ window.ChimSettings = (() => {
         'dialogue.reply_language_from_voice': 'Match voice language',
         'dialogue.roleplay_guidance': 'Roleplay guidance',
         'dialogue.emotions': 'Reply emotions',
+        'diary.physical.enabled': 'Physical NPC diary',
         'diary.latest_context.enabled': 'Use latest diary entry',
         'dialogue.private_thoughts.enabled': 'Private NPC thoughts',
         'dialogue.compact_prompt_info': 'Markdown prompt headings',
@@ -3316,7 +3319,7 @@ window.ChimSettings = (() => {
         // Use Global stages removing it; Copy to Global stages the Global row to the kept value and removes the
         // exception only after that Global value is saved, so those NPCs keep their value. Each removal is guarded by
         // the revision read here; nothing is written before Save All.
-        const KEPT_UNREAD = new Set(['diary.latest_context.enabled','dialogue.private_thoughts.enabled']);
+        const KEPT_UNREAD = new Set(['diary.latest_context.enabled','diary.physical.enabled','dialogue.private_thoughts.enabled']);
         const mountKept = (items, recordId, entries) => {
             if (recordId === null) return;
             const entryOf = new Map(entries.map((entry) => [entry.key,entry]));
@@ -4291,7 +4294,7 @@ window.ChimSettings = (() => {
             const inheritedOf = (key) => {
                 // A named profile never inherits the Latest Diary opt-in: cleared, it is off (the built-in default).
                 // Private NPC Thoughts skips the kept NPC Defaults record too: cleared, the profile follows Global.
-                if (key === 'diary.latest_context.enabled' || key === 'dialogue.private_thoughts.enabled') return globalByKey.get(key) ?? null;
+                if (key === 'diary.latest_context.enabled' || key === 'diary.physical.enabled' || key === 'dialogue.private_thoughts.enabled') return globalByKey.get(key) ?? null;
                 if (defaultsId && !Array.isArray(defaultsRead?.settings)) return null;
                 const own = defaultsByKey.get(key)?.override;
                 if (own?.present && own.valid !== false && Object.hasOwn(own,'value')) return {value:own.value,source:'npc_defaults'};

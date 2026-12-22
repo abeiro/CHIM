@@ -25,6 +25,12 @@ use Chim\Managers\Diary\DiaryConsentScope;
 
 class RequestedDiary extends AbstractNpcDiary
 {
+    /** Return the pages that may appear in physical books in this load. */
+    public static function physicalBooks(string $playthroughId, string $sessionId): array
+    {
+        return RequestedDiaryDAO::physicalBooks($playthroughId, $sessionId);
+    }
+
     public const MAX_SOURCES = RequestedDiaryDAO::MAX_SOURCES;
     public const MAX_SOURCE_CHARS = RequestedDiaryDAO::MAX_SOURCE_CHARS;
     public const MAX_TOTAL_SOURCE_CHARS = RequestedDiaryDAO::MAX_TOTAL_SOURCE_CHARS;
