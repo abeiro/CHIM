@@ -1110,7 +1110,7 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
 		return
 	endIf
-	Debug.Trace("[CHIM] VampireFeed " + token + ": start, distance " + npc.GetDistance(victim))
+	Debug.Trace("[CHIM] VampireFeed " + token + ": start, distance " + npc.GetDistance(victim) + " " + feedIdle.getFormId())
 	if (npc.IsWeaponDrawn())
 		npc.SheatheWeapon()
 		Utility.Wait(1.5)
@@ -1123,36 +1123,79 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		CHIM_Functions.notifyVampireFeed(npc, token, "interrupted")
 		return
 	endIf
-	if (npc.GetDistance(victim) > 256.0)
-		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + npc.GetDistance(victim))
+	float distance = npc.GetDistance(victim)
+
+	if (distance > 640.0)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + distance)
 		CHIM_Functions.notifyVampireFeed(npc, token, "out_of_reach")
-		;return ; Do not return, try to play idle. Teleport?
+		return 
 	endIf
-	if (!npc.PlayIdleWithTarget(feedIdle, victim))
-		Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")
-		CHIM_Functions.notifyVampireFeed(npc, token, "engine_refused")
-		return
+	if (distance <= 640.0 && distance > 100.0)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": short teleport, distance " + distance)
+		npc.moveto(victim)
 	endIf
-	; A paired idle sets bIsSynced on the feeder while it plays. Wait for it to start (3 s) and end (20 s in all).
-	bool synced = false
-	bool done = false
-	float waited = 0.0
-	while (!done && waited < 20.0 && !npc.IsDead())
-		if (npc.GetAnimationVariableBool("bIsSynced"))
-			synced = true
-		elseIf (synced || waited >= 3.0)
-			done = true
-		endIf
-		if (!done)
-			Utility.Wait(0.5)
-			waited += 0.5
-		endIf
-	endWhile
-	if (!synced)
-		Debug.Trace("[CHIM] VampireFeed " + token + ": paired idle not observed")
-		CHIM_Functions.notifyVampireFeed(npc, token, "not_observed")
-		return
-	endIf
+
+	
+	; Default route
+	;if (!npc.PlayIdleWithTarget(feedIdle, victim))
+	;	Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")
+	;	CHIM_Functions.notifyVampireFeed(npc, token, "engine_refused")
+	;	return
+	;endIf
+	
+
+	Package doNothing = Game.GetForm(0x654e2) as Package ; Package doNothing
+	ActorUtil.AddPackageOverride(npc, doNothing,100)
+	npc.EvaluatePackage()
+			
+	;AIAgentFunctions.setAnimationBusy(1,npcname)
+	npc.SetLookAt(victim,true)
+
+	MiscObject sacrifficeCoin=Game.GetForm(0x0000000f)	as MiscObject; Necklace
+	ObjectReference sacrifficeCoinRef=victim.PlaceAtMe(sacrifficeCoin,1);
+			
+	float heading = victim.GetAngleZ()
+			;float headingRad = heading * 0.0174533 
+	float dist = 120.0 ; or whatever distance you want
+	float xOffset = dist * Math.Sin(heading)
+	float yOffset = dist * Math.Cos(heading)
+			
+	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, 0.0, true);
+			
+	npc.PathToReference(sacrifficeCoinRef, 1);Move it next to it
+	
+	Utility.Wait(1)
+	Debug.SendAnimationEvent(npc, "IdleRitualSkull1")
+	npc.SetDontMove(true)
+			
+	Utility.Wait(5)
+	Debug.SendAnimationEvent(npc, "IdleRitualSkull2")
+	;AIAgentFunctions.setLocked(1,npcname)
+			
+	Spell absorbHealthSpell = Game.GetForm(0x0008d5c3) as Spell ; Replace with the actual FormID and plugin name
+	if absorbHealthSpell
+		absorbHealthSpell.Cast(npc, victim)
+	else
+		Debug.Trace("[CHIM] Absorb Health spell not found!")
+	endif
+	int waited = 5;
+	Utility.Wait(waited)
+	npc.InterruptCast();
+			
+	npc.SetDontMove(false)
+	
+	;AIAgentFunctions.setLocked(0,npcname)
+	;AIAgentFunctions.setAnimationBusy(0,npcname)
+
+	npc.activate(sacrifficeCoinRef)
+	npc.ClearLookAt()
+			
+	ActorUtil.RemovePackageOverride(npc, doNothing)
+	npc.EvaluatePackage()
+			
+	Debug.Trace("[CHIM] VampireFeed " + token + ": paired idle not observed")
+	CHIM_Functions.notifyVampireFeed(npc, token, "not_observed")
+
 	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
 	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
 	npc.EvaluatePackage()
