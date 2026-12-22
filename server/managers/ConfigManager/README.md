@@ -12,7 +12,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 
 | Group | Settings |
 | --- | --- |
-| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset`, `player.elevenlabs.*` |
+| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset` |
 | `director` | `llm.director_connector_id` is global. Director Mode is always on. It uses Standard when unassigned in Single Model Mode. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |

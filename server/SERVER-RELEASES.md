@@ -5,6 +5,18 @@ chim starts at product version 0.1.0. The base health route reports
 for the running build stamp. Plugin compatibility still uses the two protocol
 numbers. CHIM can read the same build and protocol fields it already uses.
 
+Before applying migration 6, check for old assistant proposals, audit fields
+(`proposal_id`, `plan_hash`, `receipt`) and location anchors (`anchor_plugin`,
+`anchor_baseid`). Migration stops if any of these contain data. Keep the
+previous release and backup until the operator has reviewed and archived
+those values and confirmed the old fields can be cleared. Conversation
+messages, current audit entries and manual place coordinates stay intact.
+
+This branch advances from migration 3 to 6. Versions 4 and 5 are in use
+on another development branch. When integrating those changes here, append
+them with new numbers after the latest migration. Inserting them before 6
+would invalidate the history of databases that already applied 6.
+
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub

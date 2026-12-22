@@ -1049,16 +1049,6 @@ namespace chim {
         using E = InteractRun::Evidence;
         using N = InteractRun::Needs;
 
-        // The family index of argName, or -1.
-        int familyIndex(std::string_view argName) {
-            for (int index = 0; index < InteractRun::FAMILY_COUNT; ++index) {
-                if (argName == FAMILIES[index]) {
-                    return index;
-                }
-            }
-            return -1;
-        }
-
         // Every effect this build can execute and witness. Bounds are not here: they come with each step.
         std::vector<InteractRun::PlanEffect> buildPlanEffects() {
             std::vector<InteractRun::PlanEffect> rows = {

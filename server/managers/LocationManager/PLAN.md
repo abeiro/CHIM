@@ -135,7 +135,7 @@ What each column really holds, from the code above and the sample rows:
   from the rid by the ReferenceResolver against the active manifest. Rids are
   stored only for tracing.
 - `(plugin, baseid)` is unique only among **game** rows. Curated and player
-  rows may point at the same parent location or the same anchor reference.
+  rows may share a parent location.
 - Raw game data (markers, cells, worldspaces, positions) is stored as the game
   sent it; the global position is **computed on the server** from those
   markers, so the rules can be fixed without asking the player to send
@@ -150,13 +150,12 @@ What each column really holds, from the code above and the sample rows:
 | `kind` | Source | Identity | Position |
 |---|---|---|---|
 | `game` | DLL harvest | `(plugin, baseid)` of the `BGSLocation`, unique | Computed from its markers, or inherited up the hierarchy |
-| `curated` | Created by hand: **Create location here** in the Utilities window, then edited in the UI | `location_id` only | Its anchor reference, else its stored coordinates |
-| `player` | Later: created by the player during play, for one playthrough | `location_id` only | Its anchor reference or the coordinates where it was created |
+| `curated` | Created by hand: **Create location here** in the Utilities window, then edited in the UI | `location_id` only | Its stored coordinates |
+| `player` | Later: created by the player during play, for one playthrough | `location_id` only | The coordinates where it was created |
 
 A curated or player location is a sub-area (Whiterun Stables Courtyard,
 Solitude Dock Area) that usually hangs from a game location
-(`parent_location_id`) and is placed by an anchor reference that every load
-order has (a map marker, a center marker, a persistent ref).
+(`parent_location_id`) and uses the position saved when it was created.
 
 ### Tables
 
@@ -174,9 +173,8 @@ order has (a map marker, a center marker, a persistent ref).
 | `hold_location_id` | First ancestor with `LocTypeHold`, as `WorldObservation` already does in the DLL. Computed. |
 | `keywords` | JSONB list of keyword editor IDs (`LocTypeDungeon`, `LocTypeDwelling`...). |
 | `tags` | JSONB list of tags derived from the keywords on the server (replaces `GetLocationTag()`). |
-| `anchor_plugin`, `anchor_baseid` | Reference that places a curated/player row. |
 | `map_worldspace_id`, `map_x`, `map_y` | The computed global position (see below). Nullable. |
-| `position_source` | `map_marker`, `world_marker`, `center_marker`, `parent`, `anchor`, `manual`, `none`. |
+| `position_source` | `map_marker`, `world_marker`, `center_marker`, `parent`, `manual`, `none`. |
 | `radius` | Optional, in game units, for curated sub-areas and "near" checks. |
 | `source` | `dll_harvest`, `utilities`, `ui`, `player`. |
 | `playthrough_id` | `NULL` for game and curated rows; required for player rows, which belong to one playthrough (decision 3). The goal is a single playthrough in the database. |
@@ -226,8 +224,7 @@ change, and again for its children:
    Silver-Blood Inn ended at `(0, 0)`.
 5. Else no position (`none`), never `(0, 0)`.
 
-Curated and player rows: the anchor's position when known, else the stored
-coordinates (`manual`), else the parent's position.
+Curated and player rows: the stored coordinates (`manual`), else the parent's position.
 
 Coordinates are only comparable inside one map worldspace; distance between
 two map worldspaces is undefined.
@@ -317,9 +314,8 @@ A **Locations** section in the Utilities window (`ui/UtilitiesView`,
    The export goes on with the window closed; a notification gives the summary.
 4. **Create location here** (curated rows): name and radius typed in the
    window; the DLL sends the player's position and worldspace, the current
-   game location as parent and the nearest persistent marker as anchor
-   (`POST /api/v1/locations/curated`). The anchor is stored as plugin +
-   baseid, so it survives load-order changes like everything else. Player
+   game location as parent and the requested radius to
+   `POST /api/v1/locations/place`. Player
    locations (phase 7) reuse the same flow with the playthrough set.
 
 ## Server components
@@ -370,7 +366,7 @@ overrides and state. The release schema includes all five tables.
   read-only except through `LocationCustom`; curated and player rows have full
   CRUD. The UI lists locations with filters (kind, hold, parent, tag), shows
   markers and the computed position with its source, and lets you edit
-  curated rows (name, parent picked by ID from a list, anchor, radius,
+  curated rows (name, parent picked by ID from a list, radius,
   coordinates).
 - **OghmaManager**: may later match articles by `location_id` instead of by
   name. Not part of this plan.
@@ -399,14 +395,13 @@ Phases 1 and 2 can be built in parallel once the wire record is agreed.
 - Decoding of location, marker, cell and worldspace rids at different load
   indices, and ESL.
 - Upsert idempotence; a changed load order updates nothing but the traced rid.
-- Two curated rows with the same anchor and parent; one game row per
+- Two curated rows with the same coordinates and parent; one game row per
   `(plugin, baseid)`.
 - Duplicate markers in one record are stored once.
 - Position rule: map marker in Tamriel; city worldspace sharing Tamriel;
   interior child taking a grandparent's position; nothing found gives `none`.
 - Parent arriving after the child in the same export.
-- Curated location: anchor and parent stored as plugin + baseid; still
-  resolved after the load order changes.
+- Curated location: manual coordinates survive a load order change.
 - Location event: resolved, unresolved then resolved after an upsert.
 - Vicinity: near, around, wilds, other map worldspace ignored.
 

@@ -52,7 +52,7 @@ manifest revision only when they changed, and a new revision starts new Core thr
 | `AssistantSettings.php` | The fixed name (`Assistant`), the in-game TTS connector (the NPC voice connector) and the fixed `{enabled, in_game, name}` for `/api/v1/health`. The former `assistant.*` settings are retired (`ConfigManager::RETIRED_SETTING_KEYS`): rows an older install stored stay and are ignored. |
 | `AssistantAudio.php` | In-game speech, private like narrator audio (0700 directory, random tokens, 600 s, 4 MB). |
 
-Storage: `core_assistant_conversation`, `_turn`, `_message`, `_audit` (`AssistantStore` over `AssistantDAO`). `core_assistant_proposal` is kept but no longer written. The SQL tools run on the
+Storage: `core_assistant_conversation`, `_turn`, `_message`, `_audit` (`AssistantStore` over `AssistantDAO`). The SQL tools run on the
 same explicit connection (role `chim_controller`), prepared, so one statement runs as written. Conversations beyond 200
 per surface are archived, never deleted. The audit log holds the tool, its target (setting key, SQL text, service or game
 action) and the outcome, never prompts or answers. Game conversations belong to a playthrough and never reach NPC prompts, memory,

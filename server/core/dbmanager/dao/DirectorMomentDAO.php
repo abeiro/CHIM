@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Stores automatic and plugin director moments and reads scene context.
+ * Stores automatic and plugin director moments and tracks their status.
  */
 declare(strict_types=1);
 
@@ -122,94 +122,6 @@ final class DirectorMomentDAO
             'direction' => $row['direction'],
             'source' => (string) $row['source'],
         ];
-    }
-
-    /**
-     * Seconds since the newest dialogue request of the playthrough that the player started, or null.
-     *
-     * Unprompted lines and automatic scenes are not the player's. Only the
-     * newest 200 requests of the server are read, so the check stays cheap.
-     */
-    public static function secondsSincePlayerRequest(string $playthroughId): ?float
-    {
-        $seconds = self::connection()->fetchOne(
-            'SELECT EXTRACT(EPOCH FROM clock_timestamp() - MAX(created_at)) FROM ('
-            . 'SELECT created_at, input_mode, request_payload->>\'playthrough_id\' AS playthrough_id '
-            . 'FROM core_dialogue_request ORDER BY id DESC LIMIT 200) recent '
-            . 'WHERE playthrough_id = ? AND input_mode NOT IN '
-            . "('companion_comment', 'event_comment', 'npc_bored', 'plugin_comment', 'director_scene_auto')",
-            [$playthroughId]
-        );
-
-        return $seconds === false || $seconds === null ? null : (float) $seconds;
-    }
-
-    /**
-     * A legacy plan holds the only channel. Scoped casts reserve their own actors and channels in DirectorScenePlanDAO.
-     */
-    public static function hasOpenScenePlan(string $playthroughId, string $sessionId): bool
-    {
-        return self::connection()->fetchOne(
-            'SELECT 1 FROM core_director_scene_plan WHERE playthrough_id = ? AND session_id = ? '
-            . "AND document->>'conversation_id' IS NULL "
-            . "AND (status = 'pending' OR (status = 'published' AND created_at > clock_timestamp() - INTERVAL '2 minutes')) LIMIT 1",
-            [$playthroughId, $sessionId]
-        ) !== false;
-    }
-
-    /**
-     * The canonical names of these NPCs, by character id.
-     *
-     * @param list<int> $characterIds
-     * @return array<int, string>
-     */
-    public static function npcNames(array $characterIds): array
-    {
-        if ($characterIds === []) {
-            return [];
-        }
-        $placeholders = implode(', ', array_fill(0, count($characterIds), '?'));
-        $names = [];
-        foreach (self::connection()->fetchAllAssociative(
-            "SELECT character_id, canonical_name FROM core_npc WHERE character_id IN ({$placeholders})",
-            array_values($characterIds)
-        ) as $row) {
-            $names[(int) $row['character_id']] = (string) $row['canonical_name'];
-        }
-
-        return $names;
-    }
-
-    /**
-     * The name of the location of the playthrough's newest event that has one, or null.
-     */
-    public static function currentLocationName(string $playthroughId): ?string
-    {
-        $name = self::connection()->fetchOne(
-            'SELECT l.name FROM core_context_event e JOIN core_location l ON l.location_id = e.location_id '
-            . 'WHERE e.playthrough_id = ? AND e.location_id IS NOT NULL ORDER BY e.gamets DESC, e.id DESC LIMIT 1',
-            [$playthroughId]
-        );
-
-        return is_string($name) ? $name : null;
-    }
-
-    /**
-     * The short narrative text of the playthrough's newest public events, newest first, for a director judgement.
-     *
-     * @return list<string>
-     */
-    public static function recentEventTexts(string $playthroughId, int $limit): array
-    {
-        $rows = self::connection()->fetchFirstColumn(
-            "SELECT LEFT(COALESCE(payload->>'text', ''), 200) FROM core_context_event WHERE playthrough_id = ? "
-            . "AND event_type IN ('location', 'npc.action', 'player.action', 'time.skip') "
-            . "AND COALESCE(payload->>'text', '') <> '' ORDER BY gamets DESC, id DESC LIMIT ?",
-            [$playthroughId, max(1, min(20, $limit))],
-            [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ParameterType::INTEGER]
-        );
-
-        return array_values(array_map('strval', $rows));
     }
 
     /**

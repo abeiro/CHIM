@@ -32,7 +32,7 @@ Set **Voice conversion** to **ElevenLabs** on the music connector. This is optio
 In **Edit NPC → General → ElevenLabs singing voice**, choose a value and save the NPC.
 
 - Leave it blank to keep the original singer. No conversion calls are made.
-- Enter `auto` to reuse the NPC's saved ElevenLabs speech voice (including imported aliases).
+- Older `auto` settings keep the original singer.
 - Enter an authorised ElevenLabs voice ID to use that voice with any speech connector.
 
 To create a voice from a WAV you have permission to use, run this once from the server directory.

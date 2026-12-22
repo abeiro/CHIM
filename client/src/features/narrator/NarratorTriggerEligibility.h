@@ -109,17 +109,6 @@ namespace chim {
             highestEpoch = highest;
         }
 
-        // The caller reports actual speech or narrator output, dialogue or player input, so the game was not
-        // idle: the interval starts again.
-        // An idle occurrence taken but not yet decided can no longer be decided.
-        void noteActivity(std::uint64_t argEpoch, Clock::time_point argNow) {
-            if (epoch == 0 || argEpoch != epoch) {
-                return;
-            }
-            idleSince = argNow;
-            openIdle.reset();
-        }
-
         // A manual narrator turn or a narrator cancel. Manual work always wins: the outstanding automatic
         // line becomes stale, so its later delivery is never counted, and the idle interval starts again.
         void invalidate(std::uint64_t argEpoch, Clock::time_point argNow) {

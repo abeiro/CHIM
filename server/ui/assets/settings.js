@@ -1210,7 +1210,7 @@ window.ChimSettings = (() => {
         'conversations.sneaking':'Stops NPC follow-ups and nearby talk while you sneak.',
         'conversations.combat':'When you enter combat, NPCs finish the current sentence and drop pending turns.',
         'conversations.connector_id':'Decision model that picks which NPC answers in group talk. Empty uses your decision model.',
-        'bard.singing_voice':'Blank keeps the original singer. "auto" uses this NPC\'s ElevenLabs voice. Extra ElevenLabs charges apply.',
+        'bard.singing_voice':'Leave blank to keep the original singer. Enter an authorised ElevenLabs voice ID for conversion. Extra charges apply.',
         'bard.performer':'Overrides Only bards sing for this NPC or profile. Needs a bard music service.',
         'bard.restrict':'Only NPCs with the bard class or a bard faction sing, unless an NPC or profile overrides it.',
         'bard.autonomous':'Bards may sing during NPC conversations without being asked. May use paid credits.',
@@ -1242,7 +1242,7 @@ window.ChimSettings = (() => {
         'biography.dynamic.npc_default':'An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
         'dialogue.private_thoughts.enabled':'You can also turn this on or off for one NPC or profile; that choice wins over this one.',
-        'bard.singing_voice':'Auto uses the saved ElevenLabs dialogue voice. Songs, including local ones, go to ElevenLabs for conversion. Needs ElevenLabs conversion on the music service. Extra charges apply.',
+        'bard.singing_voice':'Conversion sends songs, including local ones, to ElevenLabs. Enable it on the music service. Extra charges apply.',
     };
     const helpNoteOf = (entry) => entry.key === 'diary.cooldown_seconds' ? diaryCooldownNote(entry) : helpNotes[entry.key];
     // Automatic NPC diary cooldown: what an attempt is, with the range the server declares for the row (its default is the row's Built-in default).
