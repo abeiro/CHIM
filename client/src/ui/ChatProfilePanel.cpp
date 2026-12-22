@@ -104,7 +104,7 @@ namespace chim {
         actorName = actor ? Text::limit(argName, MAX_LABEL_LENGTH) : std::string();
         characterId = actor && session ? registeredId(actor, *session) : 0;
         shown = nullptr;
-        slotProfiles.clear();
+        listedProfiles.clear();
         profileInUse = 0;
         profileLocked = false;
         randomRevision.clear();
@@ -162,7 +162,7 @@ namespace chim {
         }
         const auto originOpening = opening;
         const auto originPage = page;
-        const bool queued = ApiClient::get().get(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=slot",
+        const bool queued = ApiClient::get().get(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label",
             [originOpening, originPage](const ApiResponse& argResponse) {
                 ViewSupport::onGameThread([response = argResponse, originOpening, originPage]() {
                     if (!isCurrent(originOpening, originPage)) {
@@ -197,29 +197,27 @@ namespace chim {
         showProfile("loading");
         fetch(std::string(EDIT_PATH) + "config/" + MODE_KEY, [](const Json& argMode) {
             const bool rotateMode = textOf(member(argMode, "item"), "value") == "rotate";
-            fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=slot", [rotateMode](const Json& argProfiles) {
+            fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [rotateMode](const Json& argProfiles) {
                 const auto& items = member(argProfiles, "items");
                 if (!items.is_array() || items.size() > MAX_PROFILES) {
                     showProfile("error", "The server's profile list could not be read.");
                     return;
                 }
-                // Every profile's label, and the slotted ones the menu offers, in slot order.
+                // Every profile the menu offers, by name, and each one's label.
                 Json labels = Json::object();
-                Json slots = Json::array();
-                std::set<std::int64_t> slotted;
+                Json profiles = Json::array();
+                std::set<std::int64_t> profileIds;
                 for (const auto& item : items) {
                     const auto id = recordId(member(item, "id"));
-                    if (id == 0) {
+                    if (id == 0 || !profileIds.insert(id).second) {
                         continue;
                     }
                     const auto label = Text::limit(textOf(item, "label"), MAX_LABEL_LENGTH);
                     labels[std::to_string(id)] = label;
-                    if (const auto slot = recordId(member(item, "slot")); slot != 0 && slotted.insert(id).second) {
-                        slots.push_back({{"id", id}, {"slot", slot}, {"label", label}});
-                    }
+                    profiles.push_back({{"id", id}, {"label", label}});
                 }
                 fetch(std::string(EDIT_PATH) + "npc/" + std::to_string(characterId),
-                    [rotateMode, labels = std::move(labels), slots = std::move(slots), slotted = std::move(slotted)](const Json& argNpc) {
+                    [rotateMode, labels = std::move(labels), profiles = std::move(profiles), profileIds = std::move(profileIds)](const Json& argNpc) {
                     const auto& item = member(argNpc, "item");
                     const auto& stored = member(item, "profile_id");
                     const auto& lock = member(item, "lock_profile");
@@ -229,7 +227,7 @@ namespace chim {
                         return;
                     }
                     fetch(std::string(EDIT_PATH) + "npc/" + std::to_string(characterId) + "/settings",
-                        [rotateMode, labels, slots, slotted, assigned, locked = lock == 1](const Json& argSettings) {
+                        [rotateMode, labels, profiles, profileIds, assigned, locked = lock == 1](const Json& argSettings) {
                         const auto inUse = assigned;
                         const auto& random = settingOf(argSettings, RANDOM_KEY);
                         const auto& middle = settingOf(argSettings, MIDDLE_TERM_KEY);
@@ -257,14 +255,14 @@ namespace chim {
                         }
                         const auto randomEffective = member(random, "effective");
                         const auto middleEffective = member(middle, "effective");
-                        Json data = {{"target", actorName}, {"locked", locked}, {"slots", slots}, {"rotateMode", rotateMode},
+                        Json data = {{"target", actorName}, {"locked", locked}, {"profiles", profiles}, {"rotateMode", rotateMode},
                             {"connectors", std::move(listed)},
                             {"profile", {{"id", inUse}, {"assigned", assigned != 0}, {"label", textOf(labels, std::to_string(inUse).c_str())}}},
                             {"random", {{"on", member(randomEffective, "value") == true}, {"source", textOf(randomEffective, "source")}}},
                             {"middleTerm", {{"on", member(middleEffective, "value") == true}, {"source", textOf(middleEffective, "source")}}}};
                         const auto middleRevision = textOf(member(middle, "override"), "revision");
                         if (inUse == 0) {
-                            slotProfiles = slotted;
+                            listedProfiles = profileIds;
                             profileInUse = 0;
                             profileLocked = locked;
                             randomRevision.clear();
@@ -275,8 +273,8 @@ namespace chim {
                         }
                         // Random LLM is the profile's switch, so its revision is the profile's own override.
                         fetch(std::string(EDIT_PATH) + "profile/" + std::to_string(inUse) + "/settings",
-                            [data = std::move(data), slotted, inUse, locked, middleRevision](const Json& argProfileSettings) mutable {
-                            slotProfiles = slotted;
+                            [data = std::move(data), profileIds, inUse, locked, middleRevision](const Json& argProfileSettings) mutable {
+                            listedProfiles = profileIds;
                             profileInUse = inUse;
                             profileLocked = locked;
                             randomRevision = textOf(member(settingOf(argProfileSettings, RANDOM_KEY), "override"), "revision");
@@ -344,8 +342,8 @@ namespace chim {
         }
         if (argAction == "profileAssign") {
             const auto profile = recordId(member(argCommand, "profile"));
-            if (profileLocked || profile == 0 || !slotProfiles.contains(profile)) {
-                showProfile("ready", profileLocked ? "This NPC's profile is locked on the NPC page." : "Choose one of the slotted profiles.");
+            if (profileLocked || profile == 0 || !listedProfiles.contains(profile)) {
+                showProfile("ready", profileLocked ? "This NPC's profile is locked on the NPC page." : "Choose one of the listed profiles.");
                 return true;
             }
             assign(profile);

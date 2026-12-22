@@ -270,7 +270,7 @@ window.ChimSettingsTransfer = (() => {
             const form = dialog.querySelector('form');
             dialog.querySelector('h2').textContent = cloning ? 'Clone Profile' : 'Import Profile';
             dialog.querySelector('[data-description]').textContent = cloning ? 'Copies the name, prompt, connectors and behaviour settings.'
-                : 'Creates a new profile from the name, prompt, connectors and behaviour settings. Slot and other local details are not imported.';
+                : 'Creates a new profile from the name, prompt, connectors and behaviour settings. Local details are not imported.';
             const preview = dialog.querySelector('[data-preview]');
             const error = dialog.querySelector('[data-error]');
             const apply = dialog.querySelector('[data-apply]');

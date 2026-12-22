@@ -29,7 +29,6 @@
 :where(body:not(.herika-pilot)) .chim-settings .pf-val { overflow-wrap: anywhere; }
 :where(body:not(.herika-pilot)) .chim-settings .profile-core-grid { display: grid; grid-template-columns: minmax(0,1fr) 120px 190px; gap: 12px; align-items: center; }
 :where(body:not(.herika-pilot)) .chim-settings .hint { display: block; color: #aabbd1; font-size: 12px; margin-top: 8px; }
-:where(body:not(.herika-pilot)) .chim-settings .slot-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; }
 :where(body:not(.herika-pilot)) .chim-settings .profile-editor-toolbar-label { color: #aaa; font-size: 12px; }
 :where(body:not(.herika-pilot)) .chim-settings .profile-editor-toolbar-name { font-size: 18px; font-weight: 700; }
 :where(body:not(.herika-pilot)) .chim-settings .connector-group-card, :where(body:not(.herika-pilot)) .chim-settings .provider-card { border: 1px solid #414141; border-radius: 8px; padding: 12px; background: #262626; min-width: 0; }
@@ -535,9 +534,6 @@ body a.npc-source.is-profile:where(.herika-pilot *) { color: #8fe0b0 !important;
 :where(.herika-pilot [data-settings-page="profiles"]) .pf-badges { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 :where(.herika-pilot [data-settings-page="profiles"]) .pf-badges-row { display: flex; gap: 10px; align-items: center; flex-wrap: nowrap; }
 :where(.herika-pilot [data-settings-page="profiles"]) .pf-flag { display: inline-flex; align-items: center; font-size: 12px; padding: 2px 8px; border: 1px solid #4a4a4a; border-radius: 0; color: #cfd9ea; background: rgba(255,255,255,0.04); line-height: 1.4; }
-:where(.herika-pilot [data-settings-page="profiles"]) .slot-row { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 2px 0; }
-:where(.herika-pilot [data-settings-page="profiles"]) .slot-key { color: #fff; font-weight: 700; min-width: 70px; white-space: nowrap; }
-:where(.herika-pilot [data-settings-page="profiles"]) .slot-val { color: #cfd9ea; overflow-wrap: anywhere; }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; border-bottom: 2px solid #3a3a3a; }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tab { background: rgba(42, 42, 42, 0.8); border: none; padding: 10px 16px; color: #e9efff; cursor: pointer; border-top-left-radius: 8px; border-top-right-radius: 8px; transition: all .2s ease; font-size: 0.95em; font-weight: 600; border: 1px solid #3a3a3a; border-bottom: none; }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tab:hover { background: rgba(58, 58, 58, 0.9); transform: translateY(-1px); }
@@ -672,10 +668,6 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-search-row input[type=search] { flex: 1 1 auto; min-width: 0; background: rgba(26, 26, 26, 0.8); color: #e9efff; border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 12px; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-search-row input[type=search]:focus { border-color: rgba(242, 124, 17, 0.5); outline: none; box-shadow: 0 0 0 3px rgba(242, 124, 17, 0.1); }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-search-row button { margin: 0; padding: 6px 12px; }
-:where(.herika-pilot [data-settings-page="profiles"]) .profile-slots { padding: 8px; }
-:where(.herika-pilot [data-settings-page="profiles"]) .profile-slots .connector-title { margin-bottom: 8px; }
-:where(.herika-pilot [data-settings-page="profiles"]) .profile-slots a { color: #cfd9ea; }
-:where(.herika-pilot [data-settings-page="profiles"]) .profile-slots a:hover { color: #fff; text-decoration: underline; }
 :where(.herika-pilot [data-settings-page="profiles"]) [data-profile-page], :where(.herika-pilot [data-settings-page="profiles"]) [data-transfer-status] { margin: 0; color: #9fb1c9; font-size: 12px; }
 :where(.herika-pilot [data-settings-page="profiles"]) [data-transfer-status]:empty { display: none; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-page-actions { display: flex; flex-wrap: wrap; gap: 6px; }

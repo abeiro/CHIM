@@ -6,7 +6,7 @@
  *   window.chimChatSetProfile(json) {"page", "opening", "token", "state": "none" | "loading" | "ready" | "error",
  *     "reason" (why there is no menu, for "none"), "problem" (why the last change did not apply, or ""), "writing",
  *     "data"} where data, for "ready", is {"target", "locked", "rotateMode", "profile": {"id", "assigned", "label"},
- *     "slots": [{"id", "slot", "label"}], "random": {"on", "source"}, "middleTerm": {"on", "source"},
+ *     "profiles": [{"id", "label"}], "random": {"on", "source"}, "middleTerm": {"on", "source"},
  *     "connectors": [{"role", "label"}]}.
  *   window.chimChatSetBgl(json) {"page", "opening", "token", "state": "none" | "ready" | "busy" | "unregistered" |
  *     "unsupported", "name", "enrolled", "message" (the outcome of the last press, or "")}.
@@ -154,31 +154,30 @@
         button.disabled = !enabled;
     }
 
-    // Fills the assigned profile select: the slotted profiles, and the one in use when it is not slotted.
+    // Fills the assigned profile select with every profile, plus the one in use when the list does not hold it.
     function showProfileChoices(data, enabled) {
         select.replaceChildren();
         var inUse = data.profile && typeof data.profile.id === 'number' ? data.profile.id : 0;
-        var slots = Array.isArray(data.slots) ? data.slots : [];
-        var slotted = slots.some(function (item) { return item.id === inUse; });
-        if (!slotted) {
+        var profiles = Array.isArray(data.profiles) ? data.profiles : [];
+        var listed = profiles.some(function (item) { return item.id === inUse; });
+        if (!listed) {
             var current = document.createElement('option');
             current.value = '';
-            current.textContent = inUse === 0 ? 'No profile' : (data.profile.label || 'Profile ' + inUse) +
-                (data.profile.assigned ? ' (not in a slot)' : ' (server default)');
+            current.textContent = inUse === 0 ? 'No profile' : data.profile.label || 'Profile ' + inUse;
             select.appendChild(current);
         }
-        slots.forEach(function (item) {
+        profiles.forEach(function (item) {
             var option = document.createElement('option');
             option.value = String(item.id);
-            option.textContent = item.slot + '. ' + (item.label || 'Profile ' + item.id);
+            option.textContent = item.label || 'Profile ' + item.id;
             option.selected = item.id === inUse;
             select.appendChild(option);
         });
-        select.disabled = !enabled || slots.length === 0 || data.locked === true;
+        select.disabled = !enabled || profiles.length === 0 || data.locked === true;
         if (data.locked === true) {
             assignHint.textContent = 'This NPC\'s profile is locked on the NPC page.';
-        } else if (slots.length === 0) {
-            assignHint.textContent = 'No profile is in a slot. Give profiles slots on the server\'s Profiles page.';
+        } else if (profiles.length === 0) {
+            assignHint.textContent = 'No profiles yet. Create one on the server\'s Profiles page.';
         } else {
             assignHint.textContent = 'Only affects ' + (data.target || 'this NPC') + '.';
         }
