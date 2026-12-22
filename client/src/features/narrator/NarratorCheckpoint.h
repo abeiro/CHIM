@@ -43,6 +43,8 @@ namespace chim {
             // With two or more members, the chorus's shared dialogue up to this token, oldest first, as the server
             // labelled it: {role, speaker, body} lines, or one text of "speaker: body" lines. Shown, never sent back.
             nlohmann::json chorusHistory = nlohmann::json::array();
+            // The selected narrator's last generated fields on this branch, shown separately from authored text.
+            nlohmann::json dynamicProfile = nlohmann::json::object();
         };
 
         struct Operation {

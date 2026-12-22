@@ -37,6 +37,7 @@
 #include <map>
 #include <mutex>
 #include <random>
+#include <thread>
 #include <utility>
 
 namespace chim {
@@ -159,6 +160,13 @@ namespace chim {
 
         std::mutex pendingMutex;
         std::optional<PendingReply> pending;
+        // Guarded by pendingMutex. A load or cancel can withdraw the one manual profile request.
+        struct ProfileRequest {
+            Operation operation;
+            std::string id;
+            std::stop_source stop;
+        };
+        std::optional<ProfileRequest> profileRequest;
         // A fetched reply, from the moment it is handed to the speaker until its
         // playback ends: the pending reply is already discarded then, so a change of place finds the line here.
         // Guarded by pendingMutex.
@@ -249,6 +257,25 @@ namespace chim {
         bool isContextText(const Json& argValue, std::size_t argLimit) {
             return argValue.is_string() && argValue.get_ref<const std::string&>().size() <= argLimit &&
                    argValue.get_ref<const std::string&>().find('\0') == std::string::npos;
+        }
+
+        // Keep generated text out of every editable definition, including when a save is restored.
+        bool readDynamicProfile(const Json& argBody, Manifest& argManifest) {
+            const auto profile = argBody.find("dynamic_profile");
+            if (profile == argBody.end()) {
+                return true;
+            }
+            if (!profile->is_object() || argManifest.narratorId.empty()) {
+                return false;
+            }
+            for (const auto& [key, value] : profile->items()) {
+                if ((key != "goals" && key != "personality" && key != "style") ||
+                    !isContextText(value, key == "goals" ? 1000 : 4000)) {
+                    return false;
+                }
+            }
+            argManifest.dynamicProfile = *profile;
+            return true;
         }
 
         // The byte limit of one prompt text key, or nothing when argKey is not one.
@@ -365,6 +392,9 @@ namespace chim {
                 }
                 manifest.definitionId = field(*entry, "definition_id");
                 manifest.name = entryName(*narrators, manifest.narratorId);
+            }
+            if (!readDynamicProfile(argBody, manifest)) {
+                return std::nullopt;
             }
             const auto addressed = argBody.find("addressed_id");
             if (addressed != argBody.end()) {
@@ -1492,6 +1522,13 @@ namespace chim {
     }
 
     void NarratorDialogue::onLoad(const LoadSession& argSession, LoadOrigin argOrigin) {
+        {
+            std::lock_guard lock(pendingMutex);
+            if (profileRequest && profileRequest->operation.session != argSession) {
+                profileRequest->stop.request_stop();
+                profileRequest.reset();
+            }
+        }
         if (NarratorCheckpoint::view(argSession)) {
             return;
         }
@@ -1952,6 +1989,11 @@ namespace chim {
         {
             std::lock_guard lock(pendingMutex);
             NarratorCheckpoint::cancel(argSession);
+            if (profileRequest && profileRequest->operation.session == argSession) {
+                profileRequest->stop.request_stop();
+                profileRequest.reset();
+                statusText.clear();
+            }
             if (pending && pending->operation.session == argSession) {
                 dropped = std::move(pending);
                 pending.reset();
@@ -2275,6 +2317,90 @@ namespace chim {
             NarratorCheckpoint::finish(checkpoint);
             return false;
         }
+        return true;
+    }
+
+    // Freeze the applied selection before the model call. Never keep the ordered game queue waiting for it.
+    bool NarratorDialogue::updateProfile(const LoadSession& argSession, std::string_view argParent, std::string_view argTarget) {
+        if (argParent.empty() || argTarget.empty() || !LoadEpoch::matches(argSession) || hasPendingReply()) {
+            return false;
+        }
+        const auto operation = NarratorCheckpoint::begin(argSession, true, argParent, argTarget);
+        if (!operation) {
+            return false;
+        }
+        ProfileRequest job{*operation, Uuid::random(), {}};
+        {
+            std::lock_guard lock(pendingMutex);
+            if (!NarratorCheckpoint::current(*operation)) {
+                return false;
+            }
+            profileRequest = job;
+        }
+        auto body = request(*operation, "update_profile", job.id);
+        body["narrator_id"] = operation->applied->narratorId;
+        setStatus(*operation, "Updating narrator profile...");
+        std::thread([job, bytes = body.dump()]() {
+            ApiResponse response;
+            try {
+                response = ApiClient::get().postNarratorProfile(bytes, job.stop.get_token());
+            } catch (const std::exception&) {
+                spdlog::warn("narrator_profile_failed reason=transport");
+            }
+            if (job.stop.stop_requested()) {
+                sendCancel(job.operation.session, job.id, "profile_cancelled");
+                return;
+            }
+            const bool queued = GameTask::add(SKSE::GetTaskInterface(), [job, response = std::move(response)]() {
+                const auto& origin = job.operation;
+                {
+                    std::lock_guard lock(pendingMutex);
+                    if (!profileRequest || profileRequest->id != job.id) {
+                        return;
+                    }
+                    profileRequest.reset();
+                }
+                if (!LoadEpoch::matches(origin.session) || !NarratorCheckpoint::current(origin)) {
+                    return;
+                }
+                // This child changes only server-side profile text. Keep the same roster, history and authored fields.
+                const auto& answer = response.body;
+                const auto reason = field(answer, "reason");
+                auto child = *origin.applied;
+                child.token = field(answer, "token");
+                const bool applied = response.status == 200 && matches(answer, origin, job.id) &&
+                    field(answer, "narrator_id") == child.narratorId && answer.contains("dynamic_profile") &&
+                    readDynamicProfile(answer, child) && !child.dynamicProfile.empty() && NarratorCheckpoint::apply(origin, std::move(child));
+                std::string message = "Narrator profile update failed. The previous profile is unchanged.";
+                if (applied) {
+                    message = origin.applied->name + " updated their dynamic profile.";
+                    setStatus(Operation{origin.session, origin.generation, field(answer, "token"), NarratorCheckpoint::view(origin.session)}, message);
+                } else {
+                    if (reason == "disabled") {
+                        message = "Enable Dynamic profile and choose fields on the server's Narrators page.";
+                    } else if (reason == "no_events") {
+                        message = "No recent adventure events for this profile yet.";
+                    } else if (reason == "no_connector") {
+                        message = "Choose a background or character model for dynamic profiles.";
+                    } else if (response.status == 400) {
+                        message = UPDATE_SERVER_TEXT;
+                    }
+                    setStatus(origin, message);
+                    NarratorCheckpoint::abandon(origin);
+                }
+                spdlog::info("narrator_profile_finished status={} applied={}", response.status, applied);
+                RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
+            });
+            if (!queued) {
+                setStatus(job.operation, "The narrator profile could not be applied.");
+                NarratorCheckpoint::abandon(job.operation);
+                std::lock_guard lock(pendingMutex);
+                if (profileRequest && profileRequest->id == job.id) {
+                    profileRequest.reset();
+                }
+                spdlog::warn("narrator_profile_failed reason=game_task");
+            }
+        }).detach();
         return true;
     }
 

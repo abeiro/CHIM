@@ -176,6 +176,9 @@ namespace chim {
         ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
 
+        // One manual narrator update outside the ordered queue. Call on a worker thread.
+        ApiResponse postNarratorProfile(const std::string& argBody, std::stop_token argStop) const;
+
         // The wheel previews or submits a requested diary off the ordered gameplay queue.
         ApiResponse postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const;
 

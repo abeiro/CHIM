@@ -207,6 +207,8 @@ namespace chim {
         static bool sendLine(Turn argTurn, std::string argText);
         static bool sendVoice(Turn argTurn, std::string argText, VoiceCommit argCommit);
         static bool requestCommentary(Turn argTurn);
+        // Updates only the selected narrator of the checkpoint the player saw.
+        static bool updateProfile(const LoadSession& argSession, std::string_view argParent, std::string_view argTarget);
         static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent);
         // argDone, when set, hears once on the API worker whether the selection was applied; never when this returns false.
         static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,

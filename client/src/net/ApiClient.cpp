@@ -438,6 +438,12 @@ namespace chim {
         return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
     }
 
+    ApiResponse ApiClient::postNarratorProfile(const std::string& argBody, std::stop_token argStop) const {
+        // Allow 90 seconds for the model and room for the three escaped profile fields.
+        return postBinary("/api/v1/narrator/checkpoint", argBody, "application/json", argStop,
+            {{"Origin", hostAndPort}, {"X-Chim-Request", "narrator-profile"}}, std::chrono::seconds(110), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postDiary(bool argSubmit, const std::string& argBody, std::stop_token argStop) const {
         // Use the configured server origin, including its port, for the existing diary routes.
         return postBinary(argSubmit ? "/api/v1/diary/request" : "/api/v1/diary/preview", argBody, "application/json", argStop,

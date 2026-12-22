@@ -65,6 +65,19 @@ final class NarratorConversation
         }
         $store = new NarratorAuthoredDAO(Database::getEntityManager()->getConnection(), $id);
         $target = $store->authoringTarget();
+        // Consent belongs to this narrator in this playthrough. Never copy it to a new narrator.
+        if (array_key_exists('dynamic_profile', $input)) {
+            $choice = $input['dynamic_profile'];
+            $speaker = $choice['id'] ?? null;
+            $fields = $choice['fields'] ?? null;
+            if (!in_array($speaker, $available, true) || !is_bool($choice['enabled'] ?? null)
+                || !is_array($fields) || !array_is_list($fields) || count($fields) > 3
+                || array_filter($fields, static fn ($key) => !is_string($key) || !isset(NarratorDynamicProfile::LIMITS[$key]))
+                || count($fields) !== count(array_unique($fields))) {
+                throw new InvalidArgumentException('Choose a narrator and valid dynamic profile fields.');
+            }
+            $prefs['dynamic_profiles'][$speaker] = ['enabled' => $choice['enabled'], 'fields' => $fields];
+        }
         if (isset($input['active'])) {
             if (!in_array($input['active'], $available, true)) {
                 throw new InvalidArgumentException('Choose an available narrator.');
