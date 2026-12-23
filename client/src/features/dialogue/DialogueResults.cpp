@@ -439,6 +439,8 @@ namespace chim {
                 line.subtitle = part.subtitle;
                 line.audioPath = part.audioFile;
                 line.expression = part.narration ? std::string() : argCanonical.expression;
+                line.expressionStrength = argCanonical.expressionStrength;
+                line.clearExpression = argCanonical.clearExpression;
                 line.emotion = part.narration ? std::string() : argCanonical.emotion;
                 line.emotionIntensity = argCanonical.emotionIntensity;
                 line.requestId = argCanonical.requestId;
@@ -3338,6 +3340,44 @@ namespace chim {
             argLine.emotionIntensity = STRONG_EMOTION;
         } else {
             argLine.emotionIntensity = MEDIUM_EMOTION;
+        }
+
+        // A server that resolves the mood sends speech.expression: the expression to show, its strength and
+        // whether it ends with the line. An older server, or a mood it did not know (null), keeps the
+        // reading above. The DCMF emotion word stays the model's own, so existing DCMF configs keep matching.
+        const auto resolved = argSpeech.is_object() ? argSpeech.find("expression") : argSpeech.end();
+        if (resolved == argSpeech.end() || !resolved->is_object()) {
+            return;
+        }
+        const auto name = text(*resolved, "name");
+        if (name.empty()) {
+            return;
+        }
+        argLine.expression = name;
+        // A number outside 0 to 1 is not the server's scale and is ignored.
+        const auto unit = [&resolved](const char* argKey) -> std::optional<float> {
+            const auto found = resolved->find(argKey);
+            if (found == resolved->end() || !found->is_number()) {
+                return std::nullopt;
+            }
+            const auto value = found->get<double>();
+            return value >= 0.0 && value <= 1.0 ? std::optional<float>(static_cast<float>(value)) : std::nullopt;
+        };
+        if (const auto intensity = unit("intensity")) {
+            argLine.emotionIntensity = *intensity;
+        }
+        if (const auto strength = unit("strength")) {
+            argLine.expressionStrength = *strength;
+        }
+        const auto clear = resolved->find("clear_on_end");
+        argLine.clearExpression = clear != resolved->end() && clear->is_boolean() && clear->get<bool>();
+        // A mood DCMF cannot take as a word (punctuation, too long) still reaches it as the canonical emotion.
+        if (argLine.emotion.empty()) {
+            const auto emotion = text(*resolved, "emotion");
+            if (!emotion.empty() && emotion.size() <= MAX_EMOTION_LENGTH &&
+                std::ranges::all_of(emotion, [](unsigned char argCode) { return std::islower(argCode) != 0; })) {
+                argLine.emotion = emotion;
+            }
         }
     }
 }

@@ -133,7 +133,8 @@ namespace chim {
         static std::string expressionFor(const std::string& argMood);
 
         // Sets argLine's expression, DCMF emotion word and emotion strength from the reply's speech.mood and
-        // speech.emotion_intensity.
+        // speech.emotion_intensity, then takes the server's resolved speech.expression (name, intensity,
+        // strength, clear_on_end) when it sent one.
         static void setMood(SpeechLine& argLine, const nlohmann::json& argSpeech);
 
         // Tickets handed out by holdOlderReplies() and the highest one confirmed; the fence is up while they differ.
