@@ -39,6 +39,7 @@
 #include <format>
 #include <cmath>
 #include <future>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -66,6 +67,61 @@ namespace chim {
         // game's expression override.
         bool dcmfEmotions() {
             return Config::get().lipSync.dcmfEmotions && !REL::Module::IsVR() && GetModuleHandleA("DCMF.dll") != nullptr;
+        }
+
+        // The expression each NPC's face holds now, by FormID, numbered so a held release knows whether a later
+        // line set or dropped the face meanwhile. Game thread only.
+        std::unordered_map<RE::FormID, std::uint64_t> expressionTokens;
+        std::uint64_t                                 nextExpressionToken = 0;
+
+        // Game thread: notes that argActorId's face changed, so a release still waiting for it is called off.
+        void noteExpressionChanged(RE::FormID argActorId) {
+            expressionTokens[argActorId] = ++nextExpressionToken;
+        }
+
+        // Game thread: takes the expression override off argActor's face.
+        void clearExpressionOverride(RE::Actor& argActor) {
+            if (auto* face = argActor.GetFaceGenAnimationData()) {
+                RE::BSSpinLockGuard lock(face->lock);
+                face->ClearExpressionOverride();
+                face->exprOverride = false;
+            }
+        }
+
+        // Game thread: releases argActor's expression after [LipSync] ExpressionHoldSeconds, unless the NPC's next
+        // line changes the face first or another game is loaded. Each held release is one short sleeping thread
+        // that then queues a game task; lines of one NPC play one after another, so only a few wait at a time.
+        void releaseExpressionLater(RE::Actor& argActor) {
+            const auto actorId = argActor.GetFormID();
+            const auto hold = Config::get().lipSync.expressionHoldSeconds;
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (hold <= 0.0f || !tasks) {
+                expressionTokens.erase(actorId);
+                clearExpressionOverride(argActor);
+                return;
+            }
+            const auto token = expressionTokens[actorId];
+            const auto epoch = LoadEpoch::current();
+            try {
+                std::thread([actorId, token, epoch, hold, tasks]() {
+                    std::this_thread::sleep_for(std::chrono::duration<float>(hold));
+                    GameTask::add(tasks, [actorId, token, epoch]() {
+                        const auto held = expressionTokens.find(actorId);
+                        if (LoadEpoch::current() != epoch || held == expressionTokens.end() || held->second != token) {
+                            return;
+                        }
+                        expressionTokens.erase(held);
+                        if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId); actor && actor->Is3DLoaded()) {
+                            clearExpressionOverride(*actor);
+                        }
+                    });
+                }).detach();
+            } catch (const std::system_error& argError) {
+                // Without a timer thread the face is released now rather than kept forever.
+                spdlog::warn("expression_hold_failed actor={:08X} code={}", actorId, argError.code().value());
+                expressionTokens.erase(actorId);
+                clearExpressionOverride(argActor);
+            }
         }
 
         // True when beginOnGameThread sets argLine's expression on the speaker's face and the line asks for it
@@ -2088,13 +2144,9 @@ namespace chim {
                 PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
             }
         }
-        // The line's own expression goes with the line, so the face does not keep it after the words end.
+        // The line's own expression stays a moment after the words, where it shows best, and then goes.
         if (argClearExpression) {
-            if (auto* face = actor->GetFaceGenAnimationData()) {
-                RE::BSSpinLockGuard lock(face->lock);
-                face->ClearExpressionOverride();
-                face->exprOverride = false;
-            }
+            releaseExpressionLater(*actor);
         }
         if (argMoveMouth) {
             actor->GetActorRuntimeData().voiceTimer = 0.0f;
@@ -2389,11 +2441,8 @@ namespace chim {
         if (!argLine.emotion.empty() && argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID &&
             !argLine.gameLine && dcmfEmotions()) {
             // An expression an earlier line left on the face would fight DCMF, so it is taken off first.
-            if (auto* face = actor->GetFaceGenAnimationData()) {
-                RE::BSSpinLockGuard lock(face->lock);
-                face->ClearExpressionOverride();
-                face->exprOverride = false;
-            }
+            clearExpressionOverride(*actor);
+            noteExpressionChanged(actor->GetFormID());
             PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
             return true;
         }
@@ -2405,6 +2454,7 @@ namespace chim {
                 face->SetExpressionOverride(expression->second, std::clamp(argLine.expressionStrength, 0.0f, 1.0f));
                 face->exprOverride = true;
             }
+            noteExpressionChanged(actor->GetFormID());
         }
         return true;
     }

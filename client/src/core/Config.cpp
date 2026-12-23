@@ -702,6 +702,8 @@ namespace chim {
                 config.lipSync.betterFacialAnimations = flag(value);
             } else if (section == "lipsync" && key == "dcmfemotions") {
                 config.lipSync.dcmfEmotions = flag(value);
+            } else if (section == "lipsync" && key == "expressionholdseconds") {
+                number(key, value, 0.0f, 60.0f, config.lipSync.expressionHoldSeconds);
             } else if (section == "dev" && key == "testinputfolder") {
                 config.devTestInputFolder = value;
             }

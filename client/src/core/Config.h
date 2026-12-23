@@ -291,6 +291,7 @@ namespace chim {
             float intensity = 1.0f;                 // Intensity: mouth movement strength (old _lip_int)
             bool  betterFacialAnimations = false;   // BetterFacialAnimations: let BFA animate the face when installed (old _bfa_dialogue)
             bool  dcmfEmotions = false;             // DCMFEmotions: send each NPC line's emotion to DCMF instead of the game expression
+            float expressionHoldSeconds = 5.0f;     // ExpressionHoldSeconds: how long a line's expression stays after the line ends
         } lipSync;
 
         // Returns the shared settings. They hold defaults until load() runs.

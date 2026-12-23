@@ -746,8 +746,9 @@ comment, and is `null` when the mood names no known emotion (the face is left
 as it is). `mood` and `emotion_intensity` keep the model's own words, so an
 older plugin, which maps `mood` with its own table, works unchanged.
 
-The plugin sets `name` at `strength` and releases the face when the line ends
-if `clear_on_end` is true. With DCMF Emotions on it sends DCMF the model's own
+The plugin sets `name` at `strength` and, if `clear_on_end` is true, releases
+the face `[LipSync] ExpressionHoldSeconds` (default 5) after the line ends,
+unless the NPC's next line changes it first. With DCMF Emotions on it sends DCMF the model's own
 mood word as before, with `intensity` as the strength; `emotion` is sent only
 when the mood is not a word DCMF can take. DCMF lines set no game expression,
 so none is released: DCMF lets the face go on the closing `neutral`.
