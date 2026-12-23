@@ -169,6 +169,13 @@ scroll sideways on a phone.
   Titles, headings, buttons and badges have none.
 - The document title is `Page · CHIM`, for example `API Keys · CHIM`; tabs that
   are separate pages (Roleplay, Control Panel) each name their own tab.
+- The navbar background shows no people. Its art may show landscapes,
+  buildings, animals and creatures such as dragons, but no humans, elves,
+  giants, trolls, riders or other humanoid figures, however small.
+- Navbar art is drawn from real reference pictures of the game (screenshots,
+  official concept art, game assets), never invented from a text prompt alone.
+  A Skyrim dragon must look like one: wings that are its front limbs, two hind
+  legs, a horned head. List the reference sources next to the art file.
 
 ### Buttons
 
