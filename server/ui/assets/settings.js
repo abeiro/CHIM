@@ -2423,6 +2423,8 @@ window.ChimSettings = (() => {
                     <li>Player diary: ${link('tab=player','Player')}.</li>
                 </ul></div>`;
         };
+        // Global Drunk NPCs card: the card's own note, then where the drunk prompt is edited (the npc_drunk wording).
+        const drunkGroupNote = () => `<p class="settings-note">${escape(groupNotes['Drunk NPCs'])} What a drunk NPC is told about itself: <a data-settings-destination href="${escape(uiBase)}/configuration?tab=prompts&amp;prompt=npc_drunk">Prompts Manager</a>.</p>`;
         // Restrained cards in the reviewed group order of one section; rows keep the reviewed key order.
         // `custom` supplies the whole body of a card with its own layout (the Connectors chat and task cards).
         const groupCards = (entries, render, prefix, tab, custom = {}) => {
@@ -2447,6 +2449,7 @@ window.ChimSettings = (() => {
                     : section ? `<h3 class="settings-group-title${section === (groupTitles[group] ?? group) ? ' is-repeat' : ''}" id="${id}">${heading}</h3>`
                     : `<h2 class="settings-group-title" id="${id}">${heading}</h2>`;
                 const note = !profile && group === 'NPC diaries' ? diaryGroupNote()
+                    : !profile && group === 'Drunk NPCs' ? drunkGroupNote()
                     : groupNotes[group] ? `<p class="settings-note">${escape(groupNotes[group])}</p>` : '';
                 // Allow actions during Rechat is profile-only, so the Global Rechat card points to where it is set.
                 const profileHint = !profile && group === 'NPC conversations'
