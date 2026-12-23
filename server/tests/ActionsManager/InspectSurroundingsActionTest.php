@@ -69,6 +69,17 @@ final class InspectSurroundingsActionTest extends TestCase
                 []
             )
         );
+        foreach (['none', 'None', 'null', 'n/a'] as $blank) {
+            $this->assertSame(
+                ['action' => InspectSurroundingsAction::ACTION],
+                ActionResolver::fieldsFor(
+                    ['action' => InspectSurroundingsAction::ACTION, 'target' => $blank, 'item' => $blank, 'amount' => 0],
+                    $offered,
+                    [],
+                    []
+                )
+            );
+        }
         foreach (['target' => 'Lydia', 'item' => 'Sword'] as $field => $value) {
             $answer = ['action' => InspectSurroundingsAction::ACTION, 'target' => '', 'item' => '', 'amount' => 0, $field => $value];
             $this->assertSame(['action' => ''], ActionResolver::fieldsFor($answer, $offered, [], []));
