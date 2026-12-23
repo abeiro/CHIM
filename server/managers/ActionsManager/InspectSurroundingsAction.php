@@ -38,8 +38,11 @@ final class InspectSurroundingsAction
      */
     public const FOLLOW_UP = 'Reply with one short in-character observation about the surroundings using the tool result below.';
 
-    // The fixed rules after the editable FOLLOW_UP wording.
-    private const FOLLOW_UP_RULES = 'Do not ask follow-up questions.';
+    // The fixed rules after the editable FOLLOW_UP wording. The NPC already answered the player's line before it
+    // looked around, and that answer is the last line in the history, so the report must add to it, not say it again.
+    public const FOLLOW_UP_RULES = 'Your last line, already in the history, answered the player before you looked around. '
+        . 'Do not repeat or rephrase it: build on it with what the result shows that you have not said yet. '
+        . 'Do not ask follow-up questions.';
 
     /** Returns the editable reply wording followed by the fixed rule. */
     public static function followUp(): string

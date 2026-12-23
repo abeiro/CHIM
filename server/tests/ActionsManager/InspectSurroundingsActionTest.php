@@ -41,6 +41,19 @@ final class InspectSurroundingsActionTest extends TestCase
     }
 
     /**
+     * The reply after the report keeps the editable wording, then tells the NPC to add to its earlier line, not repeat it.
+     */
+    public function testTheFollowUpAddsToTheEarlierLineInsteadOfRepeatingIt(): void
+    {
+        $followUp = InspectSurroundingsAction::followUp();
+
+        $this->assertStringStartsWith(InspectSurroundingsAction::FOLLOW_UP . ' ', $followUp);
+        $this->assertStringEndsWith(InspectSurroundingsAction::FOLLOW_UP_RULES, $followUp);
+        $this->assertStringContainsString('Do not repeat or rephrase it', $followUp);
+        $this->assertStringContainsString('Do not ask follow-up questions.', $followUp);
+    }
+
+    /**
      * An empty target is ignored. A supplied target, item or amount resolves nothing.
      */
     public function testASuppliedFieldDropsTheAction(): void
