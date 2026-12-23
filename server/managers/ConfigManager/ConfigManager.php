@@ -953,8 +953,10 @@ final class ConfigManager
         . 'conversations.max_turns,conversations.background,dialogue.unprompted.max_per_10_minutes,'
         . 'dialogue.companion_comments.chance,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
         . 'speech.open_mic.npc_voice_policy,speech.open_mic.pause_in_combat,vision.background.enabled';
-    public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
-        . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
+    public const DIARY_PROMPT_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
+        . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
+        . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
+        . "Start the diary entry with the current date and time.";
 
     /**
      * Every setting, declared once: type, accepted range, default, scopes and a short description for the UI.
@@ -2786,7 +2788,7 @@ final class ConfigManager
         self::DIARY_HISTORY_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many of the NPC's most recent events since its last diary page an automatic diary after a wait reads: what it said, heard and saw, other NPCs' lines included.",
+            'description' => "How many of the NPC's most recent events a diary reads: since its last page for an automatic diary (what it said, heard and saw, other NPCs' lines included), and the newest dialogue lines for a diary you ask for.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
