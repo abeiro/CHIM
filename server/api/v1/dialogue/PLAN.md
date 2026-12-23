@@ -720,6 +720,13 @@ Each completed dialogue message uses this envelope:
       "audio_file": "01020304005050afffbbtt.wav",
       "mood": "happy",
       "emotion_intensity": "medium",
+      "expression": {
+        "name": "DialogueHappy",
+        "emotion": "happy",
+        "intensity": 0.66,
+        "strength": 0.8,
+        "clear_on_end": true
+      },
       "lang": "en",
       "gesture": "greeting_idle_binding",
       "listener_rid": "00000014"
@@ -731,6 +738,29 @@ Each completed dialogue message uses this envelope:
 `emotion_intensity` and `lang` are the model's own answer fields, empty when
 it gave none. The DLL does not need them; they are stored with the reply's
 `dialogue` event so a later prompt can show the NPC that answer again.
+
+`speech.expression` is the mood resolved by the server
+(`Chim\Managers\CharacterManager\SpeechExpression`) for the NPC's face. It is
+sent with every `npc_reply` and with a plugin-forced emotion on a companion
+comment, and is `null` when the mood names no known emotion (the face is left
+as it is). `mood` and `emotion_intensity` keep the model's own words, so the
+current plugin, which maps `mood` with its own table, works unchanged.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Game expression to set: one of `DialogueHappy`, `DialogueSad`, `DialogueAnger`, `DialogueFear`, `DialogueSurprise`, `DialoguePuzzled`, `DialogueDisgusted`, `MoodNeutral`, or an exact game expression name the model wrote (`MoodSad`, `CombatShout`...). These are the names in the plugin's `EXPRESSIONS` table (`SpeakerManager.cpp`). |
+| `emotion` | Canonical emotion: `happy`, `sad`, `angry`, `fearful`, `surprised`, `puzzled`, `disgusted` or `neutral`. A plugin that hands emotions to another mod (DCMF) can send this word instead of the raw mood. |
+| `intensity` | Strength of the emotion from 0 to 1, on the plugin's DCMF scale: weak 0.33, medium 0.66, strong 1.0. Numbers the model writes (`0.8`, `8/10`, `80%`) are kept; an empty or unknown value counts as medium. |
+| `strength` | Value for the game's expression override, `0.4 + 0.6 × intensity` (weak 0.6, medium 0.8, strong 1.0), replacing the fixed 0.9. |
+| `clear_on_end` | True when the expression belongs to this line only and the face should be released (`ClearExpressionOverride`) when the line ends. Always true today. |
+
+The mood is read in lower case: the whole mood first, then its first known
+word, so `slightly annoyed` is angry. A strength word before the mood
+(`slightly`, `very`) counts when `emotion_intensity` is empty. Some moods cap
+the intensity so they only smirk or frown: `sarcastic` and `wry` are happy at
+most weak, `smug` and `teasing` happy at most medium, `annoyed` angry at most
+medium. Words the TTS delivery table (`drivers/tts/DeliveryCues.php`) knows
+resolve the same way (`calm` is neutral).
 
 Every player request (not a scene turn) also creates a separate
 `dialogue.result` message for the player's input. It uses the player's

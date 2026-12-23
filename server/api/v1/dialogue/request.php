@@ -162,6 +162,7 @@ use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\PendingNpcAudio;
 use Chim\Managers\CharacterManager\PendingPlayerAudio;
 use Chim\Managers\CharacterManager\SpeechTagSpeech;
+use Chim\Managers\CharacterManager\SpeechExpression;
 use Chim\Managers\CharacterManager\PronunciationSpeaker;
 use Chim\Managers\CharacterManager\DirectorSpokenLine;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
@@ -3019,6 +3020,7 @@ function processCompanionComment(
         if (isset($forced['emotion'])) {
             $speech['mood'] = $forced['emotion'];
             $speech['emotion_intensity'] = $forced['emotion_intensity'] ?? '';
+            $speech['expression'] = SpeechExpression::resolve($forced['emotion'], $speech['emotion_intensity']);
         }
         $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
             $input, $request, $id, $speech, $name, $messages, $current, $song
@@ -12939,6 +12941,8 @@ function buildDialoguePayload(
                 'mood' => $data['emotion'] ?? '',
                 // Kept with the reply's event, so a later prompt can show the NPC this answer as it gave it.
                 'emotion_intensity' => is_string($data['emotion_intensity'] ?? null) ? $data['emotion_intensity'] : '',
+                // The mood resolved for the face: game expression, strength and release; null for an unknown mood.
+                'expression' => SpeechExpression::resolve($data['emotion'] ?? '', $data['emotion_intensity'] ?? ''),
                 'lang' => is_string($data['lang'] ?? null) ? $data['lang'] : '',
                 'gesture' => $data['gesture'] ?? '',
                 'listener_rid' => $replyListener->rid,
