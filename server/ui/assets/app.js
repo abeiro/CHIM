@@ -2998,7 +2998,7 @@
                 } else {
                     // The browser blocked the new tab: offer a link the user can open with a click of their own.
                     const link = document.createElement('a');
-                    link.href = url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open the report';
+                    link.href = url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open the Report';
                     status.replaceChildren('The browser blocked the new tab. ', link);
                 }
             } catch (error) {
