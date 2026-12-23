@@ -16,7 +16,12 @@ use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
+use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentReport;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Sentiments\Support\SentimentTransport;
 use Chim\Tests\Workers\Support\WorkerDatabase;
@@ -251,6 +256,68 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame([1, 1], [$job['evaluations'], $job['requests']]);
         self::assertTrue($editor->sentimentsRecalculation('playthrough', $key, 'DELETE', [])['cancelled']);
         self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'));
+    }
+
+    /** The detailed report is free from the cache, escapes the text and stops where the cache ends; asking fills the gap. */
+    public function testDetailedReport(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Well met, <b>Thane</b> & friend.']]);
+        $this->chain('c2', 2000, [[$this->lydia, null, 'Again.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
+        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH];
+        try {
+            $editor->sentimentsReport('playthrough', $key, 'GET', []);
+            self::fail('a connector without a key is refused clearly');
+        } catch (\Chim\Core\DbManager\Editor\EditError $error) {
+            self::assertStringStartsWith('decision_connector_unusable', $error->getMessage());
+        }
+        $badge = $editor->create('api-badge', ['label' => 'Test', 'api_key' => 'sk-or-v1-test'])['id'];
+        $this->database->connection->executeStatement('UPDATE core_llm_connector SET api_badge_id = ?', [$badge]);
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
+        $report = $editor->sentimentsReport('playthrough', $key, 'GET', []);
+        self::assertSame([0, 0], [$report['uncached'], $report['requests']]);
+        self::assertStringContainsString('Well met, &lt;b&gt;Thane&lt;/b&gt; &amp; friend.', $report['html']);
+        self::assertStringNotContainsString('<b>Thane', $report['html']);
+        self::assertStringContainsString('Lydia (#' . $this->lydia . ') → Varek', $report['html']);
+        self::assertStringContainsString('Trust +8', $report['html']);
+        self::assertCount(2, $this->transport->bodies, 'the report asked nothing');
+
+        $this->chain('c3', 3000, [[$this->lydia, null, 'Not asked yet.']]);
+        $report = $editor->sentimentsReport('playthrough', $key, 'GET', []);
+        self::assertSame([1, 0], [$report['uncached'], $report['requests']]);
+        self::assertStringContainsString('not in the cache yet', $report['html']);
+        try {
+            $editor->sentimentsReport('playthrough', $key, 'POST', []);
+            self::fail('asking the model needs the confirmation');
+        } catch (\Chim\Core\DbManager\Editor\EditError) {
+        }
+
+        // Asking (as the confirmed POST does, here with the test transport) evaluates the missing item.
+        $driver = new DecisionModelDriver(new DriverSettings(driver: 'openrouterjson', url: DecisionModelDriver::DEFAULT_ENDPOINT,
+            model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport);
+        $evaluator = new SentimentEvaluator($driver);
+        $entry = SentimentReport::replay(WorkerDatabase::PLAYTHROUGH, $this->lydia, $evaluator, new SentimentParameters(),
+            SentimentEngine::initialState(), null, 5);
+        self::assertSame([null, 3, 1, 2], [$entry['stopped'], $entry['evaluations'], $evaluator->requests, $evaluator->cacheHits]);
+    }
+
+    /** With Sentiment Relationships on, the old worker leaves the NPC -> player pair alone; NPC -> NPC pairs stay. */
+    public function testOldRelationshipsLeavePlayerPair(): void
+    {
+        $config = new ConfigManager();
+        $toPlayer = new RelationshipPair($this->lydia, 'player', null);
+        $toNpc = new RelationshipPair($this->lydia, 'npc', $this->faendal);
+        self::assertFalse(RelationshipSession::leftToSentiments($toPlayer, $config));
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        self::assertTrue(RelationshipSession::leftToSentiments($toPlayer, $config));
+        self::assertFalse(RelationshipSession::leftToSentiments($toNpc, $config));
+        // Inherited from Global: Faendal has no own value.
+        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        self::assertTrue(RelationshipSession::leftToSentiments(new RelationshipPair($this->faendal, 'player', null), $config));
+        $this->database->setNpcSetting($this->faendal, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
+        self::assertFalse(RelationshipSession::leftToSentiments(new RelationshipPair($this->faendal, 'player', null), $config), 'the NPC\'s own No wins');
     }
 
     /** Without a configured name the player is the character name the game reported for this save. */

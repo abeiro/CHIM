@@ -1178,6 +1178,10 @@ try {
             handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
             return;
         }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH) {
+            handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
             handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
             return;
@@ -1480,6 +1484,51 @@ function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity
     }
 
     sendJsonResponse(200, $answer);
+}
+
+/**
+ * Answers the detailed sentiment report of one NPC toward the player as an HTML page (never cached).
+ *
+ * GET reads only the reply cache and asks no model. POST {"confirm": true} also asks the model for missing answers
+ * and must be same-origin with X-Chim-Request relationship-sentiments-report, checked before the body is read.
+ * X-Chim-Sentiment-Uncached tells how many evaluations the report could not include (with "+" when at least).
+ * The page is self-contained, escapes every text and runs no script. A failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleSentimentsReport(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET', 'POST']);
+    if ($_GET !== []) {
+        throw EditError::invalid('The report does not accept query parameters.');
+    }
+    $originRefusal = EntityEditor::sentimentsReportRefusal($_SERVER, $method);
+    if ($originRefusal !== null) {
+        sendJsonResponse(403, ['error' => $originRefusal]);
+        return;
+    }
+    $values = $method === 'POST' ? readEditBody() : [];
+    if ($method === 'POST') {
+        set_time_limit(600);
+    }
+    try {
+        $answer = $editor->sentimentsReport($entity, $key, $method, $values);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'sentiments_report_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The sentiment report could not be built.']);
+        return;
+    }
+
+    http_response_code(200);
+    header('Content-Type: text/html; charset=utf-8');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+    header('X-Content-Type-Options: nosniff');
+    header('X-Chim-Sentiment-Uncached: ' . $answer['uncached'] . ($answer['complete'] ? '' : '+'));
+    header('X-Chim-Sentiment-Requests: ' . $answer['requests']);
+    echo $answer['html'];
 }
 
 /**

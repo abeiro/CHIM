@@ -33,12 +33,14 @@ final class SentimentEvaluator
 
     /**
      * Uses the given decision driver; the cache can be switched off (tests of the request log do), and so can the
-     * request log (a dry run of tests/sentiments-recalculate.php sends nothing real).
+     * request log (a dry run of tests/sentiments-recalculate.php sends nothing real). A cache-only evaluator (the
+     * free report of the editor) never asks: a missing answer throws SentimentNotCached.
      */
     public function __construct(
         private readonly DecisionModelDriver $driver,
         private readonly bool $cache = true,
         private readonly bool $record = true,
+        private readonly bool $cacheOnly = false,
     ) {
     }
 
@@ -78,6 +80,9 @@ final class SentimentEvaluator
 
                 return $cached['answers'];
             }
+        }
+        if ($this->cacheOnly) {
+            throw new SentimentNotCached('The answer is not in the sentiment reply cache.');
         }
         $this->requests++;
         $answers = $this->driver->askMany($stateJson, $questions, self::LIMIT_SECONDS, self::MAX_RESPONSE_BYTES, self::LOG_PURPOSE, $this->record);

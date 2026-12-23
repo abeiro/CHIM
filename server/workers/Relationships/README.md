@@ -10,7 +10,10 @@ or without TTS audio, except one split into inline narration parts, which still
 needs its own audio. A later settled exchange applies the offer.
 `relationships.update_chance` (default 100) admits only that percent of
 acknowledged exchanges to the worker queue, chosen from a hash of the grant and
-exchange IDs; the rest are acknowledged without evaluation.
+exchange IDs; the rest are acknowledged without evaluation. An NPC → player exchange
+of an NPC with `relationships.sentiments.enabled` is also acknowledged without
+evaluation: Sentiment Relationships learns that pair instead
+([SentimentManager](../../managers/SentimentManager/README.md#old-relationships)).
 
 Each checkpoint contains at most 128 outgoing pairs. It contains no dialogue,
 names, notes or provider data. Loading starts a new grant and drops the old
