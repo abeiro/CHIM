@@ -13,7 +13,7 @@ use RuntimeException;
 
 final class ComfyGalleryTool
 {
-    private const BASE_URL = 'http://localhost:7188';
+    private const BASE_URL = 'http://localhost:8188';
     private const WORKFLOW = __DIR__ . '/../../tools/comfyui-workflow/SkyrimCharacterConversionKlein9B.json';
 
     /** @param ?Closure(string, string, string|array|null, int, int): string $transport Test transport, or null for local HTTP. */
@@ -150,7 +150,7 @@ final class ComfyGalleryTool
         $ok = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         if ($ok === false || $status < 200 || $status >= 300) {
-            throw new RuntimeException('ComfyUI request failed (HTTP ' . $status . ', curl ' . curl_errno($curl) . '). Check that localhost:7188 is running and the workflow models are installed.');
+            throw new RuntimeException('ComfyUI request failed (HTTP ' . $status . ', curl ' . curl_errno($curl) . '). Check that localhost:8188 is running and the workflow models are installed.');
         }
 
         return $received;
