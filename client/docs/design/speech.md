@@ -25,8 +25,11 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
    head tracking and animation.
    The expression comes from the server's `speech.expression` when it sends one (see
    `server/api/v1/dialogue/PLAN.md` §10): its `name`, its `strength` for the expression override, and
-   `clear_on_end`, which releases the face (`ClearExpressionOverride`) when the line ends. Without it the
-   plugin maps `speech.mood` with its own table at strength 0.9 and leaves the expression on the face.
+   `clear_on_end`, which releases the face (`ClearExpressionOverride`) `[LipSync] ExpressionHoldSeconds`
+   (default 5) after the line ends: while the NPC talks the engine's mouth movement hides most of a smile,
+   so the expression shows best right after the words. A later line of the same NPC that sets or drops the
+   face calls the release off; 0 releases at once. Without `speech.expression` the plugin maps
+   `speech.mood` with its own table at strength 0.9 and leaves the expression on the face.
    With `[LipSync] DCMFEmotions=1`, DCMF loaded and not in VR, an NPC line that has an emotion sends it to
    DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression; every NPC line's end sends
    `neutral`.
