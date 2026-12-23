@@ -177,7 +177,7 @@
     .npc-sec .npc-oghma-tag-list > input { grid-row:2; margin:0 !important; }
 }
 .npc-oghma-tag-hint:empty { display:none; }
-.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
+.npc-bio-generate-dialog { width:min(760px,calc(100vw - 2rem)); max-height:92vh; overflow:auto; overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
 .npc-bio-generate-dialog label { margin:.75rem 0 0; }
@@ -186,6 +186,17 @@
 .npc-bio-generate-dialog .npc-bio-generate-status:empty { display:none; }
 .npc-bio-generate-dialog .npc-bio-generate-status { padding:6px 10px; border-left:3px solid rgba(242, 124, 17, .5); border-radius:0 6px 6px 0; background:rgba(242, 124, 17, .05); color:#cfcfcf; }
 .npc-bio-generate-dialog .npc-bio-generate-status.error { border-left-color:#d9534f; background:rgba(217, 83, 79, .08); color:#ffd8cf; }
+.npc-bio-generate-dialog input[type="range"] { width:100%; }
+.npc-bio-generate-dialog .npc-bio-generate-events-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:.25rem 1rem; margin-top:.75rem; }
+.npc-bio-generate-dialog .npc-bio-generate-events-head label { margin:0; }
+.npc-bio-generate-dialog .npc-bio-generate-events-tools { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.5rem; min-height:1.5rem; }
+.npc-bio-generate-dialog .npc-bio-generate-events-tools button { margin-left:auto; padding:3px 10px; font-size:12px; }
+.npc-bio-generate-dialog .npc-bio-generate-events { max-height:min(300px, 32vh); overflow:auto; margin:.4rem 0 0; padding:4px 10px; list-style:none; border:1px solid #3a3a3a; border-radius:8px; background:#1e1e1e; }
+.npc-bio-generate-dialog .npc-bio-generate-events:empty { display:none; }
+.npc-bio-generate-dialog .npc-bio-generate-events li { display:flex; align-items:flex-start; gap:.5rem; padding:6px 0; border-bottom:1px solid #2e2e2e; font-size:12.5px; line-height:1.4; }
+.npc-bio-generate-dialog .npc-bio-generate-events li:last-child { border-bottom:0; }
+.npc-bio-generate-dialog .npc-bio-generate-events li > span { flex:1; min-width:0; }
+.npc-bio-generate-dialog .npc-bio-generate-events [data-event-remove] { flex:0 0 auto; width:26px; height:26px; padding:0; line-height:1; }
 .npc-bio-generate-dialog .npc-bio-generate-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
 .npc-muted { color:#9a9a9a; }

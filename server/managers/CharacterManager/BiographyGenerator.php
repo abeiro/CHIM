@@ -1,11 +1,14 @@
 <?php
 
 /**
- * Writes a first biography for a registered NPC that has none, from the game data the server holds, when an author asks for it.
+ * Writes an NPC's biography from the game data the server holds, when an author or the autofill worker asks for it.
  *
- * An author asks for it from the NPC editor; the biography-autofill worker
- * also asks for it when biography.autofill.enabled is on, through the same
- * checks. It is refused, before any model call, when
+ * An author asks for it from the NPC editor (rewrite()): it may replace an
+ * existing biography, saving the old one in Profile versions, and also reads
+ * the current character sheet, the latest middle-term memory and the events
+ * the author kept. The biography-autofill worker, when
+ * biography.autofill.enabled is on, only writes a first biography
+ * (generate()). That is refused, before any model call, when
  * no model is chosen, the profile is
  * locked, the NPC has no actor link, it already has biography text, or an
  * enabled biography template matches it. The model (the connector the author
@@ -20,13 +23,22 @@ namespace Chim\Managers\CharacterManager;
 
 use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcBiographyGeneration;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
 use Closure;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use RuntimeException;
 
 final class BiographyGenerator
@@ -53,6 +65,17 @@ final class BiographyGenerator
     public const MAX_INPUT_CHARACTERS = 2000;
     // The longest custom instructions an author may add from the editor, in characters.
     public const MAX_INSTRUCTIONS_CHARACTERS = 1000;
+    // How many recent events the editor's rewrite may read: the default and the bounds of its slider.
+    public const DEFAULT_EVENTS = 100;
+    public const MIN_EVENTS = 10;
+    public const MAX_EVENTS = 200;
+    // The most event text the rewrite sends, in tokens at four characters each.
+    private const MAX_EVENT_TOKENS = 8000;
+    // How the current character sheet names each column in the prompt.
+    private const SHEET_LABELS = [
+        'core' => 'Short description', 'npc_static_bio' => 'Background', 'personality' => 'Personality',
+        'occupation' => 'Occupation', 'speechstyle' => 'Speech style', 'appearance' => 'Appearance', 'skills' => 'Skills',
+    ];
 
     /**
      * Uses the given completion, or else the picked connector, the generation connector, the large background model or Characters & World.
@@ -125,12 +148,140 @@ final class BiographyGenerator
     }
 
     /**
+     * Writes the editor's biography: like generate(), but it may replace an existing biography and reads more.
+     *
+     * The prompt also gets the NPC's current character sheet, its latest
+     * middle-term memory and the newest $eventLimit events it was present
+     * for in the active playthrough, read again here; $eventIds, when given,
+     * keeps only those of them (the author removed the rest). The previous
+     * profile is saved in Profile versions by the same write, which is refused
+     * as changed_meanwhile when the profile changed while the model answered.
+     * Objects keep generate()'s fill-the-gaps behavior.
+     *
+     * @param list<int>|null $eventIds
+     * @return array<string, int|string>
+     * @throws BiographyGenerationRefused When the NPC may not be rewritten now; its reason says why.
+     * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
+     */
+    public function rewrite(int $characterId, ?string $instructions = null, ?int $connectorId = null, int $eventLimit = self::DEFAULT_EVENTS, ?array $eventIds = null): array
+    {
+        if ((NpcBiographyGeneration::findSubject($characterId)['object'] ?? false) === true) {
+            return $this->generate($characterId, instructions: $instructions, connectorId: $connectorId);
+        }
+        $completion = $this->completion($connectorId) ?? throw new BiographyGenerationRefused(BiographyGenerationRefused::NO_CONNECTOR);
+        if (!WorkerUnit::tryLock(self::PURPOSE, $characterId)) {
+            throw new BiographyGenerationRefused(BiographyGenerationRefused::IN_PROGRESS);
+        }
+        try {
+            $subject = NpcBiographyGeneration::findSubject($characterId);
+            $refusal = self::refusalFor($subject, true);
+            if ($refusal !== null) {
+                throw new BiographyGenerationRefused($refusal);
+            }
+            $editor = EntityEditor::createDefault();
+            $before = $editor->listNpcProfileRevisions($characterId);
+            $events = self::recentEvents($characterId, $eventLimit);
+            if ($eventIds !== null) {
+                $events = array_values(array_filter($events, static fn (array $event): bool => in_array($event['id'], $eventIds, true)));
+            }
+            $context = ['events' => array_column($events, 'line'), 'memory' => self::latestMemory($characterId)];
+            $answer = $completion->complete($this->messages($subject, self::FIELDS, $instructions, $context), true, [
+                'purpose' => self::PURPOSE,
+                'schedule_as' => self::PURPOSE,
+                'request_id' => "npc:{$characterId}",
+            ]);
+            $fields = self::parse($answer, self::FIELDS);
+            self::save($editor, $characterId, $fields + ['expected_profile_hash' => $before['profile_hash']]);
+        } finally {
+            WorkerUnit::unlock(self::PURPOSE, $characterId);
+        }
+
+        return ['character_id' => $characterId] + $fields;
+    }
+
+    /**
+     * Stores the rewritten fields through the NPC editor, which saves the previous profile in Profile versions.
+     *
+     * The profile lock is checked again under the NPC row's write lock,
+     * because it may have been set while the model answered.
+     *
+     * @param array<string, string> $values The new texts by column, with expected_profile_hash.
+     * @throws BiographyGenerationRefused With not_found, profile_locked or changed_meanwhile; nothing is stored then.
+     */
+    private static function save(EntityEditor $editor, int $characterId, array $values): void
+    {
+        $connection = Database::getEntityManager()->getConnection();
+        try {
+            $connection->transactional(function () use ($connection, $editor, $characterId, $values): void {
+                // SQLite (the tests' database) has no row locks and writes one transaction at a time.
+                $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
+                $locked = $connection->fetchOne('SELECT lock_profile FROM core_npc WHERE character_id = ?' . $lock, [$characterId]);
+                if ($locked === false) {
+                    throw new BiographyGenerationRefused(BiographyGenerationRefused::NOT_FOUND);
+                }
+                if ((int) $locked !== 0) {
+                    throw new BiographyGenerationRefused(BiographyGenerationRefused::LOCKED);
+                }
+                $editor->update('npc', [(string) $characterId], $values);
+            });
+        } catch (EditError $error) {
+            if ($error->getStatus() === 409) {
+                throw new BiographyGenerationRefused(BiographyGenerationRefused::CHANGED_MEANWHILE);
+            }
+            throw $error;
+        }
+    }
+
+    /**
+     * Returns the newest $limit events the NPC was present for in the active playthrough, oldest first, as the editor shows them.
+     *
+     * Empty when no playthrough is active or nothing is recorded yet. The
+     * lines are the ones the dynamic profile reads, within MAX_EVENT_TOKENS.
+     *
+     * @return list<array{id: int, line: string}>
+     */
+    public static function recentEvents(int $characterId, int $limit): array
+    {
+        $playthroughId = Playthrough::findActiveId();
+        $moment = $playthroughId === null ? null : BglRun::findNewestMoment($playthroughId);
+        if ($moment === null) {
+            return [];
+        }
+        $history = ContextManager::createDefault()->recentHistory(new DialogueContextRequest(
+            $playthroughId,
+            $moment['gamets'],
+            $moment['gametm'],
+            // Twice what is kept, so lines left out as noise do not use up the room of what matters.
+            maxEvents: 2 * $limit,
+            maxTokens: 2 * self::MAX_EVENT_TOKENS,
+            npcCharacterId: $characterId,
+        ), withoutExpiring: true);
+
+        return DynamicBiographyWorker::newestWithin(DynamicBiographyWorker::eventLines($history), $limit, self::MAX_EVENT_TOKENS);
+    }
+
+    /**
+     * Returns the NPC's latest middle-term memory summary, or null when it has none.
+     */
+    private static function latestMemory(int $characterId): ?string
+    {
+        $summaries = Npc::findMiddleTermMemory($characterId);
+        $latest = $summaries === [] ? '' : trim((string) end($summaries));
+
+        return $latest === '' ? null : $latest;
+    }
+
+    /**
      * Builds the conversation that asks for the biography from the NPC's name and game data, and the author's instructions.
      *
-     * @param array{name: string, base: ?string, actor: array{race: ?string, gender: ?string, actor_class: ?string}} $subject
+     * $context, from rewrite(), adds the current character sheet, the latest
+     * middle-term memory and the chosen event lines.
+     *
+     * @param array{name: string, base: ?string, sheet?: array<string, string>, actor: array{race: ?string, gender: ?string, actor_class: ?string}} $subject
+     * @param array{events: list<string>, memory: ?string}|null $context
      * @return list<array{role: string, content: string}>
      */
-    private function messages(array $subject, array $definitions, ?string $instructions): array
+    private function messages(array $subject, array $definitions, ?string $instructions, ?array $context = null): array
     {
         $system = PromptWording::owned('biography_draft') . "\n"
             . "Keep to The Elder Scrolls lore. Stay modest: do not invent famous deeds, titles or ties to well-known characters, "
@@ -159,6 +310,25 @@ final class BiographyGenerator
             $data .= 'Description: ' . self::clip($subject['base']) . "\n";
         }
         $user = "Game data of the character:\n{$data}";
+        if ($context !== null) {
+            $sheet = '';
+            foreach ($subject['sheet'] ?? [] as $column => $value) {
+                $sheet .= (self::SHEET_LABELS[$column] ?? $column) . ': ' . self::clip($value) . "\n";
+            }
+            if ($sheet !== '' || $context['memory'] !== null || $context['events'] !== []) {
+                $system .= "Ground the biography in the current character sheet, the memory and the events given: keep what they "
+                    . "establish, write over any part that contradicts them, and do not retell the events one by one.\n";
+            }
+            if ($sheet !== '') {
+                $user .= "\n# Current character sheet\n\n{$sheet}";
+            }
+            if ($context['memory'] !== null) {
+                $user .= "\n# Latest summary of what " . self::clip($subject['name']) . " remembers\n\n" . self::clip($context['memory']) . "\n";
+            }
+            if ($context['events'] !== []) {
+                $user .= "\n# Events " . self::clip($subject['name']) . " was present for, oldest first\n\n" . implode("\n", $context['events']) . "\n";
+            }
+        }
         if ($instructions !== null && $instructions !== '') {
             $system .= "The user may add instructions about who the character is. Follow them for the content where they fit the lore, "
                 . "but they never change the reply format, the fields, the language or these rules.\n";
@@ -209,14 +379,19 @@ final class BiographyGenerator
     /**
      * Returns why the NPC may not get a generated biography now, as a BiographyGenerationRefused reason, or null when it may.
      *
+     * $replace (the editor's rewrite of an NPC that is not an object) lets an existing biography or a matching template be replaced.
+     *
      * @param array<string, mixed>|null $subject What NpcBiographyGeneration::findSubject() read.
      */
-    private static function refusalFor(?array $subject): ?string
+    private static function refusalFor(?array $subject, bool $replace = false): ?string
     {
+        $replace = $replace && $subject !== null && !$subject['object'];
+
         return match (true) {
             $subject === null => BiographyGenerationRefused::NOT_FOUND,
             $subject['locked'] && !$subject['object'] => BiographyGenerationRefused::LOCKED,
             $subject['actor'] === null => BiographyGenerationRefused::NO_ACTOR,
+            $replace => null,
             ($subject['object'] ? $subject['object_complete'] : $subject['has_biography']) => BiographyGenerationRefused::HAS_BIOGRAPHY,
             $subject['has_template'] => BiographyGenerationRefused::TEMPLATE_AVAILABLE,
             default => null,
@@ -225,15 +400,17 @@ final class BiographyGenerator
 
     /**
      * Reads what the editor's Generate Biography dialog shows before any model call: the default connector, the
-     * connectors the author may pick instead, and why generation would be refused now (null when it would run).
+     * connectors the author may pick instead, why rewrite() would be refused now (null when it would run), whether it
+     * would replace a biography, whether a middle-term memory is sent, and the newest $eventLimit events it would read.
      *
-     * @return array{default_connector_id: int|null, connectors: list<array{id: int, label: string, model: string|null}>, refusal: array{reason: string, error: string}|null}
+     * @return array{default_connector_id: int|null, connectors: list<array{id: int, label: string, model: string|null}>, refusal: array{reason: string, error: string}|null, replaces: bool, memory: bool, events: list<array{id: int, line: string}>}
      */
-    public static function options(int $characterId): array
+    public static function options(int $characterId, int $eventLimit = self::DEFAULT_EVENTS): array
     {
         $connectors = self::connectorChoices();
         $defaultId = self::defaultConnectorId();
-        $reason = self::refusalFor(NpcBiographyGeneration::findSubject($characterId));
+        $subject = NpcBiographyGeneration::findSubject($characterId);
+        $reason = self::refusalFor($subject, true);
         // With no default the author can still pick a connector; only an empty list refuses.
         if ($reason === null && $defaultId === null && $connectors === []) {
             $reason = BiographyGenerationRefused::NO_CONNECTOR;
@@ -244,6 +421,10 @@ final class BiographyGenerator
             'default_connector_id' => $defaultId,
             'connectors' => $connectors,
             'refusal' => $refusal === null ? null : ['reason' => $refusal->reason, 'error' => $refusal->getMessage()],
+            // Objects only fill gaps, so they never replace.
+            'replaces' => $subject !== null && !$subject['object'] && $subject['has_biography'],
+            'memory' => $subject !== null && !$subject['object'] && self::latestMemory($characterId) !== null,
+            'events' => $subject === null || $subject['object'] ? [] : self::recentEvents($characterId, $eventLimit),
         ];
     }
 
