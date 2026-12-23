@@ -31,10 +31,15 @@ namespace chim {
     }
 
     BglMerchantRestock::Outcome BglMerchantRestock::restockIfDue(RE::TESObjectREFR& argContainer) {
-        // 1. While the player can see the container (its cell attached) the game refills it itself, so that
+        // 1. A container the game never refills (no Respawn flag, such as a player-run shop chest) is never reset.
+        // 2. While the player can see the container (its cell attached) the game refills it itself, so that
         //    moment is noted as a refill and nothing is reset.
-        // 2. Otherwise it is reset once the refill days have passed since the last noted refill. A container
-        //    never noted is reset at once: nothing says the game refilled it since the save began.
+        // 3. Otherwise it is reset once the refill days have passed since the last noted refill. A container
+        //    never noted starts its count now, so a read never refills a merchant sooner than the game would.
+        const auto* base = argContainer.GetBaseObject() ? argContainer.GetBaseObject()->As<RE::TESObjectCONT>() : nullptr;
+        if (!base || !base->data.flags.all(RE::CONT_DATA::Flag::kRespawn)) {
+            return Outcome::NO_RESPAWN;
+        }
         const auto now = today();
         const auto* cell = argContainer.GetParentCell();
         if (now < 0.0f || (cell && cell->IsAttached())) {
@@ -47,20 +52,24 @@ namespace chim {
         if (found != refills.end() && now - found->second < refillDays() && now >= found->second) {
             return Outcome::NOT_DUE;
         }
-        if (inventoryMenuOpen()) {
-            return Outcome::MENU_OPEN;
-        }
-        const auto last = found == refills.end() ? std::string("none") : std::format("{:.2f}", found->second);
-        // Before a new entry would pass the cap, the oldest refill is forgotten; that container is reset again
-        // the next time it is read, as the game would do at its next visit anyway.
+        // Before a new entry would pass the cap, the oldest refill is forgotten; that container starts its
+        // count again the next time it is read.
         if (found == refills.end() && refills.size() >= MAX_CONTAINERS) {
             const auto oldest = std::min_element(refills.begin(), refills.end(),
                 [](const auto& argLeft, const auto& argRight) { return argLeft.second < argRight.second; });
             refills.erase(oldest);
         }
+        if (found == refills.end()) {
+            refills[argContainer.GetFormID()] = now;
+            return Outcome::NOT_DUE;
+        }
+        if (inventoryMenuOpen()) {
+            return Outcome::MENU_OPEN;
+        }
+        const auto last = found->second;
         argContainer.ResetInventory(false);
-        refills[argContainer.GetFormID()] = now;
-        spdlog::info("bgl_merchant_restocked container={:08X} day={:.2f} last={}", argContainer.GetFormID(), now, last);
+        found->second = now;
+        spdlog::info("bgl_merchant_restocked container={:08X} day={:.2f} last={:.2f}", argContainer.GetFormID(), now, last);
         return Outcome::RESTOCKED;
     }
 
@@ -75,6 +84,8 @@ namespace chim {
             return "loaded";
         case Outcome::MENU_OPEN:
             return "menu_open";
+        case Outcome::NO_RESPAWN:
+            return "no_respawn";
         }
         return "unknown";
     }
