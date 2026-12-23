@@ -102,6 +102,8 @@ final class LlmService
                 messages: $messages,
                 stream: false,
                 jsonMode: ($options['json'] ?? false) === true,
+                // Nothing arrives until a non-streamed reply is complete, so the read limit must not be shorter.
+                readTimeout: self::TOTAL_TIMEOUT_SECONDS,
                 totalTimeout: self::TOTAL_TIMEOUT_SECONDS,
                 options: $providerOptions,
                 meta: ['purpose' => 'plugin:' . $this->pluginId, 'omit_payload_logs' => true],
