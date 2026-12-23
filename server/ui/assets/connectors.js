@@ -619,7 +619,7 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
                         ${choice('effort','Effort',reasoningEfforts.map((effort) => [effort,effort]))}
                         <div><label for="reasoning-max_tokens"><span class="tip-label" data-tip="${escape(reasoningTips.max_tokens)}">Reasoning Max Tokens</span></label></div>
                         <div><input type="number" class="inline-num" id="reasoning-max_tokens" data-reasoning="max_tokens" min="1" step="1" placeholder="Default"></div>
-                        ${choice('exclude','Reasoning Text',[['true','Hide From the Reply'],['false','Keep in the Reply']])}
+                        ${choice('exclude','Reasoning Text',[['true','Hide from the Reply'],['false','Keep in the Reply']])}
                         ${choice('mode','Mode',[['standard','standard'],['pro','pro']])}
                     </div></div></details>`;
             };
