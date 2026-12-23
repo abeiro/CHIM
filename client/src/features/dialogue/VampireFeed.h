@@ -1,8 +1,8 @@
 // Vampire feed: a vampire NPC drinks the blood of one helpless person nearby. A direct player line may offer
 // vampire_feed: 1 beside dialogue_actions and action_receipts, while this connection's health answer has
 // server.capabilities.vampire_feed as JSON true, always when the managed listener is a vampire to the server
-// (reported with npc.add), alive, awake, out of combat, not mounted, not a Vampire Lord
-// and has not fed in the last FEED_COOLDOWN_HOURS game hours. The line also sends vampire_feed_targets: the
+// (reported with npc.add), alive, awake, out of combat, not mounted and not a Vampire Lord.
+// There is no wait between feeds: a vampire may feed as often as it likes. The line also sends vampire_feed_targets: the
 // living humanoid adults within RANGE that are not the player, as exact {rid, name, state, distance} rows,
 // where state is bleeding_out, restrained, unconscious, sleeping, tied (knees-bound idle) or awake. A later
 // dialogue.action names one of them with result.vampire_feed = {target_rid}. The game refuses a victim that
@@ -28,7 +28,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace chim {
@@ -44,8 +43,6 @@ namespace chim {
         static constexpr float RANGE = 1024.0f;
         // Most victims one line lists, nearest first. The server refuses a longer list.
         static constexpr std::size_t MAX_TARGETS = 16;
-        // A feeder is not offered the action again until this much game time has passed.
-        static constexpr float FEED_COOLDOWN_HOURS = 2.0f;
         // How long an unanswered offer stays valid.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
 
@@ -62,7 +59,7 @@ namespace chim {
         // Any thread: the request of argChainId was not queued.
         void withdrawOffer(const std::string& argChainId);
 
-        // Any thread: a load, a new game or a disconnect. Drops the offer, a feed not started yet and the cooldowns.
+        // Any thread: a load, a new game or a disconnect. Drops the offer and a feed not started yet.
         void clear();
 
         // API worker. result.vampire_feed is exactly {target_rid}. The binding is checked here and again on the game thread.
@@ -118,7 +115,7 @@ namespace chim {
         // Any thread: posts or discards the pending feed's receipt once.
         void finish(std::optional<Pending> argPending, ActionReceipts::Outcome argOutcome, const char* argReason);
 
-        // Game thread: true when argActor may feed now, apart from the vampire check, which the server makes. Ignores the cooldown.
+        // Game thread: true when argActor may feed now, apart from the vampire check, which the server makes.
         static bool canFeed(RE::Actor& argActor);
 
         // Game thread: "bleeding_out" or "sleeping" when argActor may be fed on now, else empty.
@@ -129,7 +126,5 @@ namespace chim {
         std::optional<Pending> pending;
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;
-        // Game days passed when each feeder last fed in this load.
-        std::unordered_map<RE::FormID, float> lastFed;
     };
 }
