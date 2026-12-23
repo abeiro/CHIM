@@ -1118,19 +1118,40 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		return
 	endIf
 	Debug.Trace("[CHIM] VampireFeed " + token + ": start, distance " + npc.GetDistance(victim) + " " + feedIdle.getFormId())
-	if (npc.IsWeaponDrawn())
-		npc.SheatheWeapon()
-		Utility.Wait(1.5)
-	endIf
-	; PathToReference 0.5 walks. It ends beside the victim, or fails when there is no way there.
-	if (npc.GetDistance(victim) > 100.0)
-		npc.PathToReference(victim, 0.5)
-	endIf
+	
 	if (npc.IsDead() || victim.IsDead() || npc.IsInCombat())
 		CHIM_Functions.notifyVampireFeed(npc, token, "interrupted")
 		return
 	endIf
-	float distance = npc.GetDistance(victim)
+	
+	Package doNothing = Game.GetForm(0x654e2) as Package ; Package doNothing
+	ActorUtil.AddPackageOverride(npc, doNothing,100)
+	npc.EvaluatePackage()
+	
+	; Keep any lock another mod set on npc while it walked here: release only what this ritual takes.
+	bool wasBusy = CHIM_API.IsAnimationBusy(npc)
+	CHIM_API.SetAnimationBusy(npc, true)
+	npc.SetLookAt(victim,true)
+	
+	; PathToReference 0.5 walks. It ends beside the victim, or fails when there is no way there.
+	if (npc.GetDistance(victim) > 100.0)
+		npc.PathToReference(victim, 0.5)
+	endIf
+	
+	; We spawn a coin to mark a safe destination
+	MiscObject sacrifficeCoin=Game.GetForm(0x0000000f)	as MiscObject; 
+	ObjectReference sacrifficeCoinRef=victim.PlaceAtMe(sacrifficeCoin,1);
+	
+	float heading = victim.GetAngleZ()
+
+	float dist = 120.0 
+	float xOffset = dist * Math.Sin(heading)
+	float yOffset = dist * Math.Cos(heading)
+			
+	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, 0.0, true);
+	
+	float distance = npc.GetDistance(sacrifficeCoinRef)
+
 
 	if (distance > 640.0)
 		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + distance)
@@ -1139,59 +1160,37 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	endIf
 	if (distance <= 640.0 && distance > 100.0)
 		Debug.Trace("[CHIM] VampireFeed " + token + ": short teleport, distance " + distance)
-		npc.moveto(victim)
+		npc.PathToReference(sacrifficeCoinRef, 1)
 	endIf
 
-	
-	; Default route
-	;if (!npc.PlayIdleWithTarget(feedIdle, victim))
-	;	Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")
-	;	CHIM_Functions.notifyVampireFeed(npc, token, "engine_refused")
-	;	return
-	;endIf
-	
+	if (npc.IsWeaponDrawn())
+		npc.SheatheWeapon()
 
-	Package doNothing = Game.GetForm(0x654e2) as Package ; Package doNothing
-	ActorUtil.AddPackageOverride(npc, doNothing,100)
-	npc.EvaluatePackage()
-			
-	; Keep any lock another mod set on npc while it walked here: release only what this ritual takes.
-	bool wasBusy = CHIM_API.IsAnimationBusy(npc)
-	bool wasLocked = CHIM_API.IsLocked(npc)
-	CHIM_API.SetAnimationBusy(npc, true)
-	npc.SetLookAt(victim,true)
-
-	MiscObject sacrifficeCoin=Game.GetForm(0x0000000f)	as MiscObject; Necklace
-	ObjectReference sacrifficeCoinRef=victim.PlaceAtMe(sacrifficeCoin,1);
-			
-	float heading = victim.GetAngleZ()
-			;float headingRad = heading * 0.0174533 
-	float dist = 120.0 ; or whatever distance you want
-	float xOffset = dist * Math.Sin(heading)
-	float yOffset = dist * Math.Cos(heading)
-			
-	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, 0.0, true);
-			
-	npc.PathToReference(sacrifficeCoinRef, 1);Move it next to it
+	endIf
+	Utility.Wait(1.5)	
 	
-	CHIM_API.SetLocked(npc, true)
-	Utility.Wait(1)
 	Debug.SendAnimationEvent(npc, "IdleRitualSkull1")
 	npc.SetDontMove(true)
 	Utility.Wait(5)
 	Debug.SendAnimationEvent(npc, "IdleRitualSkull2")
-	
 			
+	bool wasLocked = CHIM_API.IsLocked(npc)
+	CHIM_API.SetLocked(npc, true)
+	
 	Spell absorbHealthSpell = Game.GetForm(0x0008d5c3) as Spell ; Replace with the actual FormID and plugin name
 	if absorbHealthSpell
 		absorbHealthSpell.Cast(npc, victim)
 	else
 		Debug.Trace("[CHIM] Absorb Health spell not found!")
 	endif
+	
+	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
+	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
+	
 	int waited = 5;
 	Utility.Wait(waited)
+	
 	npc.InterruptCast();
-			
 	npc.SetDontMove(false)
 	
 	if (!wasLocked)
@@ -1201,15 +1200,13 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		CHIM_API.SetAnimationBusy(npc, false)
 	endIf
 
+	;remove coin marker
 	sacrifficeCoinRef.enable(false)
 	npc.ClearLookAt()
 			
 	ActorUtil.RemovePackageOverride(npc, doNothing)
 	npc.EvaluatePackage()
-			
-	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
-	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
-	npc.EvaluatePackage()
+				
 	Debug.Trace("[CHIM] VampireFeed " + token + ": fed after " + waited + " s")
 	CHIM_Functions.notifyVampireFeed(npc, token, "fed")
 endFunction
