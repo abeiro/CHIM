@@ -41,6 +41,9 @@
  * drop out of the search and out of a carried recall, and the NPC's bank rows
  * take their place. The bank flag is not inherited and is not the middle-term
  * switch. Diary, letter and other memories keep the visibility they already had.
+ * After auditRequest(), every search of the dialogue request writes one row to
+ * core_memory_recall_audit: MiniMe's answer, how it searched, what it found and,
+ * when it found nothing or did not search, why.
  */
 declare(strict_types=1);
 
@@ -50,6 +53,7 @@ use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\MemoryRecallAudit;
 use Chim\Core\Entities\System\Npc;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
@@ -73,6 +77,8 @@ final class MemoryManager implements MemoryManagerInterface
     private const DEFINING_IMPORTANCE = 0.90;
     private const DEFINING_MARGIN = 0.06;
     private const PARAPHRASE_SIMILARITY = 0.30;
+    // Candidates of a search kept in its audit row, best rank first.
+    private const AUDITED_CANDIDATES = 10;
     // Words of a line that become full-text search terms, at most.
     private const MAX_QUERY_WORDS = 32;
     // Words this long or longer also match longer forms ("farm" finds "farms" and "farmer").
@@ -134,8 +140,23 @@ final class MemoryManager implements MemoryManagerInterface
     // True when this manager asks the configured MiniMe, so it may collect a call prefetchIntent() started.
     private readonly bool $usesConfiguredMiniMe;
 
-    /** @var array{text: string, intent: \Closure(?\Closure=): DialogueIntent}|null The line prefetchIntent() sent to MiniMe, until intentFor() takes it. */
+    /** @var array{text: string, client: MiniMeClient, intent: \Closure(?\Closure=): DialogueIntent}|null The line prefetchIntent() sent to MiniMe, until intentFor() takes it. */
     private static ?array $prefetched = null;
+
+    // The client that answered the last intentFor(), the prefetching one included, so its call times can be read.
+    private ?MiniMeClient $intentClient = null;
+
+    /** @var array{request_id: string, chain_id: ?string, input_mode: ?string}|null The dialogue request audited, or null to write no audit. */
+    private ?array $audit = null;
+
+    /** @var array<string, mixed> What MiniMe answered for the player's line in intentFor(), for the audit. */
+    private array $miniMeTrace = ['status' => 'not_asked'];
+
+    /** @var array<string, mixed> How the last scoreCandidates() searched: mode, full-text query, cutoffs and exclusions. */
+    private array $lastSearch = [];
+
+    /** @var array<int, array<string, mixed>> Every candidate of the last scoreCandidates(), best rank first. */
+    private array $lastScored = [];
 
     /**
      * Uses the given MiniMe client, or else the one configured (none when MiniMe is off).
@@ -161,7 +182,7 @@ final class MemoryManager implements MemoryManagerInterface
         try {
             $miniMe = trim($playerText) === '' ? null : MiniMeClient::fromConfig();
             if ($miniMe !== null) {
-                self::$prefetched = ['text' => $playerText, 'intent' => $miniMe->start($playerText)];
+                self::$prefetched = ['text' => $playerText, 'client' => $miniMe, 'intent' => $miniMe->start($playerText)];
             }
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
@@ -184,23 +205,50 @@ final class MemoryManager implements MemoryManagerInterface
             self::$prefetched = null;
             $miniMe = $this->miniMe();
             if ($miniMe === null || trim($playerText) === '') {
+                $this->miniMeTrace = ['status' => $miniMe === null ? $this->miniMeOffStatus() : 'blank_line'];
                 return new DialogueIntent();
             }
 
-            $intent = $this->usesConfiguredMiniMe && $prefetched !== null && $prefetched['text'] === $playerText
-                ? ($prefetched['intent'])($whileWaiting)
-                : $miniMe->analyze($playerText);
+            $usesPrefetched = $this->usesConfiguredMiniMe && $prefetched !== null && $prefetched['text'] === $playerText;
+            $intent = $usesPrefetched ? ($prefetched['intent'])($whileWaiting) : $miniMe->analyze($playerText);
+            $this->intentClient = $usesPrefetched ? $prefetched['client'] : ($miniMe instanceof MiniMeClient ? $miniMe : null);
             // The classifier misses spoken questions when transcription drops their punctuation.
             $memoryTrigger = $intent->memoryTrigger;
             if ($memoryTrigger === false && (str_contains($playerText, '?') || !preg_match('/[.!]$/', rtrim($playerText)))) {
                 $memoryTrigger = null;
             }
+            $calls = $this->intentClient?->lastCalls() ?? [];
+            $this->miniMeTrace = [
+                'status' => 'asked',
+                'prefetched' => $usesPrefetched,
+                // The label MiniMe gave, also when it was not one the dialogue understands.
+                'trigger' => array_key_exists('label', $calls['memory'] ?? [])
+                    ? $calls['memory']['label']
+                    : match ($intent->memoryTrigger) { true => 'TRIGGER', false => 'NO_TRIGGER', null => null },
+                'memory_trigger' => $memoryTrigger,
+                'trigger_overridden' => $intent->memoryTrigger === false && $memoryTrigger === null,
+                'embedding' => $intent->embedding !== null,
+                'calls' => $calls,
+            ];
 
             return new DialogueIntent($memoryTrigger, null, $intent->embedding);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
+            $this->miniMeTrace = ['status' => 'failed', 'error' => $exception->getMessage()];
             return new DialogueIntent();
         }
+    }
+
+    /**
+     * Writes an audit row (core_memory_recall_audit) for every memory search this manager makes for one dialogue request.
+     *
+     * Without this call nothing is audited, so previews, tests and other readers of memories write no rows.
+     *
+     * @param string $requestId The server's request ID, as in core_dialogue_request and core_llm_request_log.correlation_id.
+     */
+    public function auditRequest(string $requestId, ?string $chainId, ?string $inputMode): void
+    {
+        $this->audit = ['request_id' => $requestId, 'chain_id' => $chainId, 'input_mode' => $inputMode];
     }
 
     /**
@@ -210,7 +258,7 @@ final class MemoryManager implements MemoryManagerInterface
      */
     public function miniMeDurationsMs(): array
     {
-        return $this->miniMe instanceof MiniMeClient ? $this->miniMe->lastDurationsMs() : [];
+        return $this->intentClient?->lastDurationsMs() ?? [];
     }
 
     /**
@@ -231,10 +279,21 @@ final class MemoryManager implements MemoryManagerInterface
         $this->lastPromptMemoryIds = [];
         $this->lastPromptDigestEnd = $memories[0]['gamets'] ?? -1;
         $this->lastScene = $recall;
-        if ($recall === null || !$this->recallEnabled()) {
+        if ($recall === null) {
+            return $memories;
+        }
+        $audit = fn (string $outcome, string $reason, array $foundIds = [], ?int $searchMs = null, ?string $error = null)
+            => $this->auditSearch(MemoryRecallAudit::PHASE_PROMPT, $recall->playthroughId, $characterId, $recall->gamets,
+                $recall->playerText, $this->miniMeTrace, $outcome, $reason, $foundIds, $searchMs, $error);
+        if (!$this->recallEnabled()) {
+            $audit(MemoryRecallAudit::OUTCOME_DISABLED, 'memory.recall.enabled is off: no long-term memory is searched or carried.');
             return $memories;
         }
 
+        $this->lastSearch = [];
+        $this->lastScored = [];
+        $searchMs = null;
+        $passed = 0;
         try {
             $found = [];
             $carried = $this->lastRecall($recall->playthroughId, $characterId, $recall->gamets, $recall->gametm);
@@ -242,6 +301,7 @@ final class MemoryManager implements MemoryManagerInterface
                 $found[] = $carried;
             }
             if ($recall->intent->searchesMemories()) {
+                $started = hrtime(true);
                 $fresh = $this->bestMatches(
                     $recall->playthroughId,
                     $characterId,
@@ -252,15 +312,47 @@ final class MemoryManager implements MemoryManagerInterface
                     array_column($found, 'id'),
                     $recall
                 );
+                $searchMs = (int) round((hrtime(true) - $started) / 1_000_000);
+                $passed = count($fresh);
                 $found = [...$found, ...array_slice($fresh, 0, ConfigManager::getMemoryRecallLimit())];
             }
         } catch (Throwable $exception) {
             // A failing search must not stop the dialogue; the prompt goes without recalled memories.
             Logger::log(Logger::ERROR, 'MemoryManager', 'Memory recall failed: ' . $exception->getMessage());
+            $audit(MemoryRecallAudit::OUTCOME_FAILED, 'The search failed, so the prompt has no recalled memories.', [], $searchMs,
+                $exception->getMessage());
             return $memories;
         }
 
-        $this->lastPromptMemoryIds = array_column($found, 'id');
+        $foundIds = array_column($found, 'id');
+        if ($this->audit !== null) {
+            $carriedNote = $carried === null ? '' : " Memory #{$carried['id']}, recalled after the previous reply, was carried in.";
+            if (!$recall->intent->searchesMemories()) {
+                $audit(
+                    $carried === null ? MemoryRecallAudit::OUTCOME_SKIPPED : MemoryRecallAudit::OUTCOME_FOUND,
+                    'MiniMe answered NO_TRIGGER for a finished statement, so the line did not search memories.' . $carriedNote,
+                    $foundIds
+                );
+            } elseif ($passed === 0) {
+                $audit(
+                    $carried === null ? MemoryRecallAudit::OUTCOME_NONE : MemoryRecallAudit::OUTCOME_FOUND,
+                    $this->whyNothingPassed(false) . $carriedNote,
+                    $foundIds,
+                    $searchMs
+                );
+            } else {
+                $kept = count($found) - ($carried === null ? 0 : 1);
+                $audit(
+                    MemoryRecallAudit::OUTCOME_FOUND,
+                    "{$passed} of " . count($this->lastScored) . " candidates passed; {$kept} went into the prompt"
+                        . ($kept < $passed ? ' (memory.recall.limit ' . ConfigManager::getMemoryRecallLimit() . ')' : '') . '.' . $carriedNote,
+                    $foundIds,
+                    $searchMs
+                );
+            }
+        }
+
+        $this->lastPromptMemoryIds = $foundIds;
         foreach ($found as $memory) {
             $memories[] = ['text' => $memory['text'], 'gamets' => $memory['gamets']];
         }
@@ -313,13 +405,28 @@ final class MemoryManager implements MemoryManagerInterface
         ?string $chainId,
         string $replyMood = ''
     ): ?int {
+        $text = trim($playerText . "\n" . $replyText);
+        $miniMeTrace = ['status' => 'not_asked'];
+        $searchMs = null;
+        $audit = function (string $outcome, string $reason, array $foundIds = [], ?string $error = null)
+            use ($playthroughId, $characterId, $gamets, $text, &$miniMeTrace, &$searchMs): void {
+            $this->auditSearch(MemoryRecallAudit::PHASE_AFTER_REPLY, $playthroughId, $characterId, $gamets, $text,
+                $miniMeTrace, $outcome, $reason, $foundIds, $searchMs, $error);
+        };
         if (!$this->recallEnabled()) {
+            $audit(MemoryRecallAudit::OUTCOME_DISABLED, 'memory.recall.enabled is off: nothing is recalled after the reply.');
             return null;
         }
+        $this->lastSearch = [];
+        $this->lastScored = [];
         try {
-            $text = trim($playerText . "\n" . $replyText);
             $miniMe = $this->miniMe();
             $embedding = $miniMe === null || $text === '' ? null : $miniMe->embed($text);
+            $miniMeTrace = $miniMe === null
+                ? ['status' => $this->miniMeOffStatus()]
+                : ['status' => 'asked', 'embedding' => $embedding !== null,
+                    'calls' => $miniMe instanceof MiniMeClient ? $miniMe->lastCalls() : []];
+            $started = hrtime(true);
             $best = $this->bestMatches(
                 $playthroughId,
                 $characterId,
@@ -330,7 +437,9 @@ final class MemoryManager implements MemoryManagerInterface
                 $this->lastPromptMemoryIds,
                 $this->afterReplyScene($playthroughId, $replyMood)
             )[0] ?? null;
+            $searchMs = (int) round((hrtime(true) - $started) / 1_000_000);
             if ($best === null) {
+                $audit(MemoryRecallAudit::OUTCOME_NONE, $this->whyNothingPassed(true));
                 return null;
             }
 
@@ -349,12 +458,149 @@ final class MemoryManager implements MemoryManagerInterface
                 $chainId,
                 new DateTimeImmutable('now', new DateTimeZone('UTC'))
             );
+            $audit(
+                MemoryRecallAudit::OUTCOME_FOUND,
+                sprintf('Memory #%d (score %.3f) is the best of %d candidates that passed the after-reply cutoff; it is stored '
+                    . 'as a memory.recall event for the NPC\'s next line.', $best['id'], $best['score'],
+                    count(array_filter($this->lastScored, static fn (array $memory): bool => $memory['passes']))),
+                [$best['id']]
+            );
 
             return $best['id'];
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MemoryManager', 'Recall after reply failed: ' . $exception->getMessage());
+            $audit(MemoryRecallAudit::OUTCOME_FAILED, 'The search after the reply failed; nothing is carried to the next line.', [],
+                $exception->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Writes one audit row for a search of the audited dialogue request; does nothing when no request is audited.
+     *
+     * The row holds what MiniMe answered, how the last scoreCandidates() searched, its best candidates and the outcome
+     * with its reason. Audit failures are logged by MemoryRecallAudit and never reach the dialogue.
+     *
+     * @param array<string, mixed> $miniMe What MiniMe answered for this search's text.
+     * @param list<int> $foundIds The memories the search gave the prompt or carried to the next line.
+     */
+    private function auditSearch(
+        string $phase,
+        string $playthroughId,
+        int $characterId,
+        int $gamets,
+        string $text,
+        array $miniMe,
+        string $outcome,
+        string $reason,
+        array $foundIds,
+        ?int $searchMs,
+        ?string $error
+    ): void {
+        if ($this->audit === null) {
+            return;
+        }
+        // The best candidates, with the signals that decided them, so a missing memory can be traced.
+        $candidates = array_map(static fn (array $memory): array => [
+            'id' => $memory['id'],
+            'gamets' => $memory['gamets'],
+            'score' => round($memory['score'], 4),
+            'threshold' => round($memory['threshold'], 4),
+            'passes' => $memory['passes'],
+            'passed_by' => $memory['passed_by'],
+            'dropped' => $memory['dropped'],
+            'rank' => round($memory['rank'], 4),
+            'similarity' => $memory['similarity'] === null ? null : round($memory['similarity'], 4),
+            'text_rank' => round($memory['text_rank'], 4),
+            'age_penalty' => round($memory['age_penalty'], 4),
+            'importance' => $memory['importance'],
+            'text' => mb_substr($memory['text'], 0, MemoryRecallAudit::MAX_EXCERPT_CHARS),
+        ], array_slice($this->lastScored, 0, self::AUDITED_CANDIDATES));
+        MemoryRecallAudit::record([
+            'request_id' => $this->audit['request_id'],
+            'chain_id' => $this->audit['chain_id'],
+            'playthrough_id' => $playthroughId,
+            'character_id' => $characterId,
+            'gamets' => $gamets,
+            'phase' => $phase,
+            'input_mode' => $this->audit['input_mode'],
+            'query_text' => $text,
+            'minime' => $miniMe,
+            'search' => $this->lastSearch === [] ? ['searched' => false] : ['searched' => true] + $this->lastSearch,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'memory_ids' => array_values($foundIds),
+            'candidate_count' => count($this->lastScored),
+            'candidates' => $candidates,
+            'search_ms' => $searchMs,
+            'error_message' => $error,
+        ]);
+    }
+
+    /**
+     * Explains, in one or two sentences, why the last search gave no memory.
+     *
+     * It names the case: nothing to search with, no candidate at all, or candidates that all stayed under their
+     * cutoff (with the best one's score, cutoff and age rise) or that passed and were dropped as unclear.
+     */
+    private function whyNothingPassed(bool $afterReply): string
+    {
+        $search = $this->lastSearch;
+        $scored = $this->lastScored;
+        $excluded = $search['excluded_ids'] ?? [];
+        $excludedNote = $excluded === [] ? '' : ' Memories already in the prompt (#' . implode(', #', $excluded) . ') were not searched.';
+        if ($scored === []) {
+            if (($search['fts_query'] ?? '') === '' && !($search['embedding'] ?? false)) {
+                return 'Nothing to search with: no word of the text is left once names and common words are removed, '
+                    . 'and there is no embedding.' . $excludedNote;
+            }
+            if ($search['embedding'] ?? false) {
+                return 'No candidate: up to game time ' . ($search['newest_gamets'] ?? '?') . ' the NPC remembers no active '
+                    . 'memory with a ' . Memory::EMBEDDING_MODEL . ' vector, and none shares a word of the full-text query "'
+                    . ($search['fts_query'] ?? '') . '".' . $excludedNote;
+            }
+
+            return 'No candidate: no memory the NPC remembers shares a word of the full-text query "' . $search['fts_query']
+                . '", and without an embedding a memory cannot match on meaning alone.' . $excludedNote;
+        }
+        $dropped = count(array_filter($scored, static fn (array $memory): bool => $memory['dropped'] !== null));
+        if ($dropped > 0) {
+            return "{$dropped} candidates passed their cutoff but were dropped: several major events matched the same weak "
+                . 'clues and none led the others clearly.' . $excludedNote;
+        }
+        $best = array_reduce($scored, static fn (?array $top, array $memory): array =>
+            $top === null || $memory['score'] > $top['score'] ? $memory : $top);
+        $hybrid = $best['similarity'] !== null;
+        $base = $hybrid ? (float) ($search['cutoff'] ?? self::HYBRID_THRESHOLD) : self::FTS_THRESHOLD;
+        $reason = sprintf(
+            '%d candidates, none reached its cutoff%s. Best: memory #%d with a %s of %.3f against %.3f (%.2f + %.2f for its age).',
+            count($scored),
+            $afterReply ? ' after the reply' : '',
+            $best['id'],
+            $hybrid ? 'hybrid score' : 'full-text rank (no vector to compare)',
+            $best['score'],
+            $best['threshold'],
+            $base,
+            $best['age_penalty']
+        );
+        if (!$afterReply && $hybrid) {
+            $reason .= sprintf(' No clear lead either: that needs %.2f plus its age and a lead of %.2f over the next.',
+                self::BEST_MATCH_FLOOR, self::BEST_MATCH_MARGIN);
+        }
+
+        return $reason . $excludedNote;
+    }
+
+    /**
+     * Names why this manager asks no MiniMe: switched off, or not used for this line (voice input or a test).
+     */
+    private function miniMeOffStatus(): string
+    {
+        if ($this->usesConfiguredMiniMe) {
+            return 'off';
+        }
+
+        return ($this->audit['input_mode'] ?? null) === 'voice' ? 'voice' : 'not_used';
     }
 
     /**
@@ -506,12 +752,17 @@ final class MemoryManager implements MemoryManagerInterface
      * (see withRank()). Without a scene the rank is the score; on equal ranks
      * the newer memory wins. A routine lead may admit one closely ranked major event.
      *
+     * passed_by names the rule that let a memory in (cutoff, clear_best, paraphrase, major_event, cue) and
+     * dropped the one that took it out again (shared_clues). The search and its candidates are kept for the
+     * audit row of the dialogue request.
+     *
      * @param array<int, float>|null $embedding
      * @param array<int, int> $excludeIds
      * @param MemoryRecallQuery|null $scene The moment, place, NPCs and mood the memories are ordered for.
      * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
      *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string,
-     *     score: float, age_penalty: float, threshold: float, passes: bool, bonuses: array<string, float>, rank: float}>
+     *     score: float, age_penalty: float, threshold: float, passes: bool, passed_by: string|null, dropped: string|null,
+     *     bonuses: array<string, float>, rank: float}>
      */
     public function scoreCandidates(
         string $playthroughId,
@@ -531,17 +782,33 @@ final class MemoryManager implements MemoryManagerInterface
         $connector = false;
         $language = NpcVoice::replyLanguage(new ConfigManager(), $characterId, $connector);
         $english = $language === 'en' || ($language === 'auto' && !preg_match('/(?![a-zA-Z])\p{L}/u', $text));
+        $ftsQuery = self::textQuery($text, self::namesOf($characterId));
         $candidates = Memory::search(
             $playthroughId,
             $characterId,
             $newestGamets,
             $embedding,
             $dimensions,
-            self::textQuery($text, self::namesOf($characterId)),
+            $ftsQuery,
             $excludeIds,
             self::CANDIDATES_PER_SIGNAL,
             $english
         );
+        $this->lastSearch = [
+            'mode' => $embedding === null ? 'fulltext' : 'hybrid',
+            'embedding' => $embedding !== null,
+            'fts_query' => $ftsQuery,
+            'dictionary' => $english ? 'english' : 'simple',
+            'cutoff' => $hybridThreshold,
+            'fts_cutoff' => self::FTS_THRESHOLD,
+            'newest_gamets' => $newestGamets,
+            'excluded_ids' => array_values($excludeIds),
+            'scene' => $scene === null ? null : [
+                'location_id' => $scene->locationId,
+                'character_ids' => $scene->sceneCharacterIds,
+                'mood' => $scene->currentMood,
+            ],
+        ];
         $textThreshold = self::FTS_THRESHOLD;
         $now = $scene?->gamets ?? $newestGamets;
 
@@ -557,7 +824,10 @@ final class MemoryManager implements MemoryManagerInterface
                     'threshold' => min(self::MAX_THRESHOLD, $hybridThreshold + $agePenalty),
                 ]);
 
-            return $scored + ['passes' => $scored['score'] >= $scored['threshold']];
+            $passes = $scored['score'] >= $scored['threshold'];
+
+            // passed_by names the rule that let a memory in, dropped the one that took it out again.
+            return $scored + ['passes' => $passes, 'passed_by' => $passes ? 'cutoff' : null, 'dropped' => null];
         }, $candidates);
         $scored = self::withRank($scored, $scene, $characterId);
         if ($hybridThreshold === self::HYBRID_THRESHOLD) {
@@ -579,10 +849,13 @@ final class MemoryManager implements MemoryManagerInterface
                     if ($match['score'] < self::HYBRID_THRESHOLD + count(self::AGE_TIER_DAYS) * self::AGE_TIER_STEP
                         && ($key !== $first || $match['rank'] - $major[$runnerUp]['rank'] < self::BEST_MATCH_MARGIN)) {
                         $scored[$key]['passes'] = false;
+                        $scored[$key]['dropped'] = 'shared_clues';
                     }
                 }
             }
         }
+
+        $this->lastScored = $scored;
 
         return $scored;
     }
@@ -607,6 +880,7 @@ final class MemoryManager implements MemoryManagerInterface
         $margin = $best['importance'] >= self::DEFINING_IMPORTANCE ? self::DEFINING_MARGIN : self::BEST_MATCH_MARGIN;
         if (!$hasMatch && $best['score'] >= self::BEST_MATCH_FLOOR + $best['age_penalty'] && $best['score'] - $next >= $margin) {
             $scored[$keys[0]]['passes'] = true;
+            $scored[$keys[0]]['passed_by'] = 'clear_best';
         } elseif (!$hasMatch) {
             // With no clear hybrid match, a paraphrase can still lead on meaning alone.
             uasort($hybrid, static fn (array $a, array $b): int => $b['similarity'] <=> $a['similarity']);
@@ -616,6 +890,7 @@ final class MemoryManager implements MemoryManagerInterface
             if ($winner['importance'] >= 0.7 && $winner['similarity'] >= self::PARAPHRASE_SIMILARITY
                 && $winner['similarity'] - $runnerUp >= self::BEST_MATCH_MARGIN) {
                 $scored[$semantic[0]]['passes'] = true;
+                $scored[$semantic[0]]['passed_by'] = 'paraphrase';
             }
         }
 
@@ -630,8 +905,9 @@ final class MemoryManager implements MemoryManagerInterface
                     $choice = $key;
                 }
             }
-            if ($choice !== null) {
+            if ($choice !== null && !$scored[$choice]['passes']) {
                 $scored[$choice]['passes'] = true;
+                $scored[$choice]['passed_by'] = 'major_event';
             }
         }
 
@@ -746,6 +1022,7 @@ final class MemoryManager implements MemoryManagerInterface
             $scored[$key]['rank'] += $score - $memory['score'];
             $scored[$key]['score'] = $score;
             $scored[$key]['passes'] = $memory['passes'] || $score >= $memory['threshold'];
+            $scored[$key]['passed_by'] ??= $scored[$key]['passes'] ? 'cue' : null;
         }
 
         return $scored;

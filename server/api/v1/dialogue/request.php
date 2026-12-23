@@ -4420,6 +4420,12 @@ function processDialogue(
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
         $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
+        // Every memory search of this request leaves a row in core_memory_recall_audit, with why it found nothing.
+        $memories->auditRequest(
+            $request->requestId,
+            is_string($input['chain_id'] ?? null) ? $input['chain_id'] : null,
+            is_string($input['dialogue']['input_mode'] ?? null) ? $input['dialogue']['input_mode'] : null
+        );
         $npcId = $listener === null ? null : characterId($listener);
         // A muted NPC (a plugin override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {

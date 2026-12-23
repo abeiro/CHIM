@@ -146,6 +146,37 @@ raise every candidate alike. The rank is `ts_rank_cd(..., 32)`, which is 0 to
 Every search logs its five best candidates with both signals at DEBUG level
 (`MemoryManager`).
 
+## Audit of each dialogue request
+
+`api/v1/dialogue/request.php` calls `auditRequest()` on the request's
+manager, and every memory search of that request then writes one row to
+`core_memory_recall_audit` (`MemoryRecallAudit`, `MemoryRecallAuditDAO`). A
+manager without that call (previews, Group Willingness, tests, the scripts)
+writes nothing. Lines without player text (Rechat follow-ups, observations)
+make no search and so no row, and a journal-grounded reply skips the
+`after_reply` search.
+
+| Column | Holds |
+| --- | --- |
+| `request_id`, `chain_id` | The server's request ID (as in `core_dialogue_request.request_id` and `core_llm_request_log.correlation_id`) and the chain. |
+| `playthrough_id`, `character_id`, `gamets` | Whose memories, in which playthrough, at which game time. Rows go with a deleted or reset playthrough; loading an earlier save keeps them. |
+| `phase` | `prompt` (before the LLM call) or `after_reply` (the recall for the next line). |
+| `input_mode`, `query_text` | `standard`, `voice`... and the searched text: the player's line, or the line and the reply. |
+| `minime` | `status`: `asked`, `off` (MiniMe disabled or without URL), `voice` (voice input skips it), `blank_line`, `failed`, `not_used` or `not_asked`. When asked: `trigger` (the label MiniMe gave), `memory_trigger` (the decision used: false only for a finished statement), `trigger_overridden` (NO_TRIGGER on a question or unpunctuated line), `embedding`, `prefetched` and `calls`: per endpoint its `ms`, `status` (`answered`, `invalid`, `failed`), `error` and `label`. |
+| `search` | `searched` false when no search ran; otherwise `mode` (`hybrid` or `fulltext`), `fts_query`, `dictionary`, `cutoff` (0.45 or 0.65), `fts_cutoff`, `newest_gamets`, `excluded_ids` (memories already in the prompt) and the `scene`. |
+| `outcome`, `reason` | `found`, `none`, `skipped`, `disabled` or `failed`, and a sentence saying why: nothing to search with, no candidate (and why), the best candidate's score against its cutoff and age rise, candidates dropped as unclear, NO_TRIGGER, `memory.recall.enabled` off, or the limit that cut the passing memories. |
+| `memory_ids` | The memories the prompt got (a carried recall first) or the one carried to the next line. |
+| `candidate_count`, `candidates` | All candidates and the ten best by rank with `score`, `threshold`, `passes`, `passed_by` (`cutoff`, `clear_best`, `paraphrase`, `major_event`, `cue`), `dropped` (`shared_clues`), `rank`, `similarity`, `text_rank`, `age_penalty`, `importance` and a 160-character excerpt. |
+| `search_ms`, `error_message` | How long the search and scoring took, and the error of a failed search. |
+
+`bin/log-maintenance.php` deletes rows older than
+`llm_request_log_retention_days`, like the request logs. To read one request:
+
+```sql
+SELECT phase, outcome, reason, minime->>'trigger' AS trigger, memory_ids, search_ms
+FROM core_memory_recall_audit WHERE request_id = '<request id>' ORDER BY id;
+```
+
 ## Order of the memories that pass
 
 Rank is the relevance score plus the six weighted bonuses below. It selects
