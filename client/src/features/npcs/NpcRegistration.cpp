@@ -97,7 +97,9 @@ namespace chim {
                 mode = config.npcAutomatons;
             } else if (argActor.HasKeywordString("ActorTypeDaedra")) {
                 mode = config.npcDaedra;
-            } else if (argActor.HasKeywordString("ActorTypeUndead")) {
+            } else if (argActor.HasKeywordString("ActorTypeUndead") && !argActor.HasKeywordString("ActorTypeNPC")) {
+                // An undead humanoid (a vampire of a playable race) talks and follows like any
+                // humanoid, so it falls through to Humanoids; draugr and skeletons stay Undead.
                 mode = config.npcUndead;
             } else if (argActor.HasKeywordString("ActorTypeHorse") || id.find("Horse") != id.npos ||
                 (argActor.HasKeywordString("ActorTypeAnimal") && (base->IsUnique() || id.find("Dog") != id.npos ||
