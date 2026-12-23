@@ -2173,8 +2173,9 @@
                 const reason = running ? '' : blocked();
                 if (!running && !reason) delete status.dataset.blocked;
                 dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
-                dialog.setAttribute('aria-labelledby','npc-bio-generate-title');
+                dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-intro');
                 dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>'
+                    +'<p class="muted" id="npc-bio-generate-intro">Rewrites the ticked fields using this NPC\'s memory and recent events. The old text is kept in Profile versions.</p>'
                     +'<label for="npc-bio-generate-connector">Model</label>'
                     +'<select id="npc-bio-generate-connector" data-connector disabled><option value="">Loading…</option></select>'
                     +'<fieldset class="npc-bio-generate-fields" data-fields hidden><legend>Fields</legend></fieldset>'
