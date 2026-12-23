@@ -51,6 +51,7 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
 | `SentimentManager` | Reads the current feelings for the prompt and the editor; the backfill start. |
 | `SentimentRecalculation` | Estimates and queues a recalculation. |
+| `SentimentReport` | Replays one NPC's history step by step and renders the detailed HTML report (script and editor). |
 | `workers/Sentiments/SentimentWorker` | The `sentiments` background worker. |
 
 ## What is read
@@ -140,7 +141,29 @@ While a job waits its NPC is not evaluated the ordinary way and the old snapshot
 `NpcSentimentRecalculationDAO::finish()` replaces the snapshots with the result and deletes the job in one
 transaction.
 
-From a shell: `php tests/sentiments-recalculate.php --from=<NPC> [--to=player]` replays a save from the start with the same
+## Detailed report
+
+**Detailed Report** on Feelings Toward The Player opens the step-by-step replay in a new browser tab.
+`GET .../player-sentiments-report` (capability `sentiments_report`) answers a self-contained HTML page (no script,
+every text escaped, `Content-Security-Policy: default-src 'none'`). It replays from where the pair's history starts
+with the NPC's current settings, answering **only from the reply cache** (`SentimentEvaluator` cache-only mode,
+`SentimentNotCached`): it costs nothing and, with unchanged settings, ends where the learned feelings are. When the
+cache lacks an answer the page stops there and `X-Chim-Sentiment-Uncached` counts what follows; the page then asks
+whether to ask the model for it. `POST {"confirm": true}` (same-origin, `X-Chim-Request:
+relationship-sentiments-report`) also asks the decision model, within the hourly budget and at most
+`EntityEditor::REPORT_MAX_REQUESTS` (60) requests, and stores only the request log and the cache.
+
+## Old relationships
+
+While `relationships.sentiments.enabled` is on for an NPC (inherited as usual), `RelationshipSession::acceptDialogue()`
+acknowledges its NPC → player exchanges without queueing them (`leftToSentiments()`), as it does for
+`relationships.update_chance`: the `relationships` worker no longer changes that pair. NPC → NPC pairs and everything
+else stay with the old system. Work queued before the switch can still be evaluated once. The Toward The Player
+card says so for that NPC.
+
+## Recalculating from a shell
+
+`php tests/sentiments-recalculate.php --from=<NPC> [--to=player]` replays a save from the start with the same
 pieces and the same decision connector, prints and reports every step, and with `--write` replaces the stored
 snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp).
 

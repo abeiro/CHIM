@@ -21,6 +21,7 @@ use Chim\Core\Entities\Relationships\RelationshipProposal;
 use Chim\Core\Entities\Relationships\RelationshipState;
 use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Workers\Relationships\RelationshipReceiptAdmission;
 use InvalidArgumentException;
 
@@ -131,15 +132,18 @@ final class RelationshipSession extends AbstractRelationshipSession
             ? ['token' => $session['applied_token'], 'parent' => is_string($applied) ? $applied : null]
             : null;
         $session = self::eligibleOffer($dao, $playthrough, $session);
-        $chance = (new ConfigManager())->get(ConfigManager::RELATIONSHIP_UPDATE_CHANCE);
+        $config = new ConfigManager();
+        $chance = $config->get(ConfigManager::RELATIONSHIP_UPDATE_CHANCE);
         $seen = [];
         foreach (array_unique($echo['evidence_ids']) as $id) {
             $proofs = $dao->proofs($session['grant_id'], $id);
             $evidence = RelationshipReceiptAdmission::capture($playthrough, $id, $proofs);
             $automaticLock = $evidence === null ? null : $dao->sourceAutomaticLock($playthrough, $evidence['pair']);
             $baseline = $evidence === null ? null : $dao->baseline($playthrough, $evidence['pair']);
-            // An exchange left out by relationships.update_chance, or by a source or pair lock, is acknowledged and not queued.
+            // An exchange left out by relationships.update_chance, by a source or pair lock, or because the NPC's feelings
+            // toward the player are learned by Sentiment Relationships, is acknowledged and not queued.
             if ($automaticLock === null || $automaticLock['locked'] || !$dao->matchesProofBaseline($baseline, $evidence)
+                || self::leftToSentiments($evidence['pair'], $config)
                 || !self::sampled($session['grant_id'], $id, $chance)
                 || $dao->admit($session['grant_id'], $id)) {
                 $seen[] = $id;
@@ -147,6 +151,16 @@ final class RelationshipSession extends AbstractRelationshipSession
         }
 
         return $session + ['seen' => $seen, 'settled' => $settled];
+    }
+
+    /**
+     * Whether a pair is learned by Sentiment Relationships instead: an NPC -> player pair whose source NPC has
+     * relationships.sentiments.enabled (its own setting, else its profile's, NPC defaults, then Global). NPC -> NPC
+     * pairs always stay with this system.
+     */
+    public static function leftToSentiments(RelationshipPair $pair, ConfigManager $config): bool
+    {
+        return $pair->targetKind === 'player' && SentimentManager::enabledFor($config, $pair->source);
     }
 
     /**

@@ -31,16 +31,27 @@ final class SentimentRecalculation
     public static function estimate(string $playthroughId, int $characterId): array
     {
         $state = self::startState($playthroughId, $characterId);
+
+        return self::countAfter($playthroughId, $characterId, $state['cursor']) + ['start_gamets' => self::startGamets($state)];
+    }
+
+    /**
+     * Counts the items that would be evaluated after a cursor (chains, reflections and combat starts), without asking any model.
+     *
+     * @param array<string, array{id: int, gamets: int, gametm: int}> $cursor
+     * @return array{evaluations: int, complete: bool}
+     */
+    public static function countAfter(string $playthroughId, int $characterId, array $cursor): array
+    {
         $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
         $names = SentimentManager::playerNamesFor($playthroughId);
         $sources = new SentimentSources($characterId, $npcName, $names['display'], $names['match']);
-        $cursor = $state['cursor'];
         $count = 0;
         $read = 0;
         while (true) {
             $input = SentimentWorker::inputsAfter($playthroughId, $characterId, $cursor);
             if ($input['events'] === [] && $input['diaries'] === []) {
-                break;
+                return ['evaluations' => $count, 'complete' => true];
             }
             // A chain still open at the end of a batch is counted when the next batch closes it; "now" far ahead closes all.
             foreach ($sources->items($input['events'], $input['diaries'], PHP_INT_MAX) as $item) {
@@ -56,11 +67,9 @@ final class SentimentRecalculation
             }
             $read += count($input['events']) + count($input['diaries']);
             if ($read >= self::ESTIMATE_LIMIT) {
-                return ['evaluations' => $count, 'complete' => false, 'start_gamets' => self::startGamets($state)];
+                return ['evaluations' => $count, 'complete' => false];
             }
         }
-
-        return ['evaluations' => $count, 'complete' => true, 'start_gamets' => self::startGamets($state)];
     }
 
     /**
