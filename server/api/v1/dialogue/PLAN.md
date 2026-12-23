@@ -743,8 +743,14 @@ it gave none. The DLL does not need them; they are stored with the reply's
 (`Chim\Managers\CharacterManager\SpeechExpression`) for the NPC's face. It is
 sent with every `npc_reply` and with a plugin-forced emotion on a companion
 comment, and is `null` when the mood names no known emotion (the face is left
-as it is). `mood` and `emotion_intensity` keep the model's own words, so the
-current plugin, which maps `mood` with its own table, works unchanged.
+as it is). `mood` and `emotion_intensity` keep the model's own words, so an
+older plugin, which maps `mood` with its own table, works unchanged.
+
+The plugin sets `name` at `strength` and releases the face when the line ends
+if `clear_on_end` is true. With DCMF Emotions on it sends DCMF the model's own
+mood word as before, with `intensity` as the strength; `emotion` is sent only
+when the mood is not a word DCMF can take. DCMF lines set no game expression,
+so none is released: DCMF lets the face go on the closing `neutral`.
 
 | Field | Meaning |
 | --- | --- |

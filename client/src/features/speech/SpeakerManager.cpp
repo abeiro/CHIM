@@ -59,7 +59,6 @@ namespace chim {
             {"DialogueAnger", 0}, {"DialogueFear", 1}, {"DialogueHappy", 2}, {"DialogueSad", 3}, {"DialogueSurprise", 4}, {"DialoguePuzzled", 5},
             {"DialogueDisgusted", 6}, {"MoodNeutral", 7}, {"MoodAnger", 8}, {"MoodFear", 9}, {"MoodHappy", 10}, {"MoodSad", 11},
             {"MoodSurprise", 12}, {"MoodPuzzled", 13}, {"MoodDisgusted", 14}, {"CombatAnger", 15}, {"CombatShout", 16}};
-        constexpr float EXPRESSION_STRENGTH = 0.9f;
         // The emotion sent to DCMF when an NPC line ends, so a DCMF config lets the face go.
         constexpr auto ENDED_EMOTION = "neutral";
 
@@ -67,6 +66,17 @@ namespace chim {
         // game's expression override.
         bool dcmfEmotions() {
             return Config::get().lipSync.dcmfEmotions && !REL::Module::IsVR() && GetModuleHandleA("DCMF.dll") != nullptr;
+        }
+
+        // True when beginOnGameThread sets argLine's expression on the speaker's face and the line asks for it
+        // to be released when it ends. A line whose emotion goes to DCMF sets no expression; DCMF lets the face
+        // go itself on the closing "neutral", so its exit transition is never cut short.
+        bool releasesExpression(const SpeechLine& argLine) {
+            if (!argLine.clearExpression || argLine.speakerId == SpeechLine::NARRATOR_ID || !EXPRESSIONS.contains(argLine.expression)) {
+                return false;
+            }
+            const bool toDcmf = !argLine.emotion.empty() && argLine.speakerId != SpeechLine::PLAYER_ID && !argLine.gameLine && dcmfEmotions();
+            return !toDcmf;
         }
 
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
@@ -1519,12 +1529,13 @@ namespace chim {
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
                 const auto gameLine = argLine.gameLine;
-                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
+                const auto releaseFace = releasesExpression(argLine);
+                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, releaseFace, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
                     if (!filler) {
                         releaseLineActors(speakerId, listenerId);
                     }
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine, filler);
+                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine, filler, releaseFace);
                     }
                 });
             }
@@ -1829,7 +1840,8 @@ namespace chim {
         const auto speakerId = argLine.speakerId;
         const auto listenerId = argLine.listenerId;
         const auto gameLine = argLine.gameLine;
-        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, performer, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
+        const auto releaseFace = releasesExpression(argLine);
+        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, performer, releaseFace, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
@@ -1850,7 +1862,7 @@ namespace chim {
                         process->StopCurrentIdle(actor.get(), false);
                     }
                 }
-                clearSpeaker(speakerId, moveMouth, gameLine, filler);
+                clearSpeaker(speakerId, moveMouth, gameLine, filler, releaseFace);
             }
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
@@ -2047,7 +2059,7 @@ namespace chim {
         return argOriginEpoch == 0 || LoadEpoch::current() == argOriginEpoch;
     }
 
-    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine, bool argFiller) {
+    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine, bool argFiller, bool argClearExpression) {
         // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
         auto* actor = speakerActor(argSpeakerId);
         if (!actor) {
@@ -2074,6 +2086,14 @@ namespace chim {
             Papyrus::endDialogue(actor);
             if (dcmfEmotions()) {
                 PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
+            }
+        }
+        // The line's own expression goes with the line, so the face does not keep it after the words end.
+        if (argClearExpression) {
+            if (auto* face = actor->GetFaceGenAnimationData()) {
+                RE::BSSpinLockGuard lock(face->lock);
+                face->ClearExpressionOverride();
+                face->exprOverride = false;
             }
         }
         if (argMoveMouth) {
@@ -2382,7 +2402,7 @@ namespace chim {
             if (auto* face = actor->GetFaceGenAnimationData()) {
                 RE::BSSpinLockGuard lock(face->lock);
                 face->ClearExpressionOverride();
-                face->SetExpressionOverride(expression->second, EXPRESSION_STRENGTH);
+                face->SetExpressionOverride(expression->second, std::clamp(argLine.expressionStrength, 0.0f, 1.0f));
                 face->exprOverride = true;
             }
         }
