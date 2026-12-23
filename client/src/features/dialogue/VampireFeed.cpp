@@ -113,12 +113,6 @@ namespace chim {
             return actor;
         }
 
-        // Game days passed, or a negative value when the calendar cannot be read.
-        float daysPassed() {
-            const auto* calendar = RE::Calendar::GetSingleton();
-            return calendar ? calendar->GetDaysPassed() : -1.0f;
-        }
-
         // True when argActor or its race carries the Vampire keyword, or it is in VampireFaction.
         bool isVampireActor(RE::Actor& argActor) {
             if (argActor.HasKeywordByEditorID("Vampire")) {
@@ -229,14 +223,6 @@ namespace chim {
             (agent->actorHandle != 0 && agent->actorHandle != argActor.GetHandle().native_handle())) {
             return false;
         }
-        const float now = daysPassed();
-        {
-            std::lock_guard lock(mutex);
-            const auto fed = lastFed.find(argActor.GetFormID());
-            if (fed != lastFed.end() && now >= 0.0f && now - fed->second < FEED_COOLDOWN_HOURS / 24.0f) {
-                return false;
-            }
-        }
         std::vector<FollowActor::SceneRow> rows;
         FollowActor::get().sceneRows(argActor, true, rows);
         std::vector<Target> targets;
@@ -288,14 +274,13 @@ namespace chim {
     }
 
     void VampireFeed::clear() {
-        // The handles and the cooldowns named the world that just ended. A running helper reports to nobody.
+        // The handles named the world that just ended. A running helper reports to nobody.
         std::optional<Pending> ended;
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
             activeChain.clear();
             activeConnection.reset();
-            lastFed.clear();
             ended = std::move(pending);
             pending.reset();
         }
@@ -469,10 +454,6 @@ namespace chim {
         }
         const auto [outcome, reason] = outcomeOf(argReason);
         if (outcome == ActionReceipts::Outcome::APPLIED) {
-            {
-                std::lock_guard lock(mutex);
-                lastFed[argActor->GetFormID()] = daysPassed();
-            }
             // Witnesses learn of it through the feeder's npc.action. The victim may be gone by now.
             auto victim = RE::Actor::LookupByHandle(ended->target.nativeHandle);
             ActionEvents::onVampireFeed(argActor, victim && victim->GetFormID() == ended->target.formId ? victim.get() : nullptr,

@@ -1439,8 +1439,9 @@ answer has `server.capabilities.vampire_feed` as JSON true, on a direct typed or
 carries `dialogue_actions: 1` and `action_receipts: 1` from the same generation, to a managed NPC that:
 
 - was reported as a vampire by its last `npc.add` (`is_vampire: true`; the game checks the `Vampire` keyword on the actor or its race, or `VampireFaction`, and sends the flag on every registration). The server stores the flag and offers the action only when it is set, so the client does not decide it. Not a Vampire Lord (its voice form);
-- is not dead, a child, mounted, in combat, bleeding out, in a kill move or sitting/sleeping;
-- has not fed in the last 2 game hours (in memory, cleared on load).
+- is not dead, a child, mounted, in combat, bleeding out, in a kill move or sitting/sleeping.
+
+There is no wait between feeds: a vampire that just fed is offered the action again on its next line.
 
 The game then sends `vampire_feed: 1` with `vampire_feed_targets`: at most 16 rows of exactly
 `{rid, name, state, distance}` from `FollowActor::sceneRows()` (1024 units). A victim is an adult
