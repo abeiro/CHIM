@@ -748,9 +748,10 @@ older plugin, which maps `mood` with its own table, works unchanged.
 
 The plugin sets `name` at `strength` and, if `clear_on_end` is true, releases
 the face `[LipSync] ExpressionHoldSeconds` (default 5) after the line ends,
-unless the NPC's next line changes it first. With DCMF Emotions on it sends DCMF the model's own
-mood word as before, with `intensity` as the strength; `emotion` is sent only
-when the mood is not a word DCMF can take. DCMF lines set no game expression,
+unless the NPC's next line changes it first. With DCMF Emotions on it sends DCMF the canonical
+`emotion`, with `intensity` as the strength (a mood with no `expression` keeps
+the model's own word), so the shipped DCMF config
+(`client/Data/SKSE/Plugins/DCMF/CHIM/config.json`) covers every synonym. DCMF lines set no game expression,
 so none is released: DCMF lets the face go on the closing `neutral`.
 
 | Field | Meaning |
