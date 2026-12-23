@@ -871,6 +871,21 @@ final class DynamicBiographyWorker implements WorkerInterface
             maxAge: $afterGamets < 0 ? null : max(0, $moment['gamets'] - $afterGamets),
             npcCharacterId: $characterId,
         ), withoutExpiring: true);
+        return self::newestWithin(self::eventLines($history, $afterGamets), $settings['max_events'], $settings['max_event_tokens']);
+    }
+
+    /**
+     * Turns history lines (ContextManager::recentHistory()) after $afterGamets into dated text lines, oldest first.
+     *
+     * Private types that must never become lasting text, blank lines and
+     * lines that tell nothing about a person (CommentHistory::isNoise()) are
+     * left out. Generate biography sends the same lines.
+     *
+     * @param list<array<string, mixed>> $history
+     * @return list<string>
+     */
+    public static function eventLines(array $history, int $afterGamets = -1): array
+    {
         $private = array_map(static fn (ContextEventType $type): string => $type->value, ContextEventType::NEVER_SUMMARIZED);
         $lines = [];
         foreach ($history as $line) {
@@ -895,12 +910,22 @@ final class DynamicBiographyWorker implements WorkerInterface
             $lines[] = "- {$clock['date']}, {$clock['time']}: " . ($speaker === null ? '' : "{$speaker}{$listener}: ") . $text;
         }
 
-        // The newest lines that fit the prompt's own limits, at the usual four characters per token.
+        return $lines;
+    }
+
+    /**
+     * Keeps the newest of $lines, at most $maxEvents, that fit $maxTokens at the usual four characters per token; oldest first.
+     *
+     * @param list<string> $lines
+     * @return list<string>
+     */
+    public static function newestWithin(array $lines, int $maxEvents, int $maxTokens): array
+    {
         $kept = [];
         $characters = 0;
-        foreach (array_reverse(array_slice($lines, -$settings['max_events'])) as $line) {
+        foreach (array_reverse(array_slice($lines, -$maxEvents)) as $line) {
             $characters += mb_strlen($line, 'UTF-8');
-            if ($kept !== [] && $characters > 4 * $settings['max_event_tokens']) {
+            if ($kept !== [] && $characters > 4 * $maxTokens) {
                 break;
             }
             $kept[] = $line;

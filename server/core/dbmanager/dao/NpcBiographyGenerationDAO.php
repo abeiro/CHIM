@@ -54,14 +54,16 @@ final class NpcBiographyGenerationDAO
      * or stock profile blocks generation. An enabled template matches that actor or its base,
      * the same keys the registration uses.
      *
-     * @return array{name: string, locked: bool, has_biography: bool, has_template: bool, base: ?string, actor: ?array{race: ?string, gender: ?string, actor_class: ?string}}|null
+     * sheet holds the NPC's non-blank authored texts by column (empty for objects).
+     *
+     * @return array{name: string, locked: bool, has_biography: bool, has_template: bool, base: ?string, sheet: array<string, string>, actor: ?array{race: ?string, gender: ?string, actor_class: ?string}}|null
      */
     public static function findSubject(int $characterId): ?array
     {
         $connection = self::connection();
         $npc = $connection->fetchAssociative(
             "SELECT n.canonical_name, n.lock_profile, n.base, n.metadata->>'kind' AS kind, n.metadata->>'object_profile' AS object_profile, "
-            . "n.npc_static_bio, n.personality, n.core, n.occupation, n.appearance, n.speechstyle, n.goals, NOT (" . self::emptySql() . ') AS has_biography, NOT (' . self::NO_STOCK_SQL . ') AS has_stock '
+            . "n.npc_static_bio, n.personality, n.core, n.occupation, n.appearance, n.speechstyle, n.skills, n.goals, NOT (" . self::emptySql() . ') AS has_biography, NOT (' . self::NO_STOCK_SQL . ') AS has_stock '
             . 'FROM core_npc n WHERE n.character_id = :characterId',
             ['characterId' => $characterId]
         );
@@ -80,8 +82,19 @@ final class NpcBiographyGenerationDAO
                 }
             }
         }
+        // The current character sheet an author's rewrite builds on (objects keep theirs in existing).
+        $sheet = [];
+        if (!$object) {
+            foreach ([...self::GENERATED_COLUMNS, ...self::OTHER_AUTHORED_COLUMNS] as $key) {
+                $value = trim((string) $npc[$key]);
+                if ($value !== '') {
+                    $sheet[$key] = $value;
+                }
+            }
+        }
 
         return [
+            'sheet' => $sheet,
             'object' => $object,
             'object_complete' => $npc['object_profile'] === 'done' || count($existing) === count(self::GENERATED_COLUMNS) + 2,
             'existing' => $existing,
