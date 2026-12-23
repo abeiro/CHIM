@@ -17,6 +17,7 @@ use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Sentiments\Support\SentimentTransport;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use Chim\Workers\Sentiments\SentimentWorker;
@@ -141,6 +142,115 @@ final class SentimentWorkerTest extends TestCase
         $this->worker()->run(new WorkerLimits(1, 60));
         self::assertNotNull(NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->faendal), 'Faendal is not kept waiting behind Lydia');
         self::assertSame(1, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
+    }
+
+    /** An NPC's own reaction strength and prompt floor change what it learns and says; Global fade 0 keeps feelings. */
+    public function testSettingsChangeTheLearning(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH, 8.0);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING, 0);
+        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_FADE_DAYS, 0.0);
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(16, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust'], 'round(2 * 8)');
+        $far = 1000 + 10_000 * WorldManager::GAMETS_PER_DAY;
+        $block = (string) SentimentManager::promptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $far, 'Lydia', 'Varek');
+        self::assertStringContainsString('trust 16/100', $block, 'no fade, and the floor of 0 names it');
+
+        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readRelationshipPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH], []);
+        self::assertSame(['reaction_strength' => 8.0, 'min_reaction' => 0.9, 'fade_days' => 0.0, 'prompt_min_feeling' => 0, 'prompt_feelings' => 5], $answer['settings']);
+        self::assertNull($answer['recalculation']);
+    }
+
+    /** The worker stops at the requests of one pass and at the hourly budget; cached answers cost nothing. */
+    public function testPassAndHourlyBudget(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->chain('c1', 1000, [[$this->lydia, null, 'One.']]);
+        $this->chain('c2', 2000, [[$this->lydia, null, 'Two.']]);
+        $this->chain('c3', 3000, [[$this->lydia, null, 'Three.']]);
+        $config = new ConfigManager();
+        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS, 1);
+        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR, 2);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(1, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(2, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
+        $report = $this->worker()->run(new WorkerLimits(5, 60))->toArray(0);
+        self::assertSame('hourly_request_budget_used', $report['reason'] ?? null);
+        self::assertCount(2, $this->transport->bodies);
+        self::assertSame(0, SentimentWorker::remainingBudget($config));
+        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR, 0);
+        self::assertNull(SentimentWorker::remainingBudget($config), '0 sets no limit');
+    }
+
+    /** Backfill "from now on": the start is stored at once and earlier history is never read. */
+    public function testBackfillFromNow(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL, 'now');
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Before.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $start = NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        self::assertSame([0, 1000], [$start['evaluations'], $start['state']['start']['gamets']]);
+        self::assertCount(0, $this->transport->bodies);
+        $this->chain('c2', 2000, [[$this->lydia, null, 'After.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(1, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
+        self::assertSame('After.', $this->transport->bodies[0]['state']['dialogue']);
+
+        // Last days: an NPC first seen later starts at the newest event at or before the window.
+        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL, 'days');
+        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS, 1.0);
+        $this->chain('c3', 2000 + 3 * WorldManager::GAMETS_PER_DAY, [[$this->faendal, null, 'Much later.']]);
+        self::assertSame(2000, SentimentManager::backfillStart(new ConfigManager(), WorkerDatabase::PLAYTHROUGH)['gamets']);
+    }
+
+    /** A recalculation replays the history with the current settings from the cache and then replaces the snapshots. */
+    public function testRecalculation(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
+        $this->chain('c2', 2000, [[$this->lydia, null, 'Again.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(14, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust']);
+        self::assertCount(2, $this->transport->bodies);
+
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH, 8.0);
+        $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
+        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH];
+        $estimate = $editor->sentimentsRecalculation('playthrough', $key, 'GET', []);
+        self::assertSame([2, true, null], [$estimate['estimated_evaluations'], $estimate['complete'], $estimate['recalculation']]);
+        try {
+            $editor->sentimentsRecalculation('playthrough', $key, 'POST', []);
+            self::fail('POST needs the confirmation');
+        } catch (\Chim\Core\DbManager\Editor\EditError) {
+        }
+        $queued = $editor->sentimentsRecalculation('playthrough', $key, 'POST', ['confirm' => true]);
+        self::assertSame([true, 0, 2], [$queued['queued'], $queued['recalculation']['evaluations'], $queued['recalculation']['estimated_evaluations']]);
+        self::assertSame(1, $this->worker()->pendingUnits());
+        self::assertSame(14, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust'], 'the old state answers meanwhile');
+
+        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS, 1);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'), 'all cached: one pass replays everything');
+        self::assertCount(2, $this->transport->bodies, 'settings do not change the questions, so nothing new is asked');
+        self::assertSame(1, $this->database->count('core_npc_sentiment_snapshot'));
+        $snapshot = NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        self::assertSame([16 + 11, 2], [$snapshot['vector']['Trust'], $snapshot['evaluations']], 'round(2 * 8) then round(2 * 8 / sqrt 2)');
+
+        // A job with new questions advances one request per pass and can be cancelled.
+        $this->chain('c3', 3000, [[$this->lydia, null, 'New words.']]);
+        $this->chain('c4', 4000, [[$this->lydia, null, 'More new words.']]);
+        $this->database->connection->executeStatement('DELETE FROM tmp_sentiment_decision_cache');
+        $editor->sentimentsRecalculation('playthrough', $key, 'POST', ['confirm' => true]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $job = $editor->sentimentsRecalculation('playthrough', $key, 'GET', [])['recalculation'];
+        self::assertSame([1, 1], [$job['evaluations'], $job['requests']]);
+        self::assertTrue($editor->sentimentsRecalculation('playthrough', $key, 'DELETE', [])['cancelled']);
+        self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'));
     }
 
     /** Without a configured name the player is the character name the game reported for this save. */

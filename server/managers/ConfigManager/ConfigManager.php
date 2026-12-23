@@ -156,6 +156,17 @@ final class ConfigManager
     public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
     // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
     public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
+    // Sentiment numbers an NPC, a profile or Global can tune (SentimentParameters reads them).
+    public const RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH = 'relationships.sentiments.reaction_strength';
+    public const RELATIONSHIP_SENTIMENTS_MIN_REACTION = 'relationships.sentiments.min_reaction';
+    public const RELATIONSHIP_SENTIMENTS_FADE_DAYS = 'relationships.sentiments.fade_days';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING = 'relationships.sentiments.prompt_min_feeling';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS = 'relationships.sentiments.prompt_feelings';
+    // Pace and cost of the sentiments worker, Global only.
+    public const RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS = 'relationships.sentiments.evaluations_per_pass';
+    public const RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR = 'relationships.sentiments.requests_per_hour';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL = 'relationships.sentiments.backfill';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS = 'relationships.sentiments.backfill_days';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -1375,6 +1386,51 @@ final class ConfigManager
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Decision connector that scores sentiment relationships. Empty uses the Decisions connector. Off (0) asks no model.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.1, 20.0], 'default' => 4.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How strongly one line, diary entry or thought moves a sentiment relationship at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long relationships move less. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_MIN_REACTION => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.0, 20.0], 'default' => 0.9, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'The reaction multiplier of a sentiment relationship never falls below this, so old relationships still move. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_FADE_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 90.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'In-game days for a sentiment feeling to fade from its value to zero while the NPC and the player have no contact. 0 never fades. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING => [
+            'unit' => 'points',
+            'type' => 'int', 'range' => [0, 100], 'default' => 15, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Sentiment feelings below this (0-100) are left out of the dialogue prompt. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 17], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many of the strongest sentiment feelings the dialogue prompt names. 0 names only the relationship labels. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 500], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model requests the sentiments worker makes for one NPC before it moves to the next one. Answers already in the cache do not count.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 100000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most model requests the sentiments worker makes in any hour, recalculations included; it waits when they are used up. Answers from the cache do not count. 0 sets no limit.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL => [
+            'type' => 'choice', 'choices' => ['all', 'days', 'now'], 'choice_labels' => ['Whole history', 'Last days', 'From now on'],
+            'default' => 'all', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'What an NPC learns from when Sentiment Relationships is first turned on for it in a save: its whole history, only the last days (see Backfill days), or only what happens from now on. A recalculation starts from the same point.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiment Relationships is first turned on for it.',
         ],
         self::RELATIONSHIP_NEVER_CLEAR_DATA => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,

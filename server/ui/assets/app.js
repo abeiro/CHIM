@@ -2365,6 +2365,9 @@
         // GET .../relationships/{source}/player-sentiments.
         const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
             && limits.player_sentiments.path === 'player-sentiments';
+        // Recalculate: only when the schema announces .../player-sentiments-recalculation (GET estimate, POST queue, DELETE cancel) and its marker.
+        const recalcCap = sentimentCap && limits.sentiments_recalculation?.path === 'player-sentiments-recalculation'
+            && typeof limits.sentiments_recalculation.marker === 'string' && limits.sentiments_recalculation.marker !== '' ? limits.sentiments_recalculation : null;
         const sourceName = typeof npc.canonical_name === 'string' && npc.canonical_name !== '' ? npc.canonical_name : `NPC #${sourceId}`;
         const pageSize = 50;
         const uid = `npc-rel-${sourceId}`;
@@ -2403,6 +2406,11 @@
                 <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
                 <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
                 <p class="npc-rel-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
+                <p class="npc-rel-sent-settings" data-sent-settings hidden></p>
+                ${recalcCap ? `<div class="npc-rel-sent-recalc" data-sent-recalc-row hidden>
+                    <button type="button" class="secondary" data-sent-recalc>Recalculate</button>
+                    <button type="button" class="secondary" data-sent-recalc-cancel hidden>Cancel Recalculation</button>
+                    <span data-sent-recalc-status role="status" aria-live="polite"></span></div>` : ''}
             </section>` : ''}
             <div class="npc-rel-table-wrap" data-table-wrap hidden><table class="npc-rel-table">
                 <caption class="visually-hidden">How ${escapeHtml(sourceName)} sees other NPCs</caption>
@@ -2844,6 +2852,7 @@
                         || (answer.status === 'learned' && vector && SENTIMENT_DIMENSIONS.every(name => Number.isSafeInteger(vector[name]) && vector[name] >= 0 && vector[name] <= 100)
                             && Array.isArray(answer.labels)));
                 if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
+                drawSentimentSettings(answer);
                 const off = answer.enabled ? '' : ' Sentiment Relationships is off for this NPC, so nothing new is learned and its replies do not use them.';
                 if (answer.status === 'none') {
                     labelList.hidden = true; bars.hidden = true;
@@ -2881,6 +2890,67 @@
             }
         };
         sentimentBox?.querySelector('[data-sent-refresh]').addEventListener('click', () => { if (!sentimentReading) loadSentiments(); });
+        // Effective settings: the numbers this NPC uses now (its own, else its profile's, else Global), from the read above.
+        // A pending recalculation shows its progress; Recalculate asks for the estimate first and queues only after a confirmation.
+        function drawSentimentSettings(answer) {
+            const line = sentimentBox.querySelector('[data-sent-settings]'), settings = answer?.settings;
+            const number = value => typeof value === 'number' && Number.isFinite(value);
+            if (settings && ['reaction_strength', 'min_reaction', 'fade_days', 'prompt_min_feeling', 'prompt_feelings'].every(key => number(settings[key]))) {
+                const fade = settings.fade_days === 0 ? 'never fade' : `fade over ${settings.fade_days} game ${settings.fade_days === 1 ? 'day' : 'days'}`;
+                line.textContent = `Effective settings: reaction strength ${settings.reaction_strength}, minimum reaction ${settings.min_reaction}, feelings ${fade}; the prompt names up to ${settings.prompt_feelings} feelings of at least ${settings.prompt_min_feeling}. Change them in Settings, the profile or this NPC.`;
+                line.hidden = false;
+            } else {
+                line.hidden = true;
+            }
+            if (!recalcCap) return;
+            const row = sentimentBox.querySelector('[data-sent-recalc-row]'), status = sentimentBox.querySelector('[data-sent-recalc-status]');
+            const cancel = sentimentBox.querySelector('[data-sent-recalc-cancel]'), job = answer?.recalculation;
+            row.hidden = !answer?.enabled && !job;
+            cancel.hidden = !job;
+            if (job && Number.isSafeInteger(job.evaluations)) {
+                const total = Number.isSafeInteger(job.estimated_evaluations) ? ` of about ${job.estimated_evaluations}` : '';
+                status.textContent = `Recalculating in the background: ${job.evaluations}${total} evaluations done, ${job.requests ?? 0} model requests. The current feelings stay until it finishes.`;
+            } else if (!sentimentRecalcBusy) {
+                status.textContent = '';
+            }
+        }
+        let sentimentRecalcBusy = false;
+        const recalcPath = () => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments-recalculation`;
+        const recalcHeaders = recalcCap ? { ...markedHeaders, 'X-Chim-Request': recalcCap.marker } : null;
+        const recalcAct = async (work) => {
+            if (sentimentRecalcBusy || !shown) return;
+            const status = sentimentBox.querySelector('[data-sent-recalc-status]');
+            sentimentRecalcBusy = true;
+            try {
+                await work(status);
+            } catch (error) {
+                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
+                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
+                status.textContent = `The recalculation could not be handled (${why}). Refresh to see whether it was queued.`;
+            }
+            // Re-read while still busy, so the message of this action stays next to the new state.
+            try { await loadSentiments(); } finally { sentimentRecalcBusy = false; }
+        };
+        sentimentBox?.querySelector('[data-sent-recalc]')?.addEventListener('click', () => recalcAct(async (status) => {
+            status.textContent = 'Counting what a recalculation would evaluate…';
+            const estimate = await request(recalcPath(), { cache: 'no-store', signal: AbortSignal.timeout(60000) });
+            const count = Number.isSafeInteger(estimate?.estimated_evaluations) ? estimate.estimated_evaluations : null;
+            if (count === null) throw new Error('the estimate could not be read');
+            const budget = Number.isSafeInteger(estimate.hourly_budget_left) && estimate.hourly_budget_left < count
+                ? ` The worker may make only ${estimate.hourly_budget_left} more requests this hour, so if many answers are new the replay spreads over several hours.` : '';
+            const amount = `${estimate.complete ? '' : 'at least '}${count} ${count === 1 ? 'evaluation' : 'evaluations'}`;
+            if (!window.confirm(`Recalculate the feelings of ${sourceName} toward the player from the start of their history with the current settings?\n\nIt replays ${amount}: at most that many model requests. Answers already in the cache are free, and settings do not change the questions, so a replay after a settings change costs almost nothing.${budget}\n\nIt runs in the background; the current feelings stay until it finishes.`)) {
+                status.textContent = 'Nothing was queued.';
+                return;
+            }
+            await request(recalcPath(), { method: 'POST', headers: recalcHeaders, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(60000) });
+            status.textContent = 'Recalculation queued.';
+        }));
+        sentimentBox?.querySelector('[data-sent-recalc-cancel]')?.addEventListener('click', () => recalcAct(async (status) => {
+            if (!window.confirm(`Cancel the recalculation of ${sourceName}? The current feelings stay as they are.`)) return;
+            await request(recalcPath(), { method: 'DELETE', headers: recalcHeaders, signal: AbortSignal.timeout(15000) });
+            status.textContent = 'Recalculation cancelled.';
+        }));
         // 🔒 Source-wide automatic-update lock: one setting for this NPC (all its targets) in the playthrough shown,
         // read with GET and changed with a revision-checked PUT of .../relationships/{source}/automatic-lock. phase:
         // none (no playthrough shown), loading, ready, saving, checking, unknown (a change whose outcome is not known),

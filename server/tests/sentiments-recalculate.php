@@ -39,6 +39,7 @@ use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentEngine;
+use Chim\Managers\SentimentManager\SentimentParameters;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentSources;
@@ -175,8 +176,10 @@ try {
         $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
         echo "=== {$npcName} (#{$characterId}) -> {$player}" . (SentimentManager::enabledFor($config, $characterId) ? '' : ' [Sentiment Relationships off]') . " ===\n";
         $sources = new SentimentSources($characterId, $npcName, $player, $names['match']);
-        $engine = new SentimentEngine($evaluator);
+        $parameters = SentimentParameters::forCharacter($config, $characterId);
+        $engine = new SentimentEngine($evaluator, $parameters);
         $state = SentimentEngine::initialState();
+        echo 'Settings: ' . implode(', ', array_map(static fn (string $key, mixed $value): string => "{$key} {$value}", array_keys($parameters->summary()), $parameters->summary())) . "\n";
         $timeline = [];
         $stopped = false;
         while (!$stopped) {
@@ -192,14 +195,14 @@ try {
                     $stopped = true;
                     break;
                 }
-                $before = SentimentEngine::vectorAt($state, $item['gamets']);
-                $labelsBefore = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm']);
+                $before = SentimentEngine::vectorAt($state, $item['gamets'], $parameters);
+                $labelsBefore = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters);
                 $state = $engine->apply($state, $item, $npcName, $player);
                 if ($item['kind'] === 'skip') {
                     continue;
                 }
-                $after = SentimentEngine::vectorAt($state, $item['gamets']);
-                $labels = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm']);
+                $after = SentimentEngine::vectorAt($state, $item['gamets'], $parameters);
+                $labels = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters);
                 $changes = array_filter(array_map(static fn (string $key): int => $after[$key] - $before[$key], array_combine(SentimentClassifier::DIMENSIONS, SentimentClassifier::DIMENSIONS)));
                 $timeline[] = ['time' => gameTime($item['gamets']), 'kind' => $item['kind'], 'text' => describe($item), 'changes' => $changes,
                     'before' => $before, 'labels' => $labels, 'labels_changed' => array_column($labels, 'displayName') !== array_column($labelsBefore, 'displayName')];
@@ -215,8 +218,8 @@ try {
 
         $cursor = $state['cursor'];
         $at = max((int) $cursor['event']['gamets'], (int) $cursor['diary']['gamets']);
-        $vector = SentimentEngine::vectorAt($state, $at);
-        $labels = SentimentEngine::labelsAt($state, $at);
+        $vector = SentimentEngine::vectorAt($state, $at, $parameters);
+        $labels = SentimentEngine::labelsAt($state, $at, 0, $parameters);
         $nonZero = array_filter($vector);
         arsort($nonZero);
         echo "Final: " . ($nonZero === [] ? 'all 0' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($nonZero), $nonZero)))
@@ -230,7 +233,7 @@ try {
                 $written = 'skipped: the worker is evaluating this NPC now';
             } else {
                 try {
-                    NpcSentiment::replace(SentimentWorker::snapshotOf($playthroughId, $characterId, $state));
+                    NpcSentiment::replace(SentimentWorker::snapshotOf($playthroughId, $characterId, $state, $parameters));
                     $written = 'stored; earlier snapshots replaced';
                 } finally {
                     WorkerUnit::unlock(SentimentWorker::NAME, $characterId);

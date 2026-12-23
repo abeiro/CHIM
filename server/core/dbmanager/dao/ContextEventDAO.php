@@ -768,6 +768,22 @@ final class ContextEventDAO
     }
 
     /**
+     * Returns the newest event of a playthrough at or before a game time (any time when null), or null when none.
+     *
+     * @return array{id: int, gamets: int, gametm: int}|null
+     */
+    public static function findLatestEventAtOrBefore(string $playthroughId, ?int $gamets): ?array
+    {
+        $row = self::getInstance()->entityManager->getConnection()->fetchAssociative(
+            'SELECT id, gamets, gametm FROM core_context_event WHERE playthrough_id = :playthrough'
+            . ($gamets === null ? '' : ' AND gamets <= :gamets') . ' ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            ['playthrough' => $playthroughId] + ($gamets === null ? [] : ['gamets' => $gamets])
+        );
+
+        return $row === false ? null : ['id' => (int) $row['id'], 'gamets' => (int) $row['gamets'], 'gametm' => (int) $row['gametm']];
+    }
+
+    /**
      * Returns the game time of the playthrough's newest event, or null when it has none.
      */
     public static function findLatestGamets(string $playthroughId): ?int

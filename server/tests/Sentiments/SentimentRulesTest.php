@@ -10,6 +10,7 @@ namespace Chim\Tests\Sentiments;
 use Chim\Lib\PlayerName;
 use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Managers\SentimentManager\SentimentParameters;
 use Chim\Managers\SentimentManager\SentimentRules;
 use Chim\Managers\SentimentManager\SentimentSources;
 use Chim\Managers\WorldManager\WorldManager;
@@ -109,6 +110,39 @@ final class SentimentRulesTest extends TestCase
         self::assertStringContainsString('Close Ally (Ally)', (string) $block);
         self::assertStringContainsString('trust 62/100, loyalty 55/100', (string) $block);
         self::assertStringNotContainsString('fear', (string) $block);
+    }
+
+    /** The prompt floor and count come from the settings; 0 feelings names only the labels. */
+    public function testPromptSettings(): void
+    {
+        $vector = ['Trust' => 62, 'Loyalty' => 55, 'Fear' => 10] + SentimentClassifier::zeroVector();
+        self::assertStringContainsString('fear 10/100', (string) SentimentManager::formatPrompt($vector, [], 'Lydia', 'Varek', 5, 5));
+        $one = (string) SentimentManager::formatPrompt($vector, [], 'Lydia', 'Varek', 15, 1);
+        self::assertStringContainsString('trust 62/100.', $one);
+        self::assertStringNotContainsString('loyalty', $one);
+        self::assertNull(SentimentManager::formatPrompt($vector, [], 'Lydia', 'Varek', 15, 0), 'no labels and no feelings: nothing to say');
+        self::assertStringNotContainsString('/100', (string) SentimentManager::formatPrompt($vector, [['type' => 'Ally', 'displayName' => 'Ally']], 'Lydia', 'Varek', 15, 0));
+        self::assertStringNotContainsString('love', (string) SentimentManager::formatPrompt($vector, [], 'Lydia', 'Varek', 0, 17), 'a zero feeling is never named');
+    }
+
+    /** The parameters replace the constants: reaction strength and floor, fade time (0 never fades), combat and Hirer fade. */
+    public function testParameters(): void
+    {
+        $defaults = new SentimentParameters();
+        self::assertSame([4.0, 0.9, SentimentRules::SILENCE_DECAY_GAMETS], [$defaults->reactionStrength, $defaults->minimumReaction, $defaults->fadeGamets]);
+        self::assertEqualsWithDelta(2.0, SentimentRules::multiplier(3, 4.0, 0.9), 1e-9);
+        self::assertEqualsWithDelta(8.0, SentimentRules::multiplier(0, 8.0, 0.9), 1e-9);
+        self::assertEqualsWithDelta(1.5, SentimentRules::multiplier(99, 4.0, 1.5), 1e-9, 'the floor holds');
+        $vector = ['Trust' => 60] + SentimentClassifier::zeroVector();
+        self::assertSame(60, SentimentRules::decay($vector, 1000 * WorldManager::GAMETS_PER_DAY, 0)['Trust'], '0 never fades');
+        self::assertSame(30, SentimentRules::decay($vector, 10 * WorldManager::GAMETS_PER_DAY, 20 * WorldManager::GAMETS_PER_DAY)['Trust']);
+        $combat = SentimentRules::applyCombat(SentimentClassifier::zeroVector(), [], 0, false, new SentimentParameters(combatStrength: 2.0));
+        self::assertSame(16, $combat['after']['Hate'], 'round(2 * 4 * 2)');
+        $hirer = new SentimentParameters(hirerFadeGamets: WorldManager::GAMETS_PER_DAY);
+        self::assertSame(WorldManager::GAMETS_PER_DAY, (new \ReflectionProperty($hirer->classifier(), 'labelMetadata'))->getValue($hirer->classifier())['Hirer']['decay']['duration'] ?? null);
+        self::assertSame(['reaction_strength' => 4.0, 'min_reaction' => 0.9, 'fade_days' => 90.0, 'prompt_min_feeling' => 15, 'prompt_feelings' => 5], $defaults->summary());
+        $this->expectException(\InvalidArgumentException::class);
+        new SentimentParameters(reactionStrength: 0.0);
     }
 
     /** Chains are grouped, judged only once settled, and only trades or gold with the player become evidence. */

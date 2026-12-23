@@ -490,6 +490,9 @@
 .npc-rel-sent-fill { display:block; height:100%; background:#86efac; }
 .npc-rel-sent-fill[data-hostile] { background:#fca5a5; }
 .npc-rel-sent-value { text-align:right; font-variant-numeric:tabular-nums; }
+.npc-rel-sent-settings { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
+.npc-rel-sent-settings[hidden], .npc-rel-sent-recalc[hidden] { display:none; }
+.npc-rel-sent-recalc { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; font-size:.8rem; color:#d4d4d4; }
 .npc-rel-player[aria-busy="true"] .npc-rel-player-state { opacity:.6; }
 .npc-rel-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-player-status:empty { display:none; }

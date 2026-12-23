@@ -40,17 +40,25 @@ final class SentimentEngine
 
     public int $evaluations = 0;
 
-    public function __construct(private readonly SentimentEvaluator $evaluator)
+    private readonly SentimentParameters $parameters;
+
+    public function __construct(private readonly SentimentEvaluator $evaluator, ?SentimentParameters $parameters = null)
     {
+        $this->parameters = $parameters ?? new SentimentParameters();
     }
 
     /**
-     * The state of a pair that has never been evaluated.
+     * The state of a pair that has never been evaluated, reading from the beginning or after a start event
+     * (Sentiment Relationships backfill: the last days, or from now).
      *
+     * @param array{id: int, gamets: int, gametm: int}|null $start
      * @return array<string, mixed>
      */
-    public static function initialState(): array
+    public static function initialState(?array $start = null): array
     {
+        $cursor = $start === null ? ['id' => 0, 'gamets' => 0, 'gametm' => 0]
+            : ['id' => (int) $start['id'], 'gamets' => (int) $start['gamets'], 'gametm' => (int) $start['gametm']];
+
         return [
             'version' => self::VERSION,
             'anchor' => null,
@@ -61,9 +69,11 @@ final class SentimentEngine
             'reflections' => [],
             'recent' => [],
             'cursor' => [
-                'event' => ['id' => 0, 'gamets' => 0, 'gametm' => 0],
-                'diary' => ['id' => 0, 'gamets' => 0, 'gametm' => 0],
+                'event' => $cursor,
+                'diary' => ['id' => 0, 'gamets' => $cursor['gamets'], 'gametm' => $cursor['gametm']],
             ],
+            // Where the history this state learned from begins: a recalculation starts here again.
+            'start' => $start === null ? null : $cursor,
         ];
     }
 
@@ -73,14 +83,15 @@ final class SentimentEngine
      * @param array<string, mixed> $state
      * @return array<string, int>
      */
-    public static function vectorAt(array $state, int $gamets): array
+    public static function vectorAt(array $state, int $gamets, ?SentimentParameters $parameters = null): array
     {
         $anchor = $state['anchor'] ?? null;
         if (!is_array($anchor)) {
             return SentimentClassifier::zeroVector();
         }
 
-        return SentimentRules::decay(array_map('intval', $anchor['vector']), $gamets - (int) $anchor['gamets']);
+        return SentimentRules::decay(array_map('intval', $anchor['vector']), $gamets - (int) $anchor['gamets'],
+            ($parameters ?? new SentimentParameters())->fadeGamets);
     }
 
     /**
@@ -89,9 +100,11 @@ final class SentimentEngine
      * @param array<string, mixed> $state
      * @return list<array<string, mixed>>
      */
-    public static function labelsAt(array $state, int $gamets, int $gametm = 0, ?SentimentClassifier $classifier = null): array
+    public static function labelsAt(array $state, int $gamets, int $gametm = 0, ?SentimentParameters $parameters = null): array
     {
-        return ($classifier ?? new SentimentClassifier())->classify(self::vectorAt($state, $gamets), $state['evidence'] ?? [], ['gamets' => $gamets, 'gametm' => $gametm]);
+        $parameters ??= new SentimentParameters();
+
+        return $parameters->classifier()->classify(self::vectorAt($state, $gamets, $parameters), $state['evidence'] ?? [], ['gamets' => $gamets, 'gametm' => $gametm]);
     }
 
     /**
@@ -151,9 +164,9 @@ final class SentimentEngine
             });
         $scores = SentimentQuestions::scoresFrom($answers);
         $time = ['gamets' => $item['gamets'], 'gametm' => $item['gametm']];
-        $before = self::vectorAt($state, $item['gamets']);
-        $applied = SentimentRules::applyScores($before, $scores, SentimentRules::multiplier((int) $state['interactions']));
-        $recovered = SentimentRules::recoverCombat($before, $applied['after'], $state['combat_offsets'], $scores);
+        $before = self::vectorAt($state, $item['gamets'], $this->parameters);
+        $applied = SentimentRules::applyScores($before, $scores, $this->multiplier($state));
+        $recovered = SentimentRules::recoverCombat($before, $applied['after'], $state['combat_offsets'], $scores, $this->parameters->combatRecovery);
         foreach (SentimentQuestions::presentLabels($answers, 'dialogue', SentimentQuestions::DIALOGUE_EVIDENCE_LABELS) as $label) {
             $state = $this->addEvidence($state, $label, $text, 'dialogue', $time);
         }
@@ -188,10 +201,10 @@ final class SentimentEngine
             });
         $scores = SentimentQuestions::scoresFrom($answers);
         $last = $state['reflections'] === [] ? null : $state['reflections'][array_key_last($state['reflections'])];
-        $factor = $last !== null && $item['gamets'] - (int) $last['gamets'] < self::REPEAT_WINDOW_GAMETS ? SentimentRules::REPEATED_DIARY_FACTOR : 1.0;
-        $before = self::vectorAt($state, $item['gamets']);
-        $applied = SentimentRules::applyScores($before, $scores, SentimentRules::multiplier((int) $state['interactions']), $factor);
-        $recovered = SentimentRules::recoverCombat($before, $applied['after'], $state['combat_offsets'], $scores);
+        $factor = $last !== null && $item['gamets'] - (int) $last['gamets'] < self::REPEAT_WINDOW_GAMETS ? $this->parameters->repeatedDiaryFactor : 1.0;
+        $before = self::vectorAt($state, $item['gamets'], $this->parameters);
+        $applied = SentimentRules::applyScores($before, $scores, $this->multiplier($state), $factor);
+        $recovered = SentimentRules::recoverCombat($before, $applied['after'], $state['combat_offsets'], $scores, $this->parameters->combatRecovery);
         $state['combat_offsets'] = $recovered['offsets'];
 
         $time = ['gamets' => $item['gamets'], 'gametm' => $item['gametm']];
@@ -236,8 +249,8 @@ final class SentimentEngine
                 return SentimentQuestions::combatState($npc, $player, $before);
             });
         $friendly = SentimentQuestions::friendlyFrom($answers);
-        $vector = self::vectorAt($state, $item['gamets']);
-        $applied = SentimentRules::applyCombat($vector, $state['combat_offsets'], (int) $state['interactions'], $friendly);
+        $vector = self::vectorAt($state, $item['gamets'], $this->parameters);
+        $applied = SentimentRules::applyCombat($vector, $state['combat_offsets'], (int) $state['interactions'], $friendly, $this->parameters);
         $state['combat_offsets'] = $applied['offsets'];
         if (!$friendly) {
             $state = $this->addEvidence($state, 'Foe', sprintf('Recorded npc.action combat_start event #%d identifies %s as attacking %s.', $item['id'], $npc, $player),
@@ -260,6 +273,16 @@ final class SentimentEngine
     private function transfer(array $state, array $item): array
     {
         return $this->addEvidence($state, 'Transactional', $item['evidence'], null, ['gamets' => $item['gamets'], 'gametm' => $item['gametm']]);
+    }
+
+    /**
+     * The reaction multiplier of the next interaction of a pair.
+     *
+     * @param array<string, mixed> $state
+     */
+    private function multiplier(array $state): float
+    {
+        return SentimentRules::multiplier((int) $state['interactions'], $this->parameters->reactionStrength, $this->parameters->minimumReaction);
     }
 
     /**
