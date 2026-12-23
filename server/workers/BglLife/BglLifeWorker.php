@@ -1829,6 +1829,13 @@ final class BglLifeWorker implements WorkerInterface
         } elseif ($result['action'] !== null && in_array($result['action']['name'], BglDrive::ACTIONS, true)) {
             $move = $this->drive()->propose($run['playthrough_id'], $run['character_id'], $run['gamets'], $result['action'],
                 $input['location_id'], $input['destinations']);
+            // An exhausted NPC that still chose a journey goes to sleep where it is instead, so the next run does not
+            // choose the same refused journey again while it stays awake.
+            if ($move['status'] === BglHistory::REJECTED && $move['rejection_reason'] === 'too_tired') {
+                Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']} is too tired to set out; sleeps where it is instead.");
+                $move = $this->drive()->propose($run['playthrough_id'], $run['character_id'], $run['gamets'],
+                    ['name' => BglDrive::STAY, 'intent' => 'sleep', 'reason' => 'too tired to set out'], $input['location_id'], $input['destinations']);
+            }
         } elseif ($result['action'] !== null) {
             // A sale or purchase of several items settles one deal per item, each checked against what the ones before it left.
             $open = array_values(array_filter($input['orders'], static fn (array $order): bool => !in_array($order['id'], $result['done_orders'], true)));
@@ -2103,17 +2110,21 @@ final class BglLifeWorker implements WorkerInterface
         }
         if ($input['drive']) {
             $travelling = ($input['drive_state']['action'] ?? null) === BglDrive::TRAVEL ? ($input['drive_state']['args']['place'] ?? null) : null;
+            // An exhausted NPC is refused a new journey (BglDrive::tooTired()), so the prompt does not offer one.
+            $exhausted = $input['needs'] !== null
+                && BglNeeds::exhausted($input['needs'], (float) $this->config->get(ConfigManager::BGL_NEEDS_MAX_AWAKE_HOURS));
             $request .= "\n\n" . trim(strtr($this->template('drive'), $values + [
                 '{{instead}}' => $input['economy'] ? ' instead of working or selling' : '',
                 '{{stay_line}}' => "\n- {\"name\": \"stay\", \"intent\": \"sleep|eat|work|socialize|relax\"}: keep to the place {$name} is in now, to sleep, eat, work, be with others or rest there."
                     . (($input['drive_state']['action'] ?? null) === BglDrive::STAY && ($input['drive_state']['status'] ?? null) === BglHistory::EXECUTED
                         ? " {$name} is already " . self::doing(BglNeeds::activityOf($input['drive_state'])) . " there; answer stay only to do something else." : ''),
-                '{{travel_rule}}' => $travelling === null ? '' : " {$name} is on the way to {$travelling} now; only travel again if the plan changed.",
+                '{{travel_rule}}' => ($travelling === null ? '' : " {$name} is on the way to {$travelling} now; only travel again if the plan changed.")
+                    . ($exhausted ? " {$name} is too tired for a new journey now: travel and find are refused until {$name} has slept, so answer stay with the intent sleep." : ''),
                 '{{home_line}}' => $input['home'] === null ? ''
                     : ($travelling === null || empty($input['drive_state']['args']['return_home'])
                         ? "\n- {\"name\": \"return_home\"}: go back home to {$input['home']['name']}, where {$name} came from, once what {$name} came for is done; there {$name} goes back to the usual day. This is the only way home: the game walks {$name} the whole way."
                         : "\n- {\"name\": \"return_home\"}: keep going home to {$input['home']['name']}, the trip {$name} is already on. This is the only way home: the game walks {$name} the whole way."),
-                '{{find_line}}' => $input['seen'] === [] && ($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === [] ? ''
+                '{{find_line}}' => $exhausted || ($input['seen'] === [] && ($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === []) ? ''
                     : "\n- {\"name\": \"find\", \"npc\": \"...\"}: go to another person, to meet them or deal with them: set out for the place where they were last seen, or, when they are in the place {$name} is in now, walk over to them and stay at their side. Use the exact name from the list under \"Where others were last seen\""
                         . (($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === [] ? ''
                             : ' or a merchant named in the work and belongings section (a merchant is found at its shop)') . '.',
@@ -2127,7 +2138,8 @@ final class BglLifeWorker implements WorkerInterface
                 'Answer it as "action": {"name": "...", ..., "reason": "why, in a few words"}.', $request);
             $request .= "\n\nThis step is only the decision: answer with one JSON object holding only \"action\", with no thought and no diary. "
                 . "An action is required: to stay where {$name} is, answer stay with what {$name} does there."
-                . ($chain['final'] ? ' Only travel, return_home, find or stay fit now.' : '');
+                . ($chain['final'] ? (($input['needs'] ?? null) !== null && BglNeeds::exhausted($input['needs'], (float) $this->config->get(ConfigManager::BGL_NEEDS_MAX_AWAKE_HOURS))
+                    ? ' Only return_home or stay fit now.' : ' Only travel, return_home, find or stay fit now.') : '');
         }
         // An inception comes last, so it outweighs the routine advice above it.
         if (($input['inception'] ?? null) !== null) {

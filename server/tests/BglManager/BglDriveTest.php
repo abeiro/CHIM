@@ -624,6 +624,33 @@ final class BglDriveTest extends TestCase
     }
 
     /**
+     * An exhausted NPC is not offered a journey, and one that still chooses it sleeps where it is instead, so the next
+     * run does not choose the same refused journey again.
+     */
+    public function testAnExhaustedNpcSleepsInsteadOfTravelling(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        BglHistory::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $lydia, 'gamets' => self::HOUR, 'action' => BglDrive::STAY,
+            'args' => ['place' => 'Dragonsreach', 'location_id' => self::DRAGONSREACH, 'intent' => 'work', 'started_gamets' => self::HOUR],
+            'reason' => null, 'status' => BglHistory::EXECUTED, 'rejection_reason' => null,
+        ]);
+        $this->database->addLocation(40 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 40 * self::HOUR, self::DRAGONSREACH);
+        $completion = FakeTextCompletion::always('{"thought": "Off to Riverwood.", "action": {"name": "travel", "place": "Riverwood", "reason": "trade"}}');
+
+        self::assertSame(1, $this->lifeWorker($completion)->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertStringContainsString('Lydia is too tired for a new journey now', $completion->promptText(0));
+        self::assertStringNotContainsString('{"name": "find"', $completion->promptText(0));
+        $rows = BglHistory::findRecent(self::PLAYTHROUGH, $lydia, 5);
+        self::assertSame(['stay', 'executed', 'sleep'], [$rows[0]['action'], $rows[0]['status'], $rows[0]['args']['intent']]);
+        self::assertSame(['travel', 'too_tired'], [$rows[1]['action'], $rows[1]['rejection_reason']]);
+        self::assertFalse(BglNeeds::exhausted(BglNeeds::forNpc(self::PLAYTHROUGH, $lydia, 41 * self::HOUR), 30.0), 'asleep, she is no longer awake');
+    }
+
+    /**
      * An arrival queues a run of the NPC, so it acts where it got to without waiting for its next period.
      */
     public function testArrivalQueuesARunOfTheNpc(): void

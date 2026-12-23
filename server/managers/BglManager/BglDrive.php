@@ -493,6 +493,8 @@ final class BglDrive
                 }
             } elseif ($this->tooTired($playthroughId, $characterId, $gamets)) {
                 $row['rejection_reason'] = 'too_tired';
+                // The refusal still says whom the NPC wanted to find, not "somewhere".
+                $row['args']['find'] = $seen['name'];
             } else {
                 $target = $seen['location_id'];
                 $findName = $seen['name'];
@@ -1636,7 +1638,7 @@ final class BglDrive
         $what = match ($row['action']) {
             self::TRAVEL => match (true) {
                 !empty($row['args']['return_home']) => "{$name} headed home to " . ($place ?? 'home'),
-                !empty($row['args']['find']) => "{$name} set out to find {$row['args']['find']} at " . ($place ?? 'somewhere'),
+                !empty($row['args']['find']) => "{$name} set out to find {$row['args']['find']}" . ($place === null ? '' : " at {$place}"),
                 default => "{$name} set out for " . ($place ?? 'somewhere'),
             },
             self::STAY => $row['reason'] === 'arrived' ? "{$name} arrived at " . ($place ?? 'the place')
