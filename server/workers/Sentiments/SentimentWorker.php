@@ -241,7 +241,7 @@ final class SentimentWorker implements WorkerInterface
     }
 
     /**
-     * Returns the enabled NPCs with something new to read, in the active playthrough.
+     * Returns the enabled NPCs with something new to read, in the active playthrough, least recently advanced first.
      *
      * @return list<int>
      */
@@ -256,16 +256,19 @@ final class SentimentWorker implements WorkerInterface
             if (!SentimentManager::enabledFor($config, $characterId)) {
                 continue;
             }
-            $state = NpcSentiment::latestTowardPlayer($playthroughId, $characterId)['state'] ?? SentimentEngine::initialState();
+            $latest = NpcSentiment::latestTowardPlayer($playthroughId, $characterId);
+            $state = $latest['state'] ?? SentimentEngine::initialState();
             $event = $state['cursor']['event'];
             $diary = $state['cursor']['diary'];
             if (ContextEventDAO::findSentimentSources($playthroughId, $characterId, (int) $event['gamets'], (int) $event['gametm'], (int) $event['id'], 1) !== []
                 || RequestedDiaryDAO::findWrittenAfter($playthroughId, $characterId, (int) $diary['gamets'], (int) $diary['gametm'], (int) $diary['id'], 1) !== []) {
-                $pending[] = $characterId;
+                $pending[$characterId] = (int) ($latest['id'] ?? 0);
             }
         }
-        sort($pending);
+        // Least recently advanced first (an NPC without a snapshot before all), so a long backlog of one NPC does not
+        // keep the others waiting while the supervisor runs one unit at a time.
+        uksort($pending, static fn (int $a, int $b): int => [$pending[$a], $a] <=> [$pending[$b], $b]);
 
-        return $pending;
+        return array_keys($pending);
     }
 }

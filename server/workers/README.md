@@ -618,5 +618,6 @@ The `sentiments` worker learns, for NPCs with `relationships.sentiments.enabled`
 player from their dialogue chains, diaries, thoughts, combat starts and trades. A unit is one NPC; it evaluates at
 most 20 items per run with the decision connector (`relationships.sentiments.connector_id`, else the Decisions
 connector; idle without one), behind a temporary reply cache, and appends a snapshot only while its worker-control
-capture still holds. It is independent of the `relationships` worker. See
+capture still holds. NPCs take turns: the least recently advanced (or never evaluated) NPC goes first, so one NPC's
+long backlog does not hold the others back. It is independent of the `relationships` worker. See
 [SentimentManager](../managers/SentimentManager/README.md).

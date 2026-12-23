@@ -127,6 +127,22 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame(1, $this->database->count('core_npc_sentiment_snapshot'));
     }
 
+    /** One unit per run takes turns: an NPC without a snapshot goes before one that already advanced. */
+    public function testUnitsTakeTurns(): void
+    {
+        foreach ([$this->lydia, $this->faendal] as $npc) {
+            $this->database->setNpcSetting($npc, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        }
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
+        $this->chain('c2', 1100, [[$this->faendal, null, 'Hello there.']]);
+        $this->worker()->run(new WorkerLimits(1, 60));
+        self::assertNotNull(NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'the lower ID goes first while both are new');
+        $this->chain('c3', 2000, [[$this->lydia, null, 'More to say.']]);
+        $this->worker()->run(new WorkerLimits(1, 60));
+        self::assertNotNull(NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->faendal), 'Faendal is not kept waiting behind Lydia');
+        self::assertSame(1, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
+    }
+
     /** Without a configured name the player is the character name the game reported for this save. */
     public function testPlayerNameOfTheSave(): void
     {
