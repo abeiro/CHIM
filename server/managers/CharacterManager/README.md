@@ -51,13 +51,11 @@ are `DynamicProfileRefused` with a reason; see `api/v1/editing/README.md`.
 `BiographyGenerator::generate()` writes `core`, `npc_static_bio`,
 `personality`, `occupation` and `speechstyle` for a registered NPC that has
 no biography, from its name, base description and its actor's race, gender
-and class, with one JSON call to `biography.generation.connector_id`, or to
-`llm.character_connector_id` when that is empty (never the default
-background model). It runs only
-when asked (`POST /api/v1/edit/npc/{id}/biography/generate`, the NPC editor's
-Generate biography button). The author may add custom instructions (at most
-1000 characters); they go to the model in their own section of the user
-message, steer the content only and are never stored. It throws `BiographyGenerationRefused`, before any
+and class, with one JSON call to the connector the author picked in the
+Generate Biography dialog, else `biography.generation.connector_id`, else the
+large background model (`llm.background.large_connector_id`), else
+`llm.character_connector_id` (never the default background model). The
+biography-autofill worker and objects use it. It throws `BiographyGenerationRefused`, before any
 call, when no connector
 is chosen, the profile is locked, there is no actor link, any authored text,
 appearance, expertise or goal exists, or an enabled biography template
@@ -65,23 +63,20 @@ matches the actor or its base. All five texts are stored in one conditional
 `UPDATE` that requires every authored field to be still empty and the profile
 unlocked; otherwise nothing is stored (`changed_meanwhile`).
 
-With **Overwrite** ticked in the editor's dialog, the request names the fields
-to rewrite (`overwrite`), and `BiographyRewrite::rewrite()` replaces only those
-of the five, even when they have text. It sends the current sheet as context
-(each field marked "to rewrite" or "kept") with the author's instructions, so
-a revealed identity can turn the old background into a former cover. Templates
-and existing text do not refuse it; a locked profile does. It saves through the
-ordinary NPC edit with `expected_profile_hash`, so Profile versions keep the
-profile from before, and an edit made meanwhile refuses it (`changed_meanwhile`).
-
-With **Include recent dialogue** ticked, the dialog first lists the lines from
-`GET .../biography/dialogue`, and the request asks the server to add them:
-`BiographyDialogue::recent()` reads the spoken lines (dialogue, ambient and menu
-dialogue, Background Life conversations) the NPC was present for in the active
-playthrough, as a dialogue with the NPC reads its history, keeps the newest 40
-within 6000 characters, and both `BiographyGenerator` and `BiographyRewrite`
-send them as evidence, never as instructions. Without the box no game history
-is read.
+`BiographyGenerator::rewrite()` is the NPC editor's Generate biography
+(`POST /api/v1/edit/npc/{id}/biography/generate`). For an NPC that is not an
+object it may replace an existing biography or one a template would give. The
+prompt also holds the current character sheet, the latest middle-term memory
+and the newest events (10 to 200, default 100) the NPC was present for in the
+active playthrough, read like the dynamic profile reads them
+(`DynamicBiographyWorker::eventLines()`). The author picks which of the five
+fields to rewrite; the others stay as they are. Custom instructions
+(at most 1000 characters) go to the model in their own section, steer the
+content only and are never stored. The picked texts are written through the NPC
+editor with the profile hash read before the model call, so the previous
+profile is saved in Profile versions and a profile changed meanwhile is refused
+(`changed_meanwhile`); the profile lock is checked again under the row lock. An
+object goes through `generate()` instead.
 
 ## Profile evolution report
 

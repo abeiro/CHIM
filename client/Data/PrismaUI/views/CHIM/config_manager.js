@@ -336,7 +336,6 @@
         }
         var column = field.slice(2);
         if (parts[0] === 'profile') {
-            if (column === 'slot') { return record.slot; }
             if (column === 'label' || column === 'prompt') { return record[column].value; }
             var connector = connectorOf(column);
             return connector ? connector.value : undefined;
@@ -873,8 +872,6 @@
             override.revision = null;
         } else if (field === 'c:label' || field === 'c:prompt') {
             record[field.slice(2)].value = value;
-        } else if (field === 'c:slot') {
-            record.slot = value;
         } else if (field === 'c:profile_id') {
             record.profileId = value;
         } else if (field === 'c:lock_profile') {
@@ -1092,23 +1089,14 @@
         if (!canSave) { note('globals', READ_ONLY_NOTE, ''); }
     }
 
-    // Profiles: the slot summary and the list; the editor beside it is drawn by renderProfile().
+    // Profiles: the list; the editor beside it is drawn by renderProfile().
     function renderProfiles() {
         var list = byId('profile-list');
-        var slots = byId('profile-slot-summary');
         clear(list);
-        clear(slots);
         var data = store.profiles;
         if (!data || isLoading('profiles') || isBroken('profiles')) {
             list.appendChild(el('p', 'loading-row', isBroken('profiles') ? 'Profiles are unavailable.' : 'Loading profiles...'));
         } else {
-            [1, 2, 3, 4].forEach(function (slot) {
-                var row = el('div', 'slot-summary-row');
-                var owner = data.profiles.filter(function (profile) { return profile.slot === slot; })[0];
-                row.appendChild(el('strong', '', 'Slot ' + slot));
-                row.appendChild(el('span', '', owner ? owner.label : 'Empty'));
-                slots.appendChild(row);
-            });
             data.profiles.forEach(function (profile) {
                 var card = el('button', 'profile-card' + (profile.id === selectedProfile ? ' active' : ''));
                 card.type = 'button';
@@ -1117,11 +1105,6 @@
                 card.disabled = !!saving;
                 var title = el('span', 'profile-card-title');
                 title.appendChild(el('strong', '', profile.label));
-                if (profile.slot !== null) {
-                    var badges = el('span', 'profile-badges');
-                    badges.appendChild(el('span', 'profile-badge', 'Slot ' + profile.slot));
-                    title.appendChild(badges);
-                }
                 card.appendChild(title);
                 if (count(drafts, 'profile:' + profile.id)) { card.appendChild(el('small', '', 'Unsaved')); }
                 card.addEventListener('click', function () {
@@ -1385,7 +1368,7 @@
         startPresets();
     };
 
-    // The profile editor: name, slot, prompt, connector choices and setting overrides.
+    // The profile editor: name, prompt, connector choices and setting overrides.
     function renderProfile() {
         var body = byId('profile-body');
         var empty = byId('profile-empty');
@@ -1406,15 +1389,6 @@
         clear(core);
         core.appendChild(fieldRow(scope, 'c:label', {control: 'text', label: 'Name', maxLength: 128, maxBytes: 128, required: true,
             note: profile.label.editable ? '' : 'Too long to edit here. ' + WEB_NOTE}, profile.label.value, canEdit && profile.label.editable));
-        var slots = [{value: null, label: 'No Slot'}];
-        [1, 2, 3, 4].forEach(function (number) {
-            var owner = store.profiles && store.profiles.profiles.find(function (item) {
-                return item.slot === number && item.id !== profile.id;
-            });
-            slots.push({value: number, label: String(number) + (owner ? ' (' + owner.label + ')' : '')});
-        });
-        core.appendChild(fieldRow(scope, 'c:slot', {control: 'select', label: 'Slot', options: slots,
-            description: 'Choose a quick slot for Chat.'}, profile.slot, canEdit));
         var prompt = byId('profile-prompt');
         clear(prompt);
         prompt.appendChild(fieldRow(scope, 'c:prompt', {control: 'multiline', rows: 7, label: 'Prompt',

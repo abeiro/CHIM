@@ -102,6 +102,9 @@ namespace chim {
         // Any thread (CHIM_Functions.letterNoteFailed): the helper could not place the note or reach the courier.
         void onHandOffFailed(const std::string& argToken, const std::string& argReason);
 
+        // The letter's text as book markup: its title centred, then the body with <, > and & escaped.
+        static std::string bookText(const std::string& argTitle, const std::string& argBody);
+
     private:
         // One letter sent in this process: its load session, title and whether the courier took it.
         struct Letter {
@@ -170,8 +173,6 @@ namespace chim {
         // The whole content of argPath, or nothing when it cannot be read.
         static std::optional<std::string> readFile(const std::filesystem::path& argPath);
 
-        // The letter's text as book markup: its title centred, then the body with <, > and & escaped.
-        static std::string bookText(const std::string& argTitle, const std::string& argBody);
 
         // The letters sent in this process, by letter_id. The Papyrus helper reports from its own thread.
         std::mutex lettersMutex;

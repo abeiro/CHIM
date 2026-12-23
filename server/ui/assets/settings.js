@@ -27,7 +27,7 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
  *
  * Labels and actions follow the original: Apply, Save as new…, Overwrite…, Export and Import.
  * Presets hold native profile settings only, each as a value or as inheritance; they never
- * touch the profile's name, prompt, slot or connectors. Every write sends the override
+ * touch the profile's name, prompt or connectors. Every write sends the override
  * revisions this page read, so a profile or preset changed elsewhere is refused unchanged.
  */
 window.ChimProfilePresets = (() => {
@@ -97,8 +97,8 @@ window.ChimProfilePresets = (() => {
             return true;
         };
         // The editor's current override revisions; the server refuses them if the saved profile moved on.
-        // Presets never hold the named-profile Latest Diary opt-in, so the server compares every other revision only.
-        const expected = () => Object.fromEntries(entries.filter((entry) => entry.key !== 'diary.latest_context.enabled')
+        // Presets never hold the named-profile diary opt-ins, so the server compares every other revision only.
+        const expected = () => Object.fromEntries(entries.filter((entry) => entry.key !== 'diary.latest_context.enabled' && entry.key !== 'diary.physical.enabled')
             .map((entry) => [entry.key, entry.override.revision]));
         // An unknown answer may have written; block further preset writes until the page is reloaded.
         const failed = (error, prefix) => {
@@ -178,7 +178,7 @@ window.ChimProfilePresets = (() => {
             confirmAction({
                 title: 'Apply "' + preset.name + '" to "' + profileName + '"?',
                 description: 'This saves immediately and reloads "' + profileName + '".'
-                    + ' Only the settings stored in the preset change; the saved name, prompt, slot and connectors are kept.'
+                    + ' Only the settings stored in the preset change; the saved name, prompt and connectors are kept.'
                     + editsWarning(acknowledged),
                 confirmLabel: acknowledged ? 'Discard edits and apply' : 'Apply preset',
                 trigger: applyButton,
@@ -283,7 +283,7 @@ window.ChimProfilePresets = (() => {
             element.setAttribute('aria-labelledby', 'profile_preset_name_title');
             element.setAttribute('aria-describedby', 'profile_preset_name_desc');
             element.querySelector('#profile_preset_name_desc').textContent = 'Saves the current settings for "' + profileName + '" as a preset.'
-                + ' Presets use saved settings; the name, prompt, slot and connectors are not included.';
+                + ' Presets use saved settings; the name, prompt and connectors are not included.';
             const input = element.querySelector('input'), message = element.querySelector('[role=status]');
             const save = element.querySelector('[data-save]'), cancel = element.querySelector('[data-cancel]');
             const setMessage = (text, tone) => { message.textContent = text; message.classList.toggle('is-error', tone === 'error'); };
@@ -506,6 +506,7 @@ window.ChimSettings = (() => {
         'dialogue.bored_event.chance':['prompt-rechat','Unprompted speech'],
         'book.comments_enabled':['prompt-rechat','Books'],
         'book.passages_before_comment':['prompt-rechat','Books'],
+        'diary.physical.enabled':['ai-memory','NPC diaries'],
         'diary.latest_context.enabled':['ai-memory','NPC diaries'],
         'quest.npc_comments.chance':['prompt-rechat','Unprompted speech'],
         'quest.npc_comments.cooldown_minutes':['prompt-rechat','Unprompted speech'],
@@ -911,6 +912,7 @@ window.ChimSettings = (() => {
         'dialogue.bored_event.chance':'Chance, each time the game checks on an idle NPC, that it says a bored line. 0 turns idle chatter off.',
         'book.comments_enabled':'A companion comments while reading a book to you.',
         'book.passages_before_comment':'Spoken passages between two reading comments. Takes effect the next time a reading starts.',
+        'diary.physical.enabled':'Place a readable diary in the inventory of each NPC assigned this profile. Taking the book reveals the ten latest entries. Turning this off hides the text and leaves the book in place.',
         'diary.latest_context.enabled':'Adds the NPC\'s latest diary entry to its replies to you. Makes prompts longer.',
         'quest.npc_comments.chance':'Chance an NPC comments when your quests change. 0 is off.',
         'quest.npc_comments.cooldown_minutes':'Shortest real time between two NPC quest comments. The narrator can still comment.',
@@ -1531,6 +1533,7 @@ window.ChimSettings = (() => {
         'dialogue.reply_language_from_voice': 'Match voice language',
         'dialogue.roleplay_guidance': 'Roleplay guidance',
         'dialogue.emotions': 'Reply emotions',
+        'diary.physical.enabled': 'Physical NPC diary',
         'diary.latest_context.enabled': 'Use latest diary entry',
         'dialogue.private_thoughts.enabled': 'Private NPC thoughts',
         'dialogue.compact_prompt_info': 'Markdown prompt headings',
@@ -3334,7 +3337,7 @@ window.ChimSettings = (() => {
         // Use Global stages removing it; Copy to Global stages the Global row to the kept value and removes the
         // exception only after that Global value is saved, so those NPCs keep their value. Each removal is guarded by
         // the revision read here; nothing is written before Save All.
-        const KEPT_UNREAD = new Set(['diary.latest_context.enabled','dialogue.private_thoughts.enabled']);
+        const KEPT_UNREAD = new Set(['diary.latest_context.enabled','diary.physical.enabled','dialogue.private_thoughts.enabled']);
         const mountKept = (items, recordId, entries) => {
             if (recordId === null) return;
             const entryOf = new Map(entries.map((entry) => [entry.key,entry]));
@@ -4028,7 +4031,6 @@ window.ChimSettings = (() => {
                         <div class="profile-picker-content">
                         <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button><button type="button" class="btn-secondary" data-profile-starters>Starter profiles</button></div>
                         <form data-profile-search class="profile-search list-filters"><label for="profile-search-input">Find a profile</label><div class="profile-search-row"><input type="search" id="profile-search-input" name="q" value="${escape(search)}" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div></form>
-                        <div class="connector-card profile-slots"><h2 class="connector-title" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Profile Slots</h2>${[1,2,3,4].map((slot) => `<div class="slot-row"><span class="slot-key">Slot ${slot}</span><span class="slot-val" data-profile-slot="${slot}">Loading…</span></div>`).join('')}</div>
                         <p data-profile-page role="status"></p><div class="conn-list" data-profile-list></div>
                         <nav class="profile-page-actions" aria-label="Profile pages"><button type="button" class="btn-secondary" data-profile-prev>Previous</button><button type="button" class="btn-secondary" data-profile-next>Next</button><button type="button" class="btn-secondary" data-profile-refresh>Refresh list</button></nav>
                         </div>
@@ -4039,7 +4041,6 @@ window.ChimSettings = (() => {
                             <form data-core>
                                 <div class="profile-core-grid">
                                 <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-label">Name</label><input type="text" id="profile-core-label" name="label" value="${escape(record.label)}"><small class="hint">Name shown when assigning this profile.</small></div>
-                                <div class="setting-row profile-core-compact-field"><label class="setting-label" for="profile-core-slot" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Slot</label><select id="profile-core-slot" name="slot"><option value="">None</option>${[1,2,3,4].map((slot) => `<option value="${slot}"${record.slot === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></div>
                                 </div>
                                 <div class="setting-row profile-prompt-field"><label class="setting-label" for="profile-core-prompt">Profile Prompt</label>
                                     <label class="profile-prompt-unset chim-keep-case"><input type="checkbox" name="prompt_unset" aria-describedby="profile-core-prompt-source"${record.prompt === null ? ' checked' : ''}> No Profile Prompt</label>
@@ -4064,7 +4065,7 @@ window.ChimSettings = (() => {
             syncSaveAll();
             const list = container.querySelector('[data-profile-list]'), pageStatus = container.querySelector('[data-profile-page]');
             const previous = container.querySelector('[data-profile-prev]'), next = container.querySelector('[data-profile-next]'), reload = container.querySelector('[data-profile-refresh]');
-            let listReading = false, listSequence = 0, slotSequence = 0;
+            let listReading = false, listSequence = 0;
             const current = () => !disposed && token === generation;
             const renderProfilePage = () => {
                 list.innerHTML = profiles.items.map(item => {
@@ -4077,7 +4078,7 @@ window.ChimSettings = (() => {
                     }).join('');
                     // The protected record is not a named profile, so it is not listed; its prompt and exceptions are in Settings.
                     if (saved.id === defaultsId) return '';
-                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title chim-keep-case">${escape(profileTitle(saved))}</div></div>${saved.slot ? `<div class="sub pf-id">Slot ${Number(saved.slot)}</div>` : ''}${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
+                    return `<a class="conn-li${saved.id === selected ? ' active' : ''}"${saved.id === selected ? ' aria-current="page"' : ''} data-settings-destination href="${escape(uiBase)}/configuration?${escape(new URLSearchParams({tab:'profiles',profile:String(saved.id),profile_offset:String(profileOffset),profile_q:search}))}"><div class="head"><div class="title chim-keep-case">${escape(profileTitle(saved))}</div></div>${lines ? `<div class="pf-lines">${lines}</div>` : ''}</a>`;
                 }).join('') || '<p>No profiles.</p>';
                 pageStatus.textContent = (profiles.total ? (profileOffset + 1) + '–' + (profileOffset + profiles.items.length) + ' of ' + profiles.total + ' profiles.' : (search ? 'No matching profiles.' : ''))
                     + (selected && !profiles.items.some(item=>item.id===selected) ? ' Editing ' + (record ? '“' + profileTitle(record) + '”' : 'a profile') + ' from another list page.' : '');
@@ -4097,7 +4098,7 @@ window.ChimSettings = (() => {
                 reload.disabled = locked;
             };
             // Update only sidebar records, keeping every existing editor and draft binding intact.
-            const readProfilePage = async (requested, updateSlots = false, term = search) => {
+            const readProfilePage = async (requested, term = search) => {
                 if (!current() || listReading || uncertainDeletion || profileListFrozen) return;
                 if (busy || writes || drafts.some(draft=>draft.saving())) { pageStatus.textContent = 'Wait for the current save before refreshing profiles.'; return; }
                 const sequence = ++listSequence;
@@ -4116,41 +4117,20 @@ window.ChimSettings = (() => {
                         search = term;
                         profileOffset = result.total ? requested : 0;
                         renderProfilePage();
-                        if (updateSlots) refreshSlots();
                         return;
                     }
                 } catch (error) { if (current() && sequence === listSequence) pageStatus.textContent = 'Profile page not refreshed. ' + error.message + ' Your editor is kept.'; }
                 finally { if (current() && sequence === listSequence) { listReading = false; profilePageControls(); } }
             };
-            // Slot assignments cover the whole store, independently of the visible profile page.
-            const refreshSlots = () => {
-                const sequence = ++slotSequence;
-                for (const slot of [1,2,3,4]) {
-                    api('/profile?' + new URLSearchParams({limit:'1',order:'id','filter[slot]':String(slot)})).then(result => {
-                        if (!current() || sequence !== slotSequence) return;
-                        const first = result.items?.[0];
-                        if (!Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.items) || result.items.length !== Math.min(1,result.total)
-                            || (first && (first.slot !== slot || !Number.isSafeInteger(first.id) || first.id < 1 || (first.label !== null && typeof first.label !== 'string')))) throw new Error('Invalid slot read.');
-                        const cell = container.querySelector('[data-profile-slot="'+slot+'"]');
-                        if (!first) { cell.textContent = 'Empty'; return; }
-                        const link = document.createElement('a');
-                        link.href = uiBase + '/configuration?tab=profiles&profile=' + first.id;
-                        link.dataset.settingsDestination = '';
-                        link.className = 'chim-keep-case';
-                        link.textContent = profileTitle(first);
-                        cell.replaceChildren(link, result.total > 1 ? ' (+' + (result.total - 1) + ' other profiles)' : '');
-                    }).catch(() => { if (current() && sequence === slotSequence) container.querySelector('[data-profile-slot="'+slot+'"]').textContent = 'Could not load slot.'; });
-                }
-            };
             const searchForm = container.querySelector('[data-profile-search]');
             searchForm.addEventListener('submit', event => {
                 event.preventDefault();
-                readProfilePage(0,false,searchForm.elements.q.value.trim());
+                readProfilePage(0,searchForm.elements.q.value.trim());
             });
             previous.addEventListener('click',()=>{if(profileOffset>0)readProfilePage(Math.max(0,profileOffset-50));});
             next.addEventListener('click',()=>{if(profileOffset+50<profiles.total)readProfilePage(profileOffset+50);});
-            reload.addEventListener('click',()=>readProfilePage(profileOffset,true));
-            renderProfilePage(); profilePageControls(); refreshSlots();
+            reload.addEventListener('click',()=>readProfilePage(profileOffset));
+            renderProfilePage(); profilePageControls();
             let definitions = data?.settings ?? null;
             // Import needs the catalog; if it cannot be read, Import refuses files while New and Assignment Rules still work.
             if (!definitions) { try { definitions = (await api('')).entities.find((entry) => entry.name === 'config').settings; } catch { definitions = null; } }
@@ -4270,7 +4250,7 @@ window.ChimSettings = (() => {
             // this profile's own saved prompt. Neither form is described as taking a prompt from anywhere else.
             const promptUnset = coreForm.elements.prompt_unset, promptText = coreForm.elements.prompt;
             const promptSource = coreForm.querySelector('[data-prompt-source]');
-            const original = {label:record.label ?? '',prompt:record.prompt === null ? null : record.prompt ?? '',slot:record.slot === null ? '' : String(record.slot)};
+            const original = {label:record.label ?? '',prompt:record.prompt === null ? null : record.prompt ?? ''};
             // The text set aside while no prompt is staged; unticking restores it, or an explicit empty prompt.
             let promptAside = original.prompt ?? '';
             const stagedPrompt = () => promptUnset.checked ? null : promptText.value;
@@ -4283,10 +4263,7 @@ window.ChimSettings = (() => {
             });
             bind(coreForm,async () => {
                 const body = {};
-                for (const field of ['label','slot']) {
-                    const value = coreForm.elements[field].value;
-                    if (value !== original[field]) body[field] = field === 'slot' ? (value === '' ? null : Number(value)) : value;
-                }
+                if (coreForm.elements.label.value !== original.label) body.label = coreForm.elements.label.value;
                 const prompt = stagedPrompt();
                 if (prompt !== original.prompt) body.prompt = prompt;
                 // These fields have no conditional-write API; untouched fields are omitted.
@@ -4298,7 +4275,6 @@ window.ChimSettings = (() => {
                 const sidebarTitle = container.querySelector('.conn-li.active .title');
                 if (sidebarTitle) sidebarTitle.textContent = profileTitle(result.item);
                 Object.assign(record,result.item);
-                if (Object.hasOwn(body,'label') || Object.hasOwn(body,'slot')) refreshSlots();
             },false,(pending) => {
                 // With no prompt saved there is no text to edit; the state line shows the saved and staged meaning.
                 promptText.disabled = pending || promptUnset.checked;
@@ -4336,7 +4312,7 @@ window.ChimSettings = (() => {
             const inheritedOf = (key) => {
                 // A named profile never inherits the Latest Diary opt-in: cleared, it is off (the built-in default).
                 // Private NPC Thoughts skips the kept NPC Defaults record too: cleared, the profile follows Global.
-                if (key === 'diary.latest_context.enabled' || key === 'dialogue.private_thoughts.enabled') return globalByKey.get(key) ?? null;
+                if (key === 'diary.latest_context.enabled' || key === 'diary.physical.enabled' || key === 'dialogue.private_thoughts.enabled') return globalByKey.get(key) ?? null;
                 if (defaultsId && !Array.isArray(defaultsRead?.settings)) return null;
                 const own = defaultsByKey.get(key)?.override;
                 if (own?.present && own.valid !== false && Object.hasOwn(own,'value')) return {value:own.value,source:'npc_defaults'};
@@ -4357,7 +4333,7 @@ window.ChimSettings = (() => {
                 unsavedEdits:() => {
                     const changed = drafts.filter(draft => draft.changed());
                     if (!changed.length) return null;
-                    const area = draft => draft.form.matches('[data-core]') ? 'name, slot or prompt'
+                    const area = draft => draft.form.matches('[data-core]') ? 'name or prompt'
                         : draft.form.matches('[data-connector]') ? 'connector selections' : 'profile settings';
                     return {count:changed.length,areas:[...new Set(changed.map(area))],
                         fingerprint:JSON.stringify(changed.map(draft => [drafts.indexOf(draft),draft.snapshot()]))};

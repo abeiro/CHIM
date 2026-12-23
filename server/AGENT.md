@@ -32,7 +32,6 @@ component you work on.
 
 - [CHIM `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
 - [CHIM `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
-- [`plugins/time-awareness/README.md`](./plugins/time-awareness/README.md): **Time Awareness.** Reference plugin telling an NPC how long since it last talked to the player.
 
 ## Managers
 

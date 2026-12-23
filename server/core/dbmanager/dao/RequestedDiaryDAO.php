@@ -602,6 +602,54 @@ final class RequestedDiaryDAO
     }
 
     /**
+     * Read only opted-in authors with one unambiguous actor. Never use a temporary party profile
+     * or the NPC defaults to issue an item. The current load and all book pages share a snapshot.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function physicalBooks(string $playthroughId, string $sessionId): array
+    {
+        return self::connection()->transactional(static function (Connection $connection) use ($playthroughId, $sessionId): array {
+            $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            self::requireLoad($connection, $playthroughId, $sessionId);
+            $sql = <<<'SQL'
+                SELECT authors.*, entry.gamets, entry.text
+                FROM (
+                    SELECT n.character_id, n.canonical_name, actor.plugin, actor.refid
+                    FROM core_profiles p
+                    JOIN core_npc n ON n.profile_id = p.id
+                    JOIN LATERAL (
+                        SELECT min(a.plugin) AS plugin, min(a.refid) AS refid
+                        FROM core_npc_actor a WHERE a.character_id = n.character_id HAVING count(*) = 1
+                    ) actor ON true
+                    WHERE p.settings_role IS NULL AND p.metadata @> CAST(:enabled AS jsonb)
+                ) authors
+                JOIN LATERAL (
+                    SELECT d.gamets, d.gametm, d.id, d.text
+                    FROM core_npc_diary d WHERE d.playthrough_id = :playthrough AND d.character_id = authors.character_id
+                      AND d.status = 'written' AND d.source IN ('requested', 'after_wait', 'after_sleep') AND d.text IS NOT NULL
+                    ORDER BY d.gamets DESC, d.gametm DESC, d.id DESC LIMIT 10
+                ) entry ON true
+                ORDER BY authors.character_id, entry.gamets DESC, entry.gametm DESC, entry.id DESC
+                LIMIT 2560
+                SQL;
+            $enabled = [ConfigManager::OVERRIDES_FIELD => [ConfigManager::DIARY_PHYSICAL_ENABLED => true]];
+            $books = [];
+            foreach ($connection->iterateAssociative($sql, ['enabled' => json_encode($enabled, JSON_THROW_ON_ERROR), 'playthrough' => $playthroughId]) as $row) {
+                $id = (int) $row['character_id'];
+                if (!isset($books[$id]) && count($books) === 256) {
+                    break;
+                }
+                $books[$id] ??= ['character_id' => $id, 'name' => mb_substr($row['canonical_name'], 0, self::MAX_NAME_CHARS),
+                    'plugin' => $row['plugin'], 'refid' => $row['refid'], 'entries' => []];
+                $books[$id]['entries'][] = ['gamets' => (int) $row['gamets'], 'text' => mb_substr($row['text'], 0, self::MAX_ENTRY_CHARS)];
+            }
+
+            return array_values($books);
+        });
+    }
+
+    /**
      * Refuses a read when the playthrough is not the active one with this load; call it inside the read snapshot.
      *
      * @throws DomainException no_loaded_game

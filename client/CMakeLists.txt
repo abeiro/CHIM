@@ -237,6 +237,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/bgl/BglLetterCourier.cpp src/features/bgl/BglLetterCourier.h
 		src/features/bgl/BglLetterNotes.cpp src/features/bgl/BglLetterNotes.h
+		src/features/books/PhysicalDiaries.cpp src/features/books/PhysicalDiaries.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
 		src/features/npcs/ObjectNpcs.cpp src/features/npcs/ObjectNpcs.h

@@ -1,6 +1,7 @@
 // Resolves an already-held book and copies its text for the server on the game thread.
 // An optional base FormID narrows the exact search. An optional query matches admitted request text.
 #include "features/rpc/BookLookupRpc.h"
+#include "features/books/PhysicalDiaries.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -90,7 +91,7 @@ namespace chim {
                 return result;
             }
             for (const auto& [object, data] : inventory) {
-                if (!object || data.first <= 0 || object->IsDeleted()) {
+                if (!object || data.first <= 0 || object->IsDeleted() || PhysicalDiaries::owns(object)) {
                     continue;
                 }
                 if (argBaseFormId && (object->GetFormID() != *argBaseFormId || !object->As<RE::TESObjectBOOK>())) {
@@ -153,7 +154,7 @@ namespace chim {
                 return false;
             }
             for (const auto& [object, data] : inventory) {
-                if (!object || data.first <= 0 || object->IsDeleted()) {
+                if (!object || data.first <= 0 || object->IsDeleted() || PhysicalDiaries::owns(object)) {
                     continue;
                 }
                 auto* book = object->As<RE::TESObjectBOOK>();

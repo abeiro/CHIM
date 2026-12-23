@@ -9,7 +9,7 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    ones through the `api.request` and `api.response` filters. (The released
    plugin API has neither filter; plugins keep their own routes.)
 4. Plugins run in-process with full trust, as the old `ext/` plugins did.
-5. Only Time Awareness is ported from the old server for now.
+5. The server ships no plugins. Plugins come from the game mod or are installed by the user.
 6. All plugin data on an NPC lives in one column: `plugin_extended_data`
    was renamed to `plugins_data`.
 
@@ -39,7 +39,7 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    UI screens themselves. The released plugin API has neither flag: a plugin
    keeps per-NPC choices in its own `npcData()` and lets the user edit them in
    its manifest `npc_tab`, a tab of its own in the core NPC editor.
-5. **First port** — done: `plugins/time-awareness` (3.0.0), the port of the
+5. **First port** — done, then removed from the repo: `plugins/time-awareness` (3.0.0), the port of the
    old `ext/time_awareness`, keeps the first and last talk with the player in
    each NPC's `plugins_data` entry (so it follows saves), records talks on
    `dialogue.reply.completed` and adds the `time_since_last_talk` section.
