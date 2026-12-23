@@ -2,7 +2,8 @@
 // drink or non-poison potion, then shows a notification and refreshes that NPC's inventory. CHIM
 // keeps the drink on the game thread. The next listener_inventory read is the fresh inventory.
 // The donor IdlePickup is not requested: that feedback returns before playing it when a scene is
-// open, and this action is a dialogue action. Effects of the potion are logged as not observed.
+// open, and this action is a dialogue action. A drink (wine, ale, mead) plays the stock drink idle,
+// seated or standing. A base split over several extra lists is one drink: one copy is picked. Effects of the potion are logged as not observed.
 
 #include "features/dialogue/ConsumeItem.h"
 #include "skyrim/GameTask.h"
@@ -13,6 +14,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/DrinkAnimation.h"
 
 #include <spdlog/spdlog.h>
 
@@ -52,7 +54,7 @@ namespace chim {
             return argPlugin;
         }
 
-        // How many distinct extra lists this stack carries. More than one is not one drink target.
+        // How many distinct extra lists this stack carries. Logged facts only: any of them is the same drink.
         std::size_t extraLists(const RE::InventoryEntryData& argEntry) {
             std::size_t lists = 0;
             if (!argEntry.extraLists) {
@@ -117,15 +119,15 @@ namespace chim {
                     match.facts.food = match.alchemy->IsFood();
                     match.facts.medicine = match.alchemy->IsMedicine();
                 }
-                if (match.facts.extraLists == 1 && entry->extraLists) {
+                if (entry->extraLists) {
                     for (const auto& extra : *entry->extraLists) {
                         if (extra) {
-                            match.facts.decoratedCount = extra->GetCount();
-                            match.extra = extra;
-                            break;
+                            match.facts.decoratedCount += extra->GetCount();
                         }
                     }
                 }
+                // Copies with and without extra data are the same base: one is picked, plain ones first.
+                match.extra = DrinkAnimation::pickStack(*entry, count);
             }
             return match;
         }
@@ -147,8 +149,7 @@ namespace chim {
             if (!match.facts.found) {
                 return {true, std::nullopt};
             }
-            if (match.facts.multipleEntries || match.facts.extraLists > 1 || match.facts.leveled || !match.facts.pluginMatches ||
-                (match.facts.extraLists == 1 && match.facts.decoratedCount != match.facts.count)) {
+            if (match.facts.multipleEntries || match.facts.leveled || !match.facts.pluginMatches) {
                 return {};
             }
             return {true, match.facts.count};
@@ -472,6 +473,10 @@ namespace chim {
         if (proof == ConsumeSelection::Proof::Applied) {
             // A proven drink is also the NPC's own consume_item, which the server reads for its drunk state.
             ActionEvents::onNpcConsumed(actor, drunkItem);
+            // A drink (not food or a potion) is shown: the seated or the standing drink idle, ended on a timer.
+            if (drunkItem && DrinkAnimation::isDrink(*drunkItem)) {
+                DrinkAnimation::get().play(*actor);
+            }
         }
         finish(argPending.messageId, argPending.actorId, ConsumeSelection::reportProof(proof), std::move(receipt), notice);
     }

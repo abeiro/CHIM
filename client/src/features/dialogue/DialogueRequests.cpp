@@ -79,6 +79,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/DrinkAnimation.h"
 #include "skyrim/SpeakerEligibility.h"
 #include "skyrim/ActorEffects.h"
 #include "skyrim/ActorFactions.h"
@@ -4257,7 +4258,7 @@ namespace chim {
                 if (!alchemy || alchemy->IsPoison()) {
                     continue;
                 }
-                const auto* kind = alchemy->IsFood() ? "food" : alchemy->IsMedicine() ? "potion" : nullptr;
+                const auto* kind = DrinkAnimation::isDrink(*alchemy) ? "drink" : alchemy->IsFood() ? "food" : alchemy->IsMedicine() ? "potion" : nullptr;
                 if (!kind) {
                     continue;
                 }
