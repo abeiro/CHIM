@@ -219,6 +219,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/quests/QuestStop.cpp src/features/quests/QuestStop.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglMerchantRestock.cpp src/features/bgl/BglMerchantRestock.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
