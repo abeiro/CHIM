@@ -49,8 +49,12 @@ final class ReleaseDatabase
             to_regclass(format('%I.core_npc_biography_catalog_state', current_schema())) AS biographies");
         $applied = $tables['history'] === null
             ? [] : $connection->fetchFirstColumn('SELECT version FROM doctrine_migration_versions ORDER BY version COLLATE "C"');
+        // Databases that ran 6 before 4 and 5 were merged may still run them: neither touches what 6 changes.
+        $late = in_array('Chim\\Migrations\\Version00000000000006', $applied, true)
+            ? array_diff(['Chim\\Migrations\\Version00000000000004', 'Chim\\Migrations\\Version00000000000005'], $applied) : [];
+        $expected = array_values(array_diff(array_slice($versions, 0, count($applied) + count($late)), $late));
         // The pre-release schema used the same first version before the biography package was finalized.
-        if ($applied !== array_slice($versions, 0, count($applied)) || ($applied !== [] && $tables['biographies'] === null)) {
+        if ($applied !== $expected || ($applied !== [] && $tables['biographies'] === null)) {
             throw new RuntimeException('Unsupported CHIM database history. Use the matching release or a new empty database. Development databases cannot be upgraded.');
         }
         if ($complete && $applied !== $versions) {
