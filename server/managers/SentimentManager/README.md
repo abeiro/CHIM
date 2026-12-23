@@ -1,7 +1,8 @@
 # SentimentManager: sentiment relationships (trial)
 
-A second relationship system, ported from the sentiments proof of concept. It runs next to the existing
-relationships (`workers/Relationships`), which keep working unchanged. Phase 1 covers **NPC → player** only.
+A second relationship system, ported from the sentiments proof of concept. Phase 1 covers **NPC → player** only:
+for an NPC with the trial on, the existing relationships (`workers/Relationships`) stop updating that NPC's
+relationship toward the player (`RelationshipSession::leftToSentiments`). Relationships between NPCs stay with them.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt

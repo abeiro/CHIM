@@ -5852,14 +5852,20 @@ function processDialogue(
         if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
             && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)
         ) {
-            $sentiments = SentimentManager::promptBlock(
-                $config,
-                $playthroughId,
-                $npcId,
-                (int) $input['gamets'],
-                is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
-                PlayerName::forDisplay()
-            );
+            // The trial must never cost the turn: a failed read leaves the feelings out of this prompt.
+            try {
+                $sentiments = SentimentManager::promptBlock(
+                    $config,
+                    $playthroughId,
+                    $npcId,
+                    (int) $input['gamets'],
+                    is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
+                    PlayerName::forDisplay()
+                );
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'DialogueApi', "Sentiment feelings of NPC {$npcId} left out: {$exception->getMessage()}");
+                $sentiments = null;
+            }
             if ($sentiments !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $sentiments]]);
                 $privatePrompt = true;
