@@ -1176,18 +1176,19 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 		bool wasLocked = CHIM_API.IsLocked(npc)
 		CHIM_API.SetLocked(npc, true)
 
-		; Fresh blood: the feeder is healed. Nothing touches the victim, so it neither wakes nor counts as an assault.
-		npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
-
-		waited = 5
-		Utility.Wait(waited)
+		; Checked before the blood is drunk: a feed cut short by death or combat heals nobody and reports interrupted.
+		if (npc.IsDead() || victim.IsDead() || npc.IsInCombat())
+			outcome = "interrupted"
+		else
+			; Fresh blood: the feeder is healed. Nothing touches the victim, so it neither wakes nor counts as an assault.
+			npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
+			waited = 5
+			Utility.Wait(waited)
+		endIf
 		npc.SetDontMove(false)
 
 		if (!wasLocked)
 			CHIM_API.SetLocked(npc, false)
-		endIf
-		if (npc.IsDead() || victim.IsDead() || npc.IsInCombat())
-			outcome = "interrupted"
 		endIf
 	endIf
 
