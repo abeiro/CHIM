@@ -871,9 +871,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             maxAge: $afterGamets < 0 ? null : max(0, $moment['gamets'] - $afterGamets),
             npcCharacterId: $characterId,
         ), withoutExpiring: true);
-        $lines = array_column(self::eventLines($history, $afterGamets), 'line');
-
-        return self::newestWithin($lines, $settings['max_events'], $settings['max_event_tokens']);
+        return self::newestWithin(self::eventLines($history, $afterGamets), $settings['max_events'], $settings['max_event_tokens']);
     }
 
     /**
@@ -881,10 +879,10 @@ final class DynamicBiographyWorker implements WorkerInterface
      *
      * Private types that must never become lasting text, blank lines and
      * lines that tell nothing about a person (CommentHistory::isNoise()) are
-     * left out. Generate biography shows and sends the same lines.
+     * left out. Generate biography sends the same lines.
      *
      * @param list<array<string, mixed>> $history
-     * @return list<array{id: int, line: string}>
+     * @return list<string>
      */
     public static function eventLines(array $history, int $afterGamets = -1): array
     {
@@ -909,8 +907,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             }
             $listener = is_string($line['listener'] ?? null) ? " (to {$line['listener']})" : '';
             // What nobody says is told as it is: "Lydia arrived at Whiterun.", without a speaker.
-            $lines[] = ['id' => (int) $line['event_id'],
-                'line' => "- {$clock['date']}, {$clock['time']}: " . ($speaker === null ? '' : "{$speaker}{$listener}: ") . $text];
+            $lines[] = "- {$clock['date']}, {$clock['time']}: " . ($speaker === null ? '' : "{$speaker}{$listener}: ") . $text;
         }
 
         return $lines;
@@ -919,16 +916,15 @@ final class DynamicBiographyWorker implements WorkerInterface
     /**
      * Keeps the newest of $lines, at most $maxEvents, that fit $maxTokens at the usual four characters per token; oldest first.
      *
-     * @template T of string|array{line: string}
-     * @param list<T> $lines
-     * @return list<T>
+     * @param list<string> $lines
+     * @return list<string>
      */
     public static function newestWithin(array $lines, int $maxEvents, int $maxTokens): array
     {
         $kept = [];
         $characters = 0;
         foreach (array_reverse(array_slice($lines, -$maxEvents)) as $line) {
-            $characters += mb_strlen(is_string($line) ? $line : $line['line'], 'UTF-8');
+            $characters += mb_strlen($line, 'UTF-8');
             if ($kept !== [] && $characters > 4 * $maxTokens) {
                 break;
             }

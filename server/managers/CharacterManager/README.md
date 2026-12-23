@@ -69,10 +69,10 @@ object it may replace an existing biography or one a template would give. The
 prompt also holds the current character sheet, the latest middle-term memory
 and the newest events (10 to 200, default 100) the NPC was present for in the
 active playthrough, read like the dynamic profile reads them
-(`DynamicBiographyWorker::eventLines()`); the author may remove events, and the
-server reads them again and keeps only the IDs it offered. Custom instructions
+(`DynamicBiographyWorker::eventLines()`). The author picks which of the five
+fields to rewrite; the others stay as they are. Custom instructions
 (at most 1000 characters) go to the model in their own section, steer the
-content only and are never stored. The five texts are written through the NPC
+content only and are never stored. The picked texts are written through the NPC
 editor with the profile hash read before the model call, so the previous
 profile is saved in Profile versions and a profile changed meanwhile is refused
 (`changed_meanwhile`); the profile lock is checked again under the row lock. An

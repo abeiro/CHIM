@@ -1562,9 +1562,9 @@ events it was present for in the active playthrough. Optional body keys:
   without it the default connector answers (`biography.generation.connector_id`,
   else the large background model, else Characters & World).
 - `event_limit`: how many recent events to read, 10 to 200 (default 100).
-- `event_ids`: the IDs of the events to keep, at most 200. The server reads the
-  events again and keeps only listed ones it offered; their text never comes
-  from the client. Without it every read event is used.
+- `fields`: the columns to rewrite, one or more of `core`, `npc_static_bio`,
+  `personality`, `occupation` and `speechstyle` (default all). The others stay
+  as they are. Objects ignore it and fill only their missing fields.
 
 Any other key, type or connector is `400`. Manual NPC edits leave the biography
 lock as set unless they explicitly change `lock_profile`. Refusals are `409
@@ -1576,13 +1576,12 @@ nothing stored. The request must come from a page of this server
 `403 invalid_origin` before any check or model call. See
 `managers/CharacterManager/README.md`.
 
-`GET /npc/{id}/biography/generate?event_limit=N` (N from 10 to 200, default
-100) feeds the editor's Generate Biography dialog and makes no model call:
-`item` holds `default_connector_id` (null when none is set), `connectors` (every
-LLM connector except decision-only models, `{id, label, model}`), `refusal`
-(`{reason, error}` as the POST would refuse now, or null), `replaces` (whether
-it would replace biography text), `memory` (whether a middle-term memory is
-sent) and `events` (`{id, line}`, oldest first, the lines the POST would read).
+`GET /npc/{id}/biography/generate` feeds the editor's Generate Biography
+dialog and makes no model call: `item` holds `default_connector_id` (null when
+none is set), `connectors` (every LLM connector except decision-only models,
+`{id, label, model}`), `refusal` (`{reason, error}` as the POST would refuse
+now, or null) and `fields` (the columns the POST may rewrite; empty for an
+object).
 
 ### Dynamic profile
 

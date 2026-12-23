@@ -152,18 +152,18 @@ final class BiographyGenerator
      *
      * The prompt also gets the NPC's current character sheet, its latest
      * middle-term memory and the newest $eventLimit events it was present
-     * for in the active playthrough, read again here; $eventIds, when given,
-     * keeps only those of them (the author removed the rest). The previous
+     * for in the active playthrough. Only $columns (some of fieldColumns(),
+     * all when null) are written; the others stay as they are. The previous
      * profile is saved in Profile versions by the same write, which is refused
      * as changed_meanwhile when the profile changed while the model answered.
      * Objects keep generate()'s fill-the-gaps behavior.
      *
-     * @param list<int>|null $eventIds
+     * @param list<string>|null $columns
      * @return array<string, int|string>
      * @throws BiographyGenerationRefused When the NPC may not be rewritten now; its reason says why.
      * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
      */
-    public function rewrite(int $characterId, ?string $instructions = null, ?int $connectorId = null, int $eventLimit = self::DEFAULT_EVENTS, ?array $eventIds = null): array
+    public function rewrite(int $characterId, ?string $instructions = null, ?int $connectorId = null, int $eventLimit = self::DEFAULT_EVENTS, ?array $columns = null): array
     {
         if ((NpcBiographyGeneration::findSubject($characterId)['object'] ?? false) === true) {
             return $this->generate($characterId, instructions: $instructions, connectorId: $connectorId);
@@ -180,17 +180,14 @@ final class BiographyGenerator
             }
             $editor = EntityEditor::createDefault();
             $before = $editor->listNpcProfileRevisions($characterId);
-            $events = self::recentEvents($characterId, $eventLimit);
-            if ($eventIds !== null) {
-                $events = array_values(array_filter($events, static fn (array $event): bool => in_array($event['id'], $eventIds, true)));
-            }
-            $context = ['events' => array_column($events, 'line'), 'memory' => self::latestMemory($characterId)];
-            $answer = $completion->complete($this->messages($subject, self::FIELDS, $instructions, $context), true, [
+            $definitions = $columns === null ? self::FIELDS : array_intersect_key(self::FIELDS, array_flip($columns));
+            $context = ['events' => self::recentEvents($characterId, $eventLimit), 'memory' => self::latestMemory($characterId)];
+            $answer = $completion->complete($this->messages($subject, $definitions, $instructions, $context), true, [
                 'purpose' => self::PURPOSE,
                 'schedule_as' => self::PURPOSE,
                 'request_id' => "npc:{$characterId}",
             ]);
-            $fields = self::parse($answer, self::FIELDS);
+            $fields = self::parse($answer, $definitions);
             self::save($editor, $characterId, $fields + ['expected_profile_hash' => $before['profile_hash']]);
         } finally {
             WorkerUnit::unlock(self::PURPOSE, $characterId);
@@ -233,14 +230,24 @@ final class BiographyGenerator
     }
 
     /**
-     * Returns the newest $limit events the NPC was present for in the active playthrough, oldest first, as the editor shows them.
+     * Returns the columns an author may pick to rewrite, in prompt order.
+     *
+     * @return list<string>
+     */
+    public static function fieldColumns(): array
+    {
+        return array_keys(self::FIELDS);
+    }
+
+    /**
+     * Returns the newest $limit events the NPC was present for in the active playthrough, oldest first, as text lines.
      *
      * Empty when no playthrough is active or nothing is recorded yet. The
      * lines are the ones the dynamic profile reads, within MAX_EVENT_TOKENS.
      *
-     * @return list<array{id: int, line: string}>
+     * @return list<string>
      */
-    public static function recentEvents(int $characterId, int $limit): array
+    private static function recentEvents(int $characterId, int $limit): array
     {
         $playthroughId = Playthrough::findActiveId();
         $moment = $playthroughId === null ? null : BglRun::findNewestMoment($playthroughId);
@@ -400,12 +407,12 @@ final class BiographyGenerator
 
     /**
      * Reads what the editor's Generate Biography dialog shows before any model call: the default connector, the
-     * connectors the author may pick instead, why rewrite() would be refused now (null when it would run), whether it
-     * would replace a biography, whether a middle-term memory is sent, and the newest $eventLimit events it would read.
+     * connectors the author may pick instead, why rewrite() would be refused now (null when it would run), and the
+     * fields the author may pick (none for an object, which only fills its missing fields).
      *
-     * @return array{default_connector_id: int|null, connectors: list<array{id: int, label: string, model: string|null}>, refusal: array{reason: string, error: string}|null, replaces: bool, memory: bool, events: list<array{id: int, line: string}>}
+     * @return array{default_connector_id: int|null, connectors: list<array{id: int, label: string, model: string|null}>, refusal: array{reason: string, error: string}|null, fields: list<string>}
      */
-    public static function options(int $characterId, int $eventLimit = self::DEFAULT_EVENTS): array
+    public static function options(int $characterId): array
     {
         $connectors = self::connectorChoices();
         $defaultId = self::defaultConnectorId();
@@ -421,10 +428,7 @@ final class BiographyGenerator
             'default_connector_id' => $defaultId,
             'connectors' => $connectors,
             'refusal' => $refusal === null ? null : ['reason' => $refusal->reason, 'error' => $refusal->getMessage()],
-            // Objects only fill gaps, so they never replace.
-            'replaces' => $subject !== null && !$subject['object'] && $subject['has_biography'],
-            'memory' => $subject !== null && !$subject['object'] && self::latestMemory($characterId) !== null,
-            'events' => $subject === null || $subject['object'] ? [] : self::recentEvents($characterId, $eventLimit),
+            'fields' => $subject === null || $subject['object'] ? [] : self::fieldColumns(),
         ];
     }
 

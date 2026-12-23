@@ -32,9 +32,9 @@
  * - POST   /edit/profile-starters/create           creates the missing starters, their rules and an empty follower profile.
  * - POST   /edit/profile-starters/remove           deletes the starter rules and the starter profiles nothing uses.
  *          The three POSTs need same-origin JSON with X-Chim-Request: profile-starters (403 invalid_origin).
- * - GET    /edit/npc/{character_id}/biography/generate    the dialog's connectors, any refusal and recent events (?event_limit=10..200).
+ * - GET    /edit/npc/{character_id}/biography/generate    the dialog's connectors, any refusal and the fields to pick.
  * - POST   /edit/npc/{character_id}/biography/generate    writes the NPC's biography, replacing any (kept in Profile versions)
- *          (body {}, or optional "instructions", "connector_id", "event_limit" and "event_ids"; no connector_id uses the large background model).
+ *          (body {}, or optional "instructions", "connector_id", "event_limit" and "fields"; no connector_id uses the large background model).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh). The wheel also sends playthrough_id and session_id.
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
@@ -747,29 +747,13 @@ try {
     if ($editEntity === 'npc' && count($editKey) === 3 && $editKey[1] === 'biography' && $editKey[2] === 'generate') {
         header('Cache-Control: no-store');
         requireEditMethod($editMethod, ['GET', 'POST']);
-        if (preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
-            throw EditError::invalid('Biography generation takes a canonical NPC ID.');
+        if ($_GET !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
+            throw EditError::invalid('Biography generation takes a canonical NPC ID and no query parameters.');
         }
-        // How many recent events to read: the dialog's slider (GET ?event_limit=) or the request body.
-        $eventLimitOf = static function (mixed $value): int {
-            $limit = is_string($value) && preg_match('/\A[0-9]{1,3}\z/', $value) === 1 ? (int) $value : $value;
-            if (!is_int($limit) || $limit < BiographyGenerator::MIN_EVENTS || $limit > BiographyGenerator::MAX_EVENTS) {
-                throw EditError::invalid('event_limit must be a whole number from ' . BiographyGenerator::MIN_EVENTS . ' to ' . BiographyGenerator::MAX_EVENTS . '.');
-            }
-
-            return $limit;
-        };
-        // The dialog's read: connectors, any refusal and the events the rewrite would read. No model call.
+        // The dialog's read: the connectors, any refusal and the fields to pick. No model call.
         if ($editMethod === 'GET') {
-            if (array_diff(array_keys($_GET), ['event_limit']) !== []) {
-                throw EditError::invalid('Biography generation reads take only event_limit.');
-            }
-            $limit = $eventLimitOf($_GET['event_limit'] ?? BiographyGenerator::DEFAULT_EVENTS);
-            sendJsonResponse(200, ['item' => BiographyGenerator::options((int) $editKey[0], $limit)]);
+            sendJsonResponse(200, ['item' => BiographyGenerator::options((int) $editKey[0])]);
             return;
-        }
-        if ($_GET !== []) {
-            throw EditError::invalid('Biography generation takes no query parameters.');
         }
         // It spends a model call, so only a page of this server may ask, like the other paid routes.
         if (!SameOriginRequest::check($_SERVER, BiographyGenerator::MARKER)) {
@@ -777,15 +761,20 @@ try {
             return;
         }
         $body = readEditBody();
-        if (array_diff(array_keys($body), ['instructions', 'connector_id', 'event_limit', 'event_ids']) !== []) {
-            throw EditError::invalid('Biography generation takes a JSON object with at most instructions, connector_id, event_limit and event_ids.');
+        if (array_diff(array_keys($body), ['instructions', 'connector_id', 'event_limit', 'fields']) !== []) {
+            throw EditError::invalid('Biography generation takes a JSON object with at most instructions, connector_id, event_limit and fields.');
         }
-        $eventLimit = $eventLimitOf($body['event_limit'] ?? BiographyGenerator::DEFAULT_EVENTS);
-        // The events the author kept, by ID; the server reads their text again and drops any ID it did not offer.
-        $eventIds = $body['event_ids'] ?? null;
-        if ($eventIds !== null && (!is_array($eventIds) || !array_is_list($eventIds) || count($eventIds) > BiographyGenerator::MAX_EVENTS
-            || array_filter($eventIds, static fn (mixed $id): bool => !is_int($id) || $id < 1) !== [])) {
-            throw EditError::invalid('event_ids must be a list of at most ' . BiographyGenerator::MAX_EVENTS . ' event IDs, or null.');
+        // How many recent events the model reads (the dialog's slider).
+        $eventLimit = $body['event_limit'] ?? BiographyGenerator::DEFAULT_EVENTS;
+        if (!is_int($eventLimit) || $eventLimit < BiographyGenerator::MIN_EVENTS || $eventLimit > BiographyGenerator::MAX_EVENTS) {
+            throw EditError::invalid('event_limit must be a whole number from ' . BiographyGenerator::MIN_EVENTS . ' to ' . BiographyGenerator::MAX_EVENTS . '.');
+        }
+        // The fields to rewrite; absent means all of them.
+        $fields = $body['fields'] ?? null;
+        if ($fields !== null && (!is_array($fields) || !array_is_list($fields) || $fields === []
+            || array_filter($fields, static fn (mixed $field): bool => !is_string($field)) !== []
+            || array_diff($fields, BiographyGenerator::fieldColumns()) !== [] || count(array_unique($fields)) !== count($fields))) {
+            throw EditError::invalid('fields must be a list of one or more of ' . implode(', ', BiographyGenerator::fieldColumns()) . '.');
         }
         // Optional custom instructions from the author; blank means none.
         $instructions = array_key_exists('instructions', $body) ? $body['instructions'] : '';
@@ -799,7 +788,7 @@ try {
             throw EditError::invalid('connector_id must be one of the LLM connectors offered for biographies, or null.');
         }
         try {
-            sendJsonResponse(200, ['item' => (new BiographyGenerator())->rewrite((int) $editKey[0], $instructions === '' ? null : $instructions, $connectorId, $eventLimit, $eventIds)]);
+            sendJsonResponse(200, ['item' => (new BiographyGenerator())->rewrite((int) $editKey[0], $instructions === '' ? null : $instructions, $connectorId, $eventLimit, $fields)]);
         } catch (BiographyGenerationRefused $refusal) {
             $status = $refusal->reason === BiographyGenerationRefused::NOT_FOUND ? 404 : 409;
             sendJsonResponse($status, ['error' => $refusal->getMessage(), 'reason' => $refusal->reason]);
