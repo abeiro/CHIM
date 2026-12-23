@@ -2994,11 +2994,6 @@ function processCompanionComment(
                 . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty' . ($plugin === null ? '.' : ' or over its limit.'));
             return;
         }
-        if (UnpromptedLine::repeats($line, $said)) {
-            Logger::log(Logger::INFO, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment')
-                . " {$request->requestId} dropped: {$name} recently said nearly the same.");
-            return;
-        }
         $text = $turnHooks->replyText($request->requestId, $line, accept: $plugin === null ? UnpromptedLine::read(...) : $pluginLine);
         $voice = ['voice_id' => $voiceId, 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($input['speaker_character_id']);
@@ -3620,10 +3615,6 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
         $line = UnpromptedLine::read($text);
         if ($cancelled || $line === null) {
-            return;
-        }
-        if (UnpromptedLine::repeats($line, $said)) {
-            Logger::log(Logger::INFO, 'DialogueApi', "Quest comment {$request->requestId} dropped: {$name} recently said nearly the same.");
             return;
         }
         $text = $turnHooks->replyText($request->requestId, $line, accept: UnpromptedLine::read(...));

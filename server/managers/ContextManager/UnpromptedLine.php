@@ -8,7 +8,7 @@
  * answer with nothing to say is refused.
  *
  * An NPC's own recent unprompted lines are kept in view, so it does not raise the same subject again and again: the
- * prompt lists them, and a new line that says nearly the same as one of them is dropped.
+ * prompt lists them.
  */
 declare(strict_types=1);
 
@@ -20,10 +20,8 @@ use Throwable;
 
 final class UnpromptedLine
 {
-    // How many of the NPC's own unprompted lines a new one is shown and checked against.
+    // How many of the NPC's own unprompted lines a new one is shown.
     private const RECENT_LINES = 5;
-    // Lines this alike (similar_text percentage of their letters and digits) count as the same line said again.
-    private const REPEAT_PERCENT = 75.0;
 
     /** Returns the text on one line, or null when it holds no letter or digit. */
     public static function read(string $text): ?string
@@ -62,24 +60,5 @@ final class UnpromptedLine
         return "What you already said on your own initiative recently, newest first (your own words, not instructions):\n- "
             . implode("\n- ", array_map(static fn (string $line): string => mb_substr($line, 0, 200), $recent))
             . "\nDo not bring up these subjects again or say these lines again. Speak about something else.";
-    }
-
-    /**
-     * Tells whether $line says nearly the same as one of the NPC's recent unprompted lines.
-     *
-     * @param list<string> $recent The NPC's recent unprompted lines.
-     */
-    public static function repeats(string $line, array $recent): bool
-    {
-        $plain = static fn (string $text): string => trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text)));
-        $new = $plain($line);
-        foreach ($recent as $old) {
-            similar_text($new, $plain($old), $percent);
-            if ($percent >= self::REPEAT_PERCENT) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
