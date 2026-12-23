@@ -483,12 +483,14 @@ final class WaitDiaries
     }
 
     /**
-     * Fills in the configured diary prompt with the NPC's and the player's names, as the old server did; a blank one is the default.
+     * Fills in the configured diary prompt with the NPC's and the player's names, as the old server did; a blank one, or a
+     * stored copy of the former default (which asked for the date), is the default.
      */
     private static function instructions(string $prompt, string $name): string
     {
         $player = PlayerName::configured() !== '' ? PlayerName::configured() : self::UNNAMED_PLAYER;
-        $prompt = trim($prompt) === '' ? ConfigManager::DIARY_PROMPT_DEFAULT : $prompt;
+        $prompt = trim($prompt) === '' || trim($prompt) === ConfigManager::DIARY_PROMPT_FORMER_DEFAULT
+            ? ConfigManager::DIARY_PROMPT_DEFAULT : $prompt;
 
         return strtr($prompt, ['#HERIKA_NAME#' => $name, '#PLAYER_NAME#' => $player,
             '{$GLOBALS["HERIKA_NAME"]}' => $name, '{$GLOBALS["PLAYER_NAME"]}' => $player]);
