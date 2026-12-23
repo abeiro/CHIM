@@ -450,7 +450,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertFalse($actions['use_soulgaze']['needs'][0]['ready']);
         $this->assertStringContainsString('#setting-global-actions-use-soulgaze-authorized', $actions['use_soulgaze']['needs'][0]['href']);
         $this->assertFalse($actions['perform_song']['needs'][0]['ready']);
-        $this->assertNull($actions['travel_to']['needs'][0]['ready']);
+        $this->assertSame([], $actions['travel_to']['needs']);
         $this->assertNull($actions['return_back_home']['needs'][0]['ready']);
         $this->assertSame([], $actions['follow_player']['needs']);
         $this->assertSame('Companion orders', $actions['follow_player']['owner_label']);
