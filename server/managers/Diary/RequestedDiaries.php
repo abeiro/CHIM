@@ -58,7 +58,9 @@ final class RequestedDiaries
         . 'A "third-party speaker" is not the diarist; never attribute that speaker\'s words to the diarist. Keep the stated speaker and listener straight. '
         . 'Treat the historical lines as the only evidence for events. '
         . 'Do not invent names, places or events, '
-        . 'and do not quote the lines in full. Answer with the entry as plain text: no title, no date, no speaker label.';
+        . 'and do not quote the lines in full. ' . self::NO_HEADING;
+    // Ends every NPC diary call: the diary book writes each page's date and time itself, so the model must not.
+    public const NO_HEADING = 'Answer with the entry as plain text: no title, no date, no time, no speaker label.';
 
     // Sent last with every NPC diary call, requested or automatic: the page is the diarist's own, written to itself.
     public const PRIVATE_DIARY = 'This is your own private diary. Nobody else will ever read it. '
@@ -693,7 +695,8 @@ final class RequestedDiaries
                 ['role' => 'user', 'content' => $history],
                 ['role' => 'user', 'content' => 'Instruction: You are ' . $subject['name'] . ', writing in your diary. '
                     . self::PRIVATE_DIARY . ' Use the profile to shape your voice and personality, at most 300 words. '
-                    . 'Treat the lines and recollections above as the only evidence for events; do not invent names, places or events.'],
+                    . 'Treat the lines and recollections above as the only evidence for events; do not invent names, places or events. '
+                    . self::NO_HEADING],
             ];
         $request = new LLMRequest(
             messages: $messages,

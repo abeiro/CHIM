@@ -326,6 +326,9 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertStringNotContainsString('An old line already in the diary.', $history);
         self::assertMatchesRegularExpression('/\nNow: .+, just after the wait\.\z/', $history);
         self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, $messages[4]['content']);
+        // The book writes the page's date itself: neither the default system text nor the last message asks for one.
+        self::assertStringNotContainsString('current date', $messages[0]['content']);
+        self::assertStringEndsWith(RequestedDiaries::NO_HEADING, $messages[4]['content']);
     }
 
     /**

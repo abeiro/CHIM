@@ -73,7 +73,7 @@ final class PlayerDiaries
     private const REVOKE_CHECK_SECONDS = 1.0;
     // Follows the editable player_diary_style wording.
     private const INSTRUCTIONS = 'Use only these notes: do not invent names, places or events, and do not quote the lines in full. '
-        . 'Answer with the entry as plain text: no title, no date, no speaker label.';
+        . RequestedDiaries::NO_HEADING;
 
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;

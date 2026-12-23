@@ -956,6 +956,11 @@ final class ConfigManager
     public const DIARY_PROMPT_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
         . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
         . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
+        . "Do not write the date or the time: the diary adds them to the page.";
+    // The default before the diary added the date itself; a stored copy of it reads as the current default.
+    public const DIARY_PROMPT_FORMER_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
+        . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
+        . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
         . "Start the diary entry with the current date and time.";
 
     /**
