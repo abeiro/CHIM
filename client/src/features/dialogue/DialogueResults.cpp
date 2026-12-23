@@ -3371,13 +3371,13 @@ namespace chim {
         }
         const auto clear = resolved->find("clear_on_end");
         argLine.clearExpression = clear != resolved->end() && clear->is_boolean() && clear->get<bool>();
-        // A mood DCMF cannot take as a word (punctuation, too long) still reaches it as the canonical emotion.
-        if (argLine.emotion.empty()) {
-            const auto emotion = text(*resolved, "emotion");
-            if (!emotion.empty() && emotion.size() <= MAX_EMOTION_LENGTH &&
-                std::ranges::all_of(emotion, [](unsigned char argCode) { return std::islower(argCode) != 0; })) {
-                argLine.emotion = emotion;
-            }
+        // DCMF gets the canonical emotion (happy, sad, angry, fearful, surprised, puzzled, disgusted, neutral), so one
+        // DCMF config (Data/SKSE/Plugins/DCMF/CHIM) covers every synonym the model writes. A mood the server did
+        // not resolve keeps the model's own word above.
+        const auto emotion = text(*resolved, "emotion");
+        if (!emotion.empty() && emotion.size() <= MAX_EMOTION_LENGTH &&
+            std::ranges::all_of(emotion, [](unsigned char argCode) { return std::islower(argCode) != 0; })) {
+            argLine.emotion = emotion;
         }
     }
 }

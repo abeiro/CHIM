@@ -31,7 +31,12 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
    face calls the release off; 0 releases at once. Without `speech.expression` the plugin maps
    `speech.mood` with its own table at strength 0.9 and leaves the expression on the face.
    With `[LipSync] DCMFEmotions=1`, DCMF loaded and not in VR, an NPC line that has an emotion sends it to
-   DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression; every NPC line's end sends
+   DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression (the server's canonical
+   emotion when it resolved one). `Data/SKSE/Plugins/DCMF/CHIM/config.json` is the DCMF config CHIM ships:
+   one clip per emotion, triggered by the event's text, that sets the matching `Dialogue*`/`Mood*`
+   expressions, stops the engine's own dialogue emotion and holds the face until the closing `neutral`
+   clip fades it out. It does not scale with the strength (`numArg`). DCMF replaces Mfg Fix, so
+   `mfgfix.dll` must be removed. Every NPC line's end sends
    `neutral`.
 
 Around that core it also does rechat chains, director scenes, PrismaUI chat pushes, narrator renaming,
