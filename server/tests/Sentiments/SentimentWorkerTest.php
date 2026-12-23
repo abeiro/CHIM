@@ -46,6 +46,7 @@ final class SentimentWorkerTest extends TestCase
     protected function tearDown(): void
     {
         $this->database?->drop();
+        PlayerName::set('');
     }
 
     /** Only an enabled NPC is evaluated; each chain is one logged request with its cost, and a replay is free. */
@@ -124,6 +125,17 @@ final class SentimentWorkerTest extends TestCase
         $kept = NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia);
         self::assertSame(1, $kept['evaluations'], 'the snapshot that read the later line went with it');
         self::assertSame(1, $this->database->count('core_npc_sentiment_snapshot'));
+    }
+
+    /** Without a configured name the player is the character name the game reported for this save. */
+    public function testPlayerNameOfTheSave(): void
+    {
+        PlayerName::set('');
+        self::assertSame(['match' => '', 'display' => 'Player'], SentimentManager::playerNamesFor(WorkerDatabase::PLAYTHROUGH));
+        $this->database->connection->executeStatement("UPDATE core_playthrough SET character_name = 'Aela Stone' WHERE playthrough_id = ?", [WorkerDatabase::PLAYTHROUGH]);
+        self::assertSame(['match' => 'Aela Stone', 'display' => 'Aela Stone'], SentimentManager::playerNamesFor(WorkerDatabase::PLAYTHROUGH));
+        PlayerName::set('Varek');
+        self::assertSame('Varek', SentimentManager::playerNamesFor(WorkerDatabase::PLAYTHROUGH)['display']);
     }
 
     /** A hostile attack on the player is one combat decision: Foe evidence and the hostile feelings. */

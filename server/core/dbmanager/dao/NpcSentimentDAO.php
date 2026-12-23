@@ -142,6 +142,27 @@ final class NpcSentimentDAO
     }
 
     /**
+     * Removes every snapshot of the snapshot's pair and stores it as the only one, in one transaction; the
+     * recalculation script uses it to replace a pair's learned history.
+     *
+     * @param array<string, mixed> $snapshot As for append().
+     */
+    public static function replace(array $snapshot): int
+    {
+        $pair = self::pair($snapshot['playthrough_id'], $snapshot['source_character_id'], $snapshot['target_character_id'] ?? null);
+
+        return self::connection()->transactional(static function (Connection $connection) use ($snapshot, $pair): int {
+            $connection->executeStatement(
+                'DELETE FROM core_npc_sentiment_snapshot WHERE playthrough_id = :playthrough AND source_character_id = :source '
+                . 'AND target_kind = :kind AND target_character_id IS NOT DISTINCT FROM CAST(:target AS integer)',
+                $pair
+            );
+
+            return self::append($snapshot);
+        });
+    }
+
+    /**
      * Returns the bound parameters that name a pair.
      *
      * @return array{playthrough: string, source: int, kind: string, target: int|null}

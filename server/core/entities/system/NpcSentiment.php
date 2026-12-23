@@ -54,4 +54,14 @@ final class NpcSentiment extends AbstractNpcSentimentSnapshot
     {
         return NpcSentimentDAO::append($snapshot);
     }
+
+    /**
+     * Replaces every snapshot of the snapshot's pair with it; see NpcSentimentDAO::replace().
+     *
+     * @param array<string, mixed> $snapshot
+     */
+    public static function replace(array $snapshot): int
+    {
+        return NpcSentimentDAO::replace($snapshot);
+    }
 }

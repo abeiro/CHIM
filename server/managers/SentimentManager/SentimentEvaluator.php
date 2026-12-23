@@ -32,10 +32,14 @@ final class SentimentEvaluator
     public int $cacheHits = 0;
 
     /**
-     * Uses the given decision driver; the cache can be switched off (tests of the request log do).
+     * Uses the given decision driver; the cache can be switched off (tests of the request log do), and so can the
+     * request log (a dry run of tests/sentiments-recalculate.php sends nothing real).
      */
-    public function __construct(private readonly DecisionModelDriver $driver, private readonly bool $cache = true)
-    {
+    public function __construct(
+        private readonly DecisionModelDriver $driver,
+        private readonly bool $cache = true,
+        private readonly bool $record = true,
+    ) {
     }
 
     /**
@@ -76,7 +80,7 @@ final class SentimentEvaluator
             }
         }
         $this->requests++;
-        $answers = $this->driver->askMany($stateJson, $questions, self::LIMIT_SECONDS, self::MAX_RESPONSE_BYTES, self::LOG_PURPOSE);
+        $answers = $this->driver->askMany($stateJson, $questions, self::LIMIT_SECONDS, self::MAX_RESPONSE_BYTES, self::LOG_PURPOSE, $this->record);
         if ($this->cache) {
             SentimentDecisionCacheDAO::store($key, $this->driver->getModel(), ['answers' => $answers]);
         }

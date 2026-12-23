@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Sentiments;
 
+use Chim\Lib\PlayerName;
 use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentRules;
@@ -17,6 +18,12 @@ use PHPUnit\Framework\TestCase;
 final class SentimentRulesTest extends TestCase
 {
     private const DAY = WorldManager::GAMETS_PER_DAY;
+
+    /** Leaves the player name empty for the next test, as tests/bootstrap.php does. */
+    protected function tearDown(): void
+    {
+        PlayerName::set('');
+    }
 
     /** The multiplier is 4 / sqrt(n + 1), never below 0.9, and a score of 2 changes nothing. */
     public function testScoresUseTheShrinkingMultiplier(): void
@@ -140,6 +147,20 @@ final class SentimentRulesTest extends TestCase
         self::assertStringContainsString('50 Gold from Varek to Lydia', $items[1]['evidence']);
         self::assertSame(['type' => 'diary', 'id' => 1, 'gamets' => 15, 'gametm' => 0], $items[3]['cursor']);
         self::assertSame('skip', (new SentimentSources($npc, 'Lydia', 'Player', ''))->items([], $diaries, $now)[0]['kind'],
-            'without a known player name no reflection is read as being about the player');
+            'without a known player name a diary that names someone is not read as being about the player');
+    }
+
+    /** The player is named as CHIM names it: "the player" counts as a mention and is written as the save's name. */
+    public function testGenericPlayerWords(): void
+    {
+        $diary = [['id' => 1, 'source' => 'requested', 'gamets' => 15, 'gametm' => 0, 'text' => 'The player gave me a sword. A lute player sang.']];
+        $named = (new SentimentSources(7, 'Lydia', 'Varek', 'Varek'))->items([], $diary, 0)[0];
+        self::assertSame(['reflection', 'Varek gave me a sword. A lute player sang.'], [$named['kind'], $named['text']]);
+        $unknown = (new SentimentSources(7, 'Lydia', 'Player', ''))->items([], $diary, 0)[0];
+        self::assertSame(['reflection', 'The player gave me a sword. A lute player sang.'], [$unknown['kind'], $unknown['text']]);
+        PlayerName::set('');
+        self::assertSame('Aela Stone', PlayerName::forSave(' Aela Stone '), 'without a configured name, the save\'s character name');
+        PlayerName::set('Varek');
+        self::assertSame('Varek', PlayerName::forSave('Aela Stone'), 'the configured name wins');
     }
 }

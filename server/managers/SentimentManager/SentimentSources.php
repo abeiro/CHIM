@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\SentimentManager;
 
+use Chim\Lib\PlayerName;
 use Chim\Managers\ContextManager\PhysicalFact;
 
 final class SentimentSources
@@ -30,7 +31,8 @@ final class SentimentSources
      * @param int $characterId The NPC whose feelings are read.
      * @param string $npcName Its display name, used when a line carries none.
      * @param string $playerName The player's display name.
-     * @param string $playerMatchName The player's configured name for mentions, or '' to skip reflections.
+     * @param string $playerMatchName The player's name for the save (PlayerName::forSave()), or '' when unknown: then
+     *     only the generic words ("the player") mark a reflection as being about the player, and are left as they are.
      */
     public function __construct(
         private readonly int $characterId,
@@ -102,7 +104,7 @@ final class SentimentSources
             $ordered[] = [
                 'kind' => $this->mentionsPlayer($diary['text']) ? 'reflection' : 'skip',
                 'thought' => false,
-                'text' => trim($diary['text']),
+                'text' => $this->named(trim($diary['text'])),
                 'gamets' => $diary['gamets'],
                 'gametm' => $diary['gametm'],
                 'order' => $diary['id'],
@@ -200,9 +202,9 @@ final class SentimentSources
         $topic = trim((string) ($payload['topic'] ?? ''));
 
         return [
-            'speaker' => trim((string) ($payload['speaker_name'] ?? '')) ?: $this->nameOf($speaker),
-            'listener' => trim((string) ($payload['listener_name'] ?? '')) ?: $this->nameOf($listener),
-            'text' => $text,
+            'speaker' => $this->named(trim((string) ($payload['speaker_name'] ?? ''))) ?: $this->nameOf($speaker),
+            'listener' => $this->named(trim((string) ($payload['listener_name'] ?? ''))) ?: $this->nameOf($listener),
+            'text' => $this->named($text),
             'mood' => $mood === '' ? null : $mood,
             'intensity' => $mood !== '' && isset($payload['emotion_intensity']) ? (string) $payload['emotion_intensity'] : null,
             'by_npc' => $speaker === $this->characterId,
@@ -229,7 +231,7 @@ final class SentimentSources
             return null;
         }
 
-        return ['kind' => 'reflection', 'thought' => true, 'text' => $text, 'id' => (int) $row['id']];
+        return ['kind' => 'reflection', 'thought' => true, 'text' => $this->named($text), 'id' => (int) $row['id']];
     }
 
     /**
@@ -317,10 +319,21 @@ final class SentimentSources
     }
 
     /**
-     * Tells whether a private text names the player, by the full configured name or its first word.
+     * Writes the player's name for the generic words, as CHIM does in prompts (PlayerName::substitute()).
+     */
+    private function named(string $text): string
+    {
+        return PlayerName::substituteWith($text, $this->playerMatchName);
+    }
+
+    /**
+     * Tells whether a private text names the player: the generic words, the full name or its first word.
      */
     private function mentionsPlayer(string $text): bool
     {
+        if (preg_match(PlayerName::GENERIC_WORDS, $text) === 1) {
+            return true;
+        }
         if ($this->playerMatchName === '') {
             return false;
         }

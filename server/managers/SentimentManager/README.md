@@ -36,7 +36,12 @@ All through CHIM DAOs, for the active playthrough only, after the pair's cursor:
   the NPC said or heard, its `bgl.thought` events, and `npc.action` `combat_start` / `items_transferred` where it is
   actor or target. Barks, greetings, companion comments, pending or cancelled lines and short-lived events are left out.
 - `RequestedDiaryDAO::findWrittenAfter()`: written `core_npc_diary` entries of every source (not the `core_memory` copies).
-- The player's name from `PlayerName`, the NPC's from `core_npc`.
+- The player's name as CHIM names the player (`SentimentManager::playerNamesFor()`, `PlayerName::forSave()`): the
+  configured `player_name`, else the character name the game reported for that save. The generic words the DLL writes
+  ("the player") count as a mention of the player and are replaced by that name, as `PlayerName::substitute()` does in
+  prompts. While no name is known, only those words mark a diary or thought as being about the player.
+- The NPC's name from `core_npc`.
+- Game time in CHIM units: `WorldManager::GAMETS_PER_DAY` per in-game day (the POC read gamets as seconds).
 
 Items:
 
@@ -85,6 +90,12 @@ returns `enabled`, `status` (`learned` or `none`), the vector, the labels withou
 and up to 12 earlier vectors. The NPC page shows it as **Feelings Toward The Player** in Relationships. The switch is
 **Sentiment Relationships** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
 is **Sentiment Relationships Model** with the other decision connectors.
+
+## Recalculating
+
+`php tests/sentiments-recalculate.php --from=<NPC> [--to=player]` replays a save from the start with the same
+pieces and the same decision connector, prints and reports every step, and with `--write` replaces the stored
+snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp).
 
 ## Phase 2 (not built): NPC → NPC
 

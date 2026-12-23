@@ -12,6 +12,8 @@ declare(strict_types=1);
 namespace Chim\Managers\SentimentManager;
 
 use Chim\Core\Entities\System\NpcSentiment;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 
 final class SentimentManager
@@ -19,6 +21,19 @@ final class SentimentManager
     // Feelings below this are left out of the prompt.
     private const PROMPT_FEELING_FLOOR = 15;
     private const PROMPT_FEELINGS = 5;
+
+    /**
+     * Returns the player's name for a save as CHIM names the player: the configured player_name, else the character
+     * name the game reported for that save. 'match' is '' when neither is known; 'display' then is "Player".
+     *
+     * @return array{match: string, display: string}
+     */
+    public static function playerNamesFor(string $playthroughId): array
+    {
+        $name = PlayerName::forSave(Playthrough::findCharacterName($playthroughId));
+
+        return ['match' => $name, 'display' => $name === '' ? PlayerName::GENERIC_NAME : $name];
+    }
 
     /**
      * Tells whether the sentiment relationships apply to an NPC, from one fresh database read (a long-running worker

@@ -25,7 +25,6 @@ use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
 use Chim\Drivers\Llm\Exception\ModelDeferred;
 use Chim\Drivers\Llm\LLMWrapper;
-use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
@@ -166,8 +165,9 @@ final class SentimentWorker implements WorkerInterface
             return false;
         }
         $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        $playerName = PlayerName::forDisplay();
-        $sources = new SentimentSources($characterId, $npcName, $playerName, PlayerName::configured());
+        $names = SentimentManager::playerNamesFor($playthroughId);
+        $playerName = $names['display'];
+        $sources = new SentimentSources($characterId, $npcName, $playerName, $names['match']);
         $items = $sources->items($input['events'], $input['diaries'], ($this->clock ?? time(...))());
         if ($items === []) {
             return false;
@@ -180,10 +180,25 @@ final class SentimentWorker implements WorkerInterface
             }
             $state = $engine->apply($state, $item, $npcName, $playerName);
         }
+        $snapshot = self::snapshotOf($playthroughId, $characterId, $state);
+        $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): int => NpcSentiment::append($snapshot));
+
+        return ($published['outcome'] ?? null) === 'accepted';
+    }
+
+    /**
+     * Returns the snapshot row of a state toward the player, with the vector and labels at its cursor's time.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
+    public static function snapshotOf(string $playthroughId, int $characterId, array $state): array
+    {
         $cursor = $state['cursor'];
         $last = [$cursor['event']['gamets'], $cursor['event']['gametm']] >= [$cursor['diary']['gamets'], $cursor['diary']['gametm']]
             ? $cursor['event'] : $cursor['diary'];
-        $snapshot = [
+
+        return [
             'playthrough_id' => $playthroughId,
             'source_character_id' => $characterId,
             'target_character_id' => null,
@@ -196,19 +211,16 @@ final class SentimentWorker implements WorkerInterface
             'labels' => SentimentEngine::labelsAt($state, (int) $last['gamets'], (int) $last['gametm']),
             'evaluations' => (int) $state['interactions'],
         ];
-        $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): int => NpcSentiment::append($snapshot));
-
-        return ($published['outcome'] ?? null) === 'accepted';
     }
 
     /**
-     * Reads the events and diary entries after a cursor; a full batch of one kind limits the other to its time,
+     * Reads the events and diary entries of one NPC in one playthrough after a cursor; a full batch of one kind limits the other to its time,
      * so nothing is evaluated ahead of a row not read yet.
      *
      * @param array<string, array{id: int, gamets: int, gametm: int}> $cursor
      * @return array{events: list<array<string, mixed>>, diaries: list<array<string, mixed>>}
      */
-    private static function inputsAfter(string $playthroughId, int $characterId, array $cursor): array
+    public static function inputsAfter(string $playthroughId, int $characterId, array $cursor): array
     {
         $event = $cursor['event'];
         $diary = $cursor['diary'];
