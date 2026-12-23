@@ -285,6 +285,7 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertStringStartsWith("Historical context, in chronological order (oldest first):\n", $messages[2]['content']);
         self::assertStringContainsString("\n1. " . $preview['sources'][0]['context_line'], $messages[2]['content']);
         self::assertStringStartsWith('Instruction: Roleplay as Lydia', $messages[3]['content']);
+        self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, $messages[3]['content']);
     }
 
     /**
@@ -314,7 +315,7 @@ final class WaitDiaryNearbyTest extends TestCase
 
         self::assertSame([$lydia => 'written'], $result['authors']);
         $messages = json_decode($this->transport->requestBodies[0], true, 512, JSON_THROW_ON_ERROR)['messages'];
-        self::assertSame(['system', 'user', 'user', 'user'], array_column($messages, 'role'));
+        self::assertSame(['system', 'user', 'user', 'user', 'user'], array_column($messages, 'role'));
         self::assertStringContainsString('A housecarl sworn to the Thane of Whiterun.', $messages[1]['content']);
         self::assertStringContainsString('We reached Riverwood.', $messages[2]['content']);
         $history = $messages[3]['content'];
@@ -324,6 +325,54 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertStringContainsString('Faendal (to Varek): Camilla will never look at me.', $history);
         self::assertStringNotContainsString('An old line already in the diary.', $history);
         self::assertMatchesRegularExpression('/\nNow: .+, just after the wait\.\z/', $history);
+        self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, $messages[4]['content']);
+    }
+
+    /**
+     * A wait diary sends the recollections the NPC formed since its previous page, not older ones, and asks for a private page.
+     */
+    public function testWaitDiarySendsRecollectionsSinceTheLastPage(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $old = $this->line($lydia, 'An old line already in the diary.', 1000);
+        $this->requestedEntry($lydia, 'We reached Riverwood.', 1000, 0, $old);
+        $this->line($lydia, 'I will keep watch.', 2000);
+        Npc::replaceMiddleTermMemory($lydia, -1, [
+            500 => 'Lydia remembers swearing her oath in Dragonsreach.',
+            1500 => 'Lydia remembers the cold road out of Riverwood.',
+            9000 => 'Lydia remembers something that has not happened yet.',
+        ]);
+        $this->allow($lydia, wait: true, nearby: false);
+        $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
+
+        $result = $this->diaries()->runJob($eventId);
+
+        self::assertSame([$lydia => 'written'], $result['authors']);
+        $messages = json_decode($this->transport->requestBodies[0], true, 512, JSON_THROW_ON_ERROR)['messages'];
+        $sent = implode("\n", array_column($messages, 'content'));
+        self::assertStringContainsString('Your recollections since your previous diary page', $sent);
+        self::assertStringContainsString('the cold road out of Riverwood', $sent);
+        self::assertStringNotContainsString('swearing her oath', $sent);
+        self::assertStringNotContainsString('has not happened yet', $sent);
+        self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, end($messages)['content']);
+    }
+
+    /**
+     * A line of a group conversation (metadata multichat) is a diary line like any other.
+     */
+    public function testRequestedDiaryKeepsGroupConversationLines(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $event = (int) ContextEvent::record(
+            WorkerDatabase::PLAYTHROUGH, 'dialogue', 1000, 0, 'spoken',
+            [['character_id' => $lydia, 'role' => 'speaker'], ['player' => true, 'role' => 'listener']], null, [],
+            ['text' => 'We talk all together now.'],
+            ['speech_confirmation' => 'confirmed', 'reason' => 'played', 'message_id' => 1000,
+                'playback_session_id' => self::SESSION, 'multichat' => true],
+            null, null, new DateTimeImmutable()
+        )->getId();
+
+        self::assertSame([$event], array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id'));
     }
 
     /**

@@ -50,9 +50,10 @@ final class RequestedDiaryDAO
     public const PROVENANCE_BACKGROUND_LIFE = 'background_life';
 
     // At most this many newest eligible lines are sent, each cut to MAX_SOURCE_CHARS, all within MAX_TOTAL_SOURCE_CHARS.
-    public const MAX_SOURCES = 30;
+    // MAX_SOURCES is the top of diary.history_events, which sets the count for each NPC.
+    public const MAX_SOURCES = 60;
     public const MAX_SOURCE_CHARS = 600;
-    public const MAX_TOTAL_SOURCE_CHARS = 9000;
+    public const MAX_TOTAL_SOURCE_CHARS = 18000;
     public const MAX_ENTRY_CHARS = 4000;
     public const MAX_READ_ENTRIES = 20;
     // The diary book pages back at most this far into one NPC's merged entries, and lists at most this many diarists.
@@ -62,7 +63,7 @@ final class RequestedDiaryDAO
     public const WAIT_RUNNING_STALE_SECONDS = 300;
 
     // How many newest candidate rows are checked; a malformed or private row still uses up a place.
-    private const CANDIDATE_ROWS = 120;
+    private const CANDIDATE_ROWS = 400;
     private const MAX_JSON_BYTES = 16384;
     private const MAX_NAME_CHARS = 128;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -76,8 +77,9 @@ final class RequestedDiaryDAO
     // Older replies may carry this translation object. Diary input uses only the source text.
     private const TRANSLATION_KEYS = ['provider', 'text', 'source_language', 'target_language', 'applied_to'];
     // playback_session_id is internal playback proof; it qualifies the event but is never sent to the provider.
+    // multichat marks a line of a group conversation (DialogueEventRecorder); without it nearly every live line was dropped.
     private const METADATA_KEYS = ['speech_confirmation', 'reason', 'message_id', 'conversation_id',
-        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility'];
+        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility', 'multichat'];
     private const PERSON_KEYS = ['player', 'character_id', 'role', 'rid'];
 
     private const ENTRY_COLUMNS = 'id, character_id, gamets, gametm, first_event_id, last_event_id, source_count, '
@@ -269,13 +271,14 @@ final class RequestedDiaryDAO
      *
      * @param array{character_id: int, name: string, destination: array<string, mixed>} $subject
      */
-    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext): string
+    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext, array $context = []): string
     {
         return hash('sha256', json_encode(
             [
                 self::CONSENT_VERSION,
                 $sourceDigest,
-                hash('sha256', $profileContext),
+                // The previous page and recollections sent with the lines; none keeps the fingerprint of an older preview.
+                hash('sha256', $context === [] ? $profileContext : $profileContext . "\n" . implode("\n", $context)),
                 $subject['character_id'],
                 $subject['name'],
                 $subject['destination'],

@@ -17,7 +17,7 @@
  * again and using nearby_wait. A sleep writes no party author; an NPC writes
  * only when diary_nearby names them and nearby_sleep holds. The same character
  * is one author, party first on a wait, and at most four are called.
- * Each author reads its own dialogue history since its last diary page, with its profile;
+ * Each author reads its own dialogue history and recollections since its last diary page, with its full profile;
  * the one private call per author is that of RequestedDiaries.
  * See WAIT.md in this directory.
  */
@@ -59,9 +59,9 @@ final class WaitDiaries
     private const SETTING_CONSENT_VERSION = 'wait-diary.setting.v1';
     private const PLAYER_RID = '00000014';
     // The history an author reads: its rough token room, the characters of all its lines and of the previous page.
-    private const HISTORY_TOKENS = 3000;
-    private const MAX_HISTORY_CHARS = 9000;
-    private const MAX_PREVIOUS_PAGE_CHARS = 1500;
+    // Room for diary.history_events at its top (60) with long lines; the event count is what limits a normal page.
+    private const HISTORY_TOKENS = 8000;
+    private const MAX_HISTORY_CHARS = 24000;
     // History lines that only set the scene; a history of nothing else gives no entry.
     private const SETTING_ONLY_TYPES = ['location', 'time.skip'];
     // The player's name in the prompt when config.inc.php names none.
@@ -397,10 +397,8 @@ final class WaitDiaries
         } catch (DomainException $refusal) {
             return $refusal->getMessage();
         }
-        $previous = $lastPage === null || trim($lastPage['text']) === '' ? [] : [
-            'Your previous diary page, written earlier in your own words. Continue from it; do not repeat it: '
-            . json_encode(mb_substr(trim($lastPage['text']), 0, self::MAX_PREVIOUS_PAGE_CHARS), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-        ];
+        // The previous page and the recollections the NPC formed since it.
+        $previous = RequestedDiaries::storyContext($characterId, $lastPage, (int) $wait['gamets']);
         $clock = WorldManager::clock($wait['gamets']);
 
         return ['subject' => $subject, 'consent' => $consent, 'digest' => $consent['destination_digest'], 'sources' => $sources,
