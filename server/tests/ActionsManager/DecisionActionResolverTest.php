@@ -464,8 +464,11 @@ final class DecisionActionResolverTest extends TestCase
         $this->assertCount(2, $equipLines);
         $this->assertStringContainsString('action_item Black Mage Robes, Black Mage Boots', implode("\n", $equipLines));
         $this->assertStringContainsString('action_item Hooded Black Mage Robes', implode("\n", $equipLines));
-        // One named piece keeps one option per piece.
-        $this->assertSame(['action' => 'equip_gear', 'action_item' => '0x000C5D12'], $resolve('Black Mage Robes'));
+        // One named piece keeps one option per piece, and no outfit.
+        $resolve('Black Mage Robes');
+        $equipLines = array_values(array_filter($seen, static fn (string $text): bool => str_contains($text, 'action_item')));
+        $this->assertCount(3, $equipLines);
+        $this->assertStringNotContainsString('Black Mage Robes, Black Mage Boots', implode("\n", $equipLines));
     }
 
     /**
