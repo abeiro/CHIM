@@ -708,6 +708,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
+        const sentimentsKey = 'relationships.sentiments.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1295,6 +1296,19 @@
                     const greeting = generalPanel.querySelector(':scope > [data-npc-auto-greeting]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Sentiment Relationships (relationships.sentiments.enabled), the trial NPC-to-player feelings, right after Private
+            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, Off by default. Its learned
+            // feelings show in Relationships > Feelings Toward The Player.
+            toggle({key:sentimentsKey,name:'Sentiment Relationships',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
+                attrs:{cell:'npcSentiments',status:'npcSentimentsStatus',choice:'npcSentimentsChoice'},
+                hint:'Trial. Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. The existing relationships keep working.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global, else Off',
+                offNote:'Stays off even when its profile or Global is On.',
+                place: cell => {
+                    const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
+                    const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (thoughts) thoughts.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             guidanceEditor();
             // Context Selections (context.prompt_excluded_sections), the Global and Profile grouped section cards for this NPC.
@@ -6620,6 +6634,7 @@
                     [field('individual_memory_enabled'),memory.body,fieldRow('individual_memory_enabled')],
                     ['[data-npc-auto-greeting]',memory.body],
                     ['[data-npc-private-thoughts]',memory.body],
+                    ['[data-npc-sentiments]',memory.body],
                     [field('dynamic_profile'),memory.body,fieldRow('dynamic_profile')],
                     ['[data-npc-auto-diary-setting]',diary.body],
                     ['[data-npc-auto-diary-wait]',diary.body],
@@ -6844,13 +6859,14 @@
                     const choose = rel.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
                     const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
+                    const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
                     const others = card('Other NPCs','now');
                     const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
                         ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
                     others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
                     const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
                     const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([player,others.section].filter(Boolean),[recollections,history].filter(Boolean));
+                    const cols = columns([player,feelings,others.section].filter(Boolean),[recollections,history].filter(Boolean));
                     (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
                     return true;
                 };

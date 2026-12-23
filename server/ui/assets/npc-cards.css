@@ -478,6 +478,17 @@
 .npc-rel-player-state dd[data-player-source] { color:#d4d4d4; font-size:.85rem; font-weight:500; }
 .npc-rel-player[data-status="neutral"] { border-left-color:#6b7280; }
 .npc-rel-player[data-status="not_loaded"] { border-left-color:#4a4a4a; }
+/* Read-only sentiment relationships (trial): labels and the 17 feelings toward the player. */
+.npc-rel-sent-labels { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
+.npc-rel-sent-labels[hidden], .npc-rel-sent-bars[hidden] { display:none; }
+.npc-rel-sent-labels li { padding:2px 8px; border:1px solid #f27c11; border-radius:999px; color:#f2bd7f; font-size:.8rem; }
+.npc-rel-sent-labels li[data-empty] { border-color:#4a4a4a; color:#9aa3b5; }
+.npc-rel-sent-bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:4px 18px; margin:10px 0 0; }
+.npc-rel-sent-row { display:grid; grid-template-columns:7.5rem 1fr 2rem; align-items:center; gap:6px; min-width:0; font-size:.8rem; color:#d4d4d4; }
+.npc-rel-sent-track { height:6px; border-radius:3px; background:#3a3a3a; overflow:hidden; }
+.npc-rel-sent-fill { display:block; height:100%; background:#86efac; }
+.npc-rel-sent-fill[data-hostile] { background:#fca5a5; }
+.npc-rel-sent-value { text-align:right; font-variant-numeric:tabular-nums; }
 .npc-rel-player[aria-busy="true"] .npc-rel-player-state { opacity:.6; }
 .npc-rel-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-player-status:empty { display:none; }

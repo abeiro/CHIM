@@ -78,6 +78,10 @@ use Chim\Core\Entities\System\SaveLabel;
 use Chim\Core\Entities\Relationships\RelationshipProposal;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcSentiment;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
@@ -224,6 +228,8 @@ final class EntityEditor
     public const RELATIONSHIP_HISTORY_PATH = 'history';
     // The last segment of how one source NPC currently sees the player in the loaded save. It is not a character ID.
     public const RELATIONSHIP_PLAYER_ATTITUDE_PATH = 'player-attitude';
+    // The last segment of the sentiment relationship (trial) of one source NPC toward the player. Read-only.
+    public const RELATIONSHIP_PLAYER_SENTIMENTS_PATH = 'player-sentiments';
     // The last segment of a user-invoked relationship preview. It is not a character ID and it writes nothing.
     public const RELATIONSHIP_BUILD_PREVIEW_PATH = RelationshipBuildPreview::PATH;
     // X-Chim-Request value for changing that lock from a page of this server.
@@ -385,6 +391,12 @@ final class EntityEditor
                 'path' => self::RELATIONSHIP_PLAYER_ATTITUDE_PATH,
                 'method' => 'GET',
                 'statuses' => ['applied', 'neutral', 'not_loaded'],
+                'writes' => false,
+            ],
+            'player_sentiments' => [
+                'path' => self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH,
+                'method' => 'GET',
+                'statuses' => ['learned', 'none'],
                 'writes' => false,
             ],
             'automatic_lock' => [
@@ -646,6 +658,73 @@ final class EntityEditor
         }
 
         return ['playthrough_id' => $playthroughId, 'source_character_id' => $source] + $result['attitude'];
+    }
+
+    /**
+     * Reads the sentiment relationship (trial) of one source NPC toward the player. It writes nothing.
+     *
+     * The key is the playthrough, the relationships segment, the source character and player-sentiments; query
+     * parameters are refused. The answer says whether the feature is on for the NPC (enabled), and with status
+     * learned the 17-dimension vector and the labels at the playthrough's newest game time, the evaluation count,
+     * the game time of the last snapshot and up to 12 earlier vectors (history, newest first). Label evidence text
+     * is never returned. Status none means no snapshot yet. A missing source NPC is 404 not_found.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function readRelationshipPlayerSentiments(string $name, array $key, array $query): array
+    {
+        if (!$this->hasRelationships($name)) {
+            throw EditError::notFound("Entity '{$name}' has no relationships.");
+        }
+        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
+            throw EditError::invalid('The player sentiments are addressed as /' . $name . '/{playthrough_id}/'
+                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH . '.');
+        }
+        $sourceText = $key[2];
+        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
+        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
+            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
+        }
+        if ($query !== []) {
+            throw EditError::invalid('The player sentiments do not accept query parameters.');
+        }
+        if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $key[0]) !== 1) {
+            throw EditError::invalid('The playthrough ID must be a lowercase UUID.');
+        }
+        [$playthroughId, $source] = [$key[0], (int) $sourceText];
+        if (Npc::findByCharacterId($source) === null) {
+            throw EditError::notFound('not_found: the source NPC does not exist.');
+        }
+        $answer = [
+            'playthrough_id' => $playthroughId,
+            'source_character_id' => $source,
+            'enabled' => SentimentManager::enabledFor(new ConfigManager(), $source),
+            'status' => 'none',
+            'vector' => null,
+            'labels' => [],
+            'evaluations' => 0,
+            'updated_gamets' => null,
+            'history' => [],
+        ];
+        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0));
+        if ($current === null) {
+            return $answer;
+        }
+        $history = [];
+        foreach (NpcSentiment::historyTowardPlayer($playthroughId, $source, 13) as $snapshot) {
+            $history[] = ['gamets' => $snapshot['cursor_gamets'], 'evaluations' => $snapshot['evaluations'], 'vector' => $snapshot['vector']];
+        }
+
+        return [
+            'status' => 'learned',
+            'vector' => $current['vector'],
+            'labels' => array_map(static fn (array $label): array => array_intersect_key($label, array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $current['labels']),
+            'evaluations' => $current['evaluations'],
+            'updated_gamets' => $current['updated_gamets'],
+            'history' => array_slice($history, 1, 12),
+        ] + $answer;
     }
 
     /**

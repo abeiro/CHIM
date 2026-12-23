@@ -20,7 +20,7 @@ final class PlayerName
 
     private const CONFIG_FILE = __DIR__ . '/../config/config.inc.php';
     // "The player" is how the DLL names the player in its descriptions. A "lute player" is left alone.
-    private const GENERIC_WORDS = '/\b(?:[Tt]he player|Player)\b/u';
+    public const GENERIC_WORDS = '/\b(?:[Tt]he player|Player)\b/u';
 
     // Long-running processes read the game's name again after this many seconds, so a switch of save reaches them.
     private const GAME_NAME_SECONDS = 30;
@@ -39,11 +39,7 @@ final class PlayerName
      */
     public static function configured(): string
     {
-        if (self::$configuredName === null) {
-            $config = is_file(self::CONFIG_FILE) ? require self::CONFIG_FILE : [];
-            $name = is_array($config) ? ($config['player_name'] ?? '') : '';
-            self::$configuredName = is_string($name) ? trim($name) : '';
-        }
+        self::readConfiguredName();
         if (self::$configuredName !== '' || self::$fixed || self::$gameNameReader === null) {
             return self::$configuredName;
         }
@@ -58,6 +54,29 @@ final class PlayerName
         }
 
         return self::$gameName;
+    }
+
+    /**
+     * Returns the name for a given save, as configured() does for the active one: the configured name when it is set,
+     * otherwise the character name the game reported for that save (core_playthrough.character_name), or ''.
+     */
+    public static function forSave(?string $characterName): string
+    {
+        self::readConfiguredName();
+
+        return self::$configuredName !== '' ? self::$configuredName : trim((string) $characterName);
+    }
+
+    /**
+     * Reads the player_name setting of config/config.inc.php once.
+     */
+    private static function readConfiguredName(): void
+    {
+        if (self::$configuredName === null) {
+            $config = is_file(self::CONFIG_FILE) ? require self::CONFIG_FILE : [];
+            $name = is_array($config) ? ($config['player_name'] ?? '') : '';
+            self::$configuredName = is_string($name) ? trim($name) : '';
+        }
     }
 
     /**
@@ -93,7 +112,14 @@ final class PlayerName
      */
     public static function substitute(string $text): string
     {
-        $name = self::configured();
+        return self::substituteWith($text, self::configured());
+    }
+
+    /**
+     * Returns the text with the generic words for the player replaced by the given name; '' leaves it as it is.
+     */
+    public static function substituteWith(string $text, string $name): string
+    {
         if ($name === '') {
             return $text;
         }

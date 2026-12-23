@@ -50,6 +50,14 @@ class Playthrough extends AbstractPlaythrough
     }
 
     /**
+     * Returns the character name the game reported for a playthrough, or ''.
+     */
+    public static function findCharacterName(string $playthroughId): string
+    {
+        return PlaythroughDAO::findCharacterName($playthroughId);
+    }
+
+    /**
      * Records a save: copies changed NPC states and keeps the newest $keptSaves save points.
      *
      * A save that cuts at least $archiveGap of recorded game time archives the cut as a timeline branch.

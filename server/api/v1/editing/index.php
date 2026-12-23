@@ -94,6 +94,10 @@
  *          target_name, before_affinity, after_affinity, before_type, after_type, reason,
  *          game_time and created_at. Unavailable fields are null. Private notes, authored
  *          detail and dialogue are not selected. No query parameters. Answers are never cached.
+ * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments
+ *          reads the sentiment relationship (trial) of that source NPC toward the player: enabled,
+ *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
+ *          to 12 earlier vectors) or none. No query parameters. Answers are never cached.
  * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-attitude
  *          reads how that source NPC currently sees the player: status applied (learned affinity
  *          and type), neutral (nothing learned: 0, neutral) or not_loaded (null values, this
@@ -1188,6 +1192,10 @@ try {
             handleRelationshipPlayerAttitude($editor, $editEntity, $editMethod, $editKey);
             return;
         }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
+            handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_AUTOMATIC_LOCK_PATH) {
             handleRelationshipAutomaticLock($editor, $editEntity, $editMethod, $editKey);
             return;
@@ -1458,6 +1466,30 @@ function handleRelationshipPlayerAttitude(EntityEditor $editor, string $entity, 
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_attitude_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The current attitude toward the player could not be read.']);
+        return;
+    }
+
+    sendJsonResponse(200, $answer);
+}
+
+/**
+ * Reads the sentiment relationship (trial) of one source NPC toward the player, without caching.
+ *
+ * GET only, no query parameters. A database failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET']);
+    try {
+        $answer = $editor->readRelationshipPlayerSentiments($entity, $key, $_GET);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_sentiments_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The sentiments toward the player could not be read.']);
         return;
     }
 

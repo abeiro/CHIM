@@ -120,10 +120,26 @@ comment lists the scenario keys.
 | `npc-inventory-example.php` | yes | | | `--source=game` | | `--source=game` | no |
 | `npc-profile-generator-example.php` | yes | yes | | | | | yes² |
 | `search-memory.php` | yes | | | | | | no |
+| `sentiments-recalculate.php` | yes | yes³ | | | | | LLM log and cache³; snapshots with `--write` |
 | `tts-connector-update-example.php` | yes | | | | | | **yes** |
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
-¹ Not with `--no-llm`. ² Not with `--dry-run`.
+¹ Not with `--no-llm`. ² Not with `--dry-run`. ³ Not with `--dry-run`; answers already in the cache are not asked again.
+
+### sentiments-recalculate.php
+
+```
+php tests/sentiments-recalculate.php --from="Lydia" --to=player --limit=0
+```
+
+Recalculates the sentiment relationships (trial) of one NPC, or of every NPC that talked with the player, from
+the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
+reading, player name and decision connector as the `sentiments` worker. It prints each evaluated item with the
+feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and
+their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` accepts only the player for
+now. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
+snapshots of each NPC with the result; `--playthrough=UUID` picks another save. See
+[SentimentManager](../managers/SentimentManager/README.md).
 
 ### diary-request.php
 
