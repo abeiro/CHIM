@@ -8,7 +8,8 @@ The Explain button also asks a question about one recorded prompt and response.
 The AI Responses list shows a Compare and an Explain button on each row (Explain
 only in the views outside one playthrough). Replies are scored inside the Compare
 dialog; the full rating form and the rating summary have no button on the page now,
-but their routes and dialogs remain.
+but their routes and dialogs remain. Those dialogs live in `ui/assets/roleplay-ratings.js`:
+the list adds the buttons only when that script is loaded, so removing it hides them silently.
 
 Everything works on rows already in `core_llm_request_log` and is limited to
 one playthrough, with the same rule as the AI Responses page
