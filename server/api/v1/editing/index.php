@@ -1196,6 +1196,10 @@ try {
             handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
             return;
         }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
+            handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_AUTOMATIC_LOCK_PATH) {
             handleRelationshipAutomaticLock($editor, $editEntity, $editMethod, $editKey);
             return;
@@ -1490,6 +1494,41 @@ function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_sentiments_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The sentiments toward the player could not be read.']);
+        return;
+    }
+
+    sendJsonResponse(200, $answer);
+}
+
+/**
+ * Estimates, queues or cancels the recalculation of one NPC's sentiment relationship toward the player.
+ *
+ * GET needs no marker and asks no model. POST ({"confirm": true}) and DELETE must be same-origin with
+ * X-Chim-Request relationship-sentiments-recalculation, checked before the body is read. Answers are never
+ * cached. A database failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleSentimentsRecalculation(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET', 'POST', 'DELETE']);
+    if ($_GET !== []) {
+        throw EditError::invalid('The recalculation does not accept query parameters.');
+    }
+    $originRefusal = EntityEditor::sentimentsRecalculationRefusal($_SERVER, $method);
+    if ($originRefusal !== null) {
+        sendJsonResponse(403, ['error' => $originRefusal]);
+        return;
+    }
+    $values = $method === 'POST' ? readEditBody() : [];
+    try {
+        $answer = $editor->sentimentsRecalculation($entity, $key, $method, $values);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'sentiments_recalculation_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The recalculation could not be estimated, queued or cancelled. A change may or may not have been stored.']);
         return;
     }
 

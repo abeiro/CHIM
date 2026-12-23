@@ -8,6 +8,7 @@
  * combat start raises Distrust, Resentment, Hate and Contempt and lowers Trust by 4 times that; a friendly one
  * raises only Rivalry. Combat-made changes are tracked as offsets and recover by 20% after each warm line.
  * Silence fades every dimension linearly to zero over 90 in-game days (CHIM gamets, not seconds).
+ * These numbers are the defaults; SentimentParameters carries an NPC's own.
  */
 declare(strict_types=1);
 
@@ -33,13 +34,13 @@ final class SentimentRules
     /**
      * Returns the reaction multiplier after $prior earlier interactions of the pair.
      */
-    public static function multiplier(int $prior, float $initial = self::INITIAL_MULTIPLIER): float
+    public static function multiplier(int $prior, float $initial = self::INITIAL_MULTIPLIER, float $minimum = self::MIN_MULTIPLIER): float
     {
-        if ($prior < 0 || !is_finite($initial) || $initial <= 0) {
+        if ($prior < 0 || !is_finite($initial) || $initial <= 0 || !is_finite($minimum) || $minimum < 0) {
             throw new InvalidArgumentException('The interaction count must be non-negative and the multiplier positive.');
         }
 
-        return max(min(self::MIN_MULTIPLIER, $initial), $initial / sqrt($prior + 1));
+        return max(min($minimum, $initial), $initial / sqrt($prior + 1));
     }
 
     /**
@@ -77,10 +78,11 @@ final class SentimentRules
      * @param array<string, int> $offsets
      * @return array{after: array<string, int>, offsets: array<string, int>}
      */
-    public static function applyCombat(array $vector, array $offsets, int $prior, bool $friendly): array
+    public static function applyCombat(array $vector, array $offsets, int $prior, bool $friendly, ?SentimentParameters $parameters = null): array
     {
         SentimentClassifier::validate($vector);
-        $change = (int) round(2 * self::multiplier($prior) * self::COMBAT_MULTIPLIER);
+        $parameters ??= new SentimentParameters();
+        $change = (int) round(2 * self::multiplier($prior, $parameters->reactionStrength, $parameters->minimumReaction) * $parameters->combatStrength);
         $requested = $friendly ? ['Rivalry' => $change] : array_fill_keys(self::HOSTILE, $change) + ['Trust' => -$change];
         $after = $vector;
         foreach ($requested as $dimension => $delta) {
@@ -106,7 +108,7 @@ final class SentimentRules
      * @param array<string, float> $scores
      * @return array{after: array<string, int>, offsets: array<string, int>, recovered: array<string, int>}
      */
-    public static function recoverCombat(array $before, array $after, array $offsets, array $scores): array
+    public static function recoverCombat(array $before, array $after, array $offsets, array $scores, float $rate = self::COMBAT_RECOVERY_RATE): array
     {
         $warm = false;
         foreach (self::RECONCILIATION as $dimension) {
@@ -127,7 +129,10 @@ final class SentimentRules
                 if ($offset === 0) {
                     continue;
                 }
-                $step = max(1, (int) ceil(abs($offset) * self::COMBAT_RECOVERY_RATE));
+                if ($rate <= 0.0) {
+                    break;
+                }
+                $step = max(1, (int) ceil(abs($offset) * $rate));
                 $after[$dimension] = self::clamp($after[$dimension] + ($offset > 0 ? -$step : $step));
                 $actual = $after[$dimension] - $base[$dimension];
                 if ($actual !== 0) {
@@ -141,15 +146,18 @@ final class SentimentRules
     }
 
     /**
-     * Fades a vector linearly toward zero for the in-game time since it was last touched.
+     * Fades a vector linearly toward zero for the in-game time since it was last touched; a fade time of 0 keeps it.
      *
      * @param array<string, int> $vector
      * @return array<string, int>
      */
-    public static function decay(array $vector, int $elapsedGamets): array
+    public static function decay(array $vector, int $elapsedGamets, int $fadeGamets = self::SILENCE_DECAY_GAMETS): array
     {
         SentimentClassifier::validate($vector);
-        $factor = max(0.0, 1.0 - max(0, $elapsedGamets) / self::SILENCE_DECAY_GAMETS);
+        if ($fadeGamets <= 0) {
+            return $vector;
+        }
+        $factor = max(0.0, 1.0 - max(0, $elapsedGamets) / $fadeGamets);
 
         return array_map(static fn (int $value): int => (int) round($value * $factor), $vector);
     }

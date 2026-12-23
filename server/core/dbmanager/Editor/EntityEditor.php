@@ -82,6 +82,10 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentRecalculation;
+use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
+use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
@@ -230,6 +234,10 @@ final class EntityEditor
     public const RELATIONSHIP_PLAYER_ATTITUDE_PATH = 'player-attitude';
     // The last segment of the sentiment relationship (trial) of one source NPC toward the player. Read-only.
     public const RELATIONSHIP_PLAYER_SENTIMENTS_PATH = 'player-sentiments';
+    // The last segment of the recalculation of that sentiment relationship: GET estimates, POST queues, DELETE cancels.
+    public const RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH = 'player-sentiments-recalculation';
+    // X-Chim-Request value for queueing or cancelling a recalculation from a page of this server.
+    public const RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER = 'relationship-sentiments-recalculation';
     // The last segment of a user-invoked relationship preview. It is not a character ID and it writes nothing.
     public const RELATIONSHIP_BUILD_PREVIEW_PATH = RelationshipBuildPreview::PATH;
     // X-Chim-Request value for changing that lock from a page of this server.
@@ -398,6 +406,12 @@ final class EntityEditor
                 'method' => 'GET',
                 'statuses' => ['learned', 'none'],
                 'writes' => false,
+            ],
+            'sentiments_recalculation' => [
+                'path' => self::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH,
+                'methods' => ['GET', 'POST', 'DELETE'],
+                'body' => ['confirm'],
+                'marker' => self::RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER,
             ],
             'automatic_lock' => [
                 'path' => self::RELATIONSHIP_AUTOMATIC_LOCK_PATH,
@@ -697,10 +711,14 @@ final class EntityEditor
         if (Npc::findByCharacterId($source) === null) {
             throw EditError::notFound('not_found: the source NPC does not exist.');
         }
+        $config = new ConfigManager();
+        $parameters = SentimentParameters::forCharacter($config, $source);
         $answer = [
             'playthrough_id' => $playthroughId,
             'source_character_id' => $source,
-            'enabled' => SentimentManager::enabledFor(new ConfigManager(), $source),
+            'enabled' => SentimentManager::enabledFor($config, $source),
+            'settings' => $parameters->summary(),
+            'recalculation' => SentimentRecalculation::status($playthroughId, $source),
             'status' => 'none',
             'vector' => null,
             'labels' => [],
@@ -708,7 +726,7 @@ final class EntityEditor
             'updated_gamets' => null,
             'history' => [],
         ];
-        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0));
+        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0), $parameters);
         if ($current === null) {
             return $answer;
         }
@@ -725,6 +743,78 @@ final class EntityEditor
             'updated_gamets' => $current['updated_gamets'],
             'history' => array_slice($history, 1, 12),
         ] + $answer;
+    }
+
+    /**
+     * Refuses a cross-site change of a sentiment recalculation; GET needs no marker.
+     *
+     * @param array<string, mixed> $server
+     */
+    public static function sentimentsRecalculationRefusal(array $server, string $method): ?string
+    {
+        if ($method === 'GET') {
+            return null;
+        }
+
+        return SameOriginRequest::check($server, self::RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER) ? null : 'invalid_origin';
+    }
+
+    /**
+     * Estimates (GET), queues (POST {"confirm": true}) or cancels (DELETE) the recalculation of one NPC's sentiment
+     * relationship toward the player. GET asks no model; the estimate counts the items the replay would evaluate,
+     * an upper bound of its model requests (cached answers are free). POST replaces a pending job.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function sentimentsRecalculation(string $name, array $key, string $method, array $values): array
+    {
+        if (!$this->hasRelationships($name)) {
+            throw EditError::notFound("Entity '{$name}' has no relationships.");
+        }
+        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
+            throw EditError::invalid('The recalculation is addressed as /' . $name . '/{playthrough_id}/'
+                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH . '.');
+        }
+        $sourceText = $key[2];
+        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
+        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
+            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
+        }
+        if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $key[0]) !== 1) {
+            throw EditError::invalid('The playthrough ID must be a lowercase UUID.');
+        }
+        [$playthroughId, $source] = [$key[0], (int) $sourceText];
+        if (Npc::findByCharacterId($source) === null) {
+            throw EditError::notFound('not_found: the source NPC does not exist.');
+        }
+        if (!NpcSentimentRecalculationDAO::playthroughExists($playthroughId)) {
+            throw EditError::notFound('not_found: the playthrough does not exist.');
+        }
+        if ($method === 'POST') {
+            if ($values !== ['confirm' => true]) {
+                throw EditError::invalid('Queue a recalculation with exactly {"confirm": true}.');
+            }
+            if (!SentimentManager::enabledFor(new ConfigManager(), $source)) {
+                throw EditError::invalid('Sentiment Relationships is off for this NPC.');
+            }
+
+            return ['queued' => true, 'recalculation' => SentimentRecalculation::queue($playthroughId, $source)];
+        }
+        if ($method === 'DELETE') {
+            return ['cancelled' => NpcSentimentRecalculationDAO::cancel($playthroughId, $source), 'recalculation' => null];
+        }
+        $estimate = SentimentRecalculation::estimate($playthroughId, $source);
+        $budget = SentimentWorker::remainingBudget(new ConfigManager());
+
+        return [
+            'estimated_evaluations' => $estimate['evaluations'],
+            'complete' => $estimate['complete'],
+            'start_gamets' => $estimate['start_gamets'],
+            'hourly_budget_left' => $budget,
+            'recalculation' => SentimentRecalculation::status($playthroughId, $source),
+        ];
     }
 
     /**

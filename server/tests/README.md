@@ -134,7 +134,7 @@ php tests/sentiments-recalculate.php --from="Lydia" --to=player --limit=0
 
 Recalculates the sentiment relationships (trial) of one NPC, or of every NPC that talked with the player, from
 the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
-reading, player name and decision connector as the `sentiments` worker. It prints each evaluated item with the
+reading, player name, decision connector and each NPC's sentiment settings (printed first) as the `sentiments` worker. It prints each evaluated item with the
 feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and
 their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` accepts only the player for
 now. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
