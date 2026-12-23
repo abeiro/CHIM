@@ -1134,21 +1134,23 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 	npc.SetLookAt(victim,true)
 	
 	; PathToReference 0.5 walks. It ends beside the victim, or fails when there is no way there.
-	if (npc.GetDistance(victim) > 100.0)
-		npc.PathToReference(victim, 0.5)
+	if (npc.GetDistance(victim) > 256.0)
+		npc.PathToReference(victim, 1)
 	endIf
 	
 	; We spawn a coin to mark a safe destination
-	MiscObject sacrifficeCoin=Game.GetForm(0x0000000f)	as MiscObject; 
-	ObjectReference sacrifficeCoinRef=victim.PlaceAtMe(sacrifficeCoin,1);
-	
-	float heading = victim.GetAngleZ()
+	; Creamos la moneda
+	MiscObject sacrifficeCoin = Game.GetForm(0x0000000f) as MiscObject
+	ObjectReference sacrifficeCoinRef = victim.PlaceAtMe(sacrifficeCoin, 1)
 
-	float dist = 120.0 
-	float xOffset = dist * Math.Sin(heading)
-	float yOffset = dist * Math.Cos(heading)
-			
-	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, 0.0, true);
+	; Calculamos el punto medio entre la víctima y el NPC
+	float xOffset = (npc.GetPositionX() - victim.GetPositionX()) / 2.0
+	float yOffset = (npc.GetPositionY() - victim.GetPositionY()) / 2.0
+	float zOffset = (npc.GetPositionZ() - victim.GetPositionZ()) / 2.0
+
+	; Colocamos la moneda en el punto medio
+	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, zOffset, true)
+
 	
 	float distance = npc.GetDistance(sacrifficeCoinRef)
 
@@ -1209,4 +1211,5 @@ function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) globa
 				
 	Debug.Trace("[CHIM] VampireFeed " + token + ": fed after " + waited + " s")
 	CHIM_Functions.notifyVampireFeed(npc, token, "fed")
+
 endFunction
