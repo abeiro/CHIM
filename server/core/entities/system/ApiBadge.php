@@ -275,37 +275,10 @@ class ApiBadge extends AbstractApiBadge
     }
 
     /**
-     * Returns all badge data while masking every API key.
-     *
-     * @return array<int, array{id: int|null, label: string, api_key: string}>
-     */
-    public static function listAllApiKeys(): array
-    {
-        $badges = ApiBadgeDAO::findAll();
-
-        return array_map(
-            static fn (AbstractApiBadge $badge): array => [
-                'id' => $badge->getId(),
-                'label' => $badge->getLabel(),
-                'api_key' => self::obscureApiKey(),
-            ],
-            $badges
-        );
-    }
-
-    /**
      * Returns the number of configured API badges.
      */
     public static function countApiKeys(): int
     {
         return ApiBadgeDAO::count();
-    }
-
-    /**
-     * Replaces the complete API key with a fixed-length mask.
-     */
-    private static function obscureApiKey(): string
-    {
-        return '********';
     }
 }

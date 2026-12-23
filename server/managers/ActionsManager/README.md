@@ -62,7 +62,7 @@ fields in `dialogueActionFields`. No receipt migration and no new positional par
 ## Companion orders
 
 The player asks the NPC they speak to directly to follow them, to wait where it stands, or
-to end CHIM's order. The game (CHIM 4) owns the whole order; the server only lets the model
+to end CHIM's order. The game (CHIM) owns the whole order; the server only lets the model
 pick one verb for that exact line.
 
 ### Request
@@ -180,7 +180,7 @@ start it either. A save or load drops later issues. Active-playthrough and cance
 checks are unchanged.
 
 The game checks every field against its own record of the line, takes the order at most once,
-and checks the NPC again before it acts. See the CHIM 4 repository,
+and checks the NPC again before it acts. See the CHIM repository,
 `docs/design/companion-orders.md`, for the game side.
 
 ### Sit (take_seat)
@@ -199,7 +199,7 @@ The model never names a seat. Any target, item, amount or other argument it writ
 `take_seat` is ignored and the action still runs; one a plugin adds is refused. The game picks
 the free one nearest to the player, walks the NPC there, tries other seats when the NPC gets stuck or the seat is taken, then sits on the ground or
 waits. The NPC stands up after a few real minutes, when the player leaves or on another order, and
-follows again if it was following. See the CHIM 4 repository, `docs/design/companion-orders.md`.
+follows again if it was following. See the CHIM repository, `docs/design/companion-orders.md`.
 
 Without the flag `take_seat` is neither listed nor turned into a verb, so an older game never
 receives `sit`.
@@ -260,7 +260,7 @@ Not verified with a live model or in game.
 
 The player asks the NPC they speak to directly to sell them something it carries. The NPC
 answers in its own words and may offer exactly one unit of one item for a price. The game
-(CHIM 4) shows the player a Yes/Cancel box and moves the item and the gold only after Yes. The
+(CHIM) shows the player a Yes/Cancel box and moves the item and the gold only after Yes. The
 player selling to an NPC is not supported yet.
 
 ### Request
@@ -319,7 +319,7 @@ offer is not sent. An offer that fails any check is dropped and the reply is spo
 
 The game checks every field against its own record of the line, takes the offer at most once,
 finds the item in the NPC's inventory again and asks the player before anything moves. See the
-CHIM 4 repository, `docs/design/confirmed-trading.md`, for the game side.
+CHIM repository, `docs/design/confirmed-trading.md`, for the game side.
 
 ### Compatibility
 
@@ -834,7 +834,7 @@ the action, and no follow-up reply is generated. A cancelled or unspoken closing
 
 The receipt is `applied` / `conversation_ended`, or `applied` / `ended_scene`, `ended_combat` or
 `ended_quest_package` when the game left the NPC's AI to that scene, fight or quest package. The
-donor Papyrus `EndConversation` reset AI-agent packages and could restart a scene or quest; CHIM 4
+donor Papyrus `EndConversation` reset AI-agent packages and could restart a scene or quest; CHIM
 never clears or restarts a package, so companion orders, Background Life and scripted packages stay
 as they are.
 
@@ -912,7 +912,7 @@ The `dialogue.action` message then has `result.action` `come_closer` and
 `action_receipts` also gets top-level `action_receipt: 1`. There is no
 observation.
 
-CHIM_4 owns the movement and reports the result. Both resolution modes omit
+CHIM owns the movement and reports the result. Both resolution modes omit
 the action while the hold is running, and
 the publication takes the playthrough dialogue lock and checks again before
 it records the issue. A second publication in that hold is cancelled. The
@@ -1502,7 +1502,7 @@ original direct line, with `vampire_feed_targets`: at most 16 rows of exactly
 `{rid, name, state, distance}`, where `state` is `bleeding_out` or `sleeping`. The NPC itself, the
 player, a zero runtime ID and any other shape are dropped; a repeated runtime ID drops the whole list.
 Both keys are stripped before plugins run and are not stored. The game decides eligibility: only a
-vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; migration 00000000000005 adds the column), not a Vampire Lord, not fighting and not fed in the last 2 game hours; only
+vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; migration 00000000000005 adds the column), not a Vampire Lord and not fighting, with no wait between feeds; only
 adult NPC victims, vampires included.
 
 It is offered only on resolver lines (not Cheat Mode, Rechat follow-ups, Director, observation, book

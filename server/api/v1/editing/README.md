@@ -1183,27 +1183,27 @@ entity of the catalog. Any browser may use it; a POST needs
 ## Examples
 
 ```sh
-curl http://localhost/api/v1/edit
-curl 'http://localhost/api/v1/edit/npc?q=lydia&limit=10'
-curl -X PATCH http://localhost/api/v1/edit/npc/12 \
+curl http://localhost:8100/chim/api/v1/edit
+curl 'http://localhost:8100/chim/api/v1/edit/npc?q=lydia&limit=10'
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/npc/12 \
      -H 'Content-Type: application/json' -d '{"occupation": "Housecarl"}'
-curl -X POST http://localhost/api/v1/edit/api-badge \
+curl -X POST http://localhost:8100/chim/api/v1/edit/api-badge \
      -H 'Content-Type: application/json' -d '{"label": "openrouter", "api_key": "sk-..."}'
-curl -X PATCH http://localhost/api/v1/edit/config/context.max_events \
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/config/context.max_events \
      -H 'Content-Type: application/json' -d '{"value": 50}'
-curl -X PUT http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/background \
+curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/background \
      -H 'Content-Type: application/json' -d '{"background": "A Nord raised in Riverwood.", "expected_revision": 0}'
-curl -X PUT http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' \
      -d '{"relation_detail": "Distrusts him since he cheated her at cards.", "custom_info": "", "private_notes": "",
           "automatic_updates_locked": false, "baseline_affinity": -30, "baseline_type": "suspicious", "expected_revision": 0}'
-curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"expected_revision": 1}'
-curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
+curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"confirm": true}'
-curl -X PATCH http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
+curl -X PATCH http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
      -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"target_character_id": 80, "expected_revision": 1}'
 ```
@@ -1546,48 +1546,42 @@ application report or null when no authored template matched; it never reapplies
 See [the contract and evidence](../../../ui/evidence/biography-templates.md) for
 routes, document fields, caps, conflict behavior and remaining integration work.
 
-`POST /npc/{id}/biography/generate` with body `{}` writes a first biography
-(core, background, personality, occupation, speech style) for an NPC with no
-biography text and no matching template, and returns them as `item`. The body
-may instead be `{"instructions": "..."}`: the author's custom instructions, at
-most 1000 characters after trimming (blank means none), added to the prompt
-under "Additional instructions from the user". They steer the content only and
-are not stored. Any other key or type is `400`. Manual
-NPC edits leave the biography lock as set unless they explicitly change
-`lock_profile`. Generation never replaces text: refusals are `409 {error, reason}` with reason
-`no_connector`, `profile_locked`, `no_actor`,
-`has_biography`, `template_available`, `in_progress` (another request is writing
-it) or `changed_meanwhile`; an unknown NPC is
-404 and a failed model call 502, with nothing stored. The request must come
-from a page of this server (`SameOriginRequest` with
-`X-Chim-Request: biography-generate`); otherwise it is `403 invalid_origin`
-before any check or model call. See `managers/CharacterManager/README.md`.
+`POST /npc/{id}/biography/generate` with body `{}` writes the NPC's biography
+(core, background, personality, occupation, speech style) and returns it as
+`item`. It replaces any existing biography: the same write saves the previous
+profile in Profile versions (`/npc/{id}/profile-revisions`), and it is refused
+as `changed_meanwhile` when the profile changed while the model answered.
+Objects keep filling only their missing fields. The prompt holds the NPC's game
+data, its current character sheet, its latest middle-term memory and recent
+events it was present for in the active playthrough. Optional body keys:
 
-**Overwrite (forced rewrite).** The body may also hold `"overwrite"`: a list of
-distinct fields among `core`, `npc_static_bio`, `personality`, `occupation` and
-`speechstyle` (an empty list means no overwrite; anything else is `400`). Then
-`BiographyRewrite` rewrites only those fields, even when they have text, with
-the same model chain, lock and `in_progress` refusal. The whole current sheet
-(those five fields and appearance, each marked "to rewrite" or "kept"), the
-actor's game data and the instructions go to the model, so it can keep what
-still holds, for example when an NPC reveals that their identity was a cover.
-`has_biography`, `template_available` and `no_actor` do not apply. The write is
-the ordinary NPC edit with `expected_profile_hash`: the previous profile is
-kept in profile versions, and an edit saved while the model answered refuses
-it with `changed_meanwhile`. A locked profile is `profile_locked`. `item` holds
-`character_id`, `rewritten` (the fields), the new text of each field, and
-`shadowed`: the rewritten fields the NPC's dynamic profile shows its own
-evolved text for in dialogue.
+- `instructions`: the author's custom instructions, at most 1000 characters
+  after trimming (blank means none), added under "Additional instructions from
+  the user". They steer the content only and are not stored.
+- `connector_id`: one of the LLM connectors the GET below lists, or null;
+  without it the default connector answers (`biography.generation.connector_id`,
+  else the large background model, else Characters & World).
+- `event_limit`: how many recent events to read, 10 to 200 (default 100).
+- `fields`: the columns to rewrite, one or more of `core`, `npc_static_bio`,
+  `personality`, `occupation` and `speechstyle` (default all). The others stay
+  as they are. Objects ignore it and fill only their missing fields.
 
-**Recent dialogue.** `GET /npc/{id}/biography/dialogue` (`no-store`, no query
-parameters) returns `item` with `lines` (oldest first, each `date`, `time`,
-`speaker`, `listener`, `text`) and `max_lines`: the NPC's recent spoken lines in
-the active playthrough (`BiographyDialogue::recent()`, at most 40 lines and
-6000 characters; empty when no game is loaded). The editor's dialog shows them
-before the request. With `"dialogue": true` in the generate body (with or
-without `overwrite`), the server reads them again itself and adds them to the
-prompt under "Recent dialogue in the game"; the browser never sends dialogue
-text. `dialogue` must be a boolean, otherwise `400`.
+Any other key, type or connector is `400`. Manual NPC edits leave the biography
+lock as set unless they explicitly change `lock_profile`. Refusals are `409
+{error, reason}` with reason `no_connector`, `profile_locked`, `no_actor`,
+`has_biography` (objects only), `in_progress` (another request is writing it)
+or `changed_meanwhile`; an unknown NPC is 404 and a failed model call 502, with
+nothing stored. The request must come from a page of this server
+(`SameOriginRequest` with `X-Chim-Request: biography-generate`); otherwise it is
+`403 invalid_origin` before any check or model call. See
+`managers/CharacterManager/README.md`.
+
+`GET /npc/{id}/biography/generate` feeds the editor's Generate Biography
+dialog and makes no model call: `item` holds `default_connector_id` (null when
+none is set), `connectors` (every LLM connector except decision-only models,
+`{id, label, model}`), `refusal` (`{reason, error}` as the POST would refuse
+now, or null) and `fields` (the columns the POST may rewrite; empty for an
+object).
 
 ### Dynamic profile
 
@@ -2024,7 +2018,7 @@ Routes enforce the listed methods, reject all query parameters/unknown fields,
 retain the ordinary request-body limit and answer `no-store`. Missing/malformed
 bundle errors do not expose paths or raw filesystem warnings.
 
-CHIM 4's additive authored model remains intact. Donor replacement, factory
+CHIM's additive authored model remains intact. Donor replacement, factory
 hiding/restoration, authored aliases/categories and dynamic quest entries are
 explicit incompatible actions, as approved for this port; they are not silently
 translated into additions. The native transfer contract follows below; see
@@ -2081,7 +2075,7 @@ Routes enforce their listed methods, reject query parameters and answer
 `no-store`. Native documents are capped at 16 MiB; the outer JSON request permits
 33 MiB to carry escaped document text. File paths and arbitrary server files are
 never accepted. Unsupported saved provenance refuses transfer/removal without
-conversion. These endpoints preserve CHIM 4's additive model; donor whole-article
+conversion. These endpoints preserve CHIM's additive model; donor whole-article
 CSV replacement and other incompatible actions remain blocked. The authored
 management page adapts these operations without reserializing document numbers.
 See [evidence and limits](../../../ui/evidence/oghma-administration.md).

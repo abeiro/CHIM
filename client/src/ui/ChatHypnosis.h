@@ -22,7 +22,7 @@ namespace chim {
     // moved back to it, and an answer for another game or a closed page is only logged.
     class ChatHypnosis {
     public:
-        static constexpr auto SET_FUNCTION = "chim4ChatSetHypnosis";
+        static constexpr auto SET_FUNCTION = "chimChatSetHypnosis";
         // The server's limit on one instruction (NpcHypnosis::MAX_INSTRUCTION_LENGTH), in characters.
         static constexpr std::size_t MAX_INSTRUCTION_LENGTH = 500;
         static constexpr std::size_t MAX_LABEL_LENGTH = 128;

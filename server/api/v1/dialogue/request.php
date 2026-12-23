@@ -59,6 +59,7 @@ use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
@@ -5846,6 +5847,25 @@ function processDialogue(
                 }
             }
         }
+        // Sentiment relationships (trial): the labels and strongest feelings an enabled NPC learned toward the player.
+        // Private and ephemeral like the attitude above; the old relationships stay as they are.
+        if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
+            && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)
+        ) {
+            $sentiments = SentimentManager::promptBlock(
+                $config,
+                $playthroughId,
+                $npcId,
+                (int) $input['gamets'],
+                is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
+                PlayerName::forDisplay()
+            );
+            if ($sentiments !== null) {
+                array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $sentiments]]);
+                $privatePrompt = true;
+                $ephemeralFeaturePrompt = true;
+            }
+        }
         // A journal read is private to the selected follower and never exposed to the prompt filter.
         if ($journalOrigin !== null && $listener?->rid === $journalOrigin['owner_rid'] && $npcId !== null && $prompt !== [] &&
             mayUseJournal($journalOrigin, $request->requestId, $npcId, $dialogueId)) {
@@ -7251,7 +7271,7 @@ function processDialogue(
                 // plugin actions can still change the ending, so keep their original ordering.
                 [$primary, $fallback] = $singleModel && $twoStep ? ActionResolver::decisionConnectors($config) : [null, null];
                 if ($singleModel && $twoStep && !$inRechat && !$offersSong && $admittedActionOffers === []
-                    && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
+                    && ($modelData['message'] ?? null) !== '' && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
                     && ModelSlot::sameModel($llmConnectorId, $primary ?? $fallback)) {
                     $lines = $tail;
                     $fields = $receivedFields;
@@ -7685,7 +7705,12 @@ function processDialogue(
             }
             $replyData['listener'] = $input['dialogue']['speaker_name'] ?? '';
         }
-        $generatedText = requiredString($replyData['message'] ?? null, 'LLM response message');
+        // An end order the model chose without words (DialogueResponseParser::allowsEmptyMessage()) says nothing at all:
+        // the order alone leaves, in its own dialogue.action message, and the reply has no line.
+        $wordless = !$bookAction && ($replyData['message'] ?? null) === '';
+        $wordlessRelease = $wordless && ($offersOrders || $resolveOrders) && $companionOrderOrigin !== null && is_array($dialogueActionsOrigin)
+            && CompanionOrders::verbFor($replyData['action'] ?? null, $offersSeats) === 'release';
+        $generatedText = $wordless ? '' : requiredString($replyData['message'] ?? null, 'LLM response message');
         // The same canonical name and request are read again immediately before the action is built.
         // The fare and roster are read again inside hireCarriageQuote().
         foreach ($paidRides as $ride => $state) {
@@ -7749,9 +7774,9 @@ function processDialogue(
                 $modelData['action'] = '';
             }
         }
-        $dialogueAction = ($twoStep || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
+        $dialogueAction = ($twoStep || $wordlessRelease || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
             $input, $npcId, $replyData,
-            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $seatAction || $sleepAction ? $companionOrderOrigin : null),
+            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $wordlessRelease || $seatAction || $sleepAction ? $companionOrderOrigin : null),
             $resolveTrade ? $confirmedTradingTwoStepOrigin : null,
             $inspectTarget,
             $offersSeats,
@@ -7927,6 +7952,13 @@ function processDialogue(
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
             $sendRemainingLines($tail, $receivedFields);
+        } elseif ($wordless) {
+            if ($dialogueAction === null || !$wordlessRelease) {
+                // Nothing to say and no order to send. Close the pending reply before reserving anything.
+                throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
+            }
+            Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: wordless {$dialogueAction['action']}, no line sent.");
+            $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
         } else {
             if ($bookAction) {
                 // A book control replaces the reply's words, so its lines keep their single speech.
@@ -8098,10 +8130,15 @@ function processDialogue(
             }
             $actionMessageId = null;
         }
+        if ($wordless) {
+            // The reply's line message was only a placeholder for words that never came.
+            cancelDialogueMessages($messages, $messageIds);
+            $messageIds = [];
+        }
         // Every line is out: the thought is kept on the reply's first line, while this playthrough, its load and this turn
         // are still current (attachThoughtInTurn()), if that line is still pending or was heard and the spoken words are
         // the model's own. It never fails the reply.
-        if ($thought !== null && $thoughtEventId !== null && !$bookAction && $generatedText === ($modelData['message'] ?? null)) {
+        if ($thought !== null && $thoughtEventId !== null && !$bookAction && !$wordless && $generatedText === ($modelData['message'] ?? null)) {
             try {
                 attachThoughtInTurn($thoughtOwner, $messages, $request, $thoughtEventId, $thought);
             } catch (Throwable $exception) {
@@ -13005,8 +13042,6 @@ function startPlayerSynthesis(
         voiceId: $voiceId,
         mood: (string) ($input['dialogue']['mood'] ?? ''),
         language: is_string($input['dialogue']['lang'] ?? null) ? $input['dialogue']['lang'] : null,
-        // The player's provider settings, for this connector's driver only; the driver puts them in its cache key.
-        options: ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName()),
         omitPayloadLogs: $omitPayloadLogs,
     );
 

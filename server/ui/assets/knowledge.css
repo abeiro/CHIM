@@ -1,7 +1,7 @@
 /* Oghma Infinium: the inline <style> of HerikaServer 47eaae92 ui/oghma_upload.php (MIT, see herika/LICENSE-HerikaServer),
    scoped to .knowledge-page because the page shares one document with the hub instead of living in an iframe.
    The donor `main` rule is the .herika-embed-main box. main.css, chim-theme.css and the MagicCards face come from the shell.
-   Marked "chim:" where CHIM 4 adds or changes something. */
+   Marked "chim:" where CHIM adds or changes something. */
 /* chim: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */
@@ -85,11 +85,12 @@
 .knowledge-page .table-container tr:hover td { background: rgba(242, 124, 17, 0.05); }
 .knowledge-page .oghma-entries th:nth-child(1), .knowledge-page .oghma-entries td:nth-child(1) { width: 10%; }
 .knowledge-page .oghma-entries th:nth-child(2), .knowledge-page .oghma-entries td:nth-child(2) { width: 8%; }
-.knowledge-page .oghma-entries th:nth-child(3), .knowledge-page .oghma-entries td:nth-child(3) { width: 20%; }
+.knowledge-page .oghma-entries th:nth-child(3), .knowledge-page .oghma-entries td:nth-child(3) { width: 18%; }
 .knowledge-page .oghma-entries th:nth-child(4), .knowledge-page .oghma-entries td:nth-child(4) { width: 8%; }
-.knowledge-page .oghma-entries th:nth-child(5), .knowledge-page .oghma-entries td:nth-child(5) { width: 18%; }
+.knowledge-page .oghma-entries th:nth-child(5), .knowledge-page .oghma-entries td:nth-child(5) { width: 17%; }
 .knowledge-page .oghma-entries th:nth-child(6), .knowledge-page .oghma-entries td:nth-child(6) { width: 8%; }
-.knowledge-page .oghma-entries th:nth-child(7), .knowledge-page .oghma-entries td:nth-child(7) { width: 8%; }
+/* Tags: wide enough for one long name per line, so commas never wrap to the start of a line. */
+.knowledge-page .oghma-entries th:nth-child(7), .knowledge-page .oghma-entries td:nth-child(7) { width: 11%; }
 .knowledge-page .oghma-entries th:nth-child(8), .knowledge-page .oghma-entries td:nth-child(8) { width: 7%; }
 .knowledge-page .oghma-entries th:nth-child(9), .knowledge-page .oghma-entries td:nth-child(9) { width: 6%; }
 .knowledge-page .oghma-entries th:nth-child(10), .knowledge-page .oghma-entries td:nth-child(10) { width: 7%; }
@@ -132,6 +133,9 @@ dialog.oghma-modal {
     color: var(--chim-text, #e9efff);
 }
 dialog.oghma-modal::backdrop { background: transparent; }
+/* The dialog element is a see-through layer over the page; the shared orange frame (page-shell.css) belongs on the visible box. */
+body dialog.oghma-modal[open] { border: 0 !important; }
+body dialog.oghma-modal .modal-container { border: 1px solid var(--chim-accent, #f27c11) !important; }
 dialog.oghma-modal .modal-container {
     position: relative;
     top: auto;
@@ -263,7 +267,8 @@ dialog.oghma-modal [hidden] { display: none !important; }
 }
 
 /* World Oghma rules (view=dynamic): the article library's table, toolbar and modal, with the rule columns. */
-.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1300px; }
+/* 1080px fits the 1440px desktop frame: wider, the sticky Actions cell covered the State and This Save columns. */
+.knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1080px; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 14%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 10%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(3), .knowledge-page .oghma-entries--dynamic td:nth-child(3) { width: 24%; }

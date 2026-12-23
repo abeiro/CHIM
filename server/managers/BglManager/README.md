@@ -376,7 +376,7 @@ merchant reads would fail. A chim.dll or notify-server that does not know
 | Mode | The model writes |
 | --- | --- |
 | `standard` | A thought; the first run of each game day also writes the day's diary entry (`BglLifeWorker::diaryDue()`: no entry yet, or none this game day), and the others are told not to. |
-| `daily` | The same, plus at most one letter to the player, never while the player is close. |
+| `daily` | The same, plus at most one letter to the player, never while the player is close. With `bgl.control = drive` it may also travel or stay (see Drive mode), but never trade. |
 
 The prompt has the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, its place (from its newest position), the game date and
@@ -713,7 +713,7 @@ listed map's folder, at most 4,000 per map.
 Tiles can also be copied in by hand:
 
 ```sh
-php bin/bgl-map-import.php [--map <id>] "<MO2 overwrite>/PrismaUI/views/CHIM4/cache/terrain[/<editor id>]"
+php bin/bgl-map-import.php [--map <id>] "<MO2 overwrite>/PrismaUI/views/CHIM/cache/terrain[/<editor id>]"
 ```
 
 Only files named `<level>.<x>.<y>.<sig16>.jpg` (level 32, 16, 8 or 4), at most
@@ -743,7 +743,7 @@ is ignored.
 `bgl.job_item` (npc, profile or global; an item name such as `Iron Ore` or
 `Wheat`) instead of gold: 2–5 or 3–8 per shift (`BglJobs::PRODUCES`). Before
 the run, with nothing locked, the worker looks the name up with
-`bgl.item.find` (CHIM_4; exact name, any case, only items the game can create
+`bgl.item.find` (CHIM; exact name, any case, only items the game can create
 plainly). The ledger row is a `work` with that item and count and no gold; in
 `real` mode `bgl.transfer` carries `"produce": {"item": {"rid"}, "count"}`
 and the game adds the items to the NPC's inventory, which it can then sell.
@@ -801,7 +801,7 @@ ledger's.
 `bgl.economy = real` runs the same checks, and an accepted deal is stored as
 `proposed` instead of `simulated`. Once the run is stored, with nothing
 locked, `BglEconomy::execute()` asks the game to carry it out with
-`bgl.transfer` (CHIM_4 `docs/design/bgl-economy.md`): a wage adds gold, a
+`bgl.transfer` (CHIM `docs/design/bgl-economy.md`): a wage adds gold, a
 sale removes the item and adds gold (the market), a purchase moves the item
 from the merchant's container to the NPC and the gold the other way. The
 transfer id is `ledger-<row id>`; the DLL remembers it, so asking again after
@@ -841,7 +841,12 @@ run, with nothing locked, the goods of at most 2 merchants that are here (last
 seen in the NPC's place or one that holds it, `BglDrive::peopleHere()`) and
 that its open orders name or that it is staying beside (a find in the same
 place). `bgl.merchant.get` answers the merchant's vendor faction and the items
-and gold of its merchant container; an NPC without one is left out. The
+and gold of its merchant container; an NPC without one is left out. The game
+refills that container first when its vendor refill is due, since Skyrim
+itself only does that when the container's cell loads (CHIM_4
+`docs/design/bgl-economy.md`, "Restock"). A merchant whose gold is less than
+the sale price of anything the NPC carries is marked "too little to buy
+anything ... carries". The
 prompt lists `Merchants here` with up to 25 goods each, the ones whose names
 share the most words with the open orders first, at the price the NPC pays:
 base value × `bgl.trade.buy_factor` (1.5), rounded up. The model answers
@@ -875,7 +880,7 @@ open one has to buy with.
 **Merchant catalog.** `core_bgl_merchant` keeps, per playthrough, the
 merchants NPCs know of (`BglMerchants`). Once per bgl-life pass, and at most
 every 6 real hours, the worker asks the game for its merchants with
-`bgl.merchant.list` (CHIM_4 `docs/design/bgl-economy.md`; up to 4 pages of
+`bgl.merchant.list` (CHIM `docs/design/bgl-economy.md`; up to 4 pages of
 300): reference, name, vendor faction, editor location (matched to the
 location catalog by plugin and FormID), hours and what goods it buys. Dead
 and disabled merchants are left out. Every `bgl.merchant.get` read also
@@ -913,7 +918,7 @@ merchants here`, so it can go over to one with `find`.
 recorded position, not in the merchant catalog), the worker asks the game
 after the model answered and before the run is stored, with nothing locked
 (`BglDrive::locate()`). A registered NPC of that exact name is asked for by
-its own actors; otherwise `bgl.actor.find` (CHIM_4) lists the actors of that
+its own actors; otherwise `bgl.actor.find` (CHIM) lists the actors of that
 name, dead and disabled ones left out, at most 5. `bgl.position.get` then
 says where they are, and the first one whose sample resolves to a catalog
 place is the target. The sample is resolved like a tracked one
@@ -953,8 +958,11 @@ which fails the deal (or, for the list, leaves the catalog to the reads).
 
 ## Drive mode: travel and stay
 
-Phase 5a. With `bgl.control = drive` a **standard** NPC may also go somewhere
-(one action per run, so instead of working or selling):
+Phase 5a. With `bgl.control = drive` an NPC may also go somewhere
+(one action per run, so instead of working or selling). This holds for both
+schedules: a `daily` NPC is offered travel, return home, find and stay on its
+one run a game day (it still never trades), and its arrival queues a run as for
+a standard NPC:
 `"action": {"name": "travel", "place": "...", "reason": "..."}` or
 `{"name": "stay"}`. The prompt lists up to 25 places it knows the way to:
 its home first (see Return home; left out while it is there), then the places
@@ -1151,7 +1159,7 @@ server.
 
 Moves show in the journal (kind `move`) and the overview has `drive`
 (`{action, place, status}` or null). The game side and the records are in
-CHIM_4 `docs/design/bgl-drive.md`.
+CHIM `docs/design/bgl-drive.md`.
 
 ## Travel routes on the navmesh
 
@@ -1159,7 +1167,7 @@ The CHIM plugin builds the navmesh graph of the player's load order at game
 start: every navmesh of the game's navigation map as a node (its approximate
 centre and its worldspace or interior cell), joined by the navigation map's
 links, the edge links of each navmesh record in the plugin files and doors
-(CHIM_4 `client/docs/design/bgl-nav-graph.md`). It uploads the graph once per
+(CHIM `client/docs/design/bgl-nav-graph.md`). It uploads the graph once per
 load order. `BglRoutes` keeps it; `BglRouteFinder` finds routes on it in
 memory.
 
@@ -1229,7 +1237,7 @@ a failure never fails the run):
   rest or for company (`relax` or `socialize`; not to sleep, eat or work),
   the game lists the people near it
   (`bgl.nearby.get`, radius 4800 units outdoors, the whole cell indoors, at
-  most 20, on the roster or not; see CHIM_4 `docs/design/bgl-conversations.md`).
+  most 20, on the roster or not; see CHIM `docs/design/bgl-conversations.md`).
   A person the NPC talked with less than 4 game hours ago, in either
   direction, is left out. The person the NPC went to find (the stay's
   `args.find`), when near, comes first; then people on the roster, then

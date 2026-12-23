@@ -324,6 +324,28 @@ final class BglDriveTest extends TestCase
     }
 
     /**
+     * A daily NPC in drive mode is offered travel on its daily run and the game carries the trip out; it still never trades.
+     */
+    public function testDailyNpcTravelsToo(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $this->setNpc($this->npcs['Lydia'], ['bgl.schedule' => 'daily', 'bgl.economy' => 'simulate']);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], 9 * self::HOUR, self::DRAGONSREACH);
+        $completion = FakeTextCompletion::always('{"thought": "I will visit Riverwood.", "action": {"name": "travel", "place": "Riverwood", "reason": "visit"}}');
+
+        $report = $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
+
+        self::assertSame(1, $report->unitsDone);
+        self::assertStringContainsString('{"name": "travel", "place": "..."}', $completion->promptText(0));
+        self::assertStringNotContainsString('"name": "sell"', $completion->promptText(0), 'a daily NPC never trades');
+        self::assertSame(1, $this->database->count('core_bgl_run', "mode = 'daily' AND status = 'done'"));
+        self::assertSame(BglDrive::DRIVE_METHOD, $this->calls[0][0] ?? null);
+        $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
+        self::assertSame(['travel', 'executed', 'Riverwood'], [$row['action'], $row['status'], $row['args']['place']]);
+    }
+
+    /**
      * Proposals the server cannot carry out are logged as rejected, and the game is not asked; game refusals are logged as failed.
      */
     public function testRejectedAndFailedProposals(): void

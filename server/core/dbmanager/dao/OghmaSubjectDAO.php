@@ -145,21 +145,6 @@ final class OghmaSubjectDAO
     }
 
     /**
-     * Returns the topics bound to the base records of the NPC's actors, sorted; empty when none are.
-     *
-     * @return list<string>
-     */
-    public static function topicsForCharacter(int $characterId): array
-    {
-        return array_map('strval', self::getInstance()->connection()->fetchFirstColumn(
-            'SELECT DISTINCT s.topic FROM core_npc_actor a '
-            . 'JOIN core_oghma_subject s ON s.plugin = a.base_plugin AND s.formid = a.base_formid '
-            . 'WHERE a.character_id = :characterId ORDER BY s.topic',
-            ['characterId' => $characterId]
-        ));
-    }
-
-    /**
      * Returns the stored reader tags by topic, as their comma-separated lists.
      *
      * @return array<string, string>

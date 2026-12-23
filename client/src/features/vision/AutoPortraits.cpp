@@ -286,7 +286,7 @@ namespace chim {
         if (agent->kind == NpcRegistration::OBJECT_KIND) {
             for (const auto& object : ObjectNpcs::around(MAX_DISTANCE)) {
                 if (object.rid == argRid) {
-                    subject.reset(RE::TESForm::LookupByID<RE::TESObjectREFR>(object.reference));
+                    subject.reset(RE::TESForm::LookupByID<RE::TESObjectREFR>(object.location));
                     break;
                 }
             }

@@ -98,9 +98,10 @@
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > :is(input[readonly], textarea[readonly]) { background:#222; }
 /* Inline qualifiers such as "(leave empty to clear)" stay small and quiet beside the orange label. */
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > .muted { color:#b9b9b9; font-size:12px; font-weight:400; }
-/* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face. */
-:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; }
-:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; }
+/* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face.
+   The text is regular weight: inside a label it otherwise inherited the label's bold. */
+:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; font-weight:400; }
+:is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; font-weight:400; }
 /* Donor long-text fields are 134px tall (96px x 1.4). The one-line name stays compact. */
 :is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="relationships"], [name="occupation"]) { min-height:134px; }
 /* Donor hints sit under their control in light 12px text. */
@@ -176,19 +177,20 @@
     .npc-sec .npc-oghma-tag-list > input { grid-row:2; margin:0 !important; }
 }
 .npc-oghma-tag-hint:empty { display:none; }
-.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
+.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); max-height:92vh; overflow:auto; overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
 .npc-bio-generate-dialog label { margin:.75rem 0 0; }
 .npc-bio-generate-dialog textarea { max-width:100%; font-family:inherit; }
-.npc-bio-generate-dialog .npc-bio-generate-overwrite { margin:.75rem 0 0; padding:.5rem .75rem; border:1px solid rgba(128, 128, 128, .35); border-radius:6px; }
-.npc-bio-generate-dialog .npc-bio-generate-overwrite legend { padding:0 .25rem; }
-.npc-bio-generate-dialog label.npc-bio-generate-check { display:flex; align-items:center; gap:.4rem; margin:.35rem 0 0; font-weight:normal; }
-.npc-bio-generate-dialog .npc-bio-generate-fields { display:flex; flex-wrap:wrap; gap:0 1rem; padding-left:1.4rem; }
+.npc-bio-generate-dialog select { width:100%; max-width:100%; }
+.npc-bio-generate-dialog .npc-bio-generate-status:empty { display:none; }
+.npc-bio-generate-dialog .npc-bio-generate-status { padding:6px 10px; border-left:3px solid rgba(242, 124, 17, .5); border-radius:0 6px 6px 0; background:rgba(242, 124, 17, .05); color:#cfcfcf; }
+.npc-bio-generate-dialog .npc-bio-generate-status.error { border-left-color:#d9534f; background:rgba(217, 83, 79, .08); color:#ffd8cf; }
+.npc-bio-generate-dialog input[type="range"] { width:100%; }
+.npc-bio-generate-dialog .npc-bio-generate-fields { display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; margin:.75rem 0 0; padding:0; border:0; }
 .npc-bio-generate-dialog .npc-bio-generate-fields[hidden] { display:none; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue { max-height:14rem; overflow:auto; margin:.35rem 0 0; padding-left:1.6rem; font-size:.9em; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue[hidden] { display:none; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue li { margin:.15rem 0; }
+.npc-bio-generate-dialog .npc-bio-generate-fields legend { padding:0; margin-bottom:.35rem; font-weight:600; }
+.npc-bio-generate-dialog .npc-bio-generate-fields label { display:inline-flex; align-items:center; gap:.35rem; margin:0; font-weight:400; }
 .npc-bio-generate-dialog .npc-bio-generate-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
 .npc-muted { color:#9a9a9a; }
@@ -477,6 +479,20 @@
 .npc-rel-player-state dd[data-player-source] { color:#d4d4d4; font-size:.85rem; font-weight:500; }
 .npc-rel-player[data-status="neutral"] { border-left-color:#6b7280; }
 .npc-rel-player[data-status="not_loaded"] { border-left-color:#4a4a4a; }
+/* Read-only sentiment relationships (trial): labels and the 17 feelings toward the player. */
+.npc-rel-sent-labels { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
+.npc-rel-sent-labels[hidden], .npc-rel-sent-bars[hidden] { display:none; }
+.npc-rel-sent-labels li { padding:2px 8px; border:1px solid #f27c11; border-radius:999px; color:#f2bd7f; font-size:.8rem; }
+.npc-rel-sent-labels li[data-empty] { border-color:#4a4a4a; color:#9aa3b5; }
+.npc-rel-sent-bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:4px 18px; margin:10px 0 0; }
+.npc-rel-sent-row { display:grid; grid-template-columns:7.5rem 1fr 2rem; align-items:center; gap:6px; min-width:0; font-size:.8rem; color:#d4d4d4; }
+.npc-rel-sent-track { height:6px; border-radius:3px; background:#3a3a3a; overflow:hidden; }
+.npc-rel-sent-fill { display:block; height:100%; background:#86efac; }
+.npc-rel-sent-fill[data-hostile] { background:#fca5a5; }
+.npc-rel-sent-value { text-align:right; font-variant-numeric:tabular-nums; }
+.npc-rel-sent-settings { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
+.npc-rel-sent-settings[hidden], .npc-rel-sent-recalc[hidden] { display:none; }
+.npc-rel-sent-recalc { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; font-size:.8rem; color:#d4d4d4; }
 .npc-rel-player[aria-busy="true"] .npc-rel-player-state { opacity:.6; }
 .npc-rel-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-player-status:empty { display:none; }
@@ -1025,10 +1041,13 @@
 /* The head is the shared .chim-dialog-head (title font, × close); the titles block takes the free width. */
 .npc-versions-dialog .npc-versions-head { margin:0; padding:14px 16px 10px; }
 .npc-versions-titles { flex:1 1 auto; min-width:0; }
-.npc-versions-dialog.is-empty { height:auto; }
+/* fit-content, not auto: a modal dialog is inset 0, so "auto" stretched the empty window to the full viewport. */
+.npc-versions-dialog.is-empty { height:fit-content; }
 .npc-versions-dialog.is-empty .npc-versions-detail { display:none; }
 .npc-versions-dialog.is-empty .npc-versions-list { flex:1 1 auto; max-width:none; border-right:0; }
 .npc-versions-dialog.is-empty .npc-versions-list { padding:10px 16px 14px; }
+/* Close footer: the dialog has no padding of its own, so the footer carries the side and bottom space. */
+.npc-versions-dialog .npc-versions-foot { flex:0 0 auto; margin:0; padding:10px 16px 14px; }
 .npc-versions-head h2:focus-visible, .npc-versions-outcome h3:focus-visible, .npc-version-confirm h4:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 .npc-versions-head h2:focus:not(:focus-visible) { outline:none; }
 .npc-versions-sub { margin:2px 0 0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
@@ -1111,7 +1130,7 @@
 .npc-version-goal-status { margin-right:6px; padding:0 4px; border:1px solid #555; border-radius:4px; color:#cfd9ea; font-size:.7rem; }
 @media (max-width: 760px) {
     .npc-versions-dialog { width:calc(100vw - 1rem); height:calc(100vh - 1rem); height:calc(100dvh - 1rem); max-height:calc(100vh - 1rem); max-height:calc(100dvh - 1rem); }
-    .npc-versions-dialog.is-empty { height:auto; }
+    .npc-versions-dialog.is-empty { height:fit-content; }
     .npc-versions-body { flex-direction:column; overflow:auto; }
     .npc-versions-list { flex:0 0 auto; max-width:none; max-height:34vh; max-height:34dvh; border-right:0; border-bottom:1px solid #4a4a4a; }
     .npc-versions-detail { flex:0 0 auto; overflow:visible; }

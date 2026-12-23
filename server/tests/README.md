@@ -120,10 +120,26 @@ comment lists the scenario keys.
 | `npc-inventory-example.php` | yes | | | `--source=game` | | `--source=game` | no |
 | `npc-profile-generator-example.php` | yes | yes | | | | | yes² |
 | `search-memory.php` | yes | | | | | | no |
+| `sentiments-recalculate.php` | yes | yes³ | | | | | LLM log and cache³; snapshots with `--write` |
 | `tts-connector-update-example.php` | yes | | | | | | **yes** |
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
-¹ Not with `--no-llm`. ² Not with `--dry-run`.
+¹ Not with `--no-llm`. ² Not with `--dry-run`. ³ Not with `--dry-run`; answers already in the cache are not asked again.
+
+### sentiments-recalculate.php
+
+```
+php tests/sentiments-recalculate.php --from="Lydia" --to=player --limit=0
+```
+
+Recalculates the sentiment relationships (trial) of one NPC, or of every NPC that talked with the player, from
+the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
+reading, player name, decision connector and each NPC's sentiment settings (printed first) as the `sentiments` worker. It prints each evaluated item with the
+feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and
+their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` accepts only the player for
+now. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
+snapshots of each NPC with the result; `--playthrough=UUID` picks another save. See
+[SentimentManager](../managers/SentimentManager/README.md).
 
 ### diary-request.php
 
@@ -169,10 +185,10 @@ Bannered Mare) to the dialogue API, with a new `session_id` each run, as the
 DLL does after each load. Needs Apache running.
 
 ```
-php tests/dialogue-request-example.php [--api=http://localhost/chim/api/v1] [--playthrough=<uuid>]
+php tests/dialogue-request-example.php [--api=http://localhost:8100/chim/api/v1] [--playthrough=<uuid>]
 ```
 
-- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
+- `--api`: base URL of the API (default `http://localhost:8100/chim/api/v1`).
 - `--playthrough`: playthrough UUID. It must be the active one, or the API
   answers 409 `inactive_playthrough`.
 
@@ -256,7 +272,7 @@ DLL gets a `message_available` notification for the text and then the audio.
 Needs notify-server running.
 
 ```
-php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8079]
+php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8102]
 ```
 
 - `--session-id` (required): the UUID of the DLL's current load session. The
@@ -274,12 +290,12 @@ fetches it twice with `GET /api/v1/messages/{id}`. Needs notify-server and
 Apache running.
 
 ```
-php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8090] [--internal-api=http://127.0.0.1:8079] [--api=http://localhost/chim/api/v1]
+php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8101] [--internal-api=http://127.0.0.1:8102] [--api=http://localhost:8100/chim/api/v1]
 ```
 
-- `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8090`).
+- `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8101`).
 - `--internal-api`: notify-server internal address (default: from config).
-- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
+- `--api`: base URL of the API (default `http://localhost:8100/chim/api/v1`).
 
 ## NPCs and memory
 

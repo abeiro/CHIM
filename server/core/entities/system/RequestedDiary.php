@@ -25,6 +25,12 @@ use Chim\Managers\Diary\DiaryConsentScope;
 
 class RequestedDiary extends AbstractNpcDiary
 {
+    /** Return the pages that may appear in physical books in this load. */
+    public static function physicalBooks(string $playthroughId, string $sessionId): array
+    {
+        return RequestedDiaryDAO::physicalBooks($playthroughId, $sessionId);
+    }
+
     public const MAX_SOURCES = RequestedDiaryDAO::MAX_SOURCES;
     public const MAX_SOURCE_CHARS = RequestedDiaryDAO::MAX_SOURCE_CHARS;
     public const MAX_TOTAL_SOURCE_CHARS = RequestedDiaryDAO::MAX_TOTAL_SOURCE_CHARS;
@@ -79,10 +85,11 @@ class RequestedDiary extends AbstractNpcDiary
      * Returns the fingerprint the player consents to: these lines, profile context, the NPC's name and connector destination.
      *
      * @param array{character_id: int, name: string, destination: array<string, mixed>} $subject
+     * @param list<string> $context The previous page and recollections sent with the lines.
      */
-    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext): string
+    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext, array $context = []): string
     {
-        return RequestedDiaryDAO::consentFingerprint($sourceDigest, $subject, $profileContext);
+        return RequestedDiaryDAO::consentFingerprint($sourceDigest, $subject, $profileContext, $context);
     }
 
     /**

@@ -1812,6 +1812,11 @@ final class ActionResolver
         if ($action === null) {
             return ['action' => ''];
         }
+        foreach (['target', 'item'] as $field) {
+            if (is_string($answer[$field] ?? null) && ActionDeclaration::isBlankArgument($answer[$field])) {
+                $answer[$field] = '';
+            }
+        }
         $choices = ActionChoices::of($action);
         if ($choices !== null) {
             // Only one frozen label is accepted. The owning action maps it back to its candidate before publication.

@@ -65,5 +65,5 @@ replaces the older one. They are served to any browser that reaches the server (
 Tiles built while the server was unreachable can be copied in by hand:
 
 ```
-php bin/bgl-map-import.php --map <id> <PrismaUI/views/CHIM4/cache/terrain/<editor id>>   # Skyrim: cache/terrain itself
+php bin/bgl-map-import.php --map <id> <PrismaUI/views/CHIM/cache/terrain/<editor id>>   # Skyrim: cache/terrain itself
 ```

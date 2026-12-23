@@ -33,7 +33,7 @@ window.ChimBiographyTransfer = (() => {
     }
     function decodeNative(text) {
         const value = JSON.parse(bound(text));
-        if (!value || value.format !== FORMAT || Object.keys(value).some(key=>!['format','items'].includes(key))) throw new Error('Not a native CHIM 4 biography transfer.');
+        if (!value || value.format !== FORMAT || Object.keys(value).some(key=>!['format','items'].includes(key))) throw new Error('Not a native CHIM biography transfer.');
         checkRows(value.items);
         if (!value.items.length) throw new Error('This transfer has no biographies.');
         for (const item of value.items) {
@@ -273,7 +273,7 @@ window.ChimBiographyTransfer = (() => {
             setDirty(true);
             const {body,footer,cancel,close} = makeDialog(restore ? 'Restore All Deleted Biographies' : 'Delete All Custom & Manual Biographies',opener,()=>!inFlight,()=>setDirty(false));
             body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><button type="button" class="action-button" data-next>Next</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check chim-keep-case"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
-            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Check Again</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
+            footer.insertAdjacentHTML('beforeend','<button type="button" class="action-button" data-refresh>Check Again</button><button type="button" class="' + (restore ? 'action-button' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore
                 ? 'Restores every deleted Custom and Manual biography. If one clashes with a current biography, nothing is restored.'
                 : 'Moves every Custom and Manual biography to Recently Deleted, where Restore can bring them back. New NPCs stop using them.';

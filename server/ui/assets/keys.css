@@ -43,6 +43,8 @@
 /* The one-line summary: name, picker or key, status, actions. Wraps on narrow screens. */
 .keys-page .key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: var(--chim-control-sm); }
 .keys-page .key-status { flex: 1 1 140px; min-width: 0; color: #cfcac0; font-size: 12px; }
+/* "No key saved" lines up with the provider name, as a saved key's line does. */
+.keys-page .key-row-body > .key-none { display: flex; align-items: center; min-height: var(--chim-control-sm); }
 .keys-page .key-status.key-dirty { color: var(--chim-warning); }
 .keys-page .key-status.key-none { color: var(--chim-text-muted); }
 .keys-page .key-status.key-none[hidden] { display: none; }

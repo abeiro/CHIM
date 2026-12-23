@@ -10,6 +10,24 @@ automatic entry, cut to 1,200 characters, in its ordinary single-call reply to t
 (`api/v1/dialogue/request.php`, `latestDiaryContext()`; see "Latest entry in
 dialogue").
 
+## Physical NPC diaries
+
+Turn on **Physical NPC diary** under **NPC diaries** in a named profile. It starts off and
+is excluded from presets. Only permanent assignments count. An NPC with a single actor
+reference and a written requested, wait or sleep entry receives a journal when loaded.
+This does not write an entry or enable dialogue context. Background Life notes stay separate.
+
+On Skyrim SE 1.6.1170 with the native book menu installed, the client checks the loaded
+game through `context/diaries` (`diary.physical`) every 15 seconds. A matching revision
+skips sending the pages. The ten most recent entries follow the book when taken or dropped.
+Turning off the setting leaves the book in place and blanks it on the next sync. Open books
+refresh when reopened. Text expires after 30 seconds without a successful refresh.
+
+The generated CHIM.esp reserves local BOOK forms 0xC00 through 0xCFF. A co-save stores
+the author of each issued form. Slots are never recycled in that save, even after loss or
+sale. Up to 256 authors can have books. Preserve the matching co-save. The book menu
+receives the text directly and ordinary book history, lookup and summaries skip these forms.
+
 ## Routes
 
 `api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most
@@ -59,7 +77,10 @@ line must be a `core_context_event` that is:
 - the preview labels the speaker, listener, this NPC's role, and the exact
   speech text; the same attribution accompanies the line sent to the provider.
 - the preview shows the diarist's current prompt profile; the same profile
-  context is included in the provider request. It keeps the stored Recent
+  context is included in the provider request. It is the whole profile the
+  dialogue prompt knows (every authored or evolved text, goals, custom text and
+  home), plus sex and race (`ActorIdentity`) and the factions the NPC knows it
+  belongs to (`NpcFactions::own()`). It keeps the stored Recent
   developments (the dynamic-biography worker's text) even while the Dynamic
   profile flag is off, which the dialogue prompt hides.
 - made only of known payload, metadata and participant keys, with no
@@ -73,13 +94,30 @@ dialogue not involving this NPC, and anything private or
 malformed. An older reply may carry `payload.translation`; the diary uses the
 original `text`.
 
-The 120 newest candidate rows are checked; the 30 newest that qualify are
-kept, each cut to 600 characters, at most 9,000 characters in all, then sent
+A group-conversation line (`context_metadata.multichat`) qualifies like any other.
+
+The 400 newest candidate rows are checked; the newest `diary.history_events`
+that qualify (NPC, profile, NPC Defaults or Global; 5 to 60, default 30) are
+kept, each cut to 600 characters, at most 18,000 characters in all, then sent
 oldest first. The historical-context user message explicitly labels the lines
-as chronological, oldest first. The provider receives four messages in order:
-the existing system prompt, a user message with the current NPC prompt profile,
-a user message with these attributed historical lines, and a final user
-message with the roleplay and formatting instruction.
+as chronological, oldest first.
+
+With the lines go the diarist's previous page (its newest written page of any
+kind at or before the newest line, at most 1,500 characters) and its
+recollections: the versions of its middle-term memory written after that page,
+up to the newest line, oldest first, each at most 3,000 characters and 6,000 in
+all (newest kept first). Without a newer version the newest older one is sent;
+without a previous page only the newest version. None is sent while
+`memory.middle_term.enabled` is off for the NPC (`RequestedDiaries::storyContext()`).
+Both are part of the consented fingerprint and of the preview (`context`).
+
+The provider receives, in order: the existing system prompt, a user message
+with the current NPC prompt profile, one user message each for the previous
+page and the recollections when there are any, a user message with these
+attributed historical lines, and a final user message with the roleplay and
+formatting instruction. That instruction says the page is the diarist's own
+private diary, written in the first person to itself
+(`RequestedDiaries::PRIVATE_DIARY`); the automatic diary ends with the same words.
 
 ## Loading a save
 

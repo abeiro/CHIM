@@ -76,7 +76,7 @@ namespace chim {
         if (!prisma) {
             return;
         }
-        view = api(prisma)->CreateView("CHIM4/browser.html", [](PrismaView argView) {
+        view = api(prisma)->CreateView("CHIM/browser.html", [](PrismaView argView) {
             UiHost::scalePage(argView);
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });
@@ -87,7 +87,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
-        api(prisma)->RegisterJSListener(view, "chim4BrowserCommand", [](const char* argJson) {
+        api(prisma)->RegisterJSListener(view, "chimBrowserCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             auto json = Text::from(argJson);
             if (json.size() <= 256) {
@@ -104,7 +104,7 @@ namespace chim {
         close();
         generation = argGeneration;
         compatible = false;
-        const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
+        const auto check = "String(window.chimBrowserVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
@@ -325,7 +325,7 @@ namespace chim {
         // JSON carries the configured address as data, never as executable script.
         if (prisma && view && compatible && generation == latestGeneration.load()) {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"status", argStatus}, {"url", argUrl}}.dump();
-            api(prisma)->InteropCall(view, "chim4BrowserSetState", state.c_str());
+            api(prisma)->InteropCall(view, "chimBrowserSetState", state.c_str());
         }
     }
 

@@ -10,7 +10,7 @@ shows title/content, game time, UTC time and TS, ordered by descending game
 time then descending row ID, up to 150 rows. Its generic table supplies row
 deletion. A summary-only interpretation of that caption is insufficient.
 
-CHIM 4 stores each shared current text in `core_book` and every timeline read
+CHIM stores each shared current text in `core_book` and every timeline read
 as a `book.read` context event. This adapter combines those existing contracts
 without inventing a summary, historical text snapshot or diary producer.
 

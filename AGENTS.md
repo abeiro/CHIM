@@ -1,6 +1,6 @@
-# Agent instructions for CHIM_4
+# Agent instructions for CHIM
 
-This repository holds the CHIM 4 client (`client/`) and server (`server/`). Read the root
+This repository holds the CHIM client (`client/`) and server (`server/`). Read the root
 `README.md` first, then `server/AGENT.md` for server work or `client/AGENTS.md` for client work.
 Those files and their indexes apply in addition to this one.
 
@@ -35,3 +35,8 @@ machine that can reach the server.
   firewall, login), not in CHIM code.
 - The only loopback-only hops allowed are server-internal ones between processes on the server
   itself (PHP to notify-server's internal listener), never one a browser or the game makes.
+
+## Navbar art: no people, real references
+
+The server navbar background never shows people or humanoid figures, and its art is based on real
+reference pictures of the game, not made up. See "UI conventions" in `server/ui/README.md`.

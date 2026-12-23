@@ -1,4 +1,4 @@
-// The Settings window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/config_manager.html) laid out
+// The Settings window, a PrismaUI web view (Data/PrismaUI/views/CHIM/config_manager.html) laid out
 // like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Profiles can also be
 // created and deleted, one saved override copied to every profile, and profile presets applied, saved
 // and overwritten. Native code owns every
@@ -29,20 +29,20 @@ namespace chim {
     // callbacks are moved to the game thread before they act.
     class ConfigManagerView {
     public:
-        static constexpr auto VIEW_PATH = "CHIM4/config_manager.html";
+        static constexpr auto VIEW_PATH = "CHIM/config_manager.html";
         // JavaScript functions: web -> native command, native -> web state and save outcome.
-        static constexpr auto COMMAND_FUNCTION = "chim4ConfigCommand";
-        static constexpr auto SET_STATE_FUNCTION = "chim4ConfigSetState";
-        static constexpr auto SAVE_RESULT_FUNCTION = "chim4ConfigSaveResult";
+        static constexpr auto COMMAND_FUNCTION = "chimConfigCommand";
+        static constexpr auto SET_STATE_FUNCTION = "chimConfigSetState";
+        static constexpr auto SAVE_RESULT_FUNCTION = "chimConfigSaveResult";
         // Native -> web outcome of a Visit, Teleport or Return of the NPC editor.
-        static constexpr auto MOVE_RESULT_FUNCTION = "chim4ConfigMoveResult";
+        static constexpr auto MOVE_RESULT_FUNCTION = "chimConfigMoveResult";
         // Native -> web outcome of a profile action (create, delete, copy, presets).
-        static constexpr auto PROFILE_RESULT_FUNCTION = "chim4ConfigProfileResult";
+        static constexpr auto PROFILE_RESULT_FUNCTION = "chimConfigProfileResult";
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
-        static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
+        static constexpr auto SET_RELATION_FUNCTION = "chimConfigSetRelation";
         // Native -> web answer of a command of the CHIM MCM tab, with every value that tab shows.
-        static constexpr auto MCM_RESULT_FUNCTION = "chim4ConfigMcmResult";
-        // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
+        static constexpr auto MCM_RESULT_FUNCTION = "chimConfigMcmResult";
+        // config_manager.js sets window.chimConfigVersion; only a page of this version is opened.
         static constexpr auto PAGE_VERSION = "14";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;

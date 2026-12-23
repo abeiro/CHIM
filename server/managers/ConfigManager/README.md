@@ -12,7 +12,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 
 | Group | Settings |
 | --- | --- |
-| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset`, `player.elevenlabs.*` |
+| `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset` |
 | `director` | `llm.director_connector_id` is global. Director Mode is always on. It uses Standard when unassigned in Single Model Mode. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
@@ -27,7 +27,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
 | `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
-| `relationships` | `relationships.update_chance`, `relationships.never_clear_data` |
+| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still
@@ -593,7 +593,7 @@ player addresses, independent of `nearby_actors` and its keys, see
 [Dialogue API, "Addressed NPC equipment"](../../api/v1/dialogue/PLAN.md#addressed-npc-equipment)),
 and `nearby_actors.custom_state` (a short public fact a plugin attached to
 one admitted nearby actor; `nearby_actors` leaves those facts out as well, see
-Plugins, "Nearby actor custom state" (CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
+Plugins, "Nearby actor custom state" (CHIM [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
 `character.equipment` still controls only the NPC's existing stored equipment
 and inventory text, independently of `dialogue_target.equipment`: leaving out
 either one never leaves out the other. The three description keys only remove description text: names,

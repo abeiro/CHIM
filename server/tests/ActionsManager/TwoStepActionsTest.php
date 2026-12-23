@@ -7,10 +7,12 @@ declare(strict_types=1);
 
 namespace Chim\Tests\ActionsManager;
 
+use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\Response\ActionResolutionParser;
 use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\CombatAction;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
@@ -115,6 +117,45 @@ final class TwoStepActionsTest extends TestCase
         $parser->feed('{"action": "inspect", "target": "Sabre Cat"}');
 
         $this->assertSame(['action' => 'inspect', 'target' => 'Sabre Cat'], $parser->finish());
+    }
+
+    /** A nested attack target must pass the same frozen offer checks as a flat one. */
+    public function testNestedAttackTargetUsesOfferedActor(): void
+    {
+        $bandit = ['name' => 'Bandit', 'rid' => self::NPC];
+        $parser = new ActionResolutionParser(['attack']);
+        $parser->feed('{"action":"attack","arguments":{"target":"Bandit"}}');
+        $answer = $parser->finish();
+        $this->assertSame(['action' => 'attack', 'target' => 'Bandit'], $answer);
+
+        $offers = ['attack' => ['name' => 'attack', CombatAction::OFFER_KEY => [$bandit]]];
+        $this->assertSame(
+            ['action' => 'attack', 'action_target' => self::NPC],
+            ActionResolver::fieldsFor($answer, $offers, [], [])
+        );
+        $offers['attack'][CombatAction::OFFER_KEY][] = ['name' => 'Bandit', 'rid' => '000000AB'];
+        $this->assertSame(['action' => ''], ActionResolver::fieldsFor($answer, $offers, [], []));
+        $offers['attack'][CombatAction::OFFER_KEY] = [];
+        $this->assertSame(['action' => ''], ActionResolver::fieldsFor($answer, $offers, [], []));
+    }
+
+    /** Duplicate keys must not select the last actor, even across stream chunks. */
+    public function testAttackRejectsDuplicateNestedTargets(): void
+    {
+        $parser = new ActionResolutionParser(['attack']);
+        $parser->feed('{"arguments":{"target":"Guard"');
+        $this->expectException(ResponseParseException::class);
+        $parser->feed(',"target":"Bandit"},"action":"attack"}');
+        $parser->finish();
+    }
+
+    /** Reject competing targets instead of picking one to attack. */
+    public function testAttackRejectsConflictingTargets(): void
+    {
+        $parser = new ActionResolutionParser(['attack']);
+        $this->expectException(ResponseParseException::class);
+        $parser->feed('{"action":"attack","target":"Guard","arguments":{"target":"Bandit"}}');
+        $parser->finish();
     }
 
     /**

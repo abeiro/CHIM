@@ -818,7 +818,7 @@ final class NarratorCheckpoints
             $guest = self::nextSpeaker($playthrough, $session, $operation, $narrator, $prepared, $text);
         }
         $publish = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary, $spoken, $prefs, $guest
+            $playthrough, $session, $parent, $operation, $digest, $narrator, $prepared, $text, $reading, $item, $summary, $spoken, $prefs, $guest, $wait
         ): array {
             // Every line is for the load that asked; once another load or none is current it is dropped, and so is one the game cancelled.
             $dao = NarratorBranches::open($playthrough);
@@ -831,6 +831,10 @@ final class NarratorCheckpoints
                 $entry = self::newId();
                 $dao->appendEntry($narrator, $entry, $manifest['narrators'][$narrator]['head'], 'narrator', $text);
                 $manifest['narrators'][$narrator]['head'] = $entry;
+            }
+            // A Smart Wait's operation is the wait itself; the people who were nearby remember how it was spent.
+            if ($wait !== null) {
+                SmartWaitScene::tell($playthrough, $operation, $text);
             }
             // The child holds the reading as it will be once this item has played; applying the child confirms it.
             if ($reading !== null) {
@@ -1003,11 +1007,12 @@ final class NarratorCheckpoints
     }
 
     /**
-     * The Skyrim knowledge articles, as {topic, content}, an ordinary narrator's oghma_knowledge_tags allow for this turn.
+     * The Skyrim knowledge articles, as {topic, content}, an ordinary narrator's oghma_knowledge_tags allow for this turn;
+     * without tags it knows all.
      *
      * Only for a reply or a requested commentary, never a cue. Topics come only from the scene's place and, on a reply,
      * the player's own latest private line; no model is
-     * asked. Nothing is read when the tags are absent or blank, or the profile leaves out the knowledge section, and
+     * asked. Nothing is read when the profile leaves out the knowledge section, and
      * a lookup that fails, a catalog never imported included, gives no articles rather than stopping the reply.
      *
      * @param list<array{role: string, body: string}> $history The narrator's private history, oldest first.
@@ -1016,13 +1021,13 @@ final class NarratorCheckpoints
     private static function knowledge(array $settings, array $history, ?array $scene, bool $withoutPlayerLine): array
     {
         $tags = $settings['oghma_knowledge_tags'] ?? null;
-        if (!is_string($tags) || trim($tags) === '' || self::promptSelection($settings)->excludes('knowledge')) {
+        if (self::promptSelection($settings)->excludes('knowledge')) {
             return [];
         }
         $last = $history === [] ? null : $history[array_key_last($history)];
         $line = !$withoutPlayerLine && ($last['role'] ?? null) === 'player' ? $last['body'] : null;
         try {
-            $articles = OghmaNarratorKnowledge::knowledgeFor($tags, $settings['profile_id'], $scene['name'] ?? null, $line);
+            $articles = OghmaNarratorKnowledge::knowledgeFor(is_string($tags) ? $tags : null, $settings['profile_id'], $scene['name'] ?? null, $line);
         } catch (\Throwable $failure) {
             \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Reply sent without knowledge: ' . $failure::class);
             return [];

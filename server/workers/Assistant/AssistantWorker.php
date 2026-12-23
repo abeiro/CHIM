@@ -6,7 +6,7 @@
  * One unit is one open turn answered by DwemerDistro. A run makes one pass: it submits queued turns to Core and
  * finishes those Core has answered, then exits; while turns are open it reports more_pending, so the supervisor
  * runs it again two seconds later. The web and game routes wake it at once (WorkerWake). No LLM is called here:
- * Core runs the model and calls CHIM 4's tools back through the tool route.
+ * Core runs the model and calls CHIM's tools back through the tool route.
  */
 declare(strict_types=1);
 

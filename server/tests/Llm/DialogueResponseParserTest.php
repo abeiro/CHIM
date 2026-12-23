@@ -162,6 +162,58 @@ final class DialogueResponseParserTest extends TestCase
     }
 
     /**
+     * An end order may come without words, written as the action name or as a free-text intent.
+     */
+    public function testEndOrderAcceptsEmptyMessage(): void
+    {
+        foreach ([new DialogueResponseParser(), new DialogueResponseParser(freeAction: 'Free text.')] as $template) {
+            foreach (['end order', 'end_order', 'End Order'] as $action) {
+                $parser = clone $template;
+                $parser->feed('{"character":"Geraldine Shoal","listener":"","emotion":"calm","emotion_intensity":"weak",'
+                    . '"gesture":"","lang":"en","action":"' . $action . '","message":"","action_item":""}');
+
+                $this->assertSame('', $parser->finish()['message']);
+            }
+        }
+    }
+
+    /**
+     * Another action, or an end order written after the message, still needs words.
+     */
+    public function testEmptyMessageAfterOtherActionIsRejected(): void
+    {
+        $parser = new DialogueResponseParser();
+
+        $this->expectException(ResponseParseException::class);
+        $this->expectExceptionMessageIsOrContains('Field "message" must not be empty.');
+        $parser->feed('{"action": "follow_player", "message": ""}');
+    }
+
+    /**
+     * A speech-only reply never goes without words, whatever its action.
+     */
+    public function testSpeechOnlyEndOrderStillNeedsWords(): void
+    {
+        $parser = new DialogueResponseParser(speechOnly: true, onlyAction: 'end_order or empty');
+
+        $this->expectException(ResponseParseException::class);
+        $parser->feed('{"action": "end_order", "message": ""}');
+    }
+
+    /**
+     * A copy does not inherit the action of the reply it was copied from.
+     */
+    public function testCloneForgetsEndOrder(): void
+    {
+        $parser = new DialogueResponseParser();
+        $parser->feed('{"action": "end_order", ');
+
+        $copy = clone $parser;
+        $this->expectException(ResponseParseException::class);
+        $copy->feed('{"message": ""}');
+    }
+
+    /**
      * A copied parser starts with no decoding state, so one parser can be used as a template.
      */
     public function testCloneStartsFresh(): void

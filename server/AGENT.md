@@ -6,7 +6,7 @@ component you work on.
 
 ## Project-wide
 
-- [`README.md`](./README.md): **Overview.** What CHIM Evolution is, its design principles, links to all docs and recent changes.
+- [`README.md`](./README.md): **Overview.** What CHIM is, its design principles, links to all docs and recent changes.
 - [`PLAN.md`](./PLAN.md): **Architecture plan.** Components, request/response flow via notify-server, persistence rules and directory layout.
 - [`.github/copilot-instructions.md`](./.github/copilot-instructions.md): **Coding guidelines.** Architecture summary, how to test and lint, and the code conventions.
 
@@ -30,9 +30,8 @@ component you work on.
 
 ## Plugins
 
-- [CHIM_4 `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
-- [CHIM_4 `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
-- [`plugins/time-awareness/README.md`](./plugins/time-awareness/README.md): **Time Awareness.** Reference plugin telling an NPC how long since it last talked to the player.
+- [CHIM `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
+- [CHIM `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
 
 ## Managers
 
@@ -65,6 +64,7 @@ component you work on.
 - [`managers/NpcPlanManager/README.md`](./managers/NpcPlanManager/README.md): **NPC plans.** The assistant's multi-step NPC errands: steps, tools, the `npc-plan` worker, the `npc_plan.step.*` game calls and save/load rewinds.
 - [`managers/OghmaManager/README.md`](./managers/OghmaManager/README.md): **OghmaManager.** Skyrim knowledge articles for the prompt: catalog import, access tags, authored additions and retrieval limits.
 - [`managers/PromptManager/README.md`](./managers/PromptManager/README.md): **PromptManager.** Renders a `DialogueContext` into LLM messages from editable templates.
+- [`managers/SentimentManager/README.md`](./managers/SentimentManager/README.md): **Sentiment relationships (trial).** NPC → player feelings vector and labels learned by the `sentiments` worker with the decision model, snapshots in `core_npc_sentiment_snapshot`, the temporary `tmp_sentiment_decision_cache`, the prompt block, the editor route and the Phase 2 (NPC → NPC) design.
 - [`managers/ReferenceResolver/README.md`](./managers/ReferenceResolver/README.md): **ReferenceResolver contract.** Load order from the DLL and how runtime IDs are sent and resolved.
 - [`managers/ReferenceResolver/PLAN.md`](./managers/ReferenceResolver/PLAN.md): **ReferenceResolver plan.** Turning runtime IDs into stable references: model, FormID decoding and status.
 - [`managers/ReplyReview/README.md`](./managers/ReplyReview/README.md): **ReplyReview.** Player ratings of stored NPC replies, the rating summary per connector and model, and side-by-side replays on other connectors that never reach the game.
@@ -94,7 +94,7 @@ machine that can reach the server.
 
 ## Plugin answer limits and the Global profile
 
-- The CHIM 4 plugin (`client/`) refuses an answer whose list is longer than its limit, such as
+- The CHIM plugin (`client/`) refuses an answer whose list is longer than its limit, such as
   `ConfigManagerView::MAX_SETTINGS` in `client/src/ui/ConfigManagerView.h`. When a change adds
   settings or grows any list the plugin reads, check that limit in the same change and keep at least
   double the new count as headroom. Raise it in a paired plugin PR when it is short.

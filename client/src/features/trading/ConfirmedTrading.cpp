@@ -698,15 +698,17 @@ namespace chim {
             dropProposal("check_failed", {});
             return;
         }
-        const auto body = std::format("{} offers to sell you {} {} for {} gold.\n\nYou have {} gold.\n\nBuy {} {} from {} for {} gold?", command.npcName,
-            ITEM_COUNT, command.itemName, command.price, stacks.playerGold.total, ITEM_COUNT, command.itemName, command.npcName, command.price);
+        // The CHIM dialog's Buy button already asks, so only the game's Yes/No box repeats the question.
+        const auto body = std::format("{} offers to sell you {} {} for {} gold.\n\nYou have {} gold.", command.npcName,
+            ITEM_COUNT, command.itemName, command.price, stacks.playerGold.total);
+        const auto boxBody = body + std::format("\n\nBuy {} {} from {} for {} gold?", ITEM_COUNT, command.itemName, command.npcName, command.price);
         // The CHIM dialog asks when it can own the screen; it has given its focus back before its
         // answer is queued. Otherwise the game's box asks, so only one of the two is ever shown.
         const bool inDialog = !REL::Module::IsVR() && ConfirmationView::open(waiting.token, command.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
             });
-        if (!inDialog && !showBox(body, waiting.token, command.session.localEpoch)) {
+        if (!inDialog && !showBox(boxBody, waiting.token, command.session.localEpoch)) {
             notify("The offer could not be shown. Nothing changed.");
             dropProposal("box_unavailable", {});
             return;
@@ -780,13 +782,14 @@ namespace chim {
             dropProposal("check_failed", {});
             return;
         }
-        const auto body = std::format("{} asks you for {} gold.\n\nYou have {} gold.\n\nGive {} gold to {}?", command.npcName, command.amount,
-            stacks.playerGold.total, command.amount, command.npcName);
+        // As for a sale, only the game's Yes/No box repeats the question.
+        const auto body = std::format("{} asks you for {} gold.\n\nYou have {} gold.", command.npcName, command.amount, stacks.playerGold.total);
+        const auto boxBody = body + std::format("\n\nGive {} gold to {}?", command.amount, command.npcName);
         const bool inDialog = !REL::Module::IsVR() && ConfirmationView::openPayment(waiting.token, command.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
             });
-        if (!inDialog && !showBox(body, waiting.token, command.session.localEpoch)) {
+        if (!inDialog && !showBox(boxBody, waiting.token, command.session.localEpoch)) {
             notify("The offer could not be shown. Nothing changed.", GOLD_NOTICE);
             dropProposal("box_unavailable", {});
             return;

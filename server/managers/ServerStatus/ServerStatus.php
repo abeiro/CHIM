@@ -627,7 +627,7 @@ final class ServerStatus
                 'Internal API',
                 self::ERROR,
                 'internal_api in config/config.inc.php is missing or is not an http:// URL.',
-                "Set 'internal_api' => 'http://127.0.0.1:8079'."
+                "Set 'internal_api' => 'http://127.0.0.1:8102'."
             );
 
             return;

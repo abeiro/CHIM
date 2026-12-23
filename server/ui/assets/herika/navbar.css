@@ -34,11 +34,7 @@ body.auto-refresh .chim-status-nav {
     left: 0;
     right: 0;
     z-index: 1030;
-    background: url('navbarback.png');
-    background-repeat: repeat-x;
-    background-position: 0 0;
     font-family: 'Futura CondensedLight', Arial, sans-serif;
-    animation: scrollBackground 240s linear infinite;
 }
 
 .chim-navbar {

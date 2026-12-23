@@ -6,7 +6,7 @@
    step back out. Wheel or pinch zooms around the pointer, dragging pans, the arrow keys pan and + and - zoom when the
    map has focus. Interiors are not drawn: an NPC indoors stands at its building's door.
    In a town, only a building with an outdoor position of its own is drawn, where it stands; the panel lists the rest.
-   Colours, zoom levels and pin grouping follow the in-game Background Life map (CHIM_4 bgl_map.js): travelling
+   Colours, zoom levels and pin grouping follow the in-game Background Life map (CHIM bgl_map.js): travelling
    orange, kept by Background Life blue, own routine grey; NPCs close together share one pin.
    Where the player's own terrain tiles were imported (bin/bgl-map-import.php), the game's hill-shaded ground lies under
    the hold tints, as on the in-game map; without them the map is drawn from the catalog alone.

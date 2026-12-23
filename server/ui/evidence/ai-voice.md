@@ -15,7 +15,7 @@ write-only shared-key management, not complete legacy parity.
   in the client. Those operations were not browser-tested in this slice.
 - Setup endpoints returned the runtime's supported driver identifiers for all
   four connector types, with only key labels, IDs and presence flags.
-- On disposable real CHIM 4 records, all four connector types passed create,
+- On disposable real CHIM records, all four connector types passed create,
   reload and label-only update checks. Unchanged metadata and shared-key IDs
   survived. Readiness continued to report `provider_tested: false`.
 - A disposable key record passed create and label-only update without returning

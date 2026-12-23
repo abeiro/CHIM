@@ -387,11 +387,6 @@
     color: var(--chim-gold) !important;
 }
 
-.player-page .player-voice-provider > p {
-    margin: 0 0 4px;
-    font-size: .8rem;
-}
-
 .player-page .player-voice-service ul {
     margin: 2px 0 10px;
     padding-left: 1.1rem;

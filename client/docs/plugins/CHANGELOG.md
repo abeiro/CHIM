@@ -80,7 +80,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   edits, NPC profiles, prompt additions and action settings; changes are tagged, logged and changed values put back on uninstall), `game()` pushes (notify, say, turns, Director scenes, letters, mod events, overrides),
   `llm()` (`chat()` and `decide()`), `tts()` (including `synthesizeWith()`), `stt()`, `vision()`, `saveStore()`,
   `npcData()` and `globalStore()`.
-- Plugin drafts the CHIM 4 assistant builds through `/api/v1/plugins/drafts`
+- Plugin drafts the CHIM assistant builds through `/api/v1/plugins/drafts`
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
 - Plugin `llm()`, `tts()`, `stt()` and `vision()` calls are logged with chim's own model calls.
 - A filter, event or action over 500 ms counts as a failure, and the `llm()`, `tts()`, `stt()` and

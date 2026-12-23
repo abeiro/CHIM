@@ -1096,6 +1096,31 @@ def append_order_slots(stock, base):
     return plugin
 
 
+def append_diaries(base):
+    # Each issued book has its own form, even when two authors have the same name.
+    # Only the journal model, bounds, keyword and reading art come from Skyrim.esm 0010B2CD.
+    header, groups = parse(base)
+    (_, count, next_id), offset = header_counts(header)
+    first, end = 0xC00, 0xD00
+    if next_id > first or any(label == b'BOOK' or any(fid >= schedule_form(first) for _, fid, _, _ in entries)
+                              for label, _, entries in groups):
+        raise ValueError("Diary book IDs already in use")
+    body = (field(b'OBND', struct.pack('<6h', -6, -9, 0, 6, 8, 1)) + text(b'FULL', 'Diary')
+            + text(b'MODL', r'Clutter\Books\JournalLowPoly01.nif') + text(b'DESC', 'These pages are blank.')
+            + field(b'KSIZ', struct.pack('<I', 1)) + field(b'KWDA', struct.pack('<I', 0x937A2))
+            + field(b'DATA', struct.pack('<IiIf', 0, -1, 1, 0.5)) + field(b'INAM', struct.pack('<I', 0xB7E3D))
+            + field(b'CNAM', bytes(4)))
+    books = b''.join(record(b'BOOK', schedule_form(local), text(b'EDID', f'CHIM_Diary{local:03X}') + body)
+                     for local in range(first, end))
+    result = bytearray(base)
+    struct.pack_into('<II', result, offset + 4, count + end - first + 1, end)
+    result += group(b'BOOK', books)
+    _, generated = parse(bytes(result))
+    if [fid for _, fid, _, _ in generated[-1][2]] != [schedule_form(local) for local in range(first, end)]:
+        raise ValueError("Incomplete diary book group")
+    return bytes(result)
+
+
 def append_schedule_slots(stock, base):
     # Keep the original slot and every later Interact, object and speaker ID stable.
     header, groups = parse(base)
@@ -1141,7 +1166,7 @@ if __name__ == "__main__":
     if args.schedule_slots:
         if args.output.resolve() == args.schedule_slots.resolve():
             parser.error("the output must not be the base CHIM.esp")
-        plugin = append_order_slots(stock, append_schedule_slots(stock, args.schedule_slots.read_bytes()))
+        plugin = append_diaries(append_order_slots(stock, append_schedule_slots(stock, args.schedule_slots.read_bytes())))
     elif args.legacy:
         plugin = build_legacy(stock)
         verify_legacy(plugin)

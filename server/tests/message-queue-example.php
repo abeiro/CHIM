@@ -9,7 +9,7 @@
  *   php tests/message-queue-example.php
  *
  * Optional settings for a notify-server started on other ports:
- *   --ws=tcp://127.0.0.1:8090  --internal-api=http://127.0.0.1:8079  --api=http://localhost/chim/api/v1
+ *   --ws=tcp://127.0.0.1:8101  --internal-api=http://127.0.0.1:8102  --api=http://localhost:8100/chim/api/v1
  */
 declare(strict_types=1);
 
@@ -21,8 +21,8 @@ require __DIR__ . '/../vendor/autoload.php';
 
 $options = getopt('', ['ws:', 'internal-api:', 'api:']);
 $config = require __DIR__ . '/../config/config.inc.php';
-$webSocketAddress = $options['ws'] ?? 'tcp://127.0.0.1:8090';
-$apiUrl = rtrim($options['api'] ?? 'http://localhost/chim/api/v1', '/');
+$webSocketAddress = $options['ws'] ?? 'tcp://127.0.0.1:8101';
+$apiUrl = rtrim($options['api'] ?? 'http://localhost:8100/chim/api/v1', '/');
 $config['internal_api'] = $options['internal-api'] ?? $config['internal_api'];
 
 Database::boot();

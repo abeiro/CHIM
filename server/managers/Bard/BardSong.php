@@ -6,10 +6,7 @@ declare(strict_types=1);
 namespace Chim\Managers\Bard;
 
 use Chim\Core\Entities\System\MusicConnector;
-use Chim\Core\Entities\System\Npc;
 use Chim\Drivers\Llm\LLMRequest;
-use Chim\Drivers\Tts\TTSWrapper;
-use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\StreamResult;
 use Chim\Drivers\Tts\Audio\FfmpegProcess;
@@ -21,23 +18,10 @@ use Closure;
 use RuntimeException;
 
 final class BardSong {
-    /** Auto uses only a saved ElevenLabs voice, including aliases imported from CHIM. */
+    /** Old auto settings have no supported speech voice to reuse. Keep the original singer. */
     private static function singingVoice(ConfigManager $config, int $npcId): string {
         $voice = $npcId > 0 ? $config->valuesForCharacterNow($npcId, 'bard.singing_voice')['bard.singing_voice'] : '';
-        if ($voice !== 'auto') {
-            return $voice;
-        }
-        $connector = NpcVoice::connectorId($npcId) ?? throw new RuntimeException('No NPC speech connector.');
-        $tts = TTSWrapper::fromConnectorId($connector);
-        $saved = trim(Npc::findVoiceId($npcId) ?? '');
-        if ($tts->getDriverName() !== 'elevenlabs' || $saved === '') {
-            throw new RuntimeException('No saved ElevenLabs voice.');
-        }
-        $id = $tts->resolveVoiceId($saved);
-        if (!preg_match('/^[a-zA-Z0-9_-]{1,128}$/D', $id)) {
-            throw new RuntimeException('No saved ElevenLabs voice.');
-        }
-        return $id;
+        return $voice === 'auto' ? '' : $voice;
     }
 
     /** Audition the saved service with a fixed verse, without a dialogue model or an in-game cache entry. */

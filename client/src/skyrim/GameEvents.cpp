@@ -3,8 +3,10 @@
 #include "skyrim/VrHaptics.h"
 #include "skyrim/VrWrist.h"
 #include "skyrim/Subtitles.h"
+#include "skyrim/DrinkAnimation.h"
 #include <filesystem>
 #include "skyrim/GameEvents.h"
+#include "features/books/PhysicalDiaries.h"
 #include "audio/AudioManager.h"
 
 #include "skyrim/GameTask.h"
@@ -311,6 +313,7 @@ namespace chim {
             if (LoadEpoch::ready()) {
                 // Idle pairs must advance even when the player sends no input.
                 ConversationRegistry::poll();
+                PhysicalDiaries::poll();
                 DialogueRequests::pollCompanionComment(*argPlayer, true);
                 CombatBark::get().onPlayerUpdate(*argPlayer);
             }
@@ -378,6 +381,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // A toast waiting for its release idle is checked here. It returns at once when none has started.
             Toast::get().onPlayerUpdate();
+            // A drink or toast pose waiting for its timed IdleStop ends here. Returns at once when none waits.
+            DrinkAnimation::get().onPlayerUpdate();
             // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
             TakeHeldItem::get().onPlayerUpdate();
             ActionEvents::pollGrabs();
@@ -969,6 +974,11 @@ namespace chim {
         const auto type = data->value("type", nlohmann::json());
         if (type == "npc.add.result") {
             NpcRegistration::onResult(*data);
+        } else if (type == "npc.settings") {
+            // The NPC editor saved new settings of an object NPC.
+            const auto id = data->find("character_id");
+            ObjectNpcs::applySettings(id != data->end() && id->is_number_integer() ? id->get<std::int64_t>() : 0, std::string(),
+                data->value("object_settings", nlohmann::json()));
         } else if (type == "plugins.status") {
             // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
             PluginSync::get().onStatusPush(*data);
@@ -1207,6 +1217,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1266,6 +1277,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1984,6 +1996,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            // A carried object NPC lives on the reference its dropped item becomes; a scripted drop may name none.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0) {
+                ObjectNpcs::onDropped(argEvent.reference ? argEvent.reference.native_handle() : 0, argEvent.baseObj);
             }
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
                 // Letters already on the ground near the player are fixed too, so they are looked for.

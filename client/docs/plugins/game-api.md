@@ -1,12 +1,12 @@
 # Game API (Skyrim)
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`, CHIM 4's game client for Skyrim. Game API
+`CHIM_API`: what a plugin's game half calls in `chim.dll`, CHIM's game client for Skyrim. Game API
 level 1. The Skyrim overview is [skyrim.md](skyrim.md). A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
-- **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
+- **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM
   mod ships it.
-- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)). The CHIM 4 mod ships it in
+- **C++:** include [CHIM_API.h](CHIM_API.h) ([C++ API](#c-api)). The CHIM mod ships it in
   `Source\CHIM`, next to `plugin.schema.json`.
 
 Both files are byte copies of the ones `chim.dll` is built from (`papyrus/Source/CHIM_API.psc` and
@@ -16,11 +16,11 @@ Both files are byte copies of the ones `chim.dll` is built from (`papyrus/Source
 
 ```papyrus
 If SKSE.GetPluginVersion("CHIM") <= 0 || CHIM_API.GetApiVersion() < 1
-    Return  ; no CHIM 4
+    Return  ; no CHIM
 EndIf
 ```
 
-The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing.
+The SKSE check comes first, so `CHIM_API` is never called when CHIM is missing.
 
 | Function | Returns |
 |---|---|
@@ -374,7 +374,7 @@ unless stated.
 
 | Event | When | Arguments |
 |---|---|---|
-| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim4` for CHIM 4; `numArg` = 1 |
+| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim4` for CHIM; `numArg` = 1 |
 | `CHIM_PluginsReady` | After each sync that did not fail, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal), after `CHIM_Ready` | `strArg` = plugin id. A mod uninstalled whole takes its scripts with it, so a plugin does not hear its own removal; another plugin can react, such as one that used the removed plugin's features. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
@@ -452,7 +452,7 @@ For SKSE plugins. Header: [CHIM_API.h](CHIM_API.h).
 1. At `kPostLoad`, register a listener for sender `"CHIM"`.
 2. At `kPostPostLoad`, `chim.dll` sends one message: type `ChimApi::MESSAGE_INTERFACE`
    (`0x43484931`, "CHI1"), data `const ChimApi::ChimApiV1*`.
-3. Keep the pointer; it stays valid until the game exits. No message means no CHIM 4.
+3. Keep the pointer; it stays valid until the game exits. No message means no CHIM.
 
 ```cpp
 #include "CHIM_API.h"
@@ -565,7 +565,7 @@ They are part of level 1, so `size` always covers them in this release.
 ## Wire messages
 
 What `chim.dll` and chim send each other for plugins. Authors never send these; they are here for
-CHIM and chim developers. Actors are `{"plugin": "<game file>", "refid": "<local id>"}` with the
+CHIM client and server developers. Actors are `{"plugin": "<game file>", "refid": "<local id>"}` with the
 `character_id` next to them.
 
 **Server to game:** RPC calls on the game socket, each with `playthrough_id`, `session_id`,

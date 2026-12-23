@@ -96,7 +96,7 @@ and `plugin.core_event` (core happenings for plugins that list them in
 `playthrough_id`, `session_id`, `plugin_id` and `request_id`; the game
 drops a push for a load it no longer plays and answers `{"accepted": true}`
 at once, before doing the work. The fields of each method are in
-CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md) ("Talking to the game") and the PR that added them.
+CHIM [`client/docs/plugins/`](../../../client/docs/plugins/README.md) ("Talking to the game") and the PR that added them.
 
 ## Background Life encounters and courier
 
@@ -277,8 +277,8 @@ game; calls go to the newest connection.
 
 ```
 php bin/notify-server.php &
-php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8090 [--rpc-delay-ms=1500] &
-curl -d '{"method":"actor.inventory.get","params":{"plugin":"Skyrim.esm","refid":"0001A694"}}' http://127.0.0.1:8079/rpc
+php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8101 [--rpc-delay-ms=1500] &
+curl -d '{"method":"actor.inventory.get","params":{"plugin":"Skyrim.esm","refid":"0001A694"}}' http://127.0.0.1:8102/rpc
 ```
 
 `tests/GameRpc/GameRpcClientTest.php` runs the same path end to end.

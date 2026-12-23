@@ -1,6 +1,6 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API level 1. chim.dll registers these natives.
-Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
+{Game API for CHIM plugins, game API level 1. chim.dll registers these natives.
+Compile against this file; never ship CHIM_API.pex, the CHIM mod ships it.
 Spec: docs/plugins/game-api.md}
 
 ; ----- Host -----
@@ -14,7 +14,7 @@ Int Function GetApiVersion() Global Native
 Int Function GetApiLevel() Global Native
 
 ; Mod event CHIM_Ready comes once per load or new game, when these natives accept calls: strArg = the game client
-; id, "chim4" for CHIM 4; numArg = 1, the interface number.
+; id, "chim4" for CHIM; numArg = 1, the interface number.
 
 ; ----- Events and turns -----
 

@@ -76,7 +76,7 @@ Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).
 Bare `/ui/` and `/ui/?section=home` open Home; `?section=roleplay` and
 `?section=control` open their own hubs (see the sections below). Hub
-destinations without a CHIM 4 contract show an **Unavailable in CHIM 4** panel
+destinations without a CHIM contract show an **Unavailable in CHIM** panel
 naming the missing contract, and their tab links carry the same word for
 assistive technology. Any other section value falls back to the Configuration
 shell. The router names the page's tab (`nav_current`) and its menu
@@ -175,6 +175,13 @@ scroll sideways on a phone.
   Titles, headings, buttons and badges have none.
 - The document title is `Page · CHIM`, for example `API Keys · CHIM`; tabs that
   are separate pages (Roleplay, Control Panel) each name their own tab.
+- The navbar background shows no people. Its art may show landscapes,
+  buildings, animals and creatures such as dragons, but no humans, elves,
+  giants, trolls, riders or other humanoid figures, however small.
+- Navbar art is drawn from real reference pictures of the game (screenshots,
+  official concept art, game assets), never invented from a text prompt alone.
+  A Skyrim dragon must look like one: wings that are its front limbs, two hind
+  legs, a horned head. List the reference sources next to the art file.
 
 ### Buttons
 
@@ -207,9 +214,9 @@ This slice makes no provider requests and changes no database schema or API.
 It must also work below an installation prefix, e.g.
 `/chim/ui/configuration?tab=npc#entity/npc/1`.
 
-This directory contains the Slim/Twig configuration UI for CHIM Evolution.
+This directory contains the Slim/Twig configuration UI for CHIM.
 The UI is available at `/ui/` below the application path, for example
-`http://localhost/chim/ui/`.
+`http://127.0.0.1:8100/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Global has seven categories (the `settings_tab` keys stay as they were, so old
@@ -415,17 +422,15 @@ the saved profile. The web editor still supports **Import Bio** for existing NPC
 
 The profile sidebar searches and pages 50 records by ID. Previous/Next preserve the open
 editor and all drafts; record links and `profile_offset` retain the list page
-on reload. Refresh List also refreshes the four stored slot assignments, each
-queried independently of the visible page. Duplicate slot assignments show
-their count rather than silently choosing a unique owner. These are stored
-profile slots, not proof of game-wheel behavior.
+on reload. Profiles have no slots: CHIM Chat's Profile menu lists every
+profile by name.
 
 Settings rows save independently with the existing expected-value/revision
 checks. Save All sends only changed rows; it reports partial success and keeps
 failed drafts. An unknown write outcome blocks retries until the user reloads
 to inspect the saved values. Unsaved changes register the browser's leave-page
 warning. A successful save refreshes connector summaries without replacing
-other draft controls. Profile name, prompt, slot, TTS and ITT fields retain
+other draft controls. Profile name, prompt, TTS and ITT fields retain
 the existing API's lack of revision checks; only changed fields are sent.
 A named profile's Profile Prompt has a **No prompt saved** checkbox, ticked
 when the saved prompt is null. Ticking it stages null (the text is set aside
@@ -439,7 +444,7 @@ Global Settings has no named presets, import or export. Profile Import, Export
 and Clone copy the saved name, prompt, six active connector selections and
 valid behavior overrides. Slot, default flags and other metadata stay local. Import requires explicit
 mapping to this server's connectors; IDs from a file are never selected
-automatically. Files use the CHIM 4 format and are limited to 256 KiB. Provider
+automatically. Files use the CHIM format and are limited to 256 KiB. Provider
 keys are not transferred. A profile create with an unknown outcome cannot be
 retried from that dialog; check the saved profile list first.
 
@@ -1024,7 +1029,7 @@ block further syncs until reload while still allowing a status refresh.
 
 Authored additions stay unchanged. Factory replacement/hiding and authored
 metadata/dynamic quest actions remain explicit compatibility blockers under the
-user-approved CHIM 4 model. Existing browsing and author forms keep their own
+user-approved CHIM model. Existing browsing and author forms keep their own
 page/script. See [the action map and evidence](evidence/oghma-administration.md).
 
 ### Authored Oghma transfers and recovery

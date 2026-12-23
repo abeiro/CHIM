@@ -92,6 +92,12 @@ abstract class ResponseParser
         return $value;
     }
 
+    /** Check the original entry count when a field must contain exactly one item. */
+    protected function hasMultipleEntries(string $field): bool
+    {
+        return $this->decoder->hasMultipleEntries($field);
+    }
+
     /** Lets a parser validate extra fields once it knows which action was selected. */
     protected function keepUnknownFields(): bool
     {

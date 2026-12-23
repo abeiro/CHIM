@@ -297,8 +297,9 @@ A named private narrator has no character ID or stored tags, so
 caller. It uses the same index, topic order, access rules and bounds as an
 NPC, with these differences:
 
-- **No positive tag, no articles.** Null, blank, or only `common`, `esoteric` or `!tag`
-  gives nothing. An NPC without tags still gets basic `common` articles; a narrator does not.
+- **No positive tag, knows all.** Null, blank, or only `common`, `esoteric` or `!tag`
+  gives every level of each candidate topic and every append, gameplay facts included,
+  whatever their tags. Positive tags narrow it to exactly what an NPC with those tags knows.
 - **No model, nothing forced.** No lore-question routing is read or called,
   and `oghma.force_location` and `oghma.force_race` do not apply. The current
   location is still a candidate while Oghma is on, and every topic the line
@@ -311,7 +312,7 @@ reply to the player or requested scene commentary, never for an automation cue
 (welcome, random, bored or quest comment), with the definition's
 `oghma_knowledge_tags` and `profile_id`, the scene's `name` as the place, and
 on a reply the player's latest private line. A book reading
-and a book summary never read it. It is skipped when the tags are absent or blank or the profile's
+and a book summary never read it. It is skipped when the profile's
 `context.prompt_excluded_sections` leaves out `knowledge`, and any failure,
 a catalog never imported included, only leaves the articles out of the reply.
 `NarratorReply` adds the articles as `knowledge` ({topic, content}).
@@ -756,7 +757,7 @@ witnesses saw, and news spreading through the holds. Its rows live in
   writes nothing.
 - **Crimes.** `player.action` with `action: crime` (`kind` murder, assault,
   theft or pickpocket; victim role `target`, witnesses role `witness`; sent by
-  CHIM_4) writes a fact on the victim's article for the witnesses. A murder is
+  CHIM) writes a fact on the victim's article for the witnesses. A murder is
   the death fact with the player as the killer; when the death is already
   recorded the witnesses are added to it.
 - **Rumors.** Each death, crime, fight and party change carries its spread

@@ -113,41 +113,6 @@ final class ConfigManager
     public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
     public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
     public const MUSIC_CONNECTOR_ID = 'music.connector_id';
-    /*
-     * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
-     * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
-     * default, applies. A value that the saved model cannot take (a language outside v3/Flash v2.5/Turbo v2.5; audio
-     * tags outside v3; speed or speaker boost on v3)
-     * is kept as saved and left out of the request, so switching the model or the connector and back loses nothing.
-     */
-    public const PLAYER_ELEVENLABS_MODEL_ID = 'player.elevenlabs.model_id';
-    public const PLAYER_ELEVENLABS_SPEED = 'player.elevenlabs.speed';
-    public const PLAYER_ELEVENLABS_STABILITY = 'player.elevenlabs.stability';
-    public const PLAYER_ELEVENLABS_SIMILARITY_BOOST = 'player.elevenlabs.similarity_boost';
-    public const PLAYER_ELEVENLABS_STYLE = 'player.elevenlabs.style';
-    public const PLAYER_ELEVENLABS_SPEAKER_BOOST = 'player.elevenlabs.use_speaker_boost';
-    public const PLAYER_ELEVENLABS_AUDIO_TAGS = 'player.elevenlabs.v3_audio_tags';
-    public const PLAYER_ELEVENLABS_LANGUAGE_CODE = 'player.elevenlabs.language_code';
-    public const PLAYER_ELEVENLABS_KEYS = [
-        self::PLAYER_ELEVENLABS_MODEL_ID, self::PLAYER_ELEVENLABS_SPEED, self::PLAYER_ELEVENLABS_STABILITY,
-        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, self::PLAYER_ELEVENLABS_STYLE, self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
-        self::PLAYER_ELEVENLABS_AUDIO_TAGS, self::PLAYER_ELEVENLABS_LANGUAGE_CODE,
-    ];
-    // The model the ElevenLabs driver uses when none is saved.
-    public const ELEVENLABS_DEFAULT_MODEL = 'eleven_multilingual_v2';
-    public const ELEVENLABS_MODELS = [
-        'eleven_multilingual_v2' => 'Multilingual v2', 'eleven_v3' => 'Eleven v3',
-        'eleven_flash_v2_5' => 'Flash v2.5', 'eleven_turbo_v2_5' => 'Turbo v2.5',
-    ];
-    // Models that accept a two-letter language_code; Multilingual v2 reads the language from the text.
-    public const ELEVENLABS_LANGUAGE_MODELS = ['eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'];
-    // Models that read v3 audio tags such as [whispers] instead of speaking them.
-    public const ELEVENLABS_AUDIO_TAG_MODELS = ['eleven_v3'];
-    // Eleven v3 takes no speed or speaker boost; the ElevenLabs driver never sends either to it.
-    public const ELEVENLABS_NO_SPEED_BOOST_MODELS = ['eleven_v3'];
-    // The ElevenLabs driver's own check for v3 audio tags text: bracketed tags such as "[whispers] [curious]".
-    public const ELEVENLABS_AUDIO_TAGS_PATTERN = '/^\[[^\[\]\x00-\x1f\x7f]{1,40}\](?:\s*\[[^\[\]\x00-\x1f\x7f]{1,40}\])*$/u';
-    public const ELEVENLABS_MAX_AUDIO_TAGS_BYTES = 200;
     public const DIALOGUE_REPLY_LANGUAGE = 'dialogue.reply_language';
     public const DIALOGUE_REPLY_LANGUAGE_FROM_VOICE = 'dialogue.reply_language_from_voice';
     public const DIALOGUE_REPLY_WORD_TARGET = 'dialogue.reply_word_target';
@@ -187,6 +152,21 @@ final class ConfigManager
     public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
     // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
     public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
+    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
+    public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
+    // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
+    public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
+    // Sentiment numbers an NPC, a profile or Global can tune (SentimentParameters reads them).
+    public const RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH = 'relationships.sentiments.reaction_strength';
+    public const RELATIONSHIP_SENTIMENTS_MIN_REACTION = 'relationships.sentiments.min_reaction';
+    public const RELATIONSHIP_SENTIMENTS_FADE_DAYS = 'relationships.sentiments.fade_days';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING = 'relationships.sentiments.prompt_min_feeling';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS = 'relationships.sentiments.prompt_feelings';
+    // Pace and cost of the sentiments worker, Global only.
+    public const RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS = 'relationships.sentiments.evaluations_per_pass';
+    public const RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR = 'relationships.sentiments.requests_per_hour';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL = 'relationships.sentiments.backfill';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS = 'relationships.sentiments.backfill_days';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -318,6 +298,7 @@ final class ConfigManager
     public const BOOK_PASSAGES_BEFORE_COMMENT = 'book.passages_before_comment';
     public const DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT = 3;
     // Off by default; only an NPC's assigned named profile enables it (isNamedProfileConsent()). It never generates a diary entry.
+    public const DIARY_PHYSICAL_ENABLED = 'diary.physical.enabled';
     public const DIARY_LATEST_CONTEXT_ENABLED = 'diary.latest_context.enabled';
     public const DIALOGUE_LANGUAGES = [
         'auto' => 'Automatic',
@@ -972,8 +953,10 @@ final class ConfigManager
         . 'conversations.max_turns,conversations.background,dialogue.unprompted.max_per_10_minutes,'
         . 'dialogue.companion_comments.chance,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
         . 'speech.open_mic.npc_voice_policy,speech.open_mic.pause_in_combat,vision.background.enabled';
-    public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
-        . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
+    public const DIARY_PROMPT_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
+        . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
+        . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
+        . "Start the diary entry with the current date and time.";
 
     /**
      * Every setting, declared once: type, accepted range, default, scopes and a short description for the UI.
@@ -1188,7 +1171,7 @@ final class ConfigManager
         ],
         'bard.singing_voice' => [
             'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
+            'description' => 'Blank keeps the original singer. Enter an authorised ElevenLabs voice ID for conversion. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
         ],
         'bard.performer' => [
             'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Follow Only bards sing', 'Always', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
@@ -1239,44 +1222,6 @@ final class ConfigManager
         self::NPC_SILENT_VOICE_HOLD_NEXT_CHOICE => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Holds your next dialogue-menu choice until the NPC finishes a reply CHIM voiced, so the two lines do not overlap.',
-        ],
-        self::PLAYER_ELEVENLABS_MODEL_ID => [
-            'type' => 'choice', 'choices' => ['eleven_multilingual_v2', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'],
-            'choice_labels' => ['Multilingual v2', 'Eleven v3', 'Flash v2.5', 'Turbo v2.5'],
-            'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "ElevenLabs model for the player's lines. Unset uses Multilingual v2.",
-        ],
-        self::PLAYER_ELEVENLABS_SPEED => [
-            'unit' => 'factor',
-            'type' => 'float', 'range' => [0.7, 1.2], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Speaking speed, from 0.7 to 1.2. Unset uses the connector's speed, else the provider default. Eleven v3 never gets it; the saved value is kept.",
-        ],
-        self::PLAYER_ELEVENLABS_STABILITY => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Stability, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Similarity boost, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_STYLE => [
-            'unit' => 'ratio',
-            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Style exaggeration, from 0 to 1. Unset uses the connector's setting, else the provider default.",
-        ],
-        self::PLAYER_ELEVENLABS_SPEAKER_BOOST => [
-            'type' => 'bool', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Speaker boost on or off. Unset uses the connector's setting, else the provider default. Eleven v3 never gets it; the saved value is kept.",
-        ],
-        self::PLAYER_ELEVENLABS_AUDIO_TAGS => [
-            'type' => 'audio_tags', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Bracketed audio tags such as [whispers] [curious], up to 200 bytes, put before each line for Eleven v3. Other models never get them; the saved text is kept. Unset sends none.',
-        ],
-        self::PLAYER_ELEVENLABS_LANGUAGE_CODE => [
-            'type' => 'two_letter_language', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Two-letter language code, such as en or de, sent only to Eleven v3, Flash v2.5 and Turbo v2.5. Unset lets the model detect it.',
         ],
         self::DIALOGUE_REPLY_LANGUAGE => [
             'type' => 'dialogue_language', 'default' => 'auto', 'scopes' => self::EVERY_SCOPE,
@@ -1435,6 +1380,60 @@ final class ConfigManager
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
         ],
+        self::RELATIONSHIP_SENTIMENTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationships keep working.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
+            'unit' => 'connector',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Decision connector that scores sentiment relationships. Empty uses the Decisions connector. Off (0) asks no model.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.1, 20.0], 'default' => 4.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How strongly one line, diary entry or thought moves a sentiment relationship at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long relationships move less. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_MIN_REACTION => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.0, 20.0], 'default' => 0.9, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'The reaction multiplier of a sentiment relationship never falls below this, so old relationships still move. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_FADE_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 90.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'In-game days for a sentiment feeling to fade from its value to zero while the NPC and the player have no contact. 0 never fades. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING => [
+            'unit' => 'points',
+            'type' => 'int', 'range' => [0, 100], 'default' => 15, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Sentiment feelings below this (0-100) are left out of the dialogue prompt. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 17], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many of the strongest sentiment feelings the dialogue prompt names. 0 names only the relationship labels. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 500], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model requests the sentiments worker makes for one NPC before it moves to the next one. Answers already in the cache do not count.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 100000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most model requests the sentiments worker makes in any hour, recalculations included; it waits when they are used up. Answers from the cache do not count. 0 sets no limit.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL => [
+            'type' => 'choice', 'choices' => ['all', 'days', 'now'], 'choice_labels' => ['Whole history', 'Last days', 'From now on'],
+            'default' => 'all', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'What an NPC learns from when Sentiment Relationships is first turned on for it in a save: its whole history, only the last days (see Backfill days), or only what happens from now on. A recalculation starts from the same point.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiment Relationships is first turned on for it.',
+        ],
         self::RELATIONSHIP_NEVER_CLEAR_DATA => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Keep the relationships NPCs learned in this playthrough when you load an older save of the same playthrough, so NPCs may remember relationships from later saves. Needs matched game and server components that support it; otherwise every load uses the relationships of the loaded save. Authored relationships, their revisions and locks always apply as currently edited. Other playthroughs are never used.',
@@ -1516,6 +1515,10 @@ final class ConfigManager
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 10], 'default' => self::DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Read this many passages before commenting. Applies when starting or resuming a reading.',
+        ],
+        self::DIARY_PHYSICAL_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
+            'description' => 'Give each NPC assigned this profile a readable inventory diary with their ten latest entries. Anyone who takes it can read it. Turning this off hides the text but leaves issued books in the save. Does not generate entries.',
         ],
         self::DIARY_LATEST_CONTEXT_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
@@ -2548,7 +2551,7 @@ final class ConfigManager
         self::BIOGRAPHY_GENERATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for the Generate biography action. Leave empty to use the Characters & World model.',
+            'description' => 'Default connector for the Generate biography action. Leave empty to use the large background model, then the Characters & World model. Authors can pick another in the Generate Biography dialog.',
         ],
         self::QUEST_CREATION_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -2785,7 +2788,7 @@ final class ConfigManager
         self::DIARY_HISTORY_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many of the NPC's most recent events since its last diary page an automatic diary after a wait reads: what it said, heard and saw, other NPCs' lines included.",
+            'description' => "How many of the NPC's most recent events a diary reads: since its last page for an automatic diary (what it said, heard and saw, other NPCs' lines included), and the newest dialogue lines for a diary you ask for.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -2942,155 +2945,6 @@ final class ConfigManager
 
             return VoiceFilterCatalog::NONE;
         }
-    }
-
-    /**
-     * Projects the saved Player ElevenLabs settings onto the request values the saved model can take.
-     *
-     * Only set values are returned, so an unset one leaves the voice's or the
-     * model's own setting in place; explicit 0 and false are returned as set.
-     * language_code is returned only for a model that accepts it and
-     * v3_audio_tags (text) only for Eleven v3, which gets no speed or
-     * use_speaker_boost; a saved value the model cannot take is listed in
-     * "kept" and stays saved. A stored value that no longer
-     * validates is skipped and listed in "invalid". Reads settings only: no
-     * connector, driver or provider is touched.
-     *
-     * @return array{model_id: string, model_source: string, voice_settings: array<string, float|bool>,
-     *     language_code: ?string, v3_audio_tags: ?string, kept: list<string>, invalid: list<string>}
-     */
-    public static function playerElevenLabsRequest(): array
-    {
-        $config = new self();
-        $stored = ConfigSetting::readValues(self::PLAYER_ELEVENLABS_KEYS);
-        $values = [];
-        $invalid = [];
-        foreach (self::PLAYER_ELEVENLABS_KEYS as $key) {
-            if (!array_key_exists($key, $stored) || $stored[$key] === null) {
-                $values[$key] = self::SETTINGS[$key]['default'];
-                continue;
-            }
-            try {
-                $values[$key] = $config->validateValue($key, $stored[$key]);
-            } catch (InvalidArgumentException) {
-                $values[$key] = self::SETTINGS[$key]['default'];
-                $invalid[] = $key;
-            }
-        }
-
-        $model = $values[self::PLAYER_ELEVENLABS_MODEL_ID] ?? self::ELEVENLABS_DEFAULT_MODEL;
-        $voiceSettings = [];
-        foreach ([
-            'speed' => self::PLAYER_ELEVENLABS_SPEED, 'stability' => self::PLAYER_ELEVENLABS_STABILITY,
-            'similarity_boost' => self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, 'style' => self::PLAYER_ELEVENLABS_STYLE,
-            'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
-        ] as $name => $key) {
-            if ($values[$key] !== null) {
-                $voiceSettings[$name] = $values[$key];
-            }
-        }
-        $kept = [];
-        if (in_array($model, self::ELEVENLABS_NO_SPEED_BOOST_MODELS, true)) {
-            foreach (['speed' => self::PLAYER_ELEVENLABS_SPEED, 'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST] as $name => $key) {
-                if (array_key_exists($name, $voiceSettings)) {
-                    unset($voiceSettings[$name]);
-                    $kept[] = $key;
-                }
-            }
-        }
-        $language = $values[self::PLAYER_ELEVENLABS_LANGUAGE_CODE];
-        if ($language !== null && !in_array($model, self::ELEVENLABS_LANGUAGE_MODELS, true)) {
-            $kept[] = self::PLAYER_ELEVENLABS_LANGUAGE_CODE;
-            $language = null;
-        }
-        $tags = $values[self::PLAYER_ELEVENLABS_AUDIO_TAGS];
-        if ($tags !== null && !in_array($model, self::ELEVENLABS_AUDIO_TAG_MODELS, true)) {
-            $kept[] = self::PLAYER_ELEVENLABS_AUDIO_TAGS;
-            $tags = null;
-        }
-
-        return [
-            'model_id' => $model,
-            'model_source' => $values[self::PLAYER_ELEVENLABS_MODEL_ID] === null ? self::SOURCE_DEFAULT : self::SCOPE_GLOBAL,
-            'voice_settings' => $voiceSettings,
-            'language_code' => $language,
-            'v3_audio_tags' => $tags,
-            'kept' => $kept,
-            'invalid' => $invalid,
-        ];
-    }
-
-    /**
-     * Returns the request options for the player's own line on a connector of the given driver, or [] for none.
-     *
-     * The one safe read for both Player speech routes. Only the elevenlabs
-     * driver gets options: playerElevenLabsRequest() as the flat map under
-     * "elevenlabs" that the driver reads, holding only the set values. The
-     * model is left out while it is the built-in default, so a player with no
-     * saved value sends, and caches, the same request as before. If the
-     * settings cannot be read, or a stored value no longer validates, the
-     * error is logged (key names only) and [] is returned, so the line is
-     * spoken as without these settings. A saved language_code is sent with
-     * the other values the model can take.
-     *
-     * @return array<string, array<string, string|float|bool>>
-     */
-    public static function getPlayerTtsRequestOptions(string $driver): array
-    {
-        if ($driver !== 'elevenlabs') {
-            return [];
-        }
-        try {
-            $request = self::playerElevenLabsRequest();
-        } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'ConfigManager',
-                'Player ElevenLabs settings unavailable (' . $exception::class . '), speaking without them.');
-
-            return [];
-        }
-        if ($request['invalid'] !== []) {
-            Logger::log(Logger::ERROR, 'ConfigManager',
-                'Player ElevenLabs settings not usable (' . implode(', ', $request['invalid']) . '), speaking without them.');
-
-            return [];
-        }
-        $options = array_filter([
-            'model_id' => $request['model_source'] === self::SOURCE_DEFAULT ? null : $request['model_id'],
-            ...$request['voice_settings'],
-            'language_code' => $request['language_code'],
-            'v3_audio_tags' => $request['v3_audio_tags'],
-        ], static fn (mixed $value): bool => $value !== null);
-
-        return $options === [] ? [] : ['elevenlabs' => $options];
-    }
-
-    /**
-     * Describes the Player ElevenLabs settings for an editor: the keys, the model capabilities and the current request.
-     *
-     * The Player page shows its ElevenLabs controls only when the configuration
-     * read carries this object. GET /api/v1/edit/config adds it because both
-     * player speech routes send these values (getPlayerTtsRequestOptions()).
-     *
-     * @return array{provider: string, keys: list<string>, default_model: string, language_models: list<string>,
-     *     audio_tag_models: list<string>, no_speed_boost_models: list<string>, audio_tags_max_bytes: int, request: array<string, mixed>} The request as playerElevenLabsRequest()
-     *     returns it, with voice_settings as an object so that it reads as {} in JSON when empty.
-     */
-    public static function playerProviderSettings(): array
-    {
-        $request = self::playerElevenLabsRequest();
-        // A JSON object even when no value is set.
-        $request['voice_settings'] = (object) $request['voice_settings'];
-
-        return [
-            'provider' => 'elevenlabs',
-            'keys' => self::PLAYER_ELEVENLABS_KEYS,
-            'default_model' => self::ELEVENLABS_DEFAULT_MODEL,
-            'language_models' => self::ELEVENLABS_LANGUAGE_MODELS,
-            'audio_tag_models' => self::ELEVENLABS_AUDIO_TAG_MODELS,
-            'no_speed_boost_models' => self::ELEVENLABS_NO_SPEED_BOOST_MODELS,
-            'audio_tags_max_bytes' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
-            'request' => $request,
-        ];
     }
 
     /** Reads the selected player connector and rejects malformed stored values. */
@@ -3900,6 +3754,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
+            self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
@@ -3951,6 +3806,7 @@ final class ConfigManager
         self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID,
     ];
 
     /** Tells whether a setting may store only a decision connector. */
@@ -4315,10 +4171,6 @@ final class ConfigManager
                 // Comma-separated keys, so both settings windows can save it as one text value.
                 'setting_key_list' => ['type' => 'string', 'maxLength' => self::MAX_FAVORITE_SETTINGS * 64,
                     'pattern' => '^([a-z0-9_.]+(,[a-z0-9_.]+)*)?$'],
-                'two_letter_language' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 2, 'pattern' => '^[a-z]{2}$'],
-                // The driver's pattern without delimiters; maxLength counts characters, the 200-byte limit is checked on save.
-                'audio_tags' => ['type' => 'string', 'maxLength' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
-                    'pattern' => substr(self::ELEVENLABS_AUDIO_TAGS_PATTERN, 1, -2)],
                 'dialogue_language' => [
                     'type' => 'string',
                     'enum' => array_keys(self::DIALOGUE_LANGUAGES),
@@ -4739,7 +4591,7 @@ final class ConfigManager
      */
     public static function isNamedProfileConsent(string $key): bool
     {
-        return self::normalizeKey($key) === self::DIARY_LATEST_CONTEXT_ENABLED;
+        return in_array(self::normalizeKey($key), [self::DIARY_LATEST_CONTEXT_ENABLED, self::DIARY_PHYSICAL_ENABLED], true);
     }
 
     /**
@@ -4747,11 +4599,11 @@ final class ConfigManager
      *
      * @param array<string, mixed>|null $metadata
      */
-    public static function namedProfileConsentValue(?array $metadata): ?bool
+    public static function namedProfileConsentValue(?array $metadata, string $key = self::DIARY_LATEST_CONTEXT_ENABLED): ?bool
     {
         $overrides = $metadata[self::OVERRIDES_FIELD] ?? null;
-        $value = is_array($overrides) && array_key_exists(self::DIARY_LATEST_CONTEXT_ENABLED, $overrides)
-            ? $overrides[self::DIARY_LATEST_CONTEXT_ENABLED] : null;
+        $value = is_array($overrides) && array_key_exists($key, $overrides)
+            ? $overrides[$key] : null;
 
         return is_bool($value) ? $value : null;
     }
@@ -4765,11 +4617,17 @@ final class ConfigManager
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
     {
         $profileId = $owner['profile_id'];
+        // A temporary follower profile must never put a permanent item in someone's inventory.
+        if ($key === self::DIARY_PHYSICAL_ENABLED) {
+            $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+
+            return $this->namedProfileConsentOf($key, $assigned, $assigned === null ? null : Profile::findById($assigned)?->getMetadata());
+        }
         // Only the current follower profile or assigned profile can grant consent.
         $assigned = $owner['follower'] ? $profileId : Npc::findByCharacterId($characterId)?->getProfileId();
         // Profile::findById() never returns the NPC defaults profile.
         $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
-        $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
+        $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata(), $key);
         if ($value !== null) {
             return ['key' => $key, 'value' => $value, 'source' => $owner['follower'] ? self::SOURCE_FOLLOWER_PROFILE : self::SCOPE_PROFILE,
                 'profile_id' => $profileId];
@@ -4797,7 +4655,7 @@ final class ConfigManager
     private function namedProfileConsentOf(string $key, ?int $profileId, ?array $metadata): array
     {
         $ownDefaults = $profileId !== null && $profileId === $this->npcDefaults()['id'];
-        $value = $ownDefaults ? null : self::namedProfileConsentValue($metadata);
+        $value = $ownDefaults ? null : self::namedProfileConsentValue($metadata, $key);
         if ($value !== null) {
             return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
         }
@@ -5092,24 +4950,6 @@ final class ConfigManager
             }
             $value = implode(',', $keys);
         }
-        if ($type === 'two_letter_language') {
-            // Stored in lower case, as ElevenLabs takes it; blank is not a value, the setting is unset instead.
-            $value = is_string($value) ? strtolower(trim($value)) : $value;
-            if (!is_string($value) || preg_match('/^[a-z]{2}$/', $value) !== 1) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be a two-letter language code such as en or de.");
-            }
-        }
-        if ($type === 'audio_tags') {
-            // Checked as the ElevenLabs driver checks it; blank is not a value, the setting is unset instead.
-            $value = is_string($value) ? trim($value) : $value;
-            if (
-                !is_string($value) || strlen($value) > self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES
-                || preg_match(self::ELEVENLABS_AUDIO_TAGS_PATTERN, $value) !== 1
-            ) {
-                throw new InvalidArgumentException("Configuration '{$key}' must be bracketed audio tags such as [whispers] [curious], up to "
-                    . self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES . ' bytes.');
-            }
-        }
         // Exact selectable IDs only; the internal book reading treatment is not one.
         if ($type === 'voice_filter' && (!is_string($value) || !VoiceFilterCatalog::isKnown($value))) {
             throw new InvalidArgumentException('Choose one of the voice filters: ' . implode(', ', VoiceFilterCatalog::ids()) . '.');
@@ -5134,7 +4974,7 @@ final class ConfigManager
             }
         }
         if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
-            throw new InvalidArgumentException('Enter auto, an ElevenLabs voice ID or leave the singing voice blank.');
+            throw new InvalidArgumentException('Enter an ElevenLabs voice ID or leave the singing voice blank.');
         }
         if ($type === 'multiline_text') {
             if (!is_string($value)) {

@@ -168,6 +168,7 @@ add_commonlibsse_plugin(
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
+		src/skyrim/DrinkAnimation.cpp src/skyrim/DrinkAnimation.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
@@ -218,6 +219,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/quests/QuestStop.cpp src/features/quests/QuestStop.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglMerchantRestock.cpp src/features/bgl/BglMerchantRestock.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
@@ -235,6 +237,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/bgl/BglLetterCourier.cpp src/features/bgl/BglLetterCourier.h
 		src/features/bgl/BglLetterNotes.cpp src/features/bgl/BglLetterNotes.h
+		src/features/books/PhysicalDiaries.cpp src/features/books/PhysicalDiaries.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
 		src/features/npcs/ObjectNpcs.cpp src/features/npcs/ObjectNpcs.h
@@ -659,7 +662,7 @@ add_custom_target(
 add_dependencies(deploy chim papyrus companion_orders_plugin)
 
 # Stage a clean copy separately so an installer never reads a player's deployed settings.
-set(CHIM_SKQE_W "" CACHE FILEPATH "skqe-w.exe. When set, the installer target refuses a CHIM.esp or scripts it finds broken.")
+set(CHIM_SKQE_W "" CACHE FILEPATH "skqe-w.exe. Required for Release installers.")
 set(installerCheck "")
 if(CHIM_SKQE_W)
 	set(installerCheck --skqe-w "${CHIM_SKQE_W}" --data "${CHIM_SKYRIM_DIR}/Data")
@@ -676,7 +679,7 @@ if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
 			"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
 			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
 		COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/installer/package.py"
-			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}" ${installerCheck}
+			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}" "--config=$<CONFIG>" ${installerCheck}
 		COMMENT "Packaging CHIM with selectable interface themes"
 		VERBATIM
 	)

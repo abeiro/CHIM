@@ -265,7 +265,7 @@ namespace chim {
         if (!prisma) {
             return;
         }
-        view = api(prisma)->CreateView("CHIM4/background_life.html", [](PrismaView argView) {
+        view = api(prisma)->CreateView("CHIM/background_life.html", [](PrismaView argView) {
             UiHost::scalePage(argView);
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });
@@ -278,7 +278,7 @@ namespace chim {
         UiHost::onFocusLost(view, []() { close(); });
         // Terrain tiles reach the page whenever they are ready; an answer for a closed page is dropped.
         BglTerrain::setSink([](const std::vector<BglTerrain::Tile>& argTiles) { sendTerrain(argTiles); });
-        api(prisma)->RegisterJSListener(view, "chim4BglCommand", [](const char* argJson) {
+        api(prisma)->RegisterJSListener(view, "chimBglCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             const auto epoch = LoadEpoch::ready();
             auto json = Text::from(argJson);
@@ -296,7 +296,7 @@ namespace chim {
         close();
         generation = argGeneration;
         compatible = false;
-        const auto check = "String(window.chim4BglVersion) + '/" + std::to_string(generation) + "'";
+        const auto check = "String(window.chimBglVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
@@ -653,7 +653,7 @@ namespace chim {
                 argOut = static_cast<int>(value);
                 return true;
             };
-            // The map's worldspace, as the page got it from chim4BglSetMaps; Tamriel when it names none.
+            // The map's worldspace, as the page got it from chimBglSetMaps; Tamriel when it names none.
             RE::FormID world = BglTerrain::TAMRIEL;
             if (const auto found = command.find("world"); found != command.end()) {
                 const auto text = found->is_string() ? found->get<std::string>() : std::string();
@@ -857,7 +857,7 @@ namespace chim {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"request", std::to_string(request)},
                 {"status", argStatus}, {"data", nlohmann::json::parse(argData, nullptr, false)}}
                                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-            api(prisma)->InteropCall(view, "chim4BglSetState", state.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetState", state.c_str());
         }
     }
 
@@ -865,13 +865,13 @@ namespace chim {
         // Built from the game only; the opening lets the page drop places meant for an earlier one.
         if (prisma && view && compatible && generation == latestGeneration.load()) {
             const auto message = "{\"opening\":\"" + std::to_string(opening) + "\",\"places\":" + BglPlaces::payload() + "}";
-            api(prisma)->InteropCall(view, "chim4BglSetPlaces", message.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetPlaces", message.c_str());
             // The game's own map icons, converted by the server from this game's map.swf; "{}" until it has them.
             const auto icons = "{\"opening\":\"" + std::to_string(opening) + "\",\"icons\":" + MapIconSync::get().payload() + "}";
-            api(prisma)->InteropCall(view, "chim4BglSetMapIcons", icons.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetMapIcons", icons.c_str());
             // The game's own local maps saved on the player's visits (BglLocalMap), after the towns they belong to.
             const auto maps = "{\"opening\":\"" + std::to_string(opening) + "\",\"localMaps\":" + BglLocalMap::payload() + "}";
-            api(prisma)->InteropCall(view, "chim4BglSetLocalMaps", maps.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetLocalMaps", maps.c_str());
         }
     }
 
@@ -958,7 +958,7 @@ namespace chim {
     void BackgroundLifeView::sendMaps(const std::string& argMaps) {
         if (prisma && view && compatible && generation == latestGeneration.load()) {
             const auto message = "{\"opening\":\"" + std::to_string(opening) + "\",\"maps\":" + argMaps + "}";
-            api(prisma)->InteropCall(view, "chim4BglSetMaps", message.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetMaps", message.c_str());
         }
     }
 
@@ -983,7 +983,7 @@ namespace chim {
             }
             const auto message = nlohmann::json{{"opening", std::to_string(opening)}, {"world", BglPlaces::rootKey(argTiles[start].world)},
                 {"tiles", std::move(tiles)}, {"missing", std::move(missing)}, {"retry", std::move(retry)}}.dump();
-            api(prisma)->InteropCall(view, "chim4BglSetTerrain", message.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetTerrain", message.c_str());
         }
     }
 
@@ -992,7 +992,7 @@ namespace chim {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"write", std::to_string(argWrite)},
                 {"outcome", argOutcome}, {"message", argMessage}}
                                    .dump();
-            api(prisma)->InteropCall(view, "chim4BglSetWrite", state.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetWrite", state.c_str());
         }
     }
 
@@ -1001,7 +1001,7 @@ namespace chim {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"run", std::to_string(argRun)},
                 {"id", std::to_string(argCharacterId)}, {"outcome", argOutcome}, {"message", argMessage}}
                                    .dump();
-            api(prisma)->InteropCall(view, "chim4BglSetRun", state.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetRun", state.c_str());
         }
     }
 
@@ -1010,7 +1010,7 @@ namespace chim {
             const auto state = nlohmann::json{{"opening", std::to_string(opening)}, {"history", std::to_string(argRead)},
                 {"status", argStatus}, {"data", nlohmann::json::parse(argData, nullptr, false)}}
                                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-            api(prisma)->InteropCall(view, "chim4BglSetHistory", state.c_str());
+            api(prisma)->InteropCall(view, "chimBglSetHistory", state.c_str());
         }
     }
 

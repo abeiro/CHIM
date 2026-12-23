@@ -66,8 +66,9 @@ final class PlayerDiaryDAO
         'emotion_intensity', 'lang', 'gesture', 'source', 'nearby', 'visibility', 'translation'];
     // Older replies may carry this translation object. Diary input uses only the source text.
     private const TRANSLATION_KEYS = ['provider', 'text', 'source_language', 'target_language', 'applied_to'];
+    // As RequestedDiaryDAO: playback_session_id and multichat qualify a live line and are never sent to the provider.
     private const METADATA_KEYS = ['speech_confirmation', 'reason', 'message_id', 'conversation_id',
-        'playback_gamets', 'playback_gametm', 'rechat_hearers', 'visibility'];
+        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility', 'multichat'];
     private const PERSON_KEYS = ['player', 'character_id', 'role', 'rid'];
     // The only payload keys of a time skip (TimeSkipEventNormalizer and its narrative text).
     private const TIME_SKIP_KEYS = ['cause', 'hours', 'interrupted', 'text'];

@@ -448,7 +448,7 @@ final class PromptTemplateCatalog
         'inspect_surroundings_reply' => [
             'feature' => 'actions',
             'label' => 'Inspect surroundings reply',
-            'use' => 'The NPC talks about what it saw around it. The no-follow-up-question rule stays fixed.',
+            'use' => 'The NPC talks about what it saw around it. The rules against repeating its earlier line and against follow-up questions stay fixed.',
         ],
         'soulgaze_reply' => [
             'feature' => 'actions',

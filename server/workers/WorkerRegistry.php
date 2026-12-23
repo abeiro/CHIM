@@ -32,6 +32,7 @@ use Chim\Workers\QuestAssets\QuestAssetsWorker;
 use Chim\Workers\Relationships\RelationshipWorker;
 use Chim\Workers\RumorJudge\RumorJudgeWorker;
 use Chim\Workers\RumorScanner\RumorScannerWorker;
+use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Workers\WaitDiary\WaitDiaryWorker;
 use InvalidArgumentException;
 
@@ -60,6 +61,7 @@ final class WorkerRegistry
         RelationshipWorker::NAME => RelationshipWorker::class,
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         RumorScannerWorker::NAME => RumorScannerWorker::class,
+        SentimentWorker::NAME => SentimentWorker::class,
         WaitDiaryWorker::NAME => WaitDiaryWorker::class,
     ];
 

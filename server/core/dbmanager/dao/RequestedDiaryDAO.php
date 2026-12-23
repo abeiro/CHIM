@@ -50,9 +50,10 @@ final class RequestedDiaryDAO
     public const PROVENANCE_BACKGROUND_LIFE = 'background_life';
 
     // At most this many newest eligible lines are sent, each cut to MAX_SOURCE_CHARS, all within MAX_TOTAL_SOURCE_CHARS.
-    public const MAX_SOURCES = 30;
+    // MAX_SOURCES is the top of diary.history_events, which sets the count for each NPC.
+    public const MAX_SOURCES = 60;
     public const MAX_SOURCE_CHARS = 600;
-    public const MAX_TOTAL_SOURCE_CHARS = 9000;
+    public const MAX_TOTAL_SOURCE_CHARS = 18000;
     public const MAX_ENTRY_CHARS = 4000;
     public const MAX_READ_ENTRIES = 20;
     // The diary book pages back at most this far into one NPC's merged entries, and lists at most this many diarists.
@@ -62,7 +63,7 @@ final class RequestedDiaryDAO
     public const WAIT_RUNNING_STALE_SECONDS = 300;
 
     // How many newest candidate rows are checked; a malformed or private row still uses up a place.
-    private const CANDIDATE_ROWS = 120;
+    private const CANDIDATE_ROWS = 400;
     private const MAX_JSON_BYTES = 16384;
     private const MAX_NAME_CHARS = 128;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -76,8 +77,9 @@ final class RequestedDiaryDAO
     // Older replies may carry this translation object. Diary input uses only the source text.
     private const TRANSLATION_KEYS = ['provider', 'text', 'source_language', 'target_language', 'applied_to'];
     // playback_session_id is internal playback proof; it qualifies the event but is never sent to the provider.
+    // multichat marks a line of a group conversation (DialogueEventRecorder); without it nearly every live line was dropped.
     private const METADATA_KEYS = ['speech_confirmation', 'reason', 'message_id', 'conversation_id',
-        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility'];
+        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility', 'multichat'];
     private const PERSON_KEYS = ['player', 'character_id', 'role', 'rid'];
 
     private const ENTRY_COLUMNS = 'id, character_id, gamets, gametm, first_event_id, last_event_id, source_count, '
@@ -269,13 +271,14 @@ final class RequestedDiaryDAO
      *
      * @param array{character_id: int, name: string, destination: array<string, mixed>} $subject
      */
-    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext): string
+    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext, array $context = []): string
     {
         return hash('sha256', json_encode(
             [
                 self::CONSENT_VERSION,
                 $sourceDigest,
-                hash('sha256', $profileContext),
+                // The previous page and recollections sent with the lines; none keeps the fingerprint of an older preview.
+                hash('sha256', $context === [] ? $profileContext : $profileContext . "\n" . implode("\n", $context)),
                 $subject['character_id'],
                 $subject['name'],
                 $subject['destination'],
@@ -599,6 +602,54 @@ final class RequestedDiaryDAO
         return $includeAutomatic
             ? [self::PROVENANCE_REQUESTED, self::PROVENANCE_AFTER_WAIT, self::PROVENANCE_AFTER_SLEEP, self::PROVENANCE_BACKGROUND_LIFE]
             : [self::PROVENANCE_REQUESTED, self::PROVENANCE_BACKGROUND_LIFE];
+    }
+
+    /**
+     * Read only opted-in authors with one unambiguous actor. Never use a temporary party profile
+     * or the NPC defaults to issue an item. The current load and all book pages share a snapshot.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function physicalBooks(string $playthroughId, string $sessionId): array
+    {
+        return self::connection()->transactional(static function (Connection $connection) use ($playthroughId, $sessionId): array {
+            $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            self::requireLoad($connection, $playthroughId, $sessionId);
+            $sql = <<<'SQL'
+                SELECT authors.*, entry.gamets, entry.text
+                FROM (
+                    SELECT n.character_id, n.canonical_name, actor.plugin, actor.refid
+                    FROM core_profiles p
+                    JOIN core_npc n ON n.profile_id = p.id
+                    JOIN LATERAL (
+                        SELECT min(a.plugin) AS plugin, min(a.refid) AS refid
+                        FROM core_npc_actor a WHERE a.character_id = n.character_id HAVING count(*) = 1
+                    ) actor ON true
+                    WHERE p.settings_role IS NULL AND p.metadata @> CAST(:enabled AS jsonb)
+                ) authors
+                JOIN LATERAL (
+                    SELECT d.gamets, d.gametm, d.id, d.text
+                    FROM core_npc_diary d WHERE d.playthrough_id = :playthrough AND d.character_id = authors.character_id
+                      AND d.status = 'written' AND d.source IN ('requested', 'after_wait', 'after_sleep') AND d.text IS NOT NULL
+                    ORDER BY d.gamets DESC, d.gametm DESC, d.id DESC LIMIT 10
+                ) entry ON true
+                ORDER BY authors.character_id, entry.gamets DESC, entry.gametm DESC, entry.id DESC
+                LIMIT 2560
+                SQL;
+            $enabled = [ConfigManager::OVERRIDES_FIELD => [ConfigManager::DIARY_PHYSICAL_ENABLED => true]];
+            $books = [];
+            foreach ($connection->iterateAssociative($sql, ['enabled' => json_encode($enabled, JSON_THROW_ON_ERROR), 'playthrough' => $playthroughId]) as $row) {
+                $id = (int) $row['character_id'];
+                if (!isset($books[$id]) && count($books) === 256) {
+                    break;
+                }
+                $books[$id] ??= ['character_id' => $id, 'name' => mb_substr($row['canonical_name'], 0, self::MAX_NAME_CHARS),
+                    'plugin' => $row['plugin'], 'refid' => $row['refid'], 'entries' => []];
+                $books[$id]['entries'][] = ['gamets' => (int) $row['gamets'], 'text' => mb_substr($row['text'], 0, self::MAX_ENTRY_CHARS)];
+            }
+
+            return array_values($books);
+        });
     }
 
     /**
@@ -1089,6 +1140,34 @@ final class RequestedDiaryDAO
      *
      * @throws LogicException When configure() has not been called.
      */
+    /**
+     * Returns an NPC's written diary entries of every source after a (gamets, gametm, id) point, oldest first.
+     *
+     * The sentiments worker reads them as private reflection. Only written entries with text count; the row is
+     * returned as stored, never with its consent or digest columns.
+     *
+     * @return list<array{id: int, source: string, gamets: int, gametm: int, text: string}>
+     */
+    public static function findWrittenAfter(string $playthroughId, int $characterId, int $gamets, int $gametm, int $id, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, source, gamets, gametm, text FROM core_npc_diary WHERE playthrough_id = :playthrough '
+            . "AND character_id = :character AND status = :written AND text IS NOT NULL AND btrim(text) <> '' "
+            . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
+            . 'ORDER BY gamets, gametm, id LIMIT ' . max(1, min(500, $limit)),
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'written' => self::WRITTEN,
+                'gamets' => $gamets, 'gametm' => $gametm, 'id' => $id]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'source' => (string) $row['source'],
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+            'text' => (string) $row['text'],
+        ], $rows);
+    }
+
     private static function connection(): Connection
     {
         return (self::$entityManager ?? throw new LogicException('Database::boot() must be called before the database is used.'))

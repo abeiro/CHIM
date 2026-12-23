@@ -398,7 +398,7 @@ namespace chim {
             return field;
         }
 
-        // The profiles of a list answer as {"id", "label", "slot"}, or null when the answer is malformed.
+        // The profiles of a list answer as {"id", "label"}, or null when the answer is malformed.
         // argIds receives the IDs, which later saves may name.
         Json profileList(const Json& argBody, std::set<std::int64_t>& argIds) {
             const auto& items = member(argBody, "items");
@@ -413,10 +413,8 @@ namespace chim {
                 }
                 argIds.insert(*id);
                 const auto label = textOf(item, "label");
-                const auto slot = wholeNumber(member(item, "slot"));
                 profiles.push_back({{"id", *id},
-                    {"label", label.empty() ? "Profile " + std::to_string(*id) : Text::limit(label, ConfigManagerView::MAX_LABEL_LENGTH)},
-                    {"slot", slot ? Json(*slot) : Json()}});
+                    {"label", label.empty() ? "Profile " + std::to_string(*id) : Text::limit(label, ConfigManagerView::MAX_LABEL_LENGTH)}});
             }
             return profiles;
         }
@@ -554,7 +552,7 @@ namespace chim {
         close();
         generation = argGeneration;
         compatible = false;
-        const auto check = "String(window.chim4ConfigVersion) + '/" + std::to_string(generation) + "'";
+        const auto check = "String(window.chimConfigVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
@@ -965,7 +963,7 @@ namespace chim {
     }
 
     void ConfigManagerView::readProfiles() {
-        // The sidebar needs only names and slots; the prompt and connectors come with one profile.
+        // The sidebar needs only names; the prompt and connectors come with one profile.
         fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [](const Json& argList) {
             std::set<std::int64_t> ids;
             auto profiles = profileList(argList, ids);
@@ -994,9 +992,6 @@ namespace chim {
                 next.request = request;
                 next.owner = "profile:" + std::to_string(argId);
                 next.id = argId;
-                if (item.contains("slot") && (item.at("slot").is_null() || recordId(item.at("slot")))) {
-                    next.columns.insert("slot");
-                }
                 auto settings = overrideList(argSettings, next.settingKeys);
                 // Preset actions name the revision of every override the read showed. One malformed
                 // revision or a malformed list marks the map invalid, and preset actions are refused here.
@@ -1045,11 +1040,10 @@ namespace chim {
                 if (prompt["editable"] == true) {
                     next.columns.insert("prompt");
                 }
-                const auto slot = wholeNumber(member(item, "slot"));
                 loaded = std::move(next);
                 reconcile(loaded.owner);
                 sendState("ready", {{"id", argId}, {"label", label},
-                    {"prompt", prompt}, {"slot", slot ? Json(*slot) : Json()},
+                    {"prompt", prompt},
                     {"presetsUsable", loaded.revisionsValid},
                     {"connectors", std::move(connectors)}, {"settings", std::move(settings)}});
             });
@@ -2290,9 +2284,6 @@ namespace chim {
             bool allowed = false;
             if (isProfile && column == "label") {
                 allowed = isText && !change.get_ref<const std::string&>().empty() && change.get_ref<const std::string&>().size() <= MAX_LABEL_LENGTH;
-            } else if (isProfile && column == "slot") {
-                const auto slot = recordId(change);
-                allowed = change.is_null() || (slot && *slot <= 4);
             } else if (isProfile && column == "prompt") {
                 allowed = isText;
             } else if (isProfile) {

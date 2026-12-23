@@ -13,9 +13,9 @@ bookmarks still address game-plugin records through the existing editor.
 | Installed plugin table: name, description, version, status | Current extension list from ExtensionManager; folder version differs visibly when available. No game-plugin records or legacy release numbers stand in for extensions. |
 | Refresh Plugins | Fresh GET of installed state. No filesystem scan, installation, migration or registry rebuild. |
 | Plugin Page | Fresh extension details and typed settings. Metadata is collapsed separately; settings values appear only in their editable controls. No arbitrary extension URLs are launched. |
-| Refresh Status / package synchronization | Donor package status and release-channel checks have no verified CHIM 4 package repository mapping. Installed state is not a remote update check. |
+| Refresh Status / package synchronization | Donor package status and release-channel checks have no verified CHIM package repository mapping. Installed state is not a remote update check. |
 | Update / switch channel | Requires compatible extension package identity, supported release channels and an installation/rollback contract. Existing upgrade API operates on files already installed; it is not a downloader. |
-| Available plugins / install / repository link | Legacy `ext/` packages are not assumed compatible with CHIM 4 extensions. Need a curated compatible repository and package validation/installation contract. |
+| Available plugins / install / repository link | Legacy `ext/` packages are not assumed compatible with CHIM extensions. Need a curated compatible repository and package validation/installation contract. |
 | Plugin settings and enable/disable | Existing owner APIs now drive typed dirty-only settings and state controls. Pending/unknown outcomes block retries; known refusals keep drafts. Existing last-write-wins settings semantics remain; no atomic concurrent-write guard is claimed. |
 | Scan/upgrade | Still unported. Scan can install code and run migrations; do not disguise it as Refresh. |
 | Delete Plugin | Donor recursively removes a folder. ExtensionManager uninstall has distinct retained/deleted data options and lifecycle callbacks; neither removes the folder. Recovery and precise semantics need an explicit administration policy before reproducing this action. |

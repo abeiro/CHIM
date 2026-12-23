@@ -272,8 +272,17 @@
         footer?.classList.add('npc-editor-actions');
         const rank = label => { const index = fieldOrder.indexOf(label.querySelector('[name]')?.name); return index < 0 ? fieldOrder.length : index; };
         const fields = [...form.children].filter(child => child.tagName === 'LABEL').sort((left,right) => rank(left)-rank(right));
+        // An Item NPC (metadata.kind "object", a talking item) gets the Item tab after General, and the tabs that never apply
+        // to an item are built but hidden, so every panel the code below fills still exists.
+        const itemNpc = (() => {
+            let metadata = saved?.metadata;
+            if (typeof metadata === 'string') { try { metadata = JSON.parse(metadata); } catch { metadata = null; } }
+            return metadata !== null && typeof metadata === 'object' && metadata.kind === 'object';
+        })();
+        const notForItems = new Set(['relationships','background-life','plans']);
         // Plugin tabs come after core's own, with Info still last.
-        const tabList = [...categories.slice(0,-1),...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
+        const tabList = [categories[0],...(itemNpc ? [['item','Item','\u{1F3FA}']] : []),...categories.slice(1,-1),
+            ...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
         for (const [key,title,glyph] of tabList) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
@@ -288,6 +297,7 @@
             // The selected tab already shows the category, so its heading is for assistive technology only.
             const heading = document.createElement('h2'); heading.className = 'visually-hidden'; heading.textContent = title; panel.append(heading);
             form.insertBefore(panel,footer); panels.set(key,panel);
+            if (itemNpc && notForItems.has(key)) button.hidden = true;
         }
         // Save, Cancel and Delete sit beside the title. The buttons stay form-owned (form attribute), so
         // submit, Enter, save-time disabling and the leave guard behave as before.
@@ -643,6 +653,52 @@
             metadataControl.addEventListener('change',sync);
             sync();
         }
+        // Item NPC settings: metadata.private and metadata.talk_while_carried (absent means on). Like Dynamic Profile fields,
+        // each switch edits only its own key inside the Metadata draft, so the ordinary Save stores it with expected_metadata,
+        // and the server then passes the new values to the game at once. Switching back to the saved state puts back the
+        // saved text, so the draft is clean again.
+        const itemPanel = panels.get('item');
+        if (itemPanel && metadataControl?.tagName === 'TEXTAREA') {
+            const objectOf = text => {
+                if (text.trim() === '') return {};
+                try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; }
+                catch { return null; }
+            };
+            const sorted = value => JSON.stringify(value,(key,entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
+                ? Object.fromEntries(Object.keys(entry).sort().map(name => [name,entry[name]])) : entry);
+            const intro = document.createElement('p'); intro.className = 'muted npc-field-note';
+            intro.textContent = 'Settings for this talking item. Saved changes reach the game straight away.';
+            itemPanel.append(intro);
+            const syncs = [];
+            for (const [key,title,note,fallback] of [
+                ['private','Private','Only you hear it. Other NPCs never know it exists.',false],
+                ['talk_while_carried','Talk while carried','When off, it only talks while it lies in the world, never from your inventory.',true]]) {
+                const cell = document.createElement('div'); cell.className = 'npc-field-cell'; cell.dataset.npcItemSetting = key;
+                const label = document.createElement('label'); label.className = 'npc-flag-label';
+                const box = document.createElement('input'); box.type = 'checkbox'; box.className = 'npc-flag-switch'; box.id = 'npc-item-'+key;
+                const hint = document.createElement('p'); hint.className = 'muted npc-field-note'; hint.id = box.id+'-note'; hint.textContent = note;
+                box.setAttribute('aria-describedby',hint.id);
+                label.htmlFor = box.id; label.append(box,title);
+                cell.append(label,hint); itemPanel.append(cell);
+                const isOn = metadata => fallback ? metadata[key] !== false : metadata[key] === true;
+                const sync = () => {
+                    const draft = objectOf(metadataControl.value);
+                    box.disabled = mode === 'view' || metadataControl.readOnly || metadataControl.disabled || !draft;
+                    box.checked = draft ? isOn(draft) : fallback;
+                };
+                box.addEventListener('change',() => {
+                    const draft = objectOf(metadataControl.value), loaded = objectOf(metadataControl.defaultValue);
+                    if (!draft || box.disabled) return;
+                    if (loaded && isOn(loaded) === box.checked) {
+                        if (Object.hasOwn(loaded,key)) draft[key] = loaded[key]; else delete draft[key];
+                    } else draft[key] = box.checked;
+                    metadataControl.value = loaded && sorted(loaded) === sorted(draft) ? metadataControl.defaultValue : JSON.stringify(draft,null,2);
+                    metadataControl.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                syncs.push(sync); sync();
+            }
+            for (const type of ['input','change']) metadataControl.addEventListener(type,() => { for (const sync of syncs) sync(); });
+        }
         // Middle Term Memory and Auto Greeting, the donor's compact General toggles: Inherit, On or Off for this NPC's own
         // memory.middle_term.enabled and dialogue.auto_greeting.enabled in metadata.settings. Like Dynamic Profile fields
         // each edits only its own key inside the existing Metadata draft, so the ordinary Save sends it with
@@ -652,6 +708,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
+        const sentimentsKey = 'relationships.sentiments.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1239,6 +1296,19 @@
                     const greeting = generalPanel.querySelector(':scope > [data-npc-auto-greeting]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Sentiment Relationships (relationships.sentiments.enabled), the trial NPC-to-player feelings, right after Private
+            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, Off by default. Its learned
+            // feelings show in Relationships > Feelings Toward The Player.
+            toggle({key:sentimentsKey,name:'Sentiment Relationships',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
+                attrs:{cell:'npcSentiments',status:'npcSentimentsStatus',choice:'npcSentimentsChoice'},
+                hint:'Trial. Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. The existing relationships keep working.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global, else Off',
+                offNote:'Stays off even when its profile or Global is On.',
+                place: cell => {
+                    const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
+                    const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (thoughts) thoughts.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             guidanceEditor();
             // Context Selections (context.prompt_excluded_sections), the Global and Profile grouped section cards for this NPC.
@@ -2029,11 +2099,12 @@
             refresh.disabled = force.disabled = revert.disabled = true; summary.textContent = 'Reading the dynamic profile…';
             call('GET','',undefined);
         }
-        // A first biography is written only on request, for a saved NPC without biography text, and never replaces any.
+        // A biography is written only on request. It may replace the picked fields; Profile versions keeps the old ones.
         if (saved && mode === 'edit' && shell?.dataset.apiBase) {
-            // Like the donor's AI Generate Profile, it sits in the header toolbar between Save and Cancel; its
-            // progress and answer show under the header with the other save feedback. A small dialog says what it does
-            // and takes optional custom instructions, kept for the next try while the editor stays open.
+            // Like the donor's AI Generate Profile, it sits in the header toolbar between Save and Cancel. Clicking it
+            // always opens a dialog: the model (the large background model by default), the fields to rewrite, optional
+            // instructions and how many recent events to read. Refusals, progress and the answer show in it. The
+            // choices are kept for the next try; the model is also remembered in this browser.
             const generate = document.createElement('button'); generate.type = 'button'; generate.className = 'secondary'; generate.textContent = 'Generate biography';
             generate.setAttribute('data-npc-biography-generate','');
             const status = document.createElement('p'); status.className = 'npc-biography-status'; status.setAttribute('role','status');
@@ -2043,19 +2114,16 @@
                 cancelButton.before(generate);
             } else panels.get('roleplay').append(generate);
             summary.append(status);
-            // A note left by a rewrite for after the reload, such as fields a Dynamic Profile still shows its own text for.
-            const NOTE_KEY = 'chim.npcBiographyNote.'+saved.character_id;
-            try {
-                const note = sessionStorage.getItem(NOTE_KEY);
-                if (note) { sessionStorage.removeItem(NOTE_KEY); status.textContent = note; }
-            } catch { /* storage off */ }
-            const INSTRUCTIONS_MAX = 1000;
-            // Overwrite: the fields the server may rewrite even when they have text (BiographyRewrite), in storage order.
-            const OVERWRITE_FIELDS = ['core','npc_static_bio','personality','occupation','speechstyle'];
-            let running = false, dialog = null, instructions = '', force = false, useDialogue = false;
-            const overwrite = new Set();
-            // The fields sent as overwrite, or none for a first biography.
-            const chosen = () => force ? OVERWRITE_FIELDS.filter(name => overwrite.has(name)) : [];
+            const INSTRUCTIONS_MAX = 1000, CONNECTOR_KEY = 'chim.npcBiographyConnector';
+            const EVENTS_MIN = 10, EVENTS_MAX = 200, EVENTS_STEP = 10;
+            let running = false, dialog = null, instructions = '', eventLimit = 100;
+            // '' is the default model; otherwise a connector ID as text.
+            let connectorChoice = (() => { try { return localStorage.getItem(CONNECTOR_KEY) || ''; } catch { return ''; } })();
+            // The fields the author unticked; every offered field is rewritten unless unticked.
+            const skipped = new Set();
+            // The fields the last read offered ([] for an object, which only fills its missing fields).
+            let offered = [];
+            const api = shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate';
             // Why a biography may not be generated now, or '' when it may.
             const blocked = () => {
                 if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
@@ -2065,22 +2133,33 @@
                 if (last.phase === 'saving' || last.phase === 'unknown' || last.changed.length) return 'Finish or check your save first.';
                 return '';
             };
-            const block = text => { status.dataset.blocked = ''; status.textContent = text; };
+            // Progress and answers show in the open dialog and under the header, so they stay readable after it closes.
+            const say = (text,failed = false) => {
+                status.textContent = text;
+                const line = dialog?.querySelector('[data-dialog-status]');
+                if (line) { line.textContent = text; line.classList.toggle('error',failed); }
+            };
+            const block = text => { status.dataset.blocked = ''; say(text,true); };
+            const picked = () => offered.filter(key => !skipped.has(key));
+            const lockDialog = locked => {
+                dialog?.querySelectorAll('textarea, select, input').forEach(control => { control.disabled = locked; });
+                const submit = dialog?.querySelector('[data-generate]');
+                if (submit) submit.disabled = locked || (offered.length > 0 && !picked().length);
+            };
             const run = async () => {
                 if (running || !page.isConnected) return;
                 const reason = blocked();
                 if (reason) { block(reason); return; }
                 delete status.dataset.blocked;
-                const fields = chosen();
-                running = true; generate.disabled = true;
-                status.textContent = fields.length ? 'Rewriting '+fields.map(name => labels[name] || name).join(', ')+'… This can take a minute.' : 'Writing the biography… This can take a minute.';
-                const body = instructions.trim() ? {instructions:instructions.trim()} : {};
-                if (fields.length) body.overwrite = fields;
-                // The server reads the recent dialogue again itself; the browser only asks for it.
-                if (useDialogue) body.dialogue = true;
+                running = true; generate.disabled = true; lockDialog(true);
+                say('Writing…');
+                const body = {event_limit:eventLimit};
+                if (offered.length) body.fields = picked();
+                if (instructions.trim()) body.instructions = instructions.trim();
+                if (connectorChoice) body.connector_id = Number(connectorChoice);
                 let response = null, result = null;
                 try {
-                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
+                    response = await fetch(api,{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
                     result = await response.json();
                 } catch {
                     // A lost connection or an error page that is not JSON: the server may still have stored a biography.
@@ -2090,116 +2169,47 @@
                 if (!page.isConnected || (reload && !form.isConnected)) return;
                 const item = result?.item;
                 if (response?.ok && item && typeof item === 'object' && !Array.isArray(item)) {
-                    const done = fields.length ? 'Biography rewritten; the profile from before is in Profile versions.' : 'Biography written.';
-                    // A dynamic profile shows its own evolved text for these fields, so the new text does not reach dialogue yet.
-                    const shadowed = Array.isArray(item.shadowed) ? item.shadowed.filter(name => typeof name === 'string') : [];
                     // Edits made while waiting are kept: the page is reloaded only when nothing would be lost.
                     if (last.changed.length || last.phase === 'saving' || last.phase === 'unknown' || memoryDirty()) {
-                        status.textContent = done+' You edited this NPC meanwhile, so the page was not reloaded. Save or discard your edits, then reload to check the biography.';
+                        say('Done. Save or discard your edits, then reload to see it.');
                     } else {
-                        status.textContent = done+' Reloading the NPC…';
-                        // Shown again under the header once the NPC is read again (see NOTE_KEY above).
-                        if (shadowed.length) {
-                            try {
-                                sessionStorage.setItem(NOTE_KEY,done+' Its Dynamic Profile still shows its own evolved '+shadowed.map(name => labels[name] || name).join(', ')
-                                    +' in dialogue, so the new text there is not used while that evolved text stays.');
-                            } catch { /* storage off: the note is only lost */ }
-                        }
+                        say('Done. Reloading…');
                         if (reload) reload(); else window.location.reload();
                     }
                     return;
                 }
-                running = false; generate.disabled = false;
-                if (response && !response.ok && typeof result?.error === 'string') {
-                    // The server refused or failed and said so; its message may already say nothing was stored.
-                    status.textContent = /nothing was (stored|changed)/i.test(result.error) ? result.error : result.error+' Nothing was changed.';
-                } else {
-                    status.textContent = 'Biography outcome unknown: the server gave no clear answer. Reload the NPC to check whether a biography was written.';
-                }
+                running = false; generate.disabled = false; lockDialog(false);
+                if (response && !response.ok && typeof result?.error === 'string') say(result.error,true);
+                else say('No clear answer from the server. Reload the NPC to check.',true);
             };
             generate.addEventListener('click',() => {
-                if (running || dialog || !page.isConnected) return;
-                const reason = blocked();
-                if (reason) { block(reason); return; }
-                delete status.dataset.blocked;
+                if (dialog || !page.isConnected) return;
+                const reason = running ? '' : blocked();
+                if (!running && !reason) delete status.dataset.blocked;
                 dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
-                dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-note');
-                dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><p class="muted" data-name></p>'
-                    +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
-                    +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="For example: a former Thalmor spy who hates magic"></textarea>'
-                    +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
-                    +'<fieldset class="npc-bio-generate-overwrite"><legend>Overwrite</legend>'
-                    +'<label class="npc-bio-generate-check"><input type="checkbox" data-force> Force update: rewrite the chosen fields even if they have text</label>'
-                    +'<div class="npc-bio-generate-fields" data-fields></div></fieldset>'
-                    +'<fieldset class="npc-bio-generate-overwrite"><legend>Game context</legend>'
-                    +'<label class="npc-bio-generate-check"><input type="checkbox" data-dialogue> Include recent dialogue of this NPC in the loaded game</label>'
-                    +'<p class="muted" data-dialogue-status hidden></p><ol class="npc-bio-generate-dialogue" data-dialogue-lines hidden></ol></fieldset>'
-                    +'<p class="muted" id="npc-bio-generate-note"></p>'
-                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
-                dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
-                const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
-                const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
-                text.value = instructions; count();
-                text.addEventListener('input',() => { instructions = text.value; count(); });
-                // Force update shows which fields to rewrite; the choice is kept for the next try while the editor stays open.
-                const forceBox = dialog.querySelector('[data-force]'), fieldList = dialog.querySelector('[data-fields]');
-                const note = dialog.querySelector('#npc-bio-generate-note'), submit = dialog.querySelector('[data-generate]');
-                const boxes = OVERWRITE_FIELDS.map(name => {
-                    const label = document.createElement('label'); label.className = 'npc-bio-generate-check';
-                    const box = document.createElement('input'); box.type = 'checkbox'; box.value = name; box.checked = overwrite.has(name);
-                    box.dataset.overwriteField = name;
-                    box.addEventListener('change',() => { if (box.checked) overwrite.add(name); else overwrite.delete(name); sync(); });
-                    label.append(box,' '+(labels[name] || name)); fieldList.append(label);
-                    return box;
+                dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-intro');
+                dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>'
+                    +'<p class="muted" id="npc-bio-generate-intro">Rewrites the ticked fields using this NPC\'s memory and recent events. The old text is kept in Profile versions.</p>'
+                    +'<label for="npc-bio-generate-connector">Model</label>'
+                    +'<select id="npc-bio-generate-connector" data-connector disabled><option value="">Loading…</option></select>'
+                    +'<fieldset class="npc-bio-generate-fields" data-fields hidden><legend>Fields</legend></fieldset>'
+                    +'<label for="npc-bio-generate-instructions">Instructions</label>'
+                    +'<textarea id="npc-bio-generate-instructions" rows="3" maxlength="'+INSTRUCTIONS_MAX+'" placeholder="Optional"></textarea>'
+                    +'<label for="npc-bio-generate-limit">Events: <span data-limit-value></span></label>'
+                    +'<input type="range" id="npc-bio-generate-limit" min="'+EVENTS_MIN+'" max="'+EVENTS_MAX+'" step="'+EVENTS_STEP+'" data-limit>'
+                    +'<p class="npc-bio-generate-status" role="status" data-dialog-status></p>'
+                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate disabled>Generate</button></div></form>';
+                const text = dialog.querySelector('textarea'), picker = dialog.querySelector('[data-connector]');
+                const submit = dialog.querySelector('[data-generate]'), fieldBox = dialog.querySelector('[data-fields]');
+                const slider = dialog.querySelector('[data-limit]'), limitValue = dialog.querySelector('[data-limit-value]');
+                text.value = instructions;
+                slider.value = String(eventLimit); limitValue.textContent = String(eventLimit);
+                text.addEventListener('input',() => { instructions = text.value; });
+                slider.addEventListener('input',() => { eventLimit = Number(slider.value); limitValue.textContent = slider.value; });
+                picker.addEventListener('change',() => {
+                    connectorChoice = picker.value;
+                    try { if (connectorChoice) localStorage.setItem(CONNECTOR_KEY,connectorChoice); else localStorage.removeItem(CONNECTOR_KEY); } catch { /* a per-browser convenience only */ }
                 });
-                const sync = () => {
-                    fieldList.hidden = !force;
-                    for (const box of boxes) box.disabled = !force;
-                    const fields = chosen();
-                    submit.textContent = force ? 'Rewrite' : 'Generate';
-                    submit.disabled = force && !fields.length;
-                    note.textContent = !force ? 'Uses one AI request. It only fills an empty biography.'
-                        : fields.length ? 'Uses one AI request. It replaces '+fields.map(name => labels[name] || name).join(', ')
-                            +' using the current profile and your instructions as context. The profile from before is kept in Profile versions.'
-                        : 'Choose at least one field to rewrite.';
-                };
-                forceBox.checked = force;
-                forceBox.addEventListener('change',() => { force = forceBox.checked; sync(); });
-                sync();
-                // Recent dialogue: shown here before the request, the lines the server adds to the prompt.
-                const dialogueBox = dialog.querySelector('[data-dialogue]'), dialogueStatus = dialog.querySelector('[data-dialogue-status]');
-                const dialogueList = dialog.querySelector('[data-dialogue-lines]');
-                let dialogueRead = 0;
-                const showDialogue = async () => {
-                    const read = ++dialogueRead;
-                    dialogueList.replaceChildren(); dialogueList.hidden = true;
-                    dialogueStatus.hidden = !useDialogue;
-                    if (!useDialogue) return;
-                    dialogueStatus.textContent = 'Reading the recent dialogue…';
-                    let lines = null;
-                    try {
-                        const response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/dialogue',{cache:'no-store',headers:{Accept:'application/json'}});
-                        const result = await response.json();
-                        if (response.ok && Array.isArray(result?.item?.lines)) lines = result.item.lines;
-                    } catch { lines = null; }
-                    if (read !== dialogueRead || !dialog) return;
-                    if (lines === null) { dialogueStatus.textContent = 'The recent dialogue could not be read. If you generate now, the server tries again.'; return; }
-                    if (!lines.length) { dialogueStatus.textContent = 'No dialogue of this NPC is recorded in the loaded game, so none is sent.'; return; }
-                    dialogueStatus.textContent = lines.length.toLocaleString('en-US')+' recent line'+(lines.length === 1 ? '' : 's')+', oldest first. They are sent with the request (with any said since).';
-                    for (const line of lines) {
-                        if (!line || typeof line.text !== 'string') continue;
-                        const item = document.createElement('li');
-                        const when = document.createElement('span'); when.className = 'muted';
-                        when.textContent = [line.date,line.time].filter(part => typeof part === 'string' && part).join(', ')+' ';
-                        const who = document.createElement('strong');
-                        who.textContent = (typeof line.speaker === 'string' ? line.speaker : 'Someone')+(typeof line.listener === 'string' ? ' (to '+line.listener+')' : '')+': ';
-                        item.append(when,who,line.text); dialogueList.append(item);
-                    }
-                    dialogueList.hidden = false;
-                };
-                dialogueBox.checked = useDialogue;
-                dialogueBox.addEventListener('change',() => { useDialogue = dialogueBox.checked; showDialogue(); });
-                showDialogue();
                 const close = () => {
                     if (!dialog) return;
                     const closing = dialog; dialog = null; observer.disconnect(); window.removeEventListener('pagehide',close);
@@ -2215,8 +2225,57 @@
                 dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
                 // Escape closes only this dialog, never the editor around it.
                 dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
-                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); if (submit.disabled) return; close(); run(); });
-                page.append(dialog); dialog.showModal(); text.focus();
+                // The dialog stays open while the biography is written, so its answer shows where the author is looking.
+                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); if (!submit.disabled) run(); });
+                page.append(dialog); dialog.showModal(); picker.focus();
+                // Reopened while a request is out: it shows that request's progress.
+                if (running) {
+                    picker.replaceChildren(new Option('Writing…',''));
+                    lockDialog(true); say(status.textContent);
+                    return;
+                }
+                if (reason) { block(reason); picker.replaceChildren(new Option('Default','')); return; }
+                // The models, the fields and whether this NPC can get a biography now; no model call.
+                const opened = dialog;
+                fetch(api,{cache:'no-store',headers:{Accept:'application/json'}}).then(response => response.ok ? response.json() : null).catch(() => null).then(result => {
+                    if (dialog !== opened || running) return;
+                    const options = result?.item;
+                    picker.replaceChildren();
+                    if (!options || typeof options !== 'object') {
+                        // Without the read only the default model and every field can be used; the server still checks everything.
+                        picker.append(new Option('Default',''));
+                        connectorChoice = ''; offered = [];
+                        say('Could not read the models. The default model is used.',true);
+                        submit.disabled = false;
+                        return;
+                    }
+                    const connectors = Array.isArray(options.connectors) ? options.connectors.filter(entry => Number.isSafeInteger(entry?.id) && typeof entry.label === 'string') : [];
+                    const defaultId = Number.isSafeInteger(options.default_connector_id) ? options.default_connector_id : null;
+                    const named = connector => connector.label+(connector.model && connector.model !== connector.label ? ' ('+connector.model+')' : '');
+                    if (defaultId !== null) {
+                        const base = connectors.find(entry => entry.id === defaultId);
+                        picker.append(new Option('Default: '+(base ? named(base) : 'connector '+defaultId),''));
+                    }
+                    for (const connector of connectors) picker.append(new Option(named(connector),String(connector.id)));
+                    // A remembered model that is gone falls back to the default, or to the first model when no default is set.
+                    if (![...picker.options].some(option => option.value === connectorChoice)) connectorChoice = picker.options[0]?.value ?? '';
+                    picker.value = connectorChoice;
+                    picker.disabled = picker.options.length < 2;
+                    offered = Array.isArray(options.fields) ? options.fields.filter(key => typeof key === 'string') : [];
+                    fieldBox.hidden = !offered.length;
+                    for (const key of offered) {
+                        const box = make('input',{type:'checkbox',value:key});
+                        box.checked = !skipped.has(key);
+                        box.addEventListener('change',() => {
+                            if (box.checked) skipped.delete(key); else skipped.add(key);
+                            submit.disabled = !picked().length;
+                        });
+                        fieldBox.append(make('label',{},box,' '+(labels[key] || key)));
+                    }
+                    if (options.refusal && typeof options.refusal.error === 'string') { say(options.refusal.error,true); return; }
+                    say('');
+                    submit.disabled = offered.length > 0 && !picked().length;
+                });
             });
         }
         const extras = new Map();
@@ -3038,6 +3097,8 @@
                     const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
                     const closeButton = make('button',{type:'button',class:'chim-dialog-close','data-versions-close':'','aria-label':'Close',text:'×'});
+                    // Read-only windows end with Close in the shared footer, as well as the × in the head.
+                    const footClose = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
                         title:'Note: this sends one AI request.',text:'Evolution Report'});
                     const status = make('p',{class:'npc-versions-status-line',role:'status','aria-live':'polite','data-versions-status':''});
@@ -3052,7 +3113,8 @@
                         make('div',{class:'npc-versions-head chim-dialog-head'},make('div',{class:'npc-versions-titles'},title,subtitle),
                             make('div',{class:'npc-versions-head-actions'},reportButton,make('span',{class:'visually-hidden',id:'npc-versions-report-cost',text:REPORT_COST})),closeButton),
                         make('p',{class:'npc-versions-note',id:'npc-versions-note',text:'Each change to this NPC\'s biography, profile text or goals keeps the previous values here. Restoring keeps the current profile as a new version first.'}),
-                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail));
+                        status,outcomeBox,reportBox,make('div',{class:'npc-versions-body'},listBox,detail),
+                        make('div',{class:'chim-dialog-foot npc-versions-foot'},footClose));
                     page.append(dialog);
                     // State of this window: the list as read, the selection, a pending write, a refusal to show and the
                     // evolution report (null, or {phase:'loading'|'done'|'error', ...} for the newest request).
@@ -3102,6 +3164,7 @@
                     };
                     const close = () => { if (!view.busy) teardown(); };
                     closeButton.addEventListener('click',close);
+                    footClose.addEventListener('click',close);
                     // The evolution report box. A report never changes the list, the selection or the restore state.
                     const renderReport = () => {
                         const report = view.report;
@@ -5001,14 +5064,15 @@
                 const localTime = shownDateTime;
                 const render = items => {
                     list.replaceChildren(...items.map(item => {
-                        const when = [item.gamets !== null ? 'Game time '+item.gamets : null,item.recorded_at !== null ? localTime(item.recorded_at) : null].filter(Boolean).join(' · ');
+                        // The raw game time is an internal counter, so the row shows the local time and keeps game time in the tooltip.
+                        const when = item.recorded_at !== null ? localTime(item.recorded_at) : '';
                         const others = item.event_type === EDITOR_EVENT ? item.recipient_count-1 : 0;
                         const remove = removable(item) ? make('button',{type:'button',class:'secondary npc-history-remove','data-history-remove':String(item.id),
                             'aria-label':'Remove this event from '+ownerName+'\'s history',text:'Remove'}) : null;
                         remove?.addEventListener('click',() => removeEvent(item));
                         return make('li',{class:'npc-history-item','data-history-event':String(item.id)},
                             make('div',{class:'npc-history-meta'},make('span',{class:'npc-history-type',title:String(item.event_type ?? ''),text:item.event_type === EDITOR_EVENT ? 'Added event' : bounded(typeWords(item.event_type ?? ''))}),
-                                when ? make('span',{text:when,title:[item.recorded_at,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
+                                when ? make('span',{text:when,title:[item.recorded_at,item.gamets !== null ? 'game time '+item.gamets : null,item.gametm !== null ? 'order '+item.gametm : null].filter(Boolean).join(' · ')}) : null,remove),
                             item.text === null ? make('p',{class:'muted npc-history-text',text:'(No presentation text for this event.)'}) : make('p',{class:'npc-history-text',text:bounded(item.text)}),
                             others > 0 ? make('p',{class:'muted npc-history-shared',text:'Also in the history of '+others+(others === 1 ? ' other NPC.' : ' other NPCs.')}) : null);
                     }));
@@ -6157,7 +6221,7 @@
         }
 
         let selected = 'general';
-        try { const saved = window.localStorage.getItem('chim-npc-editor-tab'); if (panels.has(saved)) selected = saved; } catch {}
+        try { const saved = window.localStorage.getItem('chim-npc-editor-tab'); if (panels.has(saved) && !buttons.get(saved).hidden) selected = saved; } catch {}
         const activate = (key,focus = false) => {
             if (!form.isConnected || !panels.has(key)) return;
             selected = key;
@@ -6187,7 +6251,7 @@
         };
         for (const [key,button] of buttons) button.addEventListener('click',() => activate(key));
         tabs.addEventListener('keydown',event => {
-            const keys = tabList.map(([key]) => key), index = keys.indexOf(selected);
+            const keys = tabList.map(([key]) => key).filter(key => !buttons.get(key).hidden), index = keys.indexOf(selected);
             let next;
             if (event.key === 'ArrowRight') next = (index+1)%keys.length;
             else if (event.key === 'ArrowLeft') next = (index+keys.length-1)%keys.length;
@@ -6559,6 +6623,7 @@
                     [field('individual_memory_enabled'),memory.body,fieldRow('individual_memory_enabled')],
                     ['[data-npc-auto-greeting]',memory.body],
                     ['[data-npc-private-thoughts]',memory.body],
+                    ['[data-npc-sentiments]',memory.body],
                     [field('dynamic_profile'),memory.body,fieldRow('dynamic_profile')],
                     ['[data-npc-auto-diary-setting]',diary.body],
                     ['[data-npc-auto-diary-wait]',diary.body],
@@ -6783,13 +6848,14 @@
                     const choose = rel.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
                     const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
+                    const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
                     const others = card('Other NPCs','now');
                     const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
                         ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
                     others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
                     const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
                     const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([player,others.section].filter(Boolean),[recollections,history].filter(Boolean));
+                    const cols = columns([player,feelings,others.section].filter(Boolean),[recollections,history].filter(Boolean));
                     (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
                     return true;
                 };

@@ -33,9 +33,9 @@
     };
     var CHIPS = {
         ready: ['Ready', 'ok', 'The DwemerDistro assistant and DwemerDistro are reachable.'],
-        read_only: ['No service changes', 'warn', 'DwemerDistro cannot restart services for CHIM 4 yet; settings and database rows still can be changed.'],
-        limited: ['Limited', 'warn', 'DwemerDistro tools were not found; only CHIM 4 questions can be answered.'],
-        no_distro: ['Update DwemerDistro', 'bad', 'The DwemerDistro assistant answers here, and this DwemerDistro cannot take CHIM 4\'s tools yet. Update DwemerDistro and make sure it is running.'],
+        read_only: ['No service changes', 'warn', 'DwemerDistro cannot restart services for CHIM yet; settings and database rows still can be changed.'],
+        limited: ['Limited', 'warn', 'DwemerDistro tools were not found; only CHIM questions can be answered.'],
+        no_distro: ['Update DwemerDistro', 'bad', 'The DwemerDistro assistant answers here, and this DwemerDistro cannot take CHIM\'s tools yet. Update DwemerDistro and make sure it is running.'],
         offline: ['Offline', 'bad', 'The CHIM server did not answer.']
     };
 

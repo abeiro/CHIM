@@ -17,7 +17,7 @@
  * The message is marked delivered when this response is prepared, so a reply
  * lost on the network is not sent again.
  *
- * There is no authentication: CHIM Evolution runs on the player's machine.
+ * The host controls access to CHIM. This endpoint does not authenticate callers.
  * A remote installation should be reached through an SSH tunnel, not exposed.
  *
  * The router sets $messageIdText from the URL before including this file.

@@ -14,21 +14,21 @@
  *
  * Use another listener address when needed:
  *
- *   php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8090
+ *   php bin/dialogue-websocket-listener.php --ws=tcp://127.0.0.1:8101
  *
  * Apache-proxied WebSocket endpoint:
  *
- *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chim/ws
+ *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1:8100/chim/ws
  *
  * Override the messages API endpoint when needed:
  *
- *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chim/ws \
- *       --api=http://127.0.0.1/chim/api/v1
+ *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1:8100/chim/ws \
+ *       --api=http://127.0.0.1:8100/chim/api/v1
  */
 declare(strict_types=1);
 
 $options = getopt('', ['ws:', 'api:', 'rpc-delay-ms:']);
-$address = $options['ws'] ?? 'tcp://127.0.0.1:8090';
+$address = $options['ws'] ?? 'tcp://127.0.0.1:8101';
 $apiAddress = $options['api'] ?? deriveApiAddress($address);
 $rpcDelayMs = max(0, (int) ($options['rpc-delay-ms'] ?? 0));
 $socket = connectToWebSocket($address);
@@ -145,7 +145,7 @@ function parseWebSocketAddress(string $address): array
     $parts = parse_url($address);
     if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
         throw new InvalidArgumentException(
-            'The --ws value must be a URL such as tcp://127.0.0.1:8090 or http://127.0.0.1/chim/ws.'
+            'The --ws value must be a URL such as tcp://127.0.0.1:8101 or http://127.0.0.1:8100/chim/ws.'
         );
     }
 
@@ -158,7 +158,7 @@ function parseWebSocketAddress(string $address): array
     }
 
     $tls = in_array($scheme, ['https', 'wss', 'ssl'], true);
-    $port = $parts['port'] ?? ($tls ? 443 : ($scheme === 'tcp' ? 8090 : 80));
+    $port = $parts['port'] ?? ($tls ? 443 : ($scheme === 'tcp' ? 8101 : 80));
     $host = $parts['host'];
     $hostForSocket = str_contains($host, ':') ? "[{$host}]" : $host;
     $hostHeader = $hostForSocket;
@@ -206,7 +206,7 @@ function deriveApiAddress(string $address): string
         }
     }
 
-    return 'http://localhost/chim/api/v1';
+    return 'http://localhost:8100/chim/api/v1';
 }
 
 /**

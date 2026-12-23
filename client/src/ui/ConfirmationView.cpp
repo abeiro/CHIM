@@ -186,7 +186,7 @@ namespace chim {
         pageCompatible = false;
         domGeneration = argGeneration;
         // PrismaUI's callback cannot carry data, so the script echoes this load's generation ("1/3").
-        const auto script = "String(window.chim4ConfirmationVersion) + '/" + std::to_string(domGeneration) + "'";
+        const auto script = "String(window.chimConfirmationVersion) + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
             UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.

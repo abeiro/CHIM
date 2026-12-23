@@ -158,7 +158,7 @@ final class CoreOperations
     }
 
     /**
-     * Registers CHIM 4's assistant tools and instructions with Core; returns the manifest revision. Core raises the
+     * Registers CHIM's assistant tools and instructions with Core; returns the manifest revision. Core raises the
      * revision only when they change, so this is cheap to repeat.
      *
      * @param array{tools: list<array<string, mixed>>, instructions: string} $manifest
@@ -220,7 +220,7 @@ final class CoreOperations
     }
 
     /**
-     * Returns whether a bearer token presented to CHIM 4 is this client's own Core token (Core's tool callbacks).
+     * Returns whether a bearer token presented to CHIM is this client's own Core token (Core's tool callbacks).
      */
     public static function matchesToken(string $candidate): bool
     {

@@ -3,13 +3,12 @@
 import argparse
 import json
 import subprocess
-import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 INSTALLER = Path(__file__).resolve().parent
-OVERRIDE = "PrismaUI/views/CHIM4/theme/override.css"
+OVERRIDE = "PrismaUI/views/CHIM/theme/override.css"
 THEMES = {
     "Classic": ("Classic", "Original CHIM styling with three columns, dark panels and gold accents."),
     "Silver": ("SkyUI", "Two columns with compact rows, condensed lettering and silver highlights."),
@@ -94,6 +93,9 @@ def package(core: Path, archive: Path, version: str) -> None:
         with ZipFile(temporary, "w", ZIP_DEFLATED) as output:
             for path in sorted(core.rglob("*")):
                 relative = path.relative_to(core).as_posix()
+                # Captured local maps and terrain belong to the player.
+                if relative.casefold().startswith("prismaui/views/chim/cache/"):
+                    continue
                 if path.is_file() and relative != OVERRIDE:
                     folder = "Defaults" if path.name.casefold() == "chim.ini" else "Core"
                     output.write(path, f"{folder}/{relative}")
@@ -114,7 +116,7 @@ def package(core: Path, archive: Path, version: str) -> None:
                 ET.SubElement(choice, "description").text = description
                 ET.SubElement(choice, "image", path=preview)
                 files = ET.SubElement(choice, "files")
-                ET.SubElement(files, "folder", source=f"Themes/{name}", destination="PrismaUI/views/CHIM4/theme")
+                ET.SubElement(files, "folder", source=f"Themes/{name}", destination="PrismaUI/views/CHIM/theme")
                 descriptor = ET.SubElement(choice, "typeDescriptor")
                 ET.SubElement(descriptor, "type", name="Recommended" if name == "Classic" else "Optional")
 
@@ -130,11 +132,14 @@ if __name__ == "__main__":
     parser.add_argument("core", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("version")
-    parser.add_argument("--skqe-w", type=Path, help="skqe-w.exe; when given, the package is checked before it is written")
+    parser.add_argument("--config", default="Release", help="CMake build configuration (default: Release)")
+    parser.add_argument("--skqe-w", type=Path, help="skqe-w.exe, required for Release installers")
     parser.add_argument("--data", type=Path, help="the Skyrim Data folder with CHIM.esp's masters, for --skqe-w")
     args = parser.parse_args()
+    if args.config.casefold() == "release" and not args.skqe_w:
+        parser.error("Release installers require -DCHIM_SKQE_W=<path to skqe-w.exe> or --skqe-w and --data")
     if args.skqe_w:
         if not args.data:
-            sys.exit("--skqe-w needs --data")
+            parser.error("--skqe-w needs --data")
         check_release(args.core, args.skqe_w, args.data)
     package(args.core, args.archive, args.version)

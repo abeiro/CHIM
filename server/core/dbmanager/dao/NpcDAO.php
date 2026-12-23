@@ -26,6 +26,8 @@ class NpcDAO
     public const OBJECT_KIND = 'object';
     // metadata.private of an object NPC that only the player hears.
     public const PRIVATE_OBJECT = 'private';
+    // metadata.talk_while_carried false: an object NPC the player carries is not present and never answers.
+    public const TALK_WHILE_CARRIED = 'talk_while_carried';
     // The NPC setting that puts an NPC on the Background Life roster (BglDAO reads the same key).
     private const BACKGROUND_LIFE_SETTING = 'bgl.enabled';
 
@@ -944,7 +946,9 @@ class NpcDAO
      * biography writers from rewriting the authored text. $replaceBio writes
      * $bio over a biography template applied at creation; otherwise it only
      * fills an empty one. metadata.private records whether only the player
-     * hears it; the plugin sends the same value on every registration. The
+     * hears it. It is taken from the plugin on the first registration only;
+     * after that the NPC editor owns it (with talk_while_carried), and every
+     * registration result tells the plugin the stored values. The
      * metadata is read and written back under a row lock, like activate(), so
      * no other key is lost.
      */
@@ -961,9 +965,9 @@ class NpcDAO
             // Queue only the first registration. The worker fills gaps after this transaction commits.
             if (($metadata['kind'] ?? null) !== self::OBJECT_KIND) {
                 $metadata['object_profile'] = 'pending';
+                $metadata[self::PRIVATE_OBJECT] = $private;
             }
             $metadata['kind'] = self::OBJECT_KIND;
-            $metadata[self::PRIVATE_OBJECT] = $private;
             $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
             $settings += [self::BACKGROUND_LIFE_SETTING => false];
             $metadata['settings'] = $settings;
@@ -976,6 +980,41 @@ class NpcDAO
                 ['metadata' => Types::JSON]
             );
         });
+    }
+
+    /**
+     * Returns the settings the plugin applies to an object NPC, from its metadata (JSON text or decoded).
+     *
+     * Absent keys keep the defaults: heard by everyone nearby and talking while carried.
+     *
+     * @return array{private: bool, talk_while_carried: bool}|null Null when the metadata is not an object NPC's.
+     */
+    public static function objectSettingsOf(mixed $stored): ?array
+    {
+        $metadata = is_array($stored) ? $stored : self::decodeMetadata($stored);
+        if (($metadata['kind'] ?? null) !== self::OBJECT_KIND) {
+            return null;
+        }
+
+        return [
+            self::PRIVATE_OBJECT => ($metadata[self::PRIVATE_OBJECT] ?? false) === true,
+            self::TALK_WHILE_CARRIED => ($metadata[self::TALK_WHILE_CARRIED] ?? true) !== false,
+        ];
+    }
+
+    /**
+     * Returns the stored object NPC settings of an NPC (objectSettingsOf), or null when it is no object NPC.
+     *
+     * @return array{private: bool, talk_while_carried: bool}|null
+     */
+    public static function objectSettings(int $characterId): ?array
+    {
+        $stored = self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :characterId',
+            ['characterId' => $characterId]
+        );
+
+        return $stored === false ? null : self::objectSettingsOf($stored);
     }
 
     /**

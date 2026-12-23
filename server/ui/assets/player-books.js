@@ -92,7 +92,7 @@
         const list = element('ul');
         for (const [label, text] of [
             ['Deleting a read or a book', 'shared catalog text is used by every read of that book; deleting a read needs its own recovery contract.'],
-            ['NPC book summaries and physical diaries', 'no CHIM 4 producer records them in this list.'],
+            ['NPC book summaries and physical diaries', 'no CHIM producer records them in this list.'],
             ['Text as it was when read', 'only the current shared catalog text is stored, not a snapshot per read.'],
         ]) {
             const item = element('li');

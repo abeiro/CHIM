@@ -7,7 +7,8 @@
  * its caller gives the tags and the narrator's profile. Topics, access and
  * bounds are exactly those of OghmaManager, with two differences on purpose:
  * - Tags with no positive tag (null, blank, or only common, esoteric or !tag)
- *   give nothing, not the basic common articles an NPC without tags gets.
+ *   know everything: every level and every append of each topic, whatever its
+ *   tags. Positive tags narrow it to exactly what an NPC with them knows.
  * - No model is asked and nothing is forced: no lore-question routing, and no
  *   forced location, hold or race. The current location is still a candidate
  *   while Oghma is on, and every topic the line names is kept.
@@ -30,7 +31,7 @@ final class OghmaNarratorKnowledge
     /**
      * Returns the articles the narrator knows about the topics of this place and line, best first.
      *
-     * @param string|null $knowledgeTags The narrator's own knowledge tags, as a comma list like oghma_knowledge_tags.
+     * @param string|null $knowledgeTags The narrator's own knowledge tags, as a comma list like oghma_knowledge_tags; none means it knows all.
      * @param int|null $profileId The narrator definition's profile_id; null uses the settings fallback profile, else the NPC defaults profile.
      * @param string|null $locationName The scene's place name, when the request has one.
      * @param string|null $playerText The player's latest line, when the request has one.
@@ -40,9 +41,6 @@ final class OghmaNarratorKnowledge
     public static function knowledgeFor(?string $knowledgeTags, ?int $profileId, ?string $locationName, ?string $playerText = null): array
     {
         $tags = OghmaRules::npcTags($knowledgeTags);
-        if ($tags === []) {
-            return [];
-        }
 
         $config = new ConfigManager();
         $profileId ??= $config->npcDefaultsProfileId();
@@ -70,7 +68,7 @@ final class OghmaNarratorKnowledge
 
         $gameplay = OghmaGameplaySettings::reachesPrompts($config);
         $known = OghmaRules::selectKnown($topics, OghmaArticle::combinedFor($topics, OghmaUpdateRules::appendsReachPrompts($config), null, $gameplay,
-            !$gameplay || $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE)), $tags);
+            !$gameplay || $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE)), $tags, $tags === []);
         $limit = $setting(ConfigManager::OGHMA_MAX_ARTICLES);
 
         return OghmaRules::boundArticles($known, is_int($limit) ? $limit : OghmaRules::DEFAULT_ARTICLES);

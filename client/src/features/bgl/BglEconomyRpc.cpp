@@ -5,6 +5,7 @@
 
 #include "core/Text.h"
 #include "features/bgl/BglDrive.h"
+#include "features/bgl/BglMerchantRestock.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/trading/TradeTransfer.h"
 #include "skyrim/ActorInventory.h"
@@ -499,7 +500,9 @@ namespace chim {
 
     RpcOutcome BglEconomyRpc::getMerchant(const nlohmann::json& argParams) {
         // 1. The actor, then its vendor faction and that faction's merchant container.
-        // 2. The container is read like an actor's inventory; leveled lists the game has not rolled
+        // 2. The container is refilled first when the game would have refilled it by now: the game only does
+        //    that when the container's cell loads, which a merchant the player never visits never sees.
+        // 3. The container is read like an actor's inventory; leveled lists the game has not rolled
         //    yet are counted apart, because they are not goods until the container is generated.
         const auto found = actorOf(argParams.value("actor", nlohmann::json()));
         if (!found) {
@@ -515,6 +518,7 @@ namespace chim {
         }
         auto*      container = faction->vendorData.merchantContainer;
         const auto values = faction->vendorData.vendorValues;
+        const auto restock = BglMerchantRestock::restockIfDue(*container);
         std::int32_t unrolled = 0;
         for (const auto& [object, data] : container->GetInventory()) {
             if (object && object->Is(RE::FormType::LeveledItem) && data.first > 0) {
@@ -522,8 +526,9 @@ namespace chim {
             }
         }
         auto goods = ActorInventory::toJson(ActorInventory::read(container, MERCHANT_ITEM_LIMIT));
-        spdlog::info("bgl_merchant_read actor={:08X} faction={:08X} container={:08X} items={} gold={} unrolled={}", actor->GetFormID(),
-            faction->GetFormID(), container->GetFormID(), goods["items"].size(), goods["gold"].get<std::int32_t>(), unrolled);
+        spdlog::info("bgl_merchant_read actor={:08X} faction={:08X} container={:08X} items={} gold={} unrolled={} restock={}", actor->GetFormID(),
+            faction->GetFormID(), container->GetFormID(), goods["items"].size(), goods["gold"].get<std::int32_t>(), unrolled,
+            BglMerchantRestock::name(restock));
         return RpcOutcome::success({
             {"actor", {{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::from(actor->GetDisplayFullName())}}},
             {"faction", {{"rid", ReferenceResolver::toRid(faction->GetFormID())}, {"name", Text::from(faction->GetName())}}},
@@ -532,6 +537,7 @@ namespace chim {
             {"buys_stolen", values.buysStolen},
             {"buys_non_stolen", values.buysNonStolen},
             {"unrolled_leveled", unrolled},
+            {"restock", BglMerchantRestock::name(restock)},
             {"items", std::move(goods["items"])},
             {"gold", goods["gold"]},
             {"truncated", goods["truncated"]},
