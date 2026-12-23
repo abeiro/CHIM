@@ -1,8 +1,32 @@
 /* The top bar of both page shells (components/top-nav.twig: assistant title, logo, group menus) and the one-line row of the
-   current menu's pages under it (components/chim-nav.twig). The wrapper (.chim-navbar-wrapper: fixed, starfield) and
+   current menu's pages under it (components/chim-nav.twig). The wrapper (.chim-navbar-wrapper: fixed) and
    its 64px height (--hub-navbar-offset) stay the shells'. Both shells load this file after their navbar styles, so the
    donor's global nav, link and .chim-navbar rules are restated here. Menu titles use the CHIM title face (MagicCards,
    as the old brand menu did); everything inside the menus and the row uses the body face. */
+/* The bar's background, for both shells and plugin pages: a painted panorama of ten landscapes that pans slowly and
+   loops without a seam. It shows no people (see "UI conventions" in ui/README.md). The file is 128px tall for sharp
+   HiDPI screens and drawn at the bar's 64px, so one loop is half its pixel width. */
+.chim-navbar-wrapper { background: #111 url('navbar-panorama.jpg') repeat-x 0 center / auto 64px; animation: chim-panorama 240s linear infinite; }
+@keyframes chim-panorama { to { background-position-x: -4645px; } }
+@media (prefers-reduced-motion: reduce) { .chim-navbar-wrapper { animation: none; } }
+/* A dark glow round the words and a soft black blur behind each clickable keep the bar readable over bright scenes. */
+.chim-navbar-wrapper .chim-top-nav > * { text-shadow: 0 0 4px #000, 0 0 8px #000, 0 0 12px #000; }
+.chim-navbar-wrapper .chim-top-link,
+.chim-navbar-wrapper .chim-top-brand,
+.chim-navbar-wrapper .chim-top-assistant .da-bubble { position: relative; isolation: isolate; }
+.chim-navbar-wrapper .chim-top-link::before,
+.chim-navbar-wrapper .chim-top-brand::before,
+.chim-navbar-wrapper .chim-top-assistant .da-bubble::before {
+    content: '';
+    position: absolute;
+    inset: 14px 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.6);
+    filter: blur(8px);
+    pointer-events: none;
+}
+.chim-navbar-wrapper .chim-top-panel { text-shadow: none; }
 @font-face { font-family: MagicCards; src: url('MagicCardsNormal.ttf') format('truetype'); font-display: swap; }
 /* The assistant's title, the logo and the menus sit together in the middle of the bar (the title's look is in
    distro-assistant.css). */
