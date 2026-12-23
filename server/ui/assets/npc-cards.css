@@ -177,19 +177,20 @@
     .npc-sec .npc-oghma-tag-list > input { grid-row:2; margin:0 !important; }
 }
 .npc-oghma-tag-hint:empty { display:none; }
-.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); overflow-wrap:anywhere; }
+.npc-bio-generate-dialog { width:min(560px,calc(100vw - 2rem)); max-height:92vh; overflow:auto; overflow-wrap:anywhere; }
 .npc-bio-generate-dialog h2 { margin:0 0 .25rem; }
 .npc-bio-generate-dialog p { margin:.35rem 0; }
 .npc-bio-generate-dialog label { margin:.75rem 0 0; }
 .npc-bio-generate-dialog textarea { max-width:100%; font-family:inherit; }
-.npc-bio-generate-dialog .npc-bio-generate-overwrite { margin:.75rem 0 0; padding:.5rem .75rem; border:1px solid rgba(128, 128, 128, .35); border-radius:6px; }
-.npc-bio-generate-dialog .npc-bio-generate-overwrite legend { padding:0 .25rem; }
-.npc-bio-generate-dialog label.npc-bio-generate-check { display:flex; align-items:center; gap:.4rem; margin:.35rem 0 0; font-weight:normal; }
-.npc-bio-generate-dialog .npc-bio-generate-fields { display:flex; flex-wrap:wrap; gap:0 1rem; padding-left:1.4rem; }
+.npc-bio-generate-dialog select { width:100%; max-width:100%; }
+.npc-bio-generate-dialog .npc-bio-generate-status:empty { display:none; }
+.npc-bio-generate-dialog .npc-bio-generate-status { padding:6px 10px; border-left:3px solid rgba(242, 124, 17, .5); border-radius:0 6px 6px 0; background:rgba(242, 124, 17, .05); color:#cfcfcf; }
+.npc-bio-generate-dialog .npc-bio-generate-status.error { border-left-color:#d9534f; background:rgba(217, 83, 79, .08); color:#ffd8cf; }
+.npc-bio-generate-dialog input[type="range"] { width:100%; }
+.npc-bio-generate-dialog .npc-bio-generate-fields { display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; margin:.75rem 0 0; padding:0; border:0; }
 .npc-bio-generate-dialog .npc-bio-generate-fields[hidden] { display:none; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue { max-height:14rem; overflow:auto; margin:.35rem 0 0; padding-left:1.6rem; font-size:.9em; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue[hidden] { display:none; }
-.npc-bio-generate-dialog .npc-bio-generate-dialogue li { margin:.15rem 0; }
+.npc-bio-generate-dialog .npc-bio-generate-fields legend { padding:0; margin-bottom:.35rem; font-weight:600; }
+.npc-bio-generate-dialog .npc-bio-generate-fields label { display:inline-flex; align-items:center; gap:.35rem; margin:0; font-weight:400; }
 .npc-bio-generate-dialog .npc-bio-generate-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
 .npc-muted { color:#9a9a9a; }

@@ -175,6 +175,13 @@ scroll sideways on a phone.
   Titles, headings, buttons and badges have none.
 - The document title is `Page · CHIM`, for example `API Keys · CHIM`; tabs that
   are separate pages (Roleplay, Control Panel) each name their own tab.
+- The navbar background shows no people. Its art may show landscapes,
+  buildings, animals and creatures such as dragons, but no humans, elves,
+  giants, trolls, riders or other humanoid figures, however small.
+- Navbar art is drawn from real reference pictures of the game (screenshots,
+  official concept art, game assets), never invented from a text prompt alone.
+  A Skyrim dragon must look like one: wings that are its front limbs, two hind
+  legs, a horned head. List the reference sources next to the art file.
 
 ### Buttons
 
@@ -415,17 +422,15 @@ the saved profile. The web editor still supports **Import Bio** for existing NPC
 
 The profile sidebar searches and pages 50 records by ID. Previous/Next preserve the open
 editor and all drafts; record links and `profile_offset` retain the list page
-on reload. Refresh List also refreshes the four stored slot assignments, each
-queried independently of the visible page. Duplicate slot assignments show
-their count rather than silently choosing a unique owner. These are stored
-profile slots, not proof of game-wheel behavior.
+on reload. Profiles have no slots: CHIM Chat's Profile menu lists every
+profile by name.
 
 Settings rows save independently with the existing expected-value/revision
 checks. Save All sends only changed rows; it reports partial success and keeps
 failed drafts. An unknown write outcome blocks retries until the user reloads
 to inspect the saved values. Unsaved changes register the browser's leave-page
 warning. A successful save refreshes connector summaries without replacing
-other draft controls. Profile name, prompt, slot, TTS and ITT fields retain
+other draft controls. Profile name, prompt, TTS and ITT fields retain
 the existing API's lack of revision checks; only changed fields are sent.
 A named profile's Profile Prompt has a **No prompt saved** checkbox, ticked
 when the saved prompt is null. Ticking it stages null (the text is set aside

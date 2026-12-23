@@ -128,7 +128,7 @@ window.ChimProfileStarters = (() => {
                 if (result) { root.innerHTML = resultHtml(); return; }
                 if (!preview) { root.innerHTML = `<p class="pr-error" role="alert">${escape(error)} Close and open Starter Profiles again to retry.</p>`; return; }
                 const n = work();
-                root.innerHTML = `<p class="pr-lead">Starters change behaviour settings only: no prompt, models, voices or slots. Every setting they leave alone still follows Global, and you can edit them like any profile.</p>
+                root.innerHTML = `<p class="pr-lead">Starters change behaviour settings only: no prompt, models or voices. Every setting they leave alone still follows Global, and you can edit them like any profile.</p>
                     <h3 class="pr-sub">Profiles</h3><ul class="pr-tiles ps-profiles">${preview.profiles.map(profileHtml).join('')}</ul>
                     <h3 class="pr-sub">Rules For New NPCs</h3>${rulesHtml()}
                     <h3 class="pr-sub">While Following You</h3>${followerHtml()}

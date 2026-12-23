@@ -142,7 +142,7 @@
         const options = {signal:controller.signal};
         Promise.allSettled([
             json(apiBase + '/profile?' + new URLSearchParams({limit:'6',q:text}),options).then((reply) => (reply.items ?? []).map((profile) => ({
-                kind:'Profiles',label:String(profile.label || 'Unnamed profile'),where:'Profile' + (profile.slot ? ' · slot ' + profile.slot : ''),
+                kind:'Profiles',label:String(profile.label || 'Unnamed profile'),where:'Profile',
                 href:configUrl({tab:'profiles',profile:String(profile.id)})}))),
             json(apiBase + '/npc?' + new URLSearchParams({limit:'6',q:text,search:'name'}),options).then((reply) => (reply.items ?? []).map((npc) => ({
                 kind:'NPCs',label:String(npc.canonical_name || npc.character_id),where:'CHIM NPC',

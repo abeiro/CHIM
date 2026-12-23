@@ -57,12 +57,23 @@ final class ActionResolutionParser extends ResponseParser
 
     protected function keepUnknownFields(): bool
     {
-        return $this->noExtraFieldsActions !== [];
+        return $this->noExtraFieldsActions !== [] || in_array('attack', $this->actionNames, true);
     }
 
     public function finish(): array
     {
         $fields = parent::finish();
+        // CHIM_4 #704: some chat connectors return a single attack target under arguments.
+        // Keep the frozen actor lookup and player confirmation in the usual action path.
+        if ($fields['action'] === 'attack' && array_key_exists('arguments', $fields)) {
+            $arguments = $fields['arguments'];
+            if (count($fields) !== 2 || !is_array($arguments) || array_keys($arguments) !== ['target']
+                || $this->hasMultipleEntries('arguments')
+                || !is_string($arguments['target']) || trim($arguments['target']) === '') {
+                throw new ResponseParseException('Attack requires exactly one target.');
+            }
+            $fields = ['action' => 'attack', 'target' => $arguments['target']];
+        }
         $declared = array_intersect_key($fields, $this->getFieldDefinitions());
         if (in_array($fields['action'], $this->noExtraFieldsActions, true) && count($fields) !== count($declared)) {
             throw new ResponseParseException('The selected action has an undeclared field.');

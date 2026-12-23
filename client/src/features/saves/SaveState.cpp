@@ -1,6 +1,7 @@
 // Save timeline, playthrough ID and load session. See SaveState.h.
 
 #include "features/saves/SaveState.h"
+#include "features/books/PhysicalDiaries.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "features/speech/SilentLineVoice.h"
 #include "skyrim/GameTask.h"
@@ -323,6 +324,7 @@ namespace chim {
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
         BglMerchantRestock::write(*argInterface);
+        PhysicalDiaries::write(*argInterface);
         // Slots have fixed numbers across loads. Old saves only have manually driven slots.
         const auto automatic = BglDrive::get().automaticSlots;
         if (automatic && (!argInterface->OpenRecord(BglDrive::AUTO_RECORD, 1) ||
@@ -392,6 +394,10 @@ namespace chim {
                 }
                 continue;
             }
+            if (type == PhysicalDiaries::RECORD_TYPE) {
+                PhysicalDiaries::read(*argInterface, version, length);
+                continue;
+            }
             if (type == BglRoster::RECORD_TYPE) {
                 BglRoster::read(*argInterface, version, length);
                 continue;
@@ -444,6 +450,7 @@ namespace chim {
         CharacterCreator::reset();
         BglRoster::reset();
         BglMerchantRestock::reset();
+        PhysicalDiaries::reset();
         BglDrive::get().automaticSlots = 0;
         NpcTravel::reset();
         ObjectNpcs::reset();

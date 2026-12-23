@@ -158,8 +158,8 @@ Component documentation lives alongside its code:
   by the supervisor like the memory workers. `/api/v1/plugins` lists,
   configures, enables and uninstalls them; plugins keep data in a
   key/value store and their own `plugin_` tables (SQL migrations in their
-  folder). `plugins/time-awareness` is the first port from the old server
-  (disabled until enabled). NPC data of plugins goes in
+  folder). The server ships no plugins; they come from the game mod or
+  are installed by the user. NPC data of plugins goes in
   `core_npc.plugins_data` (renamed from `plugin_extended_data`).
 - **NPC memory workers.** `bin/worker.php` runs background workers. Three exist:
   `memory-context` (context to long-term memory in `core_memory`),

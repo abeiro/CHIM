@@ -6,6 +6,7 @@
 #include "skyrim/DrinkAnimation.h"
 #include <filesystem>
 #include "skyrim/GameEvents.h"
+#include "features/books/PhysicalDiaries.h"
 #include "audio/AudioManager.h"
 
 #include "skyrim/GameTask.h"
@@ -312,6 +313,7 @@ namespace chim {
             if (LoadEpoch::ready()) {
                 // Idle pairs must advance even when the player sends no input.
                 ConversationRegistry::poll();
+                PhysicalDiaries::poll();
                 DialogueRequests::pollCompanionComment(*argPlayer, true);
                 CombatBark::get().onPlayerUpdate(*argPlayer);
             }
