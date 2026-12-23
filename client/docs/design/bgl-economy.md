@@ -24,10 +24,12 @@ shape of `bgl.transfer` and `bgl.item.find`.
   kept what the last Background Life deal left (Belethor stayed at 17 gold for weeks, 2026-12). Before
   the read, `BglMerchantRestock` resets the container (`ResetInventory`) once that many game days have
   passed since its last refill. A container whose cell is attached counts as refilled by the game and is
-  never reset; neither is one while a barter, container or gift menu is open. A container with no refill
-  noted is reset at its first read. The refill days are kept per save in the co-save (record `BGLM`, at
-  most 512 containers). The answer's `restock` says what happened: `restocked`, `not_due`, `loaded` or
-  `menu_open`; the log line `bgl_merchant_restocked` names the container.
+  never reset; neither is one while a barter, container or gift menu is open, nor one the game never
+  refills (no Respawn flag, such as a player-run shop chest). A container with no refill noted starts its
+  count at its first read, so a read never refills a merchant sooner than the game would. The refill days
+  are kept per save in the co-save (record `BGLM`, at most 512 containers). The answer's `restock` says
+  what happened: `restocked`, `not_due`, `loaded`, `menu_open` or `no_respawn`; the log line
+  `bgl_merchant_restocked` names the container.
 - **Errors:** `bad_params`, `actor_not_found`, `not_a_merchant`.
 
 ## `bgl.merchant.list`
