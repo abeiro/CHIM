@@ -1,5 +1,6 @@
 // Observes one player encounter and owns the single automatic NPC comment: a follower's remark after a fight,
-// one nearby NPC's line for an idle moment the narrator handed over, or the quest comment of an NPC the server chose.
+// one nearby NPC's line for an idle moment the narrator handed over, the quest comment of an NPC the server chose,
+// or the greeting of an NPC the player comes back to.
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/BardPerformance.h"
 
@@ -30,6 +31,7 @@
 #include "skyrim/PlayerFollowers.h"
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <regex>
 #include <thread>
 
@@ -61,6 +63,12 @@ namespace chim {
         constexpr auto OVERHEARD_REPEAT = std::chrono::seconds(120);
         constexpr std::size_t MAX_AMBIENT_LINES = 16;
         constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
+        // NPC greetings: how long an activated NPC waits to come within hearing and in sight of the player, the
+        // delay and number of attempts after a busy answer, and the most NPCs waiting at once.
+        constexpr auto GREETING_WAIT = std::chrono::seconds(60);
+        constexpr auto GREETING_RETRY_DELAY = std::chrono::seconds(10);
+        constexpr int GREETING_MAX_ATTEMPTS = 4;
+        constexpr std::size_t MAX_QUEUED_GREETINGS = 16;
 
         // Only the guarded game-thread update reads and writes these encounter fields.
         struct Encounter {
@@ -93,6 +101,8 @@ namespace chim {
         // encounter companions and its speaker need not be a follower.
         struct Comment {
             bool idle = false;
+            // NPC greeting only: an idle comment sent as dialogue.npc_greeting, with its own cancel flag.
+            bool greeting = false;
             // Quest only: speaker, rid, character and registration stay empty. The roster never changes after the
             // reservation; selected becomes one roster index once, or QUEST_RELEASED, so every thread reads one answer.
             bool quest = false;
@@ -338,8 +348,10 @@ namespace chim {
             }
             SpeakerManager::get().stopObsoleteCompanionComment();
             // The quest request's sender owns its server cancel; the companion-only cancel targets another scope.
+            // A greeting is cancelled with its own flag, which the server refuses next to companion_comment_only.
             if (notifyServer && !comment->quest && LoadEpoch::matches(comment->session)) {
-                ApiClient::get().post(CANCEL_PATH, {{"type", "dialogue.cancel"}, {"companion_comment_only", true},
+                ApiClient::get().post(CANCEL_PATH, {{"type", "dialogue.cancel"},
+                    {comment->greeting ? "npc_greeting_only" : "companion_comment_only", true},
                     {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                     {"chain_id", comment->chain}, {"gamets", comment->gamets}, {"gametm", comment->gametm}},
                     nullptr, comment->session.localEpoch);
@@ -354,13 +366,16 @@ namespace chim {
             if (inputGeneration.load() != comment->input || ServerSocket::get().connectionEpoch() != comment->connection) {
                 return false;
             }
-            if (ConversationRegistry::enabled()) {
+            // A greeting's result carries no conversation, so it never joins one.
+            if (ConversationRegistry::enabled() && !comment->greeting) {
                 comment->conversation = Uuid::random();
             }
             pending.store(comment);
             nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                 {"gamets", comment->gamets}, {"gametm", comment->gametm}};
+            // The server caps a greeting body at 2,048 bytes and reads only these fields and the speaker.
+            const bool extras = !comment->greeting;
             if (!comment->conversation.empty()) {
                 body["multichat"] = true;
                 body["conversation_id"] = comment->conversation;
@@ -403,7 +418,7 @@ namespace chim {
                 }
             }
             // What the speaker can see from its own eyes, for the comment it is about to make.
-            if (const auto speaker = comment->speaker.get()) {
+            if (const auto speaker = extras ? comment->speaker.get() : RE::NiPointer<RE::Actor>()) {
                 if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
                     body["npc_perception"] = std::move(*perception);
                 }
@@ -423,7 +438,7 @@ namespace chim {
                     speakers.push_back(actor.get());
                 }
             }
-            if (auto scene = SceneObservation::forUnpromptedLine(speakers); !scene.is_null()) {
+            if (auto scene = extras ? SceneObservation::forUnpromptedLine(speakers) : nlohmann::json(); !scene.is_null()) {
                 body[SceneObservation::FIELD] = std::move(scene);
             }
             if (comment->details.is_object() && !comment->details.empty()) {
@@ -654,6 +669,171 @@ namespace chim {
                 spdlog::info("event_comment_skipped event={} reason=not_queued", held.event);
             }
         }
+
+        // One NPC the server just activated, waiting to be asked for its greeting. The game does not look for NPCs:
+        // only the NPCs NpcRegistration reports are queued, and only those are checked until they are asked or expire.
+        // The server decides whether the NPC greets (its setting and two game days since the last direct exchange).
+        struct QueuedGreeting {
+            std::string rid;
+            std::uint64_t epoch = 0;
+            Clock::time_point notBefore{};
+            Clock::time_point until{};
+            int attempts = 0;
+            // The last reason the NPC was not asked yet, logged when it expires; a string literal.
+            const char* held = "not_checked";
+        };
+
+        // Filled from the socket thread and the API thread, emptied on the game thread; both hold the mutex.
+        std::mutex greetingMutex;
+        std::vector<QueuedGreeting> queuedGreetings;
+
+        // Puts argRid back in the queue after a busy or lost answer, at most GREETING_MAX_ATTEMPTS times in all.
+        void requeueGreeting(QueuedGreeting argGreeting) {
+            if (argGreeting.attempts >= GREETING_MAX_ATTEMPTS) {
+                spdlog::info("npc_greeting_skipped rid={} reason=retries_spent", argGreeting.rid);
+                return;
+            }
+            const auto now = Clock::now();
+            argGreeting.notBefore = now + GREETING_RETRY_DELAY;
+            argGreeting.until = std::max(argGreeting.until, argGreeting.notBefore + GREETING_WAIT);
+            std::lock_guard lock(greetingMutex);
+            if (queuedGreetings.size() < MAX_QUEUED_GREETINGS && std::none_of(queuedGreetings.begin(), queuedGreetings.end(),
+                    [&](const QueuedGreeting& queued) { return queued.rid == argGreeting.rid; })) {
+                queuedGreetings.push_back(std::move(argGreeting));
+            }
+        }
+
+        // API thread: logs the server's answer to a greeting. Only busy, or an answer that never came, is asked again.
+        void noteGreetingAnswer(const QueuedGreeting& argGreeting, const ApiResponse& argResponse) {
+            const auto reason = argResponse.status == 200 && argResponse.body.is_object() ?
+                argResponse.body.value("reason", std::string("unknown")) : std::string();
+            if (argResponse.status == 202) {
+                spdlog::info("npc_greeting_accepted rid={}", argGreeting.rid);
+                return;
+            }
+            if (argResponse.status == 200) {
+                spdlog::info("npc_greeting_skipped rid={} reason={}", argGreeting.rid, reason);
+            } else {
+                spdlog::warn("npc_greeting_failed rid={} status={} withdrawn={}", argGreeting.rid, argResponse.status, argResponse.withdrawn);
+            }
+            if (reason == "busy" || (argResponse.status == 0 && !argResponse.withdrawn)) {
+                requeueGreeting(argGreeting);
+            }
+        }
+
+        // Game thread, on a sampled player update: asks the first queued NPC that can greet now. An NPC must be one the
+        // server manages in this load, pass the idle speaker rules, be within hearing and see the player; until then it
+        // waits in the queue, at most GREETING_WAIT. Nothing is asked while anything else has priority.
+        // argCaptureBusy is the caller's push-to-talk test.
+        void pollNpcGreeting(RE::PlayerCharacter& argPlayer, std::uint64_t argEpoch, Clock::time_point argNow, bool argCaptureBusy) {
+            std::unique_lock lock(greetingMutex);
+            std::erase_if(queuedGreetings, [&](const QueuedGreeting& queued) {
+                const char* reason = queued.epoch != argEpoch ? "session_changed" : (argNow >= queued.until ? "expired" : nullptr);
+                if (reason) {
+                    spdlog::info("npc_greeting_skipped rid={} reason={} held={}", queued.rid, reason, queued.held);
+                }
+                return reason != nullptr;
+            });
+            if (queuedGreetings.empty()) {
+                return;
+            }
+            // An NPC near the player while the dialogue menu is open is already being talked to: no greeting follows.
+            auto* ui = RE::UI::GetSingleton();
+            if (ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)) {
+                for (const auto& queued : queuedGreetings) {
+                    spdlog::info("npc_greeting_skipped rid={} reason=in_dialogue", queued.rid);
+                }
+                queuedGreetings.clear();
+                return;
+            }
+            // Same priority rules as any automatic comment: the queue waits until nothing else is going on.
+            const auto session = LoadEpoch::sessionOf(argEpoch);
+            if (!session || fighting(argPlayer) || pending.load() || encounter.tracking || argCaptureBusy ||
+                SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply() ||
+                ServerSocket::get().clientId().empty() || !ServerHandshake::get().npcAutoGreeting()) {
+                for (auto& queued : queuedGreetings) {
+                    queued.held = "game_busy";
+                }
+                return;
+            }
+
+            const float hearing = Config::get().listenDistance;
+            std::optional<DialogueRequests::SpeechCandidate> selected;
+            auto chosen = queuedGreetings.end();
+            for (auto queued = queuedGreetings.begin(); queued != queuedGreetings.end(); ++queued) {
+                if (argNow < queued->notBefore) {
+                    continue;
+                }
+                const auto formId = ReferenceResolver::parseRid(queued->rid);
+                auto* actor = formId ? ReferenceResolver::findActor(*formId) : nullptr;
+                // Either one seeing the other is enough: an NPC turned away still notices the player walking up.
+                bool unused = false;
+                if (!actor) {
+                    queued->held = "not_loaded";
+                } else if (fighting(*actor)) {
+                    queued->held = "fighting";
+                } else if (!sharesSpace(*actor, argPlayer) ||
+                    actor->GetPosition().GetSquaredDistance(argPlayer.GetPosition()) > hearing * hearing) {
+                    queued->held = "too_far";
+                } else if (!actor->HasLineOfSight(&argPlayer, unused) && !argPlayer.HasLineOfSight(actor, unused)) {
+                    queued->held = "out_of_sight";
+                } else if (auto candidate = DialogueRequests::idleSpeaker(actor, *session)) {
+                    selected = std::move(candidate);
+                    chosen = queued;
+                    break;
+                } else {
+                    queued->held = "not_idle_speaker";
+                }
+            }
+            if (!selected) {
+                return;
+            }
+            auto greeting = std::move(*chosen);
+            queuedGreetings.erase(chosen);
+            lock.unlock();
+
+            ++greeting.attempts;
+            const auto comment = std::make_shared<Comment>();
+            comment->idle = true;
+            comment->greeting = true;
+            comment->session = *session;
+            comment->speaker = selected->handle;
+            comment->rid = ReferenceResolver::toRid(selected->formId);
+            comment->character = selected->characterId;
+            comment->registration = selected->registration;
+            comment->chain = Uuid::random();
+            comment->gamets = SaveState::currentGamets();
+            comment->gametm = ContextEvents::currentGametm();
+            comment->input = inputGeneration.load();
+            comment->connection = ServerSocket::get().connectionEpoch();
+            comment->expires = argNow + START_TIMEOUT;
+            comment->answer = [greeting](const ApiResponse& argResponse) { noteGreetingAnswer(greeting, argResponse); };
+            if (dispatch(comment, "dialogue.npc_greeting")) {
+                spdlog::info("npc_greeting_requested chain_id={} rid={} character_id={} attempt={}", comment->chain, comment->rid,
+                    comment->character, greeting.attempts);
+            } else {
+                // Nothing was sent, so the NPC may be asked again a little later.
+                spdlog::info("npc_greeting_skipped rid={} reason=not_queued", comment->rid);
+                requeueGreeting(std::move(greeting));
+            }
+        }
+    }
+
+    void DialogueRequests::noteNpcActivated(const std::string& argRid, std::uint64_t argEpoch) {
+        // Any thread. A server without greetings, or a full queue, asks nobody. The same NPC is queued once.
+        if (argRid.empty() || argEpoch == 0 || !ServerHandshake::get().npcAutoGreeting()) {
+            return;
+        }
+        const auto now = Clock::now();
+        std::lock_guard lock(greetingMutex);
+        if (std::any_of(queuedGreetings.begin(), queuedGreetings.end(), [&](const QueuedGreeting& queued) { return queued.rid == argRid; })) {
+            return;
+        }
+        if (queuedGreetings.size() >= MAX_QUEUED_GREETINGS) {
+            spdlog::info("npc_greeting_skipped rid={} reason=queue_full", argRid);
+            return;
+        }
+        queuedGreetings.push_back({argRid, argEpoch, now, now + GREETING_WAIT, 0});
     }
 
     void DialogueRequests::noteGrabChange(const std::string& argRid, const std::string& argName, bool argGrabbed) {
@@ -886,6 +1066,7 @@ namespace chim {
             captureBusy = ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake;
         }
         pollEventComment(player, epoch, now, captureBusy);
+        pollNpcGreeting(player, epoch, now, captureBusy);
         if (!argTrackPostCombat) {
             return;
         }

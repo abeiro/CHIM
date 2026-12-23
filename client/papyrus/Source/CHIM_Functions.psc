@@ -64,6 +64,8 @@ function finishApproachClear(Actor actor, String token) Global Native
 function notifyComeCloser(Actor npc, String token, String reason) Global Native
 ; CombatAttack, CombatBrawl or CombatSurrender observed reason for token. chim.dll decides the receipt.
 function notifyCombatAction(Actor npc, String token, String reason) Global Native
+; VampireFeed observed reason for token. chim.dll decides the receipt.
+function notifyVampireFeed(Actor npc, String token, String reason) Global Native
 bool function comeCloserCurrent(Actor npc, String token) Global Native
 ; GiveGoldApproach finished. chim.dll measures the distance before it will move gold.
 function notifyGiveGold(Actor npc, String token, String reason) Global Native

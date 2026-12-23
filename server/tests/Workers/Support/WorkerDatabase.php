@@ -96,14 +96,14 @@ final class WorkerDatabase
     }
 
     /**
-     * Sets one boolean setting in an NPC's own settings.
+     * Sets one setting (a boolean, number or text) in an NPC's own settings.
      */
-    public function setNpcSetting(int $characterId, string $key, bool $value): void
+    public function setNpcSetting(int $characterId, string $key, bool|int|float|string $value): void
     {
         $this->connection->executeStatement(
             "UPDATE core_npc SET metadata = jsonb_set(metadata || jsonb_build_object('settings', COALESCE(metadata->'settings', '{}'::jsonb)), "
-                . "ARRAY['settings', CAST(:key AS text)], to_jsonb(CAST(:value AS boolean))) WHERE character_id = :id",
-            ['id' => $characterId, 'key' => $key, 'value' => $value ? 'true' : 'false']
+                . "ARRAY['settings', CAST(:key AS text)], CAST(:value AS jsonb)) WHERE character_id = :id",
+            ['id' => $characterId, 'key' => $key, 'value' => json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)]
         );
     }
 

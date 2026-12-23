@@ -3,6 +3,7 @@
 #include "skyrim/VrHaptics.h"
 #include "skyrim/VrWrist.h"
 #include "skyrim/Subtitles.h"
+#include "skyrim/DrinkAnimation.h"
 #include <filesystem>
 #include "skyrim/GameEvents.h"
 #include "features/books/PhysicalDiaries.h"
@@ -41,6 +42,7 @@
 #include "features/context/Resurrections.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -58,6 +60,7 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/NpcTasks.h"
+#include "features/dialogue/GoThrough.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -184,6 +187,7 @@ namespace chim {
             GiveItemTo::get().onActorLost(argActor->GetFormID());
             TakeHeldItem::get().onActorLost(argActor->GetFormID());
             PickUpItem::get().onActorLost(argActor->GetFormID());
+            GoThrough::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -338,6 +342,8 @@ namespace chim {
             MakeFollower::get().onPlayerUpdate();
             // A timed Stay ends here once its game time has passed, without a server status call.
             ScheduleTask::get().onPlayerUpdate();
+            // An NPC sent through a door is noticed on the other side here. Returns at once when none is on its way.
+            GoThrough::get().onPlayerUpdate();
             CarriageTravel::get().onPlayerUpdate();
             // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
             EquipGear::get().onPlayerUpdate();
@@ -375,6 +381,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // A toast waiting for its release idle is checked here. It returns at once when none has started.
             Toast::get().onPlayerUpdate();
+            // A drink or toast pose waiting for its timed IdleStop ends here. Returns at once when none waits.
+            DrinkAnimation::get().onPlayerUpdate();
             // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
             TakeHeldItem::get().onPlayerUpdate();
             ActionEvents::pollGrabs();
@@ -908,6 +916,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             FollowActor::get().clear();
             CombatActions::get().clear();
+            VampireFeed::get().clear();
             FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
@@ -1195,6 +1204,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CombatActions::get().clear();
+                VampireFeed::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -1207,6 +1217,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1217,6 +1228,7 @@ namespace chim {
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
+                GoThrough::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -1252,6 +1264,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CombatActions::get().clear();
+                VampireFeed::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -1264,6 +1277,7 @@ namespace chim {
                 EquipGear::remover().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                DrinkAnimation::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1274,6 +1288,7 @@ namespace chim {
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
+                GoThrough::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);

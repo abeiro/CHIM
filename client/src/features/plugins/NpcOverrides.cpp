@@ -5,6 +5,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
@@ -63,7 +64,8 @@ namespace chim {
         if (argActorId == 0) {
             return refuse("actor");
         }
-        if (!std::regex_match(argScopeId, SCOPE_ID) || (argSource == Source::Papyrus && argScopeId.starts_with(MOUTH_SCOPE_PREFIX))) {
+        if (!std::regex_match(argScopeId, SCOPE_ID) || (argSource == Source::Papyrus &&
+            (argScopeId.starts_with(MOUTH_SCOPE_PREFIX) || argScopeId.starts_with(LOCK_SCOPE_PREFIX)))) {
             return refuse("scope_id");
         }
         if (!validValue(argKey, argValue)) {
@@ -115,6 +117,9 @@ namespace chim {
     }
 
     bool NpcOverrides::isMuted(std::uint32_t argActorId) {
+        if (ActorLocks::isLocked(ActorLocks::Kind::Speech, argActorId)) {
+            return true;
+        }
         std::lock_guard lock(mutex);
         pruneStale();
         return valueOf(argActorId, KEY_MUTE).has_value();
@@ -162,6 +167,21 @@ namespace chim {
         // The clear also ended the busy-mouth scopes on the server; a mark that is still set is reported again.
         for (const auto actorId : MouthBusy::marked()) {
             reportMouth(actorId, true);
+        }
+        for (const auto actorId : ActorLocks::speechLocked()) {
+            reportLock(actorId, true);
+        }
+    }
+
+    void NpcOverrides::reportLock(std::uint32_t argActorId, bool argLocked) {
+        if (argActorId == 0) {
+            return;
+        }
+        const auto scopeId = LOCK_SCOPE_PREFIX + ReferenceResolver::toRid(argActorId);
+        if (argLocked) {
+            reportBegin(argActorId, scopeId, KEY_MUTE, "true");
+        } else {
+            report({{"op", "end"}, {"scope_id", scopeId}});
         }
     }
 

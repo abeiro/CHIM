@@ -56,7 +56,7 @@ Murders are also sent as `killed`.
 | `ambient_dialogue` | `TESTopicInfoEvent` + `SubtitleManager` |
 | `menu_dialogue` | `TESTopicInfoEvent` + `MenuTopicManager` |
 | `npc.action` / `player.action`: `draw_weapon`, `sheathe_weapon` | SKSE `ActionEvent` |
-| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu, gift to any NPC) | `ContainerMenu` patches + `GiftMenu` + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
+| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu, gift to any NPC, barter and confirmed purchase) | `ContainerMenu` patches + `GiftMenu` + `BarterMenu` + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
 
 Follower exchange facts (ItemEvents, ContainerMenuPatch) follow only a ContainerMenu in NPC mode whose
 partner is a loaded, living player teammate, and only on SkyrimSE 1.6.1170.0 after exact byte checks;
@@ -83,6 +83,16 @@ collected as plain FormIDs, and at the close the receiver is checked on the game
 are queued. What the NPC then wears is not followed, nor is a GiftMenu where the player receives. Each close
 logs `item_gift_closed` with the number of facts. Not verified in game. A held item the NPC took
 (`take_held_item`) is sent the same way and logs `item_given_reported`.
+
+A trade with a merchant in the BarterMenu is sent as `items_transferred` with `trade: true`, also without
+the patches. The merchant's handle is copied when the menu opens, and every move to or from the player is
+collected as plain FormIDs. At the close the merchant is checked on the game thread, and only moves with
+the merchant or with the merchant container of one of its vendor factions are kept. They become up to three
+kinds of fact, in this order: what the player sold (`give`), what the player bought (`take`), and the gold
+that changed hands, added up to one amount (`give` when the player paid, `take` when the player received).
+The server writes "sold", "bought", "paid" and "received" for them. Each close logs `item_barter_closed`.
+A completed confirmed purchase (`ConfirmedTrading`) sends the same facts and logs `item_purchase_reported`;
+a completed confirmed gold payment is sent like a gift (`item_given_reported`). Not verified in game.
 
 Not covered: equipment changed in an exchange before its first transfer or in an exchange without a
 transfer, changes after a menu closed, hotkey or Favorites equipment, an InventoryMenu change without an
@@ -223,7 +233,7 @@ the player that are dead in that save, so a revival is never reported twice and 
 
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
-| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). So are gifts to any NPC. Other exchanges, barter and theft remain open. |
+| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). So are gifts to any NPC, and barter and confirmed purchases with a merchant (`trade: true`). Other exchanges and theft remain open. |
 | `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts, levers, puzzle pillars, claw doors, shrines, standing stones and buttons are done (see above); doors and chests stay unreported. |
 | `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |

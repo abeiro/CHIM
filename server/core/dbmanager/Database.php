@@ -65,6 +65,9 @@ use Chim\Core\DbManager\Dao\NpcTaskDAO;
 use Chim\Core\DbManager\Dao\NarratorNpcActionDAO;
 use Chim\Core\DbManager\Dao\NpcActorDAO;
 use Chim\Core\DbManager\Dao\NpcFavoriteDAO;
+use Chim\Core\DbManager\Dao\NpcSentimentDAO;
+use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
+use Chim\Core\DbManager\Dao\SentimentDecisionCacheDAO;
 use Chim\Core\DbManager\Dao\NpcBiographyImportDAO;
 use Chim\Core\DbManager\Dao\NpcBiographyApplicationDAO;
 use Chim\Core\DbManager\Dao\NpcBiographyGenerationDAO;
@@ -173,6 +176,9 @@ final class Database
         NarratorNpcActionDAO::class,
         NpcActorDAO::class,
         NpcFavoriteDAO::class,
+        NpcSentimentDAO::class,
+        NpcSentimentRecalculationDAO::class,
+        SentimentDecisionCacheDAO::class,
         NpcBiographyImportDAO::class,
         NpcBiographyApplicationDAO::class,
         NpcBiographyGenerationDAO::class,

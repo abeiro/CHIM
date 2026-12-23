@@ -90,10 +90,13 @@ final class ActionResolver
         CompanionOrders::SLEEP_ACTION => 0.9,
     ];
 
+    /** The least weight at which going through one entrance is taken as agreed. */
+    private const AGREED_ENTRANCE_FLOOR = 0.9;
+
     /** What each of those orders means in the chat prompt. */
     private const AGREED_ORDER_TEXTS = [
         CompanionOrders::SEAT_ACTION => 'the NPC sits down on a seat.',
-        CompanionOrders::FOLLOW_ACTION => 'the NPC goes somewhere with the player now.',
+        CompanionOrders::FOLLOW_ACTION => 'the NPC goes somewhere together with the player now. Not when the player sends the NPC somewhere on its own.',
         CompanionOrders::WAIT_ACTION => 'the player told the NPC to stay or wait where it is now.',
         CompanionOrders::SLEEP_ACTION => 'the player told the NPC to sleep or lie down in a bed now.',
     ];
@@ -131,10 +134,12 @@ final class ActionResolver
     }
 
     /** Keep single and batched decisions on the same configured connectors, including chat-only mode. */
-    public static function decisionConnectors(ConfigManager $config): array {
+    public static function decisionConnectors(ConfigManager $config, bool $actionChoice = true): array {
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
         $fallbackId = $config->decisionChatId(honorDecisionsSwitch: false, actions: true);
-        if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
+        // llm.action_fallback_always applies to choosing an action only. Group decisions (group_plan, group_willingness) keep
+        // the decision model first and use the chat connector only as its fallback.
+        if ($actionChoice && $fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
             $connectorId = null;
         }
 
@@ -149,7 +154,8 @@ final class ActionResolver
      * off publishes no action. With neither connector set, nothing resolves.
      *
      * llm.action_fallback_always (off by default) skips the decision lane while a usable chat fallback is
-     * set, so every choice goes to that chat connector. It exists to compare the decision model with a chat model.
+     * set, so every action choice goes to that chat connector. It exists to compare the decision model with a chat model.
+     * Group decisions (GroupOrders plan, GroupWillingness) are not action choices and keep the decision lane first.
      */
     public static function forDecisions(bool $privateContext = false): self
     {
@@ -206,6 +212,20 @@ final class ActionResolver
             $connectorId === null ? null : TypedChoice::forDecisionConnector($connectorId, afterSend: $afterSend, record: $record),
             pruneOptions: $config->get(ConfigManager::ACTION_OPTION_PRUNING) !== false,
         );
+    }
+
+    /**
+     * The resolver for agreedOrder(): the decision lane, as forDecisionModel(), unless llm.action_fallback_always sends every
+     * action choice to the chat fallback connector. Then agreedOrder() asks that connector with its own chat prompt.
+     */
+    public static function forAgreedOrder(?Closure $afterSend = null): self {
+        $config = new ConfigManager();
+        [$connectorId, $fallbackId] = self::decisionConnectors($config);
+        if ($connectorId === null && $fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
+            return self::forDecisions();
+        }
+
+        return self::forDecisionModel($afterSend);
     }
 
     /**
@@ -266,22 +286,30 @@ final class ActionResolver
      *
      * @param list<array<string, mixed>> $actions The resolvable actions offered on the line.
      * @param (Closure(): bool) $cancelWhen True abandons the call.
+     * @param array<string, string> $entrances GoThroughAction::agreedOrders(): each is asked as an order of its own
+     *     while go_through is offered, and returned by its id.
      */
-    public function agreedOrder(array $actions, string $playerText, string $reply, Closure $cancelWhen): string
+    public function agreedOrder(array $actions, string $playerText, string $reply, Closure $cancelWhen, array $entrances = []): string
     {
         $options = [];
+        if (!in_array(GoThroughAction::ACTION, array_column($actions, 'name'), true)) {
+            $entrances = [];
+        }
         foreach ($actions as $action) {
             $name = $action['name'] ?? null;
             if (is_string($name) && isset(self::AGREED_ORDERS[$name])) {
                 $options[] = ['id' => $name, 'description' => self::oneLine(DialogueActions::summaryOf($action), 200)];
             }
         }
+        foreach ($entrances as $id => $name) {
+            $options[] = ['id' => $id, 'description' => self::entranceText($name)];
+        }
         if ($options === [] || trim($playerText) === '' || trim($reply) === '' || $cancelWhen()) {
             return '';
         }
         $deadline = hrtime(true) + self::AGREED_ORDER_TIMEOUT_MS * 1_000_000;
         if ($this->choices === null) {
-            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline);
+            return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline, $entrances);
         }
         try {
             $result = $this->choices->choose(new ChoiceQuestion(
@@ -297,9 +325,9 @@ final class ActionResolver
                 noneDescription: 'The player asked for none of these orders, only talked, asked a question or spoke of later or of someone else, or the NPC did not agree.',
             ), $deadline, reserveBackup: $this->chatComplete !== null);
             if (in_array($result->reason, self::RETRY_REASONS, true)) {
-                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline);
+                return $this->chatAgreedOrder(array_column($options, 'id'), $playerText, $reply, $cancelWhen, $deadline, $entrances);
             }
-            $floor = self::AGREED_ORDERS[$result->chosen] ?? null;
+            $floor = self::AGREED_ORDERS[$result->chosen] ?? (isset($entrances[$result->chosen]) ? self::AGREED_ENTRANCE_FLOOR : null);
 
             return $floor !== null && $result->isFromModel() && $result->probabilityOf($result->chosen) >= $floor && !$cancelWhen()
                 ? $result->chosen : '';
@@ -319,13 +347,14 @@ final class ActionResolver
      * @param list<string> $orders
      * @param (Closure(): bool) $cancelWhen
      */
-    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen, int $deadline): string
+    private function chatAgreedOrder(array $orders, string $playerText, string $reply, Closure $cancelWhen, int $deadline, array $entrances = []): string
     {
         $seconds = ($deadline - hrtime(true)) / 1e9;
         if ($this->chatComplete === null || $cancelWhen() || $seconds < ChoiceQuestion::MIN_TIMEOUT_MS / 1000) {
             return '';
         }
-        $definitions = implode("\n", array_map(static fn (string $order): string => "- {$order}: " . self::AGREED_ORDER_TEXTS[$order], $orders));
+        $definitions = implode("\n", array_map(static fn (string $order): string => "- {$order}: "
+            . (self::AGREED_ORDER_TEXTS[$order] ?? self::entranceText($entrances[$order])), $orders));
         try {
             $parser = new AgreedOrderParser($orders);
             $answer = ($this->chatComplete)(new LLMRequest(
@@ -371,6 +400,12 @@ final class ActionResolver
         $request = self::plainWords(is_string($answer['request'] ?? null) ? $answer['request'] : '');
 
         return $request !== '' && str_contains(' ' . self::plainWords($playerText) . ' ', " {$request} ") ? $order : '';
+    }
+
+    /** What going through one entrance means as an agreed order. The name says where it leads. */
+    private static function entranceText(string $name): string
+    {
+        return 'the NPC goes on its own through this way in or out now: ' . $name . '.';
     }
 
     /** Returns the words of a text in lowercase with single spaces, so a copied phrase matches whatever its punctuation. */
@@ -433,6 +468,7 @@ final class ActionResolver
                 $actors = match ($action['name'] ?? '') {
                     InspectAction::ACTION => $inspectCandidates,
                     CombatAction::ATTACK => CombatAction::resolverTargets($action),
+                    VampireFeedAction::ACTION => VampireFeedAction::resolverTargets($action),
                     FollowActorAction::ACTION => $followActors,
                     GiveGoldToAction::ACTION => $giveGoldRecipients,
                     GiveItemToAction::ACTION => $giveItemRecipients,
@@ -872,7 +908,7 @@ final class ActionResolver
         if (isset($question->context['possible_name_matches']) && $chosen['target'] !== ''
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
             && in_array($chosen['action'], [
-                InspectAction::ACTION, CombatAction::ATTACK, FollowActorAction::ACTION,
+                InspectAction::ACTION, CombatAction::ATTACK, FollowActorAction::ACTION, VampireFeedAction::ACTION,
                 GiveGoldToAction::ACTION, GiveItemToAction::ACTION, CastKnownSpellAction::ACTION,
             ], true)) {
             return ['action' => '', 'failure' => ChoiceResult::REASON_LOW_CONFIDENCE];
@@ -881,10 +917,10 @@ final class ActionResolver
         // Other actions also store unrelated values such as pace and task status in target and item.
         if (isset($question->context['recent_dialogue'])
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
-            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
+            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION, GoThroughAction::ACTION], true)
                 || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
                     'actor', 'follow_actor', 'gear', 'ungear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
-                    CombatAction::RESOLUTION_TARGET, CastKnownSpellAction::ACTION,
+                    CombatAction::RESOLUTION_TARGET, VampireFeedAction::RESOLUTION, CastKnownSpellAction::ACTION,
                 ], true))) {
             foreach ($options as $option) {
                 $alternative = $option['answer'];
@@ -1414,7 +1450,7 @@ final class ActionResolver
         }
         $choices = ActionChoices::of($action);
         if ($choices !== null) {
-            // A closed choice frozen on this line: one complete option per attested label (travel_to, move_to, pick_up_item, set_pace).
+            // A closed choice frozen on this line: one complete option per attested label (travel_to, go_through, move_to, pick_up_item, set_pace).
             return array_map(
                 static fn (string $label): array => ['action' => $name, 'target' => $label, 'item' => '', 'amount' => 0],
                 $choices
@@ -1455,6 +1491,11 @@ final class ActionResolver
         } elseif ($declaration?->resolution === CombatAction::RESOLUTION_TARGET) {
             // Attack: one option per frozen target the resolver's row carries.
             foreach (CombatAction::resolverTargets($action) as $actor) {
+                $answers[] = ['action' => $name, 'target' => $actor['rid'], 'item' => '', 'amount' => 0];
+            }
+        } elseif ($declaration?->resolution === VampireFeedAction::RESOLUTION) {
+            // Vampire feed: one option per frozen victim the resolver's row carries.
+            foreach (VampireFeedAction::resolverTargets($action) as $actor) {
                 $answers[] = ['action' => $name, 'target' => $actor['rid'], 'item' => '', 'amount' => 0];
             }
         } elseif ($declaration?->resolution === CastKnownSpellAction::ACTION) {
@@ -1598,6 +1639,8 @@ final class ActionResolver
                 $value = $castSpellNames[(string) $value] ?? '';
             } elseif ($field === 'action_target' && $resolution === CombatAction::RESOLUTION_TARGET) {
                 $value = array_column(CombatAction::resolverTargets($action), 'name', 'rid')[(string) $value] ?? '';
+            } elseif ($field === 'action_target' && $resolution === VampireFeedAction::RESOLUTION) {
+                $value = array_column(VampireFeedAction::resolverTargets($action), 'name', 'rid')[(string) $value] ?? '';
             } elseif ($field === 'action_target' && in_array($resolution, ['actor', 'follow_actor', 'give_gold_to', 'give_item_to'], true)) {
                 $value = $resolution === 'actor' ? '' : ($actorNames[(string) $value] ?? '');
             } elseif ($field === 'action_item' && in_array($resolution, ['gear', 'ungear', 'consume', 'give_item_to'], true)) {
@@ -1769,6 +1812,11 @@ final class ActionResolver
         if ($action === null) {
             return ['action' => ''];
         }
+        foreach (['target', 'item'] as $field) {
+            if (is_string($answer[$field] ?? null) && ActionDeclaration::isBlankArgument($answer[$field])) {
+                $answer[$field] = '';
+            }
+        }
         $choices = ActionChoices::of($action);
         if ($choices !== null) {
             // Only one frozen label is accepted. The owning action maps it back to its candidate before publication.
@@ -1799,6 +1847,13 @@ final class ActionResolver
         $amount = is_int($answer['amount'] ?? null) ? $answer['amount'] : 0;
 
         $declaration = ActionRegistry::find($name);
+        if ($declaration?->resolution === CombatAction::RESOLUTION_PLAYER) {
+            // Brawl and surrender: the opponent is always the player, so a target naming the player is kept as a bare
+            // answer. Another target, an item or an amount publishes nothing.
+            $selected = CombatAction::selection($name, ['target' => $target, 'item' => $item, 'amount' => $answer['amount'] ?? 0], []);
+
+            return $selected === null ? ['action' => ''] : ['action' => $name];
+        }
         if ($declaration?->forbidsModelArguments() === true) {
             // The schema still has target, item and amount. A look around, an inventory read, ending the exchange, sheathing, coming closer, Soul Gaze, a toast, forgiving a bounty, paying a bounty, opening an inventory, accepting a gift, training and arresting the player use none of them. Consume uses item only.
             $rawAmount = $answer['amount'] ?? 0;
@@ -1818,9 +1873,10 @@ final class ActionResolver
                 : ['action' => $name, ConfirmedTrading::ITEM_FIELD => $item, ConfirmedTrading::GOLD_FIELD => (string) $amount];
         }
         if ($declaration?->resolution === 'take_gold') {
-            // The sealed replying NPC is the only recipient. An item or a named target publishes nothing.
+            // The sealed replying NPC is the only recipient. An item or a target other than the player publishes nothing.
+            // Models often write the player's own name as target ("Varek", player, you, me): that is the same bare answer.
             // TakeGoldFromPlayerAction::quoteFor() checks the amount against the current cap again.
-            return $target !== '' || $item !== '' || $amount < 1
+            return ($target !== '' && !CombatAction::namesPlayer($target)) || $item !== '' || $amount < 1
                 ? ['action' => '']
                 : ['action' => $name, TakeGoldFromPlayerAction::AMOUNT_FIELD => (string) $amount];
         }
@@ -1935,6 +1991,14 @@ final class ActionResolver
             return $selected === null
                 ? ['action' => '']
                 : ['action' => $name, CombatAction::TARGET_FIELD => $selected['target_rid']];
+        }
+        if ($declaration?->resolution === VampireFeedAction::RESOLUTION) {
+            // Vampire feed: target is one frozen victim from the resolver's row. An item or an amount publishes nothing.
+            $selected = VampireFeedAction::selection(['target' => $target, 'item' => $item, 'amount' => $answer['amount'] ?? 0], VampireFeedAction::resolverTargets($action));
+
+            return $selected === null
+                ? ['action' => '']
+                : ['action' => $name, VampireFeedAction::TARGET_FIELD => $selected['target_rid']];
         }
         if ($declaration?->resolution === CastKnownSpellAction::ACTION) {
             // Item is one frozen spell. Target is empty, self, or one frozen actor. An amount publishes nothing.

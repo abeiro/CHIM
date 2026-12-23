@@ -149,6 +149,19 @@ final class PlaythroughDAO
     }
 
     /**
+     * Returns the character name the game reported for this playthrough, or '' when it never did or there is no such playthrough.
+     */
+    public static function findCharacterName(string $playthroughId): string
+    {
+        $name = self::getInstance()->connection()->fetchOne(
+            'SELECT character_name FROM core_playthrough WHERE playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId]
+        );
+
+        return is_string($name) ? $name : '';
+    }
+
+    /**
      * Returns the ID of the active playthrough, or null before the first save or load.
      */
     public static function findActiveId(): ?string

@@ -22,7 +22,10 @@ final class GroupDecisionBatch {
         return $top > $second && $top / array_sum($scores) >= $floor ? array_key_first($scores) : null;
     }
 
-    /** Return weights keyed by question and option. Retry a failed decision batch once within the same deadline. */
+    /**
+     * Return weights keyed by question and option. Retry a failed decision batch once within the same deadline.
+     * $record keeps the request in the LLM request log. Only a question without private profiles may set it.
+     */
     public static function ask(
         string $purpose,
         string $json,
@@ -31,6 +34,7 @@ final class GroupDecisionBatch {
         int $deadline,
         Closure $stop,
         Closure $loadActive,
+        bool $record = false,
     ): array {
         [$decisionId, $chat] = $connectors;
         $id = $decisionId ?? $chat;
@@ -42,6 +46,6 @@ final class GroupDecisionBatch {
             return [];
         }
         return DecisionBatch::chooseMany($id, $json, $questions, $seconds, 16384, $stop, $purpose,
-            actionBackup: $chat, record: false, loadActive: $loadActive);
+            actionBackup: $chat, record: $record, loadActive: $loadActive);
     }
 }

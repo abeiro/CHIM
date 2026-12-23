@@ -131,6 +131,16 @@ class BglLetter extends AbstractBglLetter
     }
 
     /**
+     * Returns the letters from the player this NPC received after a game time, answered or not, newest first.
+     *
+     * @return list<array{id: int, title: string, body: string, received_gamets: int}>
+     */
+    public static function findRecentFromPlayer(string $playthroughId, int $characterId, int $gamets, int $sinceGamets, int $limit = 3): array
+    {
+        return BglLetterDAO::findRecentFromPlayer($playthroughId, $characterId, $gamets, $sinceGamets, $limit);
+    }
+
+    /**
      * Returns the letters between the player and this NPC not yet talked through face to face, newest first.
      *
      * @return list<array{id: int, from_player: bool, gamets: int, title: string, body: string, status: string}>

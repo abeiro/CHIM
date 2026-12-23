@@ -81,6 +81,17 @@ class LlmRequestLogDAO
     }
 
     /**
+     * Counts the requests of one purpose logged in the last $seconds (database clock).
+     */
+    public static function countRecent(string $purpose, int $seconds): int
+    {
+        return (int) self::getInstance()->manager()->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM core_llm_request_log WHERE purpose = :purpose AND created_at > now() - make_interval(secs => :seconds)',
+            ['purpose' => $purpose, 'seconds' => max(0, $seconds)]
+        );
+    }
+
+    /**
      * Returns the recorded purpose labels and whether requests without a label exist.
      *
      * @return array{purposes: list<string>, has_unlabelled: bool}

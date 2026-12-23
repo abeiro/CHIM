@@ -55,6 +55,7 @@ final class DecisionModelDriver
 
     private const TOP_LEVEL_KEYS = ['model', 'answers', 'usage', 'id', 'provider', 'annotations'];
     private const ANSWER_KEYS = ['type', 'choice', 'probabilities', 'confidence'];
+    private const SCORE_ANSWER_KEYS = ['type', 'score', 'legend', 'probabilities', 'confidence'];
 
     private const POLL_SECONDS = 0.05;
 
@@ -210,6 +211,109 @@ final class DecisionModelDriver
     }
 
     /**
+     * Asks a mixed batch of choice and score questions about one state and returns the checked answers.
+     *
+     * A score question lists its criteria as an ordered legend ("0: ...", "1: ..."); the model answers with a
+     * number from 0 to the last index. A choice question keeps the criteria keyed by option, as in chooseMany().
+     * The request is logged with $logPurpose, and the provider's usage (with its cost) is stored with the reply.
+     * Nothing is retried and nothing is cached here.
+     *
+     * @param array<string, array{type: 'choice'|'score', instructions: string, criteria: array<int|string, string>}> $questions
+     * @return array<string, array{type: string, choice?: string, probabilities?: array<string, float>, score?: float}>
+     * @throws DriverTimeoutException When the time limit passes.
+     * @throws DriverRequestException When the call cannot be made or the provider fails.
+     * @throws ResponseParseException When the reply is not a usable answer.
+     */
+    public function askMany(
+        string $stateJson,
+        array $questions,
+        float $limitSeconds,
+        int $maxResponseBytes,
+        string $logPurpose = self::LOG_PURPOSE,
+        bool $record = true,
+    ): array {
+        if ($questions === []) {
+            throw new DriverRequestException('A decision needs at least one question.');
+        }
+        $body = [];
+        $expected = [];
+        foreach ($questions as $id => $question) {
+            $type = $question['type'] ?? 'choice';
+            if ($type === 'score') {
+                $legend = array_values(array_map(strval(...), $question['criteria']));
+                if (count($legend) < 2) {
+                    throw new DriverRequestException("Score question {$id} needs at least two legend lines.");
+                }
+                $body[$id] = ['type' => 'score', 'instructions' => $question['instructions'], 'criteria' => $legend];
+                $expected[$id] = ['type' => 'score', 'max' => count($legend) - 1];
+                continue;
+            }
+            if ($type !== 'choice') {
+                throw new DriverRequestException("Question {$id} has an unsupported type.");
+            }
+            $body[$id] = ['type' => 'choice', 'instructions' => $question['instructions'], 'criteria' => (object) $question['criteria']];
+            $expected[$id] = ['type' => 'choice', 'keys' => array_map(strval(...), array_keys($question['criteria']))];
+        }
+        $slot = ModelSlot::enter($this->settings, $logPurpose, $limitSeconds, null, $this->endpoint, $this->model);
+        $requestBody = $this->requestBody($stateJson, $body);
+        $logId = $record
+            ? $this->logStarted($requestBody, 'Independent questions', array_map(strval(...), array_keys($questions)), $limitSeconds, $logPurpose)
+            : null;
+        $startedAt = hrtime(true);
+        $request = new HttpRequest(
+            url: $this->endpoint,
+            headers: [
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+                'Authorization' => 'Bearer ' . $this->settings->getApiKey(),
+            ],
+            body: $requestBody,
+            connectTimeout: min(5.0, $limitSeconds),
+            totalTimeout: $limitSeconds,
+            maxResponseBytes: $maxResponseBytes,
+        );
+
+        $reply = null;
+        try {
+            $reply = $this->send($request, $limitSeconds, null, null, $slot);
+            $answers = self::parseMixedAnswers($reply, $expected);
+        } catch (\Throwable $exception) {
+            $this->logFinished($logId, $startedAt, $reply, $exception);
+            throw $exception;
+        } finally {
+            $slot?->release();
+        }
+        $this->logFinished($logId, $startedAt, $reply, null);
+
+        return $answers;
+    }
+
+    /**
+     * Returns the request body askMany() would send, so a caller can check its size or derive a cache key first.
+     *
+     * @param array<string, array{type: 'choice'|'score', instructions: string, criteria: array<int|string, string>}> $questions
+     */
+    public function previewBody(string $stateJson, array $questions): string
+    {
+        $body = [];
+        foreach ($questions as $id => $question) {
+            $body[$id] = ($question['type'] ?? 'choice') === 'score'
+                ? ['type' => 'score', 'instructions' => $question['instructions'], 'criteria' => array_values(array_map(strval(...), $question['criteria']))]
+                : ['type' => 'choice', 'instructions' => $question['instructions'], 'criteria' => (object) $question['criteria']];
+        }
+
+        return $this->requestBody($stateJson, $body);
+    }
+
+    /**
+     * Returns the model the requests name.
+     */
+    public function getModel(): string
+    {
+        return $this->model;
+    }
+
+    /**
      * Records a decision request in the LLM request log and returns its ID, or null when it could not be recorded.
      *
      * The log omits prior dialogue and the API key (it travels in a header). A failure to record
@@ -217,7 +321,7 @@ final class DecisionModelDriver
      *
      * @param list<string> $options Option keys for a single choice or question IDs for a batch.
      */
-    private function logStarted(string $body, string $instructions, array $options, float $limitSeconds): ?int
+    private function logStarted(string $body, string $instructions, array $options, float $limitSeconds, string $purpose = self::LOG_PURPOSE): ?int
     {
         try {
             $decoded = json_decode($body, true);
@@ -232,7 +336,7 @@ final class DecisionModelDriver
                 ['decision' => true, 'instructions' => $instructions, 'options' => $options,
                     'total_timeout' => $limitSeconds],
                 is_array($decoded) ? $decoded : null,
-                self::LOG_PURPOSE,
+                $purpose,
                 null,
                 null
             )->getId();
@@ -262,13 +366,95 @@ final class DecisionModelDriver
                 is_array($decoded) ? $decoded : null,
                 null,
                 null,
-                null,
+                self::usageOf($decoded),
                 $error === null ? null : $error::class,
                 $error?->getMessage()
             );
         } catch (\Throwable $exception) {
             Logger::log(Logger::ERROR, 'LlmRequestLog', "Could not record the result of decision request #{$logId}: " . $exception->getMessage());
         }
+    }
+
+    /**
+     * Returns the provider's usage object with the chat token names added, so the request log keeps its cost and tokens.
+     *
+     * The decisions API reports input_tokens and output_tokens; the log reads prompt_tokens, completion_tokens and
+     * total_tokens, and cost as given. Null when the reply carries no usage.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function usageOf(mixed $decoded): ?array
+    {
+        $usage = is_array($decoded) ? ($decoded['usage'] ?? null) : null;
+        if (!is_array($usage) || array_is_list($usage)) {
+            return null;
+        }
+        $input = $usage['input_tokens'] ?? null;
+        $output = $usage['output_tokens'] ?? null;
+        if (is_int($input) && !isset($usage['prompt_tokens'])) {
+            $usage['prompt_tokens'] = $input;
+        }
+        if (is_int($output) && !isset($usage['completion_tokens'])) {
+            $usage['completion_tokens'] = $output;
+        }
+        if (is_int($input) && is_int($output) && !isset($usage['total_tokens'])) {
+            $usage['total_tokens'] = $input + $output;
+        }
+
+        return $usage;
+    }
+
+    /**
+     * Checks the envelope of a mixed batch and each choice or score answer, in request order.
+     *
+     * A score answer must be a number from 0 to the question's last legend index; its optional legend,
+     * probabilities and confidence are not used. A choice answer is checked as in parseAnswers().
+     *
+     * @param array<string, array{type: string, max?: int, keys?: list<string>}> $expected
+     * @return array<string, array{type: string, choice?: string, probabilities?: array<string, float>, score?: float}>
+     */
+    private static function parseMixedAnswers(string $body, array $expected): array
+    {
+        try {
+            $reply = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw self::invalid('The reply is not valid JSON.');
+        }
+        if (!is_array($reply) || array_is_list($reply)) {
+            throw self::invalid('The reply is not a JSON object.');
+        }
+        if (self::hasDuplicateKey($body)) {
+            throw self::invalid('The reply repeats a field.');
+        }
+        self::refuseUnknownKeys($reply, self::TOP_LEVEL_KEYS, 'reply');
+        if (array_key_exists('model', $reply) && (!is_string($reply['model']) || preg_match(DecisionModelCatalog::MODEL_PATTERN, $reply['model']) !== 1)) {
+            throw self::invalid('The reply names no valid model.');
+        }
+        $answers = $reply['answers'] ?? null;
+        if (!is_array($answers) || count($answers) !== count($expected) || array_diff_key($expected, $answers) !== []) {
+            throw self::invalid('The reply must answer exactly the requested questions.');
+        }
+        $result = [];
+        foreach ($expected as $id => $question) {
+            $answer = $answers[$id];
+            if ($question['type'] === 'choice') {
+                $probabilities = self::checkedAnswer($answer, $question['keys']);
+                $result[$id] = ['type' => 'choice', 'choice' => (string) $answer['choice'], 'probabilities' => $probabilities];
+                continue;
+            }
+            if (!is_array($answer)) {
+                throw self::invalid('The answer is not an object.');
+            }
+            self::refuseUnknownKeys($answer, self::SCORE_ANSWER_KEYS, 'answer');
+            $score = $answer['score'] ?? null;
+            if (($answer['type'] ?? null) !== 'score' || !(is_int($score) || is_float($score)) || !is_finite((float) $score)
+                || $score < 0 || $score > $question['max']) {
+                throw self::invalid("The score of \"{$id}\" must be a number from 0 to {$question['max']}.");
+            }
+            $result[$id] = ['type' => 'score', 'score' => (float) $score];
+        }
+
+        return $result;
     }
 
     /**

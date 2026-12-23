@@ -1,4 +1,5 @@
-/** Reads scoped generation attempts without sending requests or consuming queued dialogue. */
+/** Reads scoped generation attempts without sending requests or consuming queued dialogue. The Compare and Explain
+    buttons open the dialogs of roleplay-ratings.js, which alone sends provider requests. */
 (() => {
     'use strict';
     if (window.ChimEditorRedirecting) return;
@@ -33,6 +34,8 @@
     };
     const jsonDetails = (label, value) => recorded(value) ? node('details', '', node('summary', '', label), node('pre', '', pretty(value))) : null;
 
+    // Compare and Explain are optional page furniture: without their script the list still reads as before.
+    const ratings = window.ChimReplyRatings ?? null;
     // A replay row carries this status instead of its original's dialogue request status.
     const dialogueStatus = status => status === 'not_sent' ? 'Not sent to the game (replay)' : status;
 
@@ -199,13 +202,18 @@
                 + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
                 + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(label(dialogue ?? 'none'))}</small>` : '');
         };
-        const headings = ['Time', 'Reply', 'Model', 'Status'];
-        // The whole row opens the attempt's popup.
+        // Compare reads the replies of one playthrough, so the global view offers Explain only.
+        const actionButton = (item, index, action, label, title) => `<button type="button" class="btn-sm" data-response-action="${action}" data-action-index="${index}" title="${title}" aria-label="${label} log #${escape(item.log_id)}">${label}</button>`;
+        const actions = (item, index) => (global ? '' : actionButton(item, index, 'compare', 'Compare', 'Send this request again to the same or another model and compare the replies'))
+            + actionButton(item, index, 'explain', 'Explain', 'Ask a model why this request got this reply');
+        const headings = ['Time', 'Reply', 'Model', 'Status', ...(ratings ? ['Actions'] : [])];
+        // The whole row opens the attempt's popup; the buttons inside it keep their own actions.
         const row = (item, index) => `<tr class="response-row" tabindex="0" data-response-index="${index}" title="Open the response, prompt and details">
             <td class="response-when">${when(item)}</td>
             <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span></td>
             <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(label(item.purpose ?? 'no purpose'))}</small></td>
             <td class="response-state">${status(item)}</td>
+            ${ratings ? `<td class="response-actions-cell"><div class="response-actions">${actions(item, index)}</div></td>` : ''}
         </tr>`;
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
         content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
@@ -214,9 +222,16 @@
         const rows = [...content.querySelectorAll('tr[data-response-index]')];
         for (const tableRow of rows) {
             const open = () => openResponse(scope, list.items[Number(tableRow.dataset.responseIndex)].log_id, tableRow, global);
-            // A click that ends a text selection is not a request to open the popup.
-            tableRow.addEventListener('click', () => { if (!String(getSelection())) open(); });
+            // A click on a button, or one that ends a text selection, is not a request to open the popup.
+            tableRow.addEventListener('click', event => { if (!event.target.closest('button') && !String(getSelection())) open(); });
             tableRow.addEventListener('keydown', event => { if (event.target === tableRow && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
+        }
+        for (const button of content.querySelectorAll('[data-response-action]')) {
+            button.addEventListener('click', () => {
+                const item = list.items[Number(button.dataset.actionIndex)];
+                if (button.dataset.responseAction === 'compare') ratings.openCompare(scope, item, button);
+                else ratings.openExplain(scope, item, button, global);
+            });
         }
         if (params.has('record')) {
             const id = params.get('record');

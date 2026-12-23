@@ -107,7 +107,7 @@ final class ActionDeclaration
             }
             $value = $reply[$field];
             if (is_string($value)) {
-                if (trim($value) !== '') {
+                if (!self::isBlankArgument($value)) {
                     return true;
                 }
                 continue;
@@ -122,6 +122,15 @@ final class ActionDeclaration
         $amount = $reply['amount'];
 
         return $amount !== null && $amount !== '' && $amount !== 0 && $amount !== 0.0 && $amount !== '0';
+    }
+
+    /**
+     * Tells whether a string argument is empty. Some models write "none", "null" or "n/a" in a
+     * field the action does not use, often copying the "none" action name, so those count as empty.
+     */
+    public static function isBlankArgument(string $value): bool
+    {
+        return in_array(strtolower(trim($value)), ['', 'none', 'null', 'n/a'], true);
     }
 
     /**

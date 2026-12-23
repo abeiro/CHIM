@@ -85,10 +85,11 @@ class RequestedDiary extends AbstractNpcDiary
      * Returns the fingerprint the player consents to: these lines, profile context, the NPC's name and connector destination.
      *
      * @param array{character_id: int, name: string, destination: array<string, mixed>} $subject
+     * @param list<string> $context The previous page and recollections sent with the lines.
      */
-    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext): string
+    public static function consentFingerprint(string $sourceDigest, array $subject, string $profileContext, array $context = []): string
     {
-        return RequestedDiaryDAO::consentFingerprint($sourceDigest, $subject, $profileContext);
+        return RequestedDiaryDAO::consentFingerprint($sourceDigest, $subject, $profileContext, $context);
     }
 
     /**
@@ -255,6 +256,17 @@ class RequestedDiary extends AbstractNpcDiary
     public static function finishWaitJob(int $waitEventId, array $outcome): bool
     {
         return RequestedDiaryDAO::finishWaitJob($waitEventId, $outcome);
+    }
+
+    /**
+     * Returns the NPC's newest written diary page of any kind at or before a game moment, or null.
+     *
+     * @param array{0: int, 1: int} $through
+     * @return array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null
+     */
+    public static function readLastPage(string $playthroughId, int $characterId, array $through): ?array
+    {
+        return RequestedDiaryDAO::readLastPage($playthroughId, $characterId, $through);
     }
 
     /**

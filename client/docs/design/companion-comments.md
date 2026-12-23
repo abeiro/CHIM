@@ -56,3 +56,14 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 - `dialogue.unprompted.*`.
 
 Event comments share the post-combat comment's single automatic place, playback checks, 15-second start limit and cancellation. They are sampled on the same player update hook, so they are unavailable where that hook is.
+
+## NPC greetings
+
+When the server reports `server.capabilities.npc_auto_greeting`, an NPC the server has just made active (the `npc.add` result with `active: true`, logged as `npc_activation ... active=true`) is queued for a greeting. The game does not look for NPCs on its own. On the player update it checks only the queued NPCs, and asks the first one that is within `[Context] ListenDistance`, can see the player, is not fighting and passes the idle speaker rules. The request is `dialogue.npc_greeting` with only the fields the server reads (`playthrough_id`, `session_id`, a fresh `chain_id`, `gamets`, `gametm`, `speaker_rid`, `speaker_character_id`), because the server caps the body at 2,048 bytes.
+
+- A queued NPC waits at most 60 seconds to come near and in sight. Then it is dropped (`npc_greeting_skipped reason=expired held=...`, where `held` names the last check it failed: `too_far`, `out_of_sight`, `not_idle_speaker`, `fighting`, `not_loaded` or `game_busy`). Being in sight means the NPC sees the player or the player sees the NPC. At most 16 NPCs wait at once.
+- The server decides: it greets only an NPC with `dialogue.auto_greeting.enabled` on, two full game days after the last direct exchange with the player. Every answer is logged as `npc_greeting_accepted` or `npc_greeting_skipped` with the server's reason (`disabled`, `too_soon`, `already_played`, ...).
+- Only `busy`, a lost answer or a request that could not be queued is asked again, 10 seconds later, at most 4 times.
+- Opening the dialogue menu drops every queued greeting: the player is already talking to someone.
+- The queue waits while the player fights, uses push-to-talk, while a narrator reply or another comment is pending, or while speech is playing.
+- The line takes the companion comment's single place: result kind `npc_greeting` is bound, checked and played like a companion comment, and an unplayed greeting is cancelled with `npc_greeting_only`.

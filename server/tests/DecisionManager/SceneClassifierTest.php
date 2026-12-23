@@ -375,6 +375,25 @@ final class SceneClassifierTest extends TestCase
     }
 
     /**
+     * After a reply the model also reads that reply. A sure genre or "none" is returned to be kept; a failed call is not.
+     */
+    public function testGenreAfterReplyIsKeptOnlyWhenTheModelAnswered(): void
+    {
+        $sent = null;
+        $ask = function (array $weights) use (&$sent): ?string {
+            return SceneClassifier::genreAfterReply(
+                $this->lane(), 'Run!', ['Lydia: To arms!'], 'Lydia: Behind me!', 'r', null, $this->answering($weights, $sent)
+            );
+        };
+        $this->assertSame('action', $ask(['o2' => 95, 'none' => 5]));
+        $this->assertSame(['Lydia: To arms!', 'Lydia: Behind me!'], json_decode($sent->messages[1]['content'], true)['recent_dialogue']);
+        $this->assertSame('none', $ask(['none' => 90, 'o1' => 10]));
+        $this->assertSame('none', $ask(['o1' => 40, 'o2' => 30, 'none' => 30]));
+        $failing = new TypedChoice(static fn (LLMRequest $request): ?array => throw new RuntimeException('down'));
+        $this->assertNull(SceneClassifier::genreAfterReply($this->lane(), 'Run!', [], 'Lydia: Yes.', 'r', null, $failing));
+    }
+
+    /**
      * A Rechat follow-up has no player line and is classified from its delivered lines alone.
      */
     public function testRechatIsClassifiedFromDeliveredLines(): void

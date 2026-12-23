@@ -42,7 +42,7 @@ settings shape how it lives; they resolve global, then profile, then NPC:
 | `bgl.schedule` | `standard`, `daily` | `standard` | Every 8 game hours with follow-ups, or once a game day. |
 | `bgl.control` | `observe`, `drive` | `observe` | Vanilla packages, observed only; or AI-driven packages. |
 | `bgl.relation` | `detached`, `companion` | `detached` | A companion's prompt carries the recent conversation with the player, and only a companion may write letters to the player. |
-| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset. Any roster NPC may write, whatever its schedule and relation (a standard NPC is offered one letter a game day at most). Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
+| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset. Any roster NPC may write, whatever its schedule and relation (a standard NPC is offered one letter a game day at most), except while the player is close (see "No letters while the player is close"). Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
 | `bgl.courier.fee` | 0 to 10000 | `10` | Global. Gold the courier takes for each letter from the player. 0 is free. |
 | `bgl.courier.delay_hours` | 1 to 168 | `6` | Global. Game hours a letter from the player travels after the courier took it. |
 | `bgl.courier.timeout_seconds` | 30 to 3600 | `180` | Global. Real seconds the game's courier may take to reach the player; after that the letters go without it and without the fee. |
@@ -376,7 +376,7 @@ merchant reads would fail. A chim.dll or notify-server that does not know
 | Mode | The model writes |
 | --- | --- |
 | `standard` | A thought; the first run of each game day also writes the day's diary entry (`BglLifeWorker::diaryDue()`: no entry yet, or none this game day), and the others are told not to. |
-| `daily` | The same, plus at most one letter to the player, only for a `companion`; a `detached` NPC never writes to the player. |
+| `daily` | The same, plus at most one letter to the player, never while the player is close. With `bgl.control = drive` it may also travel or stay (see Drive mode), but never trade. |
 
 The prompt has the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, its place (from its newest position), the game date and
@@ -392,7 +392,7 @@ What a run stores:
 | Table or place | What |
 | --- | --- |
 | `core_bgl_run` | One row per run: slot, mode, trigger (`schedule` or `manual`), status (`done` or `invalid`), the thought or the error. |
-| `core_context_event` | The thought as `bgl.thought`, with the NPC as its only character (`actor`) and no party, so only that NPC's history has it. Payload: `text` ("Lydia thought, alone at Whiterun: ..."), `thought`, `run_id`. |
+| `core_context_event` | The thought as `bgl.thought`, with the NPC as its only character (`actor`) and no party, so only that NPC's history has it. Payload: `text` ("Lydia thought, alone at Whiterun: ..."), `thought`, `run_id`. The diary entry is also there as `bgl.diary`, and `BglDrive` adds a `bgl.travel` line when a trip starts, arrives or is given up; both are just as private. A purchase or sale with a merchant CHIM knows is a `bgl.trade` event once it is simulated or the game carried it out (`BglEconomy::recordTrade()`), with the NPC and the merchant as its only characters (`buyer`, `seller`), so only those two have it. Payload: `text` ("Lydia sold 1 Ruby to Belethor for 150 gold."), `action`, `item`, `count`, `gold`, `ledger_id`. Market sales and work have nobody on the other side and are not recorded. |
 | `core_npc_diary` | The diary entry, as a row of source `background_life`, with the NPC's location. The table also holds the NPC's other diary entries (see `managers/Diary/README.md`). |
 | `core_bgl_letter` | The letter; `recipient_character_id` null is the player (an author of null will be the player too). `delivery` stays `stored`. Courier handoff is a row in `core_bgl_letter_courier_receipt`, not a change to this row. |
 
@@ -469,6 +469,17 @@ The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the 
 - `409 {"error": "inactive_playthrough" | "not_on_roster" | "no_game_time" | "may_not_write"}`
 - `400` a query string or a bad body, `403` not sent from a page of this server, `405` not POST, `411`/`413` a missing or oversized body, `503` server failure.
 
+### No letters while the player is close
+
+A run offers no letter, and does not answer the player's letters, while the
+player is close to the NPC (`BglDrive::isPlayerClose()`). Close means the NPC's
+newest position and the player's newest `location` event are the same place, or
+one place holds the other (the player outside Elysium Estate, the NPC in the
+house), or the two places are at most 4096 units apart on the map (a house and
+its cellar). The same hold alone is not close, and an unknown place never
+blocks a letter. A letter written anyway is not stored. Send Letter in the NPC
+editor still writes one, since the player asked for it.
+
 ### Letters from the player
 
 `managers/BglManager/BglLetters.php` carries letters the other way, as the old
@@ -512,7 +523,9 @@ game time it happened and its real `created_at`:
    unanswered, template `workers/BglLife/templates/reply.txt`), the reply is
    allowed even for a standard or detached NPC, and it is stored with
    `in_reply_to` set to the newest letter it answers. A letter with an answer
-   is no longer unanswered.
+   is no longer unanswered. While the player is close to the NPC no task is
+   queued and the runs leave the letter unanswered, until one finds the player
+   away.
 
 Two more receipts belong to letters in either direction: `read` (the game
 showed the player a note with the title of an unread letter from an NPC; see
@@ -828,7 +841,12 @@ run, with nothing locked, the goods of at most 2 merchants that are here (last
 seen in the NPC's place or one that holds it, `BglDrive::peopleHere()`) and
 that its open orders name or that it is staying beside (a find in the same
 place). `bgl.merchant.get` answers the merchant's vendor faction and the items
-and gold of its merchant container; an NPC without one is left out. The
+and gold of its merchant container; an NPC without one is left out. The game
+refills that container first when its vendor refill is due, since Skyrim
+itself only does that when the container's cell loads (CHIM_4
+`docs/design/bgl-economy.md`, "Restock"). A merchant whose gold is less than
+the sale price of anything the NPC carries is marked "too little to buy
+anything ... carries". The
 prompt lists `Merchants here` with up to 25 goods each, the ones whose names
 share the most words with the open orders first, at the price the NPC pays:
 base value × `bgl.trade.buy_factor` (1.5), rounded up. The model answers
@@ -940,13 +958,17 @@ which fails the deal (or, for the list, leaves the catalog to the reads).
 
 ## Drive mode: travel and stay
 
-Phase 5a. With `bgl.control = drive` a **standard** NPC may also go somewhere
-(one action per run, so instead of working or selling):
+Phase 5a. With `bgl.control = drive` an NPC may also go somewhere
+(one action per run, so instead of working or selling). This holds for both
+schedules: a `daily` NPC is offered travel, return home, find and stay on its
+one run a game day (it still never trades), and its arrival queues a run as for
+a standard NPC:
 `"action": {"name": "travel", "place": "...", "reason": "..."}` or
 `{"name": "stay"}`. The prompt lists up to 25 places it knows the way to:
 its home first (see Return home; left out while it is there), then the places
 named in its open standing orders (companions only), its Background Life goals
-(`background_life_goals`) or a pending thought planted from the UI, even when
+(`background_life_goals`), a pending thought planted from the UI or a letter from
+the player it received in the last 168 game hours, answered or not, even when
 such a place is no city or town (a farm it works at), then every city and town of
 the location catalog (`LocTypeCity`, `LocTypeTown`) and the custom locations
 typed City, Town or Home on the Locations page that the playthrough sees and
@@ -963,6 +985,14 @@ among the places really holding it (a house a mod hangs under a city far
 outside it is in none). The merchants in other places say the same after their
 place. It also says where the NPC is heading or keeping to, and its last 3 moves.
 
+Place names may carry typos. `PlaceNameMatcher` scores a written name against
+each catalog name from 0 to 1 (1 minus the typos divided by the length, without
+case, accents or punctuation) and takes the best one from 0.82 up. It is used
+for the texts above, for the place the model answers (among the places the
+prompt offered, and only when the answer is not the exact name of another
+place) and for `bgl.home`; those last two need a clear winner, 0.05 over the
+next. Names of fewer than six letters must be written exactly.
+
 **Home in prompts.** A set `bgl.home` is also named in the NPC's dialogue and other
 prompts, whether or not Background Life is on (see PromptManager).
 
@@ -970,7 +1000,7 @@ prompts, whether or not Background Life is on (see PromptManager).
 location name such as `Elysium Estate`, matched to the catalog in any case;
 a custom location typed City, Town or Home counts too, as the game location it
 hangs from) names its home. The NPC editor's Background Life tab sets this NPC's
-own value (Rules > Home Place, saved at once; an empty field removes it). Empty, or a name the catalog does not know, means where the
+own value (Rules > Home Place, a search box over the location catalog, saved at once; an empty field removes it). Empty, or a name the catalog does not know, means where the
 drive started. Every travel and stay row keeps `home_location_id`: that home,
 or where the NPC was when the drive started (the first travel or stay after a
 release). While the NPC is driven and away from it, the prompt names that
@@ -1097,7 +1127,9 @@ Each `bgl-track` run then settles drive mode (`BglDrive::supervise()`):
   seen on a CHIM.esp package; when it never was, the game did not take the
   order, so it is sent once more, and released as `not_started` the next time;
 - an NPC whose control went back to `observe`, or that left the roster, is
-  released (`not_driven`, `off_roster`);
+  released (`not_driven`, `off_roster`), except on a travel it agreed to in conversation
+  (`travel_to`, `args.requested`): that one runs for any NPC, its position is read every quarter
+  game hour when it is off the roster, and at the destination the NPC is released (`arrived`);
 - an NPC whose meetup with another NPC sets off within one game hour, or is
   under way, is released (`meetup`), and a new drive for it is refused
   (`meetup_due`) until the meetup ends, so the game can hand it to its schedule

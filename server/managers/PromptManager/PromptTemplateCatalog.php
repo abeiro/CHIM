@@ -142,10 +142,17 @@ final class PromptTemplateCatalog
             'label' => 'Combat bark',
             'use' => 'During an eligible fight the bark route requests a short in-character line using bounded combat context and profile details.',
         ],
+        'companion_comment' => [
+            'feature' => 'dialogue',
+            'label' => 'Companion comment (after a fight)',
+            'use' => 'When a fight quiets down, a companion makes one brief remark to the player. It also sees the scene and the last lines '
+                . 'it witnessed. Request logs list this call as companion_comment. The length and spoken-only rules stay required.',
+        ],
         'npc_event_comment' => [
             'feature' => 'dialogue',
             'label' => 'NPC game event comment',
-            'use' => 'A nearby NPC comments once on a player level-up, learned shout or Word of Power, or bleedout. The game event and the profile are supplied.',
+            'use' => 'A nearby NPC comments once on a game event such as a player level-up, a learned Word of Power or a notable kill. '
+                . 'It gets the whole dialogue prompt (profile, relationships, memories, scene and history) with the event in place of a player\'s line.',
         ],
         'npc_quest_comment' => [
             'feature' => 'quests',
@@ -169,8 +176,10 @@ final class PromptTemplateCatalog
         ],
         'idle_npc_directive' => [
             'feature' => 'dialogue',
-            'label' => 'Idle NPC directive',
-            'use' => 'The game director can suggest what an idle NPC should talk about. The generated directive becomes input to a later dialogue turn.',
+            'label' => 'Idle NPC directive (bored NPC)',
+            'use' => 'When the player is idle, the game director gives one nearby NPC an instruction for a bored line to the player. '
+                . 'The generated directive becomes input to a later dialogue turn. Request logs list this call as npc_bored.instruction. '
+                . 'The actor and listener binding and the answer fields stay required.',
         ],
         'player_respeech' => [
             'feature' => 'dialogue',
@@ -182,14 +191,14 @@ final class PromptTemplateCatalog
         'player_auto_chat' => [
             'feature' => 'dialogue',
             'label' => 'Player Auto Chat',
-            'use' => 'Turns a chat Auto Chat instruction into the line the player character says. The NPC answers the generated line. If writing fails, the instruction is used as typed.',
+            'use' => 'Turns a chat Auto Chat instruction into the line the player character says. The NPC answers the generated line. This text decides what the line says and its language. If writing fails, the line is refused.',
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],
         'player_auto_chat_continue' => [
             'feature' => 'dialogue',
             'label' => 'Player Auto Chat (short input)',
-            'use' => 'Used instead of Player Auto Chat when the typed Auto Chat text has fewer than five characters: the player character says a line that continues the current conversation. If writing fails, the line is refused.',
+            'use' => 'Used instead of Player Auto Chat when the typed Auto Chat text has fewer than five characters: the player character says a line that continues the current conversation. The line is in the language of the conversation unless you replace this text: your text then decides the language. If writing fails, the line is refused.',
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],
@@ -351,11 +360,6 @@ final class PromptTemplateCatalog
             'label' => 'Overheard comment',
             'use' => 'A companion remarks on something another character just said nearby. The word limit and the rules against repeating or answering for them stay fixed.',
         ],
-        'npc_combat_lull' => [
-            'feature' => 'dialogue',
-            'label' => 'Combat lull comment',
-            'use' => 'A companion speaks when a fight goes quiet. The word limit and the rule against claiming kills or injuries stay fixed.',
-        ],
         'narrated_book_ending' => [
             'feature' => 'books',
             'label' => 'Narrated book ending',
@@ -444,7 +448,7 @@ final class PromptTemplateCatalog
         'inspect_surroundings_reply' => [
             'feature' => 'actions',
             'label' => 'Inspect surroundings reply',
-            'use' => 'The NPC talks about what it saw around it. The no-follow-up-question rule stays fixed.',
+            'use' => 'The NPC talks about what it saw around it. The rules against repeating its earlier line and against follow-up questions stay fixed.',
         ],
         'soulgaze_reply' => [
             'feature' => 'actions',
@@ -792,7 +796,7 @@ final class PromptTemplateCatalog
     {
         $file = PromptWording::WORKER_FILES[$id] ?? null;
         $source = PromptWording::DEFAULTS[$id] ?? null;
-        $protected = '';
+        $protected = PromptWording::OWNED_RULES[$id] ?? '';
         $fixed = '';
         if ($file !== null) {
             [$worker, $filename] = explode('/', $file, 2);

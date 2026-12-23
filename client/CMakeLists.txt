@@ -168,6 +168,7 @@ add_commonlibsse_plugin(
 		src/skyrim/MissingEvents.h
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
+		src/skyrim/DrinkAnimation.cpp src/skyrim/DrinkAnimation.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
@@ -191,6 +192,7 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h
 		src/skyrim/Papyrus.cpp src/skyrim/Papyrus.h
 		src/skyrim/ActorApproach.cpp src/skyrim/ActorApproach.h
+		src/skyrim/LoadDoors.cpp src/skyrim/LoadDoors.h
 		src/skyrim/QuestAliasHelpers.cpp src/skyrim/QuestAliasHelpers.h
 		src/features/references/PluginEditorIds.cpp src/features/references/PluginEditorIds.h
 		src/features/references/ReferenceResolver.cpp src/features/references/ReferenceResolver.h
@@ -217,6 +219,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/quests/QuestStop.cpp src/features/quests/QuestStop.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglMerchantRestock.cpp src/features/bgl/BglMerchantRestock.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
 		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
@@ -242,6 +245,7 @@ add_commonlibsse_plugin(
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
 		src/features/dialogue/CombatActions.cpp src/features/dialogue/CombatActions.h
+		src/features/dialogue/VampireFeed.cpp src/features/dialogue/VampireFeed.h
 		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
@@ -279,6 +283,7 @@ add_commonlibsse_plugin(
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
 		src/features/speech/HeadTracking.cpp src/features/speech/HeadTracking.h
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
+		src/features/plugins/ActorLocks.cpp src/features/plugins/ActorLocks.h
 		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
 		src/features/speech/SilentLineVoice.cpp src/features/speech/SilentLineVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
@@ -308,6 +313,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
 		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
 		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
+		src/features/dialogue/GoThrough.cpp src/features/dialogue/GoThrough.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h

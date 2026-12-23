@@ -13,9 +13,9 @@ sending it:
 
 - **Direct line.** The player aims at an NPC with the crosshair (or opened the chat on it), chose it in the
   Scene drawer, or starts the line with its name ("Lydia, ..."). The routing reason is `crosshair` or
-  `chosen`. Only that NPC answers. The line never joins or extends the group, carries no `rechat_roster`
-  and no `group_orders`, and opens no Rechat, so the server makes no group order plan and no next-speaker
-  decision for it. An order in it is that NPC's own. The plugin logs
+  `chosen`. That NPC answers first. The line never joins or extends the group and carries no `rechat_roster`
+  and no `group_orders`, so the server makes no group order plan. It still opens Rechat, open to the NPCs
+  who heard it, as a line with no group chosen does. An order in it is that NPC's own. The plugin logs
   `dialogue_target listener=... reason=crosshair direct=true` (and `group_orders_skipped reason=targeted`
   when followers were nearby). An NPC talking with others nearby leaves that conversation when the player
   speaks to it directly (`background_ended reason=player_address`).

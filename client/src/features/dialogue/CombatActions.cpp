@@ -7,6 +7,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/orders/FollowActor.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
@@ -469,6 +470,10 @@ namespace chim {
                 return;
             }
             pending->running = true;
+        }
+        if (copy.action != SURRENDER) {
+            // The conversation hold keeps the NPC standing with an offset on the player; a fight must not start under it.
+            ConversationManners::releaseHoldOn(copy.actorId, "combat_action");
         }
         if (!Papyrus::combatAction(helperFunction(copy.action), actor.get(), target.get(), copy.helperToken)) {
             takeAndFinish(ActionReceipts::Outcome::FAILED, "helper_unavailable");

@@ -31,6 +31,13 @@ slot number (`CHIM_OrderMode2`, `CHIM_OrderFollow2`, `CHIM_OrderWait2`, `CHIM_Or
 the same order (mode, follow, wait, quest, sit). Each slot's packages read only its own mode
 global and target only its own quest's alias 1. The legacy plugin keeps its single slot.
 
+Slots 6 to 20 are at 0xB80 to 0xBF7, the first free IDs after the character presets, eight IDs per
+slot in the order mode, follow, wait, quest, sit, follow actor, sleep, nearby sleep.
+`append_order_slots()` adds them in the last build step, after the schedule slots, and refuses the
+result unless every earlier record is byte for byte the same; the header's next object ID becomes
+0xBF8. With a `CHIM.esp` built before them chim.dll uses the first five and logs the others as
+unavailable.
+
 Each slot also has `CHIM_OrderFollowActor` (PACK), mode 4, which follows alias 1. Those FormIDs
 are 0x86B to 0x86F, after the Background Life block, so 0x802 to 0x86A do not move. A plugin
 built before that package has no record there: Follow, Wait, Sit and Release still run, and an
@@ -44,8 +51,9 @@ are 0x86B to 0x86F and the two Sleep packages of each slot are 0x870 to 0x879. T
 quest is the next four IDs, 0x87A to 0x87D (see [npc-schedule.md](npc-schedule.md)), and the
 header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF.
 `plugin/build_interact_records.py` then adds the Interact records at 0x87E to 0x8B0 (next object
-ID 0x8B1; see [interact-records.md](interact-records.md)), so 0x8B1 to 0xFFF stay free for later
-records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
+ID 0x8B1; see [interact-records.md](interact-records.md)). Later build steps use 0x8B1 to 0x8B4,
+the schedule slots 0x8C0 to 0x8E3, the character presets 0x900 to 0xB7F and the order slots 6 to 20
+0xB80 to 0xBF7, so 0xBF8 to 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
 must not use 0x802 to 0x87D: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
@@ -145,7 +153,7 @@ package, or any per-NPC data.
 - Otherwise: the set in `CHIM.esp`, 0x802 to 0x806 (0x806 absent from a copy generated
   before Sit).
 
-Slots 2 to 5 always come from `CHIM.esp`, with either first slot. A slot whose records are
+Slots 2 to 20 always come from `CHIM.esp`, with either first slot. A slot whose records are
 missing (a `CHIM.esp` generated before the slots) is logged as
 `companion_orders_slot_unavailable reason=records_missing` and simply not used; one that fails a
 check is not used either. The first slot decides whether orders are available at all;
@@ -353,11 +361,12 @@ asked and no receipt is posted.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
-(`companion_orders_not_offered reason=no_free_order_slot`).
+(`companion_orders_not_offered reason=no_free_order_slot`, after `companion_orders_slots_busy`, which
+names what each slot is doing and for which NPC).
 
 A change of order is never made in place. The old order is released completely (below) and
 the same NPC is bound again for the new one. When the release needs later frames (the AI has
-not dropped CHIM's package yet, or the marker's cell is not attached), the new order waits as
+not dropped CHIM's package yet), the new order waits as
 a pending transition for at most 5 seconds; it is logged as `transition_pending` and only
 `companion_order_applied` means it took effect. A pending transition is an order not yet
 applied: Cancel reply, a push-to-talk press, a new line, a disconnect or a load drops it,
@@ -371,10 +380,10 @@ new order is accepted for that NPC, and its slot takes no other NPC, while a tra
 cleanup of that slot is pending; the other slots are not affected.
 
 Release follows the checked sequence: mode 0; clear alias 0 only while it holds the actor
-recorded when CHIM filled it (FormID too), loaded, with exactly CHIM's entry, other quests'
-entries left as they are; let the AI choose again; wait until the selected, current and
-run-once package slots hold no CHIM package; clear alias 1; then disable and delete the
-marker. An applied order is not undone by Cancel reply.
+recorded when CHIM filled it (FormID too), with exactly CHIM's entry, other quests'
+entries left as they are; let the AI choose again; while the actor is loaded, wait until the
+selected, current and run-once package slots hold no CHIM package; clear alias 1; then disable and
+delete the marker. Neither the actor nor the marker has to be loaded, as in Background Life. An applied order is not undone by Cancel reply.
 
 ## Sit
 
@@ -442,7 +451,7 @@ farther than `LeaveDistance` or into another cell while either is indoors also e
 up even when the player leaves the cell. If the NPC's cell unloads meanwhile, the order keeps its
 alias and mode (CHIM's Sit package outranks the follower's, so the NPC is not pulled after the
 player) and only the time is watched; when it runs out while unloaded the order is released
-(`seat_end ... unloaded=true`) and the release finishes once the NPC loads again. When the NPC was following
+(`seat_end ... unloaded=true`). When the NPC was following
 before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
 usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
 order is not considered failed.
@@ -452,7 +461,7 @@ use is in its slot's alias 1, and the search leaves out furniture in any quest a
 
 ## Order slots
 
-`CompanionOrders` keeps one `OrderQuest` per slot (`OrderQuest::SLOTS`, five), each with its own
+`CompanionOrders` keeps one `OrderQuest` per slot (`OrderQuest::SLOTS`, twenty), each with its own
 quest, mode global, packages, ledger, `SeatOrder`, active order, pending transition, cleanup and
 blocked state. A slot never reads or writes another slot's records. An NPC is in at most one
 slot: a slot binds an NPC only when no other slot has it in its alias 0 or runs one of its
@@ -470,19 +479,20 @@ cleanup.
 
 - Alias 0 is cleared only while it holds the recorded actor. If another writer put another
   reference there, nothing is cleared and orders stay unavailable until the next load.
-- An actor that can no longer be resolved or read is never taken as free of CHIM packages;
-  the cleanup stays pending.
+- A loaded actor that still runs a CHIM package keeps the cleanup pending. An unloaded actor does
+  not: its alias entry is removed and confirmed, so it chooses another package when the engine next
+  runs its AI, and no slot binds it while it still runs one of CHIM's. An actor that no longer exists
+  only has its alias cleared (`companion_orders_actor_gone`).
+- A cleanup that has to wait logs each new reason once: `companion_orders_cleanup_pending slot=N npc=... reason=...`.
 - Only the marker CHIM created in this world, recorded the moment it was created (also when a
   later check or the alias fill fails), is ever disabled and deleted. Alias 1 may be cleared
   whatever it holds, but a marker without that record is never disabled or deleted.
 
 ## Ending and quarantine
 
-- The NPC unloads, is disabled or deleted: the mode goes to 0 at once and the ledger is
-  cleaned up when the NPC is loaded again. An order therefore ends when the player leaves the
-  NPC behind or takes a load door before the NPC is checked again. Until then, no order is
-  offered to anyone; an NPC that is never loaded again keeps orders unavailable for the rest
-  of that world.
+- The NPC unloads, is disabled or deleted: the mode goes to 0 at once and the next check empties
+  the slot, without waiting for the NPC to load again. A Follow order therefore ends when the
+  player leaves the NPC behind or takes a load door before the NPC is checked again.
 - The NPC dies, enters combat or a scene, becomes a commanded actor, or (under a priority-10
   set only) another quest puts it in an alias: CHIM's order ends with the mode set to 0 first, and only CHIM's own alias is
   removed. Under a priority-100 quest a player teammate's other aliases are taken as its follower
@@ -545,7 +555,7 @@ does after a cell change.
   order to take back; the next player update
   sets it to 0 again, drops the ledger (its handles named the old world), and scrubs the saved
   aliases before any order is offered: alias 0 is cleared only for an actor that holds exactly
-  CHIM's entry, once loaded; alias 1 is cleared once its marker is loaded, and that saved marker
+  CHIM's entry; alias 1 is cleared too, neither waiting for its cell to load, and that saved marker
   is never disabled or deleted. It stays in the save as an unused XMarker. This does not wait
   for the server or the session's ready handler.
 - A failed `kPostLoadGame` keeps the old world: the mode goes to 0, the order and any pending
@@ -558,8 +568,6 @@ Known gaps:
 - A save made while an order was active, loaded without chim.dll or on another runtime, lets
   the saved order run again; on another runtime chim.dll only turns the mode off, and only
   when the load message comes on the game thread.
-- If the saved actor or marker never loads again, or no longer exists, the scrub waits and
-  orders stay unavailable for that save.
 - Removing the plugin from a save that has an order leaves the engine's own handling of the
   missing records. This includes removing `CHIM_CompanionOrders.esp` after the upgrade.
 - A save made with a four-record plugin during an order, loaded after that plugin was replaced
@@ -585,7 +593,8 @@ in game:
   and whether alias package entries carry the packages' own FormIDs; if not, binding fails
   closed and orders never apply;
 - every change of order (release then rebind), pending transitions and their timeout;
-- deleting the Wait marker (`Disable` and `SetDelete`) and clearing alias 1;
+- deleting the Wait marker (`Disable` and `SetDelete`) and clearing alias 1, also while its cell is unloaded;
+- emptying a slot whose actor is unloaded, and slots 6 to 20;
 - following through load doors, combat, scenes, sleeping or fast travel;
 - the scrub after a load, the failed-load cleanup, any save made during an order, and a cold
   load on another runtime;

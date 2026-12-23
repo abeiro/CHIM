@@ -708,6 +708,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
+        const sentimentsKey = 'relationships.sentiments.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1295,6 +1296,19 @@
                     const greeting = generalPanel.querySelector(':scope > [data-npc-auto-greeting]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Sentiment Relationships (relationships.sentiments.enabled), the trial NPC-to-player feelings, right after Private
+            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, Off by default. Its learned
+            // feelings show in Relationships > Feelings Toward The Player.
+            toggle({key:sentimentsKey,name:'Sentiment Relationships',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
+                attrs:{cell:'npcSentiments',status:'npcSentimentsStatus',choice:'npcSentimentsChoice'},
+                hint:'Trial. Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. The existing relationships keep working.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global, else Off',
+                offNote:'Stays off even when its profile or Global is On.',
+                place: cell => {
+                    const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
+                    const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (thoughts) thoughts.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             guidanceEditor();
             // Context Selections (context.prompt_excluded_sections), the Global and Profile grouped section cards for this NPC.
@@ -3658,17 +3672,18 @@
             const hourlyNote = make('p',{class:'npc-bgl-rule-note',id:'npc-bgl-hourly-note','data-bgl-hourly-note':''});
             const hourlyReason = make('p',{class:'npc-bgl-rule-reason',id:'npc-bgl-hourly-reason','data-bgl-hourly-reason':''});
             const hourlyStatus = make('p',{class:'npc-bgl-rule-status',id:'npc-bgl-hourly-status','data-bgl-hourly-status':'',role:'status','aria-live':'polite'});
-            // Rules > Home Place: the effective bgl.home as text; in Edit NPC a field and its own Save button once a settings
-            // read defines the key.
+            // Rules > Home Place: the effective bgl.home as text; in Edit NPC a search box over the location catalog
+            // (location-picker.js) and its own Save button once a settings read defines the key.
             const homeText = make('span',{'data-bgl-home-text':'',text:'Loading…'});
             const homeInput = make('input',{type:'text',maxlength:String(BGL_HOME_MAX),'data-bgl-home-input':'',hidden:true,disabled:true,
-                'aria-labelledby':'npc-bgl-home-label','aria-describedby':'npc-bgl-home-note npc-bgl-home-status',placeholder:'Where the trip started'});
+                'aria-labelledby':'npc-bgl-home-label','aria-describedby':'npc-bgl-home-note npc-bgl-home-status',placeholder:'Search a location'});
+            const homePicker = window.ChimLocationPicker.attach(homeInput,{apiBase:shell?.dataset.apiBase,label:'Locations for the Home Place'});
             const homeButton = make('button',{type:'button',class:'secondary npc-bgl-request','data-bgl-home-save':'',hidden:true,disabled:true,text:'Save Home'});
             const homeNote = make('p',{class:'npc-bgl-rule-note',id:'npc-bgl-home-note','data-bgl-home-note':''});
             const homeStatus = make('p',{class:'npc-bgl-rule-status',id:'npc-bgl-home-status','data-bgl-home-status':'',role:'status','aria-live':'polite'});
             const homeBlock = make('div',{class:'npc-bgl-home','data-bgl-home':''},
                 make('p',{class:'npc-bgl-home-label',id:'npc-bgl-home-label'},make('strong',{text:'Home Place'}),' ',homeText),
-                make('div',{class:'npc-bgl-inception npc-bgl-home-edit'},homeInput,homeButton),homeNote,homeStatus);
+                make('div',{class:'npc-bgl-inception npc-bgl-home-edit'},homePicker.element,homeButton),homeNote,homeStatus);
             // Rules > Auto Actions (first, as in the donor; each of the three toggled rules has a subtitle): read-only until a settings read defines
             // bgl.auto_actions, then On/Off (a toggle in Edit NPC). The note gives the rule's scope; it never claims an action ran.
             const autoText = make('span',{'data-bgl-auto-text':'',text:'Loading…'});
@@ -3924,7 +3939,7 @@
                     return;
                 }
                 homeText.textContent = homing ? 'Saving…' : home === undefined || enrollReading ? '…' : home ? homeWord() : 'Unknown';
-                homeNote.textContent = 'Where return home takes this NPC when it is driven, and a place it may always travel to. Type the place as the Locations page names it, for example Shoal\'s Rest Farm. '
+                homeNote.textContent = 'Where return home takes this NPC when it is driven, and a place it may always travel to. Search the places of the Locations page and choose one. '
                     +(editable ? 'Save Home stores it for this NPC at once, apart from Save; an empty field removes this NPC\'s own value.' : 'Read-only here.');
                 if (!editable) return;
                 if (homeInput.hidden) {
@@ -4024,7 +4039,7 @@
             // Home Place rule: home is this NPC's bgl.home as the last settings read or write gave it (undefined unread, null
             // unusable), as {override, effective} with a string effective value; homeSupported once any read defined it;
             // homing while its PATCH is out.
-            let home, homeSupported = false, homing = false;
+            let home, homeSupported = false, homing = false, homeChecking = false;
             const homeOf = response => {
                 const entry = Array.isArray(response?.settings) ? response.settings.find(setting => setting?.key === BGL_HOME_KEY) : null;
                 const override = entry?.override, effective = entry?.effective;
@@ -4743,7 +4758,8 @@
             // Rules > Home Place: one PATCH .../settings/bgl.home {present, value, expected: the override revision last read},
             // by the same path as Hourly Tracking (Save held, never repeated, Save base reconciled for that key). A non-empty
             // name is stored for this NPC; an empty field removes its own value ({present:false}). The roster carries no home,
-            // so it is not read again.
+            // so it is not read again. A typed name must be one the location list has, since the server ignores any other; when
+            // the list cannot be read, the name is stored as typed.
             const homeExpected = () => home ? {present:home.override.present,value:home.override.valid ? home.override.value : null} : null;
             const homeConfirmed = (answer,value) => {
                 if (answer.status !== 200) return null;
@@ -4757,11 +4773,25 @@
                 ? 'Saved: this NPC has no Home Place of its own now.'+(home && home.effective.value.trim() !== '' ? ' It uses '+home.effective.value.trim()+homeSourceText() : ' Return home goes back to where its trip started.')
                 : 'Saved: '+value+' is this NPC\'s Home Place. It is offered as a destination, and return home goes there, from its next Background Life run.';
             async function saveHome() {
-                if (homeButton.disabled || homing || tracking || ruling || enrolling || enrollReading || reading || busy || !home) return;
-                const value = homeInput.value.trim();
+                const homeHeld = () => homeButton.disabled || homing || tracking || ruling || enrolling || enrollReading || reading || busy || !home;
+                if (homeHeld() || homeChecking) return;
+                homePicker.close();
+                let value = homeInput.value.trim();
                 if (/[\x00-\x1F\x7F]/.test(value)) { sayHome('The Home Place must be plain text on one line.','error'); return; }
                 const stored = home.override.present && home.override.valid ? home.override.value : null;
                 if ((value === '' && !home.override.present) || (value !== '' && stored === value)) { sayHome('Nothing to save: that is already this NPC\'s Home Place.',''); return; }
+                if (value !== '') {
+                    const typed = homeInput.value;
+                    homeChecking = true; sayHome('Looking up '+value+'…','busy');
+                    const match = await homePicker.resolve(value);
+                    homeChecking = false;
+                    if (!form.isConnected) return;
+                    // Another write started or the field changed meanwhile: nothing is saved.
+                    if (homeHeld() || homeInput.value !== typed) { sayHome('Not saved. Use Save Home again.','warn'); return; }
+                    if (match.ok && match.name === '') { sayHome('No location NPCs can be sent to is named '+value+'. Choose one from the list.','error'); return; }
+                    if (match.ok) homeInput.value = value = match.name;
+                    if (value === stored) { sayHome('Nothing to save: that is already this NPC\'s Home Place.',''); return; }
+                }
                 const base = metadataHost ? metadataHost.base() : {editable:false};
                 const blocked = enrollBlocked(base,BGL_HOME_KEY,'the Home Place');
                 if (blocked) { sayHome(blocked,'error'); return; }
@@ -6593,6 +6623,7 @@
                     [field('individual_memory_enabled'),memory.body,fieldRow('individual_memory_enabled')],
                     ['[data-npc-auto-greeting]',memory.body],
                     ['[data-npc-private-thoughts]',memory.body],
+                    ['[data-npc-sentiments]',memory.body],
                     [field('dynamic_profile'),memory.body,fieldRow('dynamic_profile')],
                     ['[data-npc-auto-diary-setting]',diary.body],
                     ['[data-npc-auto-diary-wait]',diary.body],
@@ -6817,13 +6848,14 @@
                     const choose = rel.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
                     const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
+                    const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
                     const others = card('Other NPCs','now');
                     const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
                         ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
                     others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
                     const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
                     const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([player,others.section].filter(Boolean),[recollections,history].filter(Boolean));
+                    const cols = columns([player,feelings,others.section].filter(Boolean),[recollections,history].filter(Boolean));
                     (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
                     return true;
                 };

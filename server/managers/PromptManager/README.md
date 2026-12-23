@@ -20,7 +20,7 @@ guidance; then `<relationships>`, `<player_background>`, `<player_identity>`,
 clock changes every turn), `<player_condition>`, `<knowledge>`, `<memories>`,
 `<rumors>`, `<first_meeting>`, `<general_instructions>`,
 `<available_actions_list>`, `<nearby_actors>`, `<nearby_creatures>`,
-`<nearby_items>`, `<in_sight>`, `<adventuring_party>` and `<points_of_interest>`; then `<context_guidance>`
+`<nearby_items>`, `<in_sight>`, `<adventuring_party>` (the player first, then the companions; left out without companions) and `<points_of_interest>`; then `<context_guidance>`
 and `<history_timestamps>`. `<in_sight>` (what the NPC sees from its own eyes) changes as
 anyone moves, so it is a live section rather than part of `<character>`. Inside
 `<character>` the stored profile blocks come first and the live game readings
@@ -71,8 +71,12 @@ lines are written:
   `assistant` message holding the JSON answer it gave, in the order of the
   answer format: `character`, `listener`, `emotion` (stored `mood`, else
   `neutral`), `emotion_intensity` (else `medium`), `gesture`, `lang` (only
-  when stored) and `message`. The action is not stored, so it is left out: an
-  empty one taught the model to agree to an order without naming the action.
+  when stored), `action`, `action_item` and `message`. `action` and
+  `action_item` are the action that reply sent to the game, which the dialogue
+  route keeps on the reply's last line (`context_metadata.reply_action`) once
+  the action message is out, and removes again when the game's receipt says it
+  was refused, cancelled, expired or failed. A line that sent no action, or an
+  older line, has both empty.
   Game-authored lines of the NPC (`menu_dialogue`, `ambient_dialogue`) stay
   user messages as the game wrote them.
 - `compact` (the default): the whole history is one user message, one `- `

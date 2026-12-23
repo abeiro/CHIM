@@ -40,9 +40,10 @@
  * is read from the game before the run, with nothing locked; BglEconomy checks
  * the proposal and writes it to the ledger, and nothing changes in the game.
  *
- * With bgl.control = drive a standard NPC may also travel to a place it knows
+ * With bgl.control = drive an NPC of either schedule may also travel to a place it knows
  * or stay where it is (one action per run), again only when bgl.auto_actions
- * is on. BglDrive checks the proposal and logs it with the run; the game is
+ * is on. A daily NPC gets the same offer once a game day, and an arrival still
+ * queues a run of its own. BglDrive checks the proposal and logs it with the run; the game is
  * asked to carry it out after the run is stored, with nothing locked.
  *
  * Off, the same run still writes the thought, the diary and any letter, and a
@@ -144,6 +145,8 @@ final class BglLifeWorker implements WorkerInterface
     public const BURST_SECONDS = 120;
     private const RECENT_THOUGHTS = 3;
     private const RECENT_DIARY = 3;
+    // Game hours a letter from the player keeps offering the places it names as destinations.
+    private const LETTER_PLACES_HOURS = 168;
     private const GAME_DAY_HOURS = 24;
     // A scheduled run waits this long (game time) after the NPC's newest run of any kind, so it does not repeat a thought
     // that an arrival or a run asked for from the UI wrote moments before.
@@ -273,7 +276,8 @@ final class BglLifeWorker implements WorkerInterface
                 $unit['economy'] = $unit['trade_orders'] && $autoActions;
                 $unit['real'] = $unit['economy'] && $economyMode === 'real';
                 $unit['inventory'] = $unit['economy'] ? $this->readInventory($characterId, $unit['name']) : null;
-                $unit['drive'] = $autoActions && $unit['mode'] === 'standard' && $this->drive()->isDriven($characterId);
+                // Travel is open to daily NPCs too; only the economy stays standard-only.
+                $unit['drive'] = $autoActions && $this->drive()->isDriven($characterId);
                 $unit['merchants'] = $unit['economy'] ? $this->merchantsNearby($playthroughId, $characterId, $unit['relation'], $unit['inventory']) : [];
                 $unit['product'] = $unit['economy'] ? $this->product($characterId) : null;
                 $capture = $this->capture($playthroughId, $unit);
@@ -941,9 +945,13 @@ final class BglLifeWorker implements WorkerInterface
             $relation = (string) $this->config->getForCharacter(ConfigManager::BGL_RELATION, $characterId);
             $lettersOn = $this->config->getForCharacter(ConfigManager::BGL_LETTERS, $characterId) === true;
             $mayWrite = self::mayWrite($schedule, $relation) && $lettersOn;
+            // Nobody writes to a player who is in the same house or right outside it. Only a letter the player asked for is
+            // still written; letters to answer stay unanswered until a run finds the player away.
+            $playerClose = ($unit['letter_task_id'] ?? null) === null
+                && $this->drive()->isPlayerClose($playthroughId, (int) $moment['gamets'], (int) $moment['gametm'], $locationId);
             $lastLetter = $mayWrite ? BglLetter::findLastGametsBy($playthroughId, $characterId) : null;
             // Letters the player sent this NPC and it has not answered: any roster NPC with Send Letters on writes back.
-            $unanswered = $lettersOn
+            $unanswered = $lettersOn && !$playerClose
                 ? BglLetter::findUnansweredFromPlayer($playthroughId, $characterId, $moment['gamets'], BglLetters::MAX_UNANSWERED) : [];
             $orders = $unit['relation'] === 'companion' ? BglTask::findOpenOrders($playthroughId, $characterId) : [];
             // A change while game input was gathered can only remove capabilities from this prompt.
@@ -956,10 +964,17 @@ final class BglLifeWorker implements WorkerInterface
                 ? $this->merchants()->elsewhere($playthroughId, $locationId, $this->drive(), self::plans($playthroughId, $characterId)) : [];
             // The other merchants at this place, by name only: the NPC can go over to one (find) and trade in a later run.
             // Places the NPC's own life names can be travelled to, though they are no city or town: those in its
-            // open orders, its Background Life goals and a thought the player planted (its farm, its master's house).
+            // open orders, its Background Life goals, a thought the player planted (its farm, its master's house) and the
+            // letters the player sent it lately, answered or not ("come to Elysium Estate").
             $goals = Npc::findBackgroundLifeGoals($characterId);
             $inception = BglTask::findPendingInception($playthroughId, $characterId);
             $mentions = $orders;
+            if ($drive) {
+                foreach (BglLetter::findRecentFromPlayer($playthroughId, $characterId, $moment['gamets'],
+                    $moment['gamets'] - self::LETTER_PLACES_HOURS * BglPositionResolver::GAMETS_PER_HOUR) as $letter) {
+                    $mentions[] = ['text' => $letter['title'] . "\n" . $letter['body']];
+                }
+            }
             foreach ([$goals, $inception['text'] ?? null] as $text) {
                 if (is_string($text) && trim($text) !== '') {
                     $mentions[] = ['text' => $text];
@@ -993,7 +1008,7 @@ final class BglLifeWorker implements WorkerInterface
                 'letter_required' => ($unit['letter_task_id'] ?? null) !== null && ($mayWrite || $unanswered !== []),
                 'last_letter' => $lastLetter,
                 // A daily run may offer a letter every time. A standard run runs several times a game day: once a day at most.
-                'letter_offered' => $mayWrite && ($unit['mode'] === 'daily' || self::letterDue($lastLetter, (int) $moment['gamets'])),
+                'letter_offered' => $mayWrite && !$playerClose && ($unit['mode'] === 'daily' || self::letterDue($lastLetter, (int) $moment['gamets'])),
                 'language' => (string) $this->config->getForCharacter(ConfigManager::DIALOGUE_REPLY_LANGUAGE, $characterId),
                 'actions_offered' => $economy || $drive,
                 // Buy and sell orders wait for a deal whenever the economy is on, even if this prompt offers no deal.
@@ -1056,6 +1071,10 @@ final class BglLifeWorker implements WorkerInterface
         $text = [];
         foreach ($lines as $line) {
             if (!is_string($line['text'] ?? null) || trim($line['text']) === '') {
+                continue;
+            }
+            // The run's prompt has the diary and the last moves in sections of their own.
+            if (in_array($line['event_type'], [ContextEventType::BglDiary->value, ContextEventType::BglTravel->value], true)) {
                 continue;
             }
             $clock = WorldManager::clock((int) $line['gamets']);
@@ -1697,6 +1716,21 @@ final class BglLifeWorker implements WorkerInterface
                 'location_id' => $input['location_id'],
                 'text' => $result['diary'],
             ]);
+            ContextEvent::record(
+                $run['playthrough_id'],
+                ContextEventType::BglDiary->value,
+                $run['gamets'],
+                $input['gametm'],
+                null,
+                [['character_id' => $run['character_id'], 'role' => 'actor']],
+                $input['location_id'],
+                [],
+                ['text' => "{$input['name']} wrote in their diary: \"{$result['diary']}\"", 'run_id' => $runId],
+                ['source' => self::NAME],
+                null,
+                null,
+                new DateTimeImmutable('now', new DateTimeZone('UTC'))
+            );
         }
         $letterId = null;
         if ($result['letter'] !== null) {
@@ -1795,6 +1829,13 @@ final class BglLifeWorker implements WorkerInterface
         } elseif ($result['action'] !== null && in_array($result['action']['name'], BglDrive::ACTIONS, true)) {
             $move = $this->drive()->propose($run['playthrough_id'], $run['character_id'], $run['gamets'], $result['action'],
                 $input['location_id'], $input['destinations']);
+            // An exhausted NPC that still chose a journey goes to sleep where it is instead, so the next run does not
+            // choose the same refused journey again while it stays awake.
+            if ($move['status'] === BglHistory::REJECTED && $move['rejection_reason'] === 'too_tired') {
+                Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']} is too tired to set out; sleeps where it is instead.");
+                $move = $this->drive()->propose($run['playthrough_id'], $run['character_id'], $run['gamets'],
+                    ['name' => BglDrive::STAY, 'intent' => 'sleep', 'reason' => 'too tired to set out'], $input['location_id'], $input['destinations']);
+            }
         } elseif ($result['action'] !== null) {
             // A sale or purchase of several items settles one deal per item, each checked against what the ones before it left.
             $open = array_values(array_filter($input['orders'], static fn (array $order): bool => !in_array($order['id'], $result['done_orders'], true)));
@@ -1803,6 +1844,8 @@ final class BglLifeWorker implements WorkerInterface
                 $row = $this->economy()->settle($run['playthrough_id'], $run['character_id'], $run['gamets'], $runId, $line,
                     $inventory, $merchants, $input['real'], $input['product'] ?? null);
                 [$inventory, $merchants] = BglEconomy::afterDeal($row, $inventory, $merchants);
+                // A simulated deal with a merchant has happened now; a real one is recorded once the game carries it out.
+                BglEconomy::recordTrade($row, (int) $run['gamets'], (int) $input['gametm'], $input['location_id']);
                 $rows[] = $row;
                 $fulfilled ??= self::soldOrder($row, $line['order'] ?? null, $open);
                 if ($row['status'] === BglLedger::PROPOSED) {
@@ -2067,17 +2110,21 @@ final class BglLifeWorker implements WorkerInterface
         }
         if ($input['drive']) {
             $travelling = ($input['drive_state']['action'] ?? null) === BglDrive::TRAVEL ? ($input['drive_state']['args']['place'] ?? null) : null;
+            // An exhausted NPC is refused a new journey (BglDrive::tooTired()), so the prompt does not offer one.
+            $exhausted = $input['needs'] !== null
+                && BglNeeds::exhausted($input['needs'], (float) $this->config->get(ConfigManager::BGL_NEEDS_MAX_AWAKE_HOURS));
             $request .= "\n\n" . trim(strtr($this->template('drive'), $values + [
                 '{{instead}}' => $input['economy'] ? ' instead of working or selling' : '',
                 '{{stay_line}}' => "\n- {\"name\": \"stay\", \"intent\": \"sleep|eat|work|socialize|relax\"}: keep to the place {$name} is in now, to sleep, eat, work, be with others or rest there."
                     . (($input['drive_state']['action'] ?? null) === BglDrive::STAY && ($input['drive_state']['status'] ?? null) === BglHistory::EXECUTED
                         ? " {$name} is already " . self::doing(BglNeeds::activityOf($input['drive_state'])) . " there; answer stay only to do something else." : ''),
-                '{{travel_rule}}' => $travelling === null ? '' : " {$name} is on the way to {$travelling} now; only travel again if the plan changed.",
+                '{{travel_rule}}' => ($travelling === null ? '' : " {$name} is on the way to {$travelling} now; only travel again if the plan changed.")
+                    . ($exhausted ? " {$name} is too tired for a new journey now: travel and find are refused until {$name} has slept, so answer stay with the intent sleep." : ''),
                 '{{home_line}}' => $input['home'] === null ? ''
                     : ($travelling === null || empty($input['drive_state']['args']['return_home'])
                         ? "\n- {\"name\": \"return_home\"}: go back home to {$input['home']['name']}, where {$name} came from, once what {$name} came for is done; there {$name} goes back to the usual day. This is the only way home: the game walks {$name} the whole way."
                         : "\n- {\"name\": \"return_home\"}: keep going home to {$input['home']['name']}, the trip {$name} is already on. This is the only way home: the game walks {$name} the whole way."),
-                '{{find_line}}' => $input['seen'] === [] && ($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === [] ? ''
+                '{{find_line}}' => $exhausted || ($input['seen'] === [] && ($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === []) ? ''
                     : "\n- {\"name\": \"find\", \"npc\": \"...\"}: go to another person, to meet them or deal with them: set out for the place where they were last seen, or, when they are in the place {$name} is in now, walk over to them and stay at their side. Use the exact name from the list under \"Where others were last seen\""
                         . (($input['merchants_elsewhere'] ?? []) === [] && ($input['merchants_others_here'] ?? []) === [] ? ''
                             : ' or a merchant named in the work and belongings section (a merchant is found at its shop)') . '.',
@@ -2091,7 +2138,8 @@ final class BglLifeWorker implements WorkerInterface
                 'Answer it as "action": {"name": "...", ..., "reason": "why, in a few words"}.', $request);
             $request .= "\n\nThis step is only the decision: answer with one JSON object holding only \"action\", with no thought and no diary. "
                 . "An action is required: to stay where {$name} is, answer stay with what {$name} does there."
-                . ($chain['final'] ? ' Only travel, return_home, find or stay fit now.' : '');
+                . ($chain['final'] ? (($input['needs'] ?? null) !== null && BglNeeds::exhausted($input['needs'], (float) $this->config->get(ConfigManager::BGL_NEEDS_MAX_AWAKE_HOURS))
+                    ? ' Only return_home or stay fit now.' : ' Only travel, return_home, find or stay fit now.') : '');
         }
         // An inception comes last, so it outweighs the routine advice above it.
         if (($input['inception'] ?? null) !== null) {
@@ -2220,8 +2268,8 @@ final class BglLifeWorker implements WorkerInterface
      * Tells whether this NPC may write a letter to the player: any roster NPC, whatever its schedule and relation.
      *
      * Send Letters (bgl.letters, per NPC) is the only switch. The schedule decides how often a letter is offered:
-     * a daily run every time, a standard run at most once a game day (letterDue). Writing one stays the model's
-     * choice unless a letter was requested.
+     * a daily run every time, a standard run at most once a game day (letterDue), and neither while the player is close
+     * (BglDrive::isPlayerClose). Writing one stays the model's choice unless a letter was requested.
      */
     public static function mayWrite(string $schedule, string $relation): bool
     {
@@ -2309,9 +2357,12 @@ final class BglLifeWorker implements WorkerInterface
         if ($input['merchants'] !== []) {
             $orders = array_column($input['orders'], 'text');
             $hour = BglNeeds::hour((int) $input['gamets']);
+            // A merchant whose gold pays for none of the NPC's goods is marked, so the model does not offer it a sale it must refuse.
+            $cheapest = $input['inventory'] === null ? null : $this->economy()->cheapestSale($input['inventory']);
             $lines[] = "Merchants here:\n" . implode("\n", array_map(fn (array $merchant): string => "## {$merchant['name']}"
                 . self::merchantOpening($merchant['hours'] ?? null, $hour)
                 . ", has {$merchant['goods']['gold']} gold to buy with"
+                . ($cheapest !== null && (int) $merchant['goods']['gold'] < $cheapest ? " (too little to buy anything {$name} carries)" : '')
                 . "; sells\n"
                 . (($goods = $this->economy()->goodsLines($merchant, $orders)) === [] ? 'Nothing now.' : implode("\n", $goods)), $input['merchants']));
         }

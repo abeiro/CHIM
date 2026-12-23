@@ -179,7 +179,8 @@ The same direct line carries `"move_to": 1` with `move_to_targets`, `"set_pace":
 only while its own health capability (`move_to`, `set_pace`, `travel_to`) is the JSON boolean
 `true` on the live generation. Each pair is removed before the POST if the generation changed
 (`move_to_dropped`, `set_pace_dropped`, `travel_to_dropped`, reason `server_capability_changed`).
-See Move to, Set pace and Travel to below.
+`"go_through": 1` with `go_through_targets` follows the same rule (`go_through_dropped`).
+See Move to, Set pace, Travel to and Go through below.
 
 ## dialogue.action
 
@@ -638,12 +639,14 @@ waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NP
 or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
 after `approach_issued`), and on a seated NPC it slides the NPC out of the furniture without the
 stand-up animation and leaves it stuck there (seen in game). `PathToReference` did not get a seated
-NPC up either: the call never returned. So for a seated NPC beyond 250 units chim.dll does not
-start the Papyrus walk at all. It queues the CHIM Follow order (`CompanionOrders::queuePlayerOrder`),
-whose alias package makes the NPC stand up with its animation and walk over, and
+NPC up either: the call never returned. A standing follower also stayed where it was through both (seen
+in game). So beyond 250 units chim.dll does not start the Papyrus walk at all. It queues the CHIM
+Follow order (`CompanionOrders::queueApproach`), for an active follower too, whose alias package makes
+the NPC stand up with its animation if it was seated and walk over, and
 `ComeCloser::onPlayerUpdate` switches it to the Wait order once it stands within 220 units
 (`come_closer_observed`, then `come_closer_wait`). After 30 seconds without getting there it gets
-the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route.
+the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route;
+another order to that NPC does (`replaced`), and no Wait follows then. A save does not keep this Follow.
 When the order slots refuse the NPC (`come_closer_follow_refused`), the Papyrus walk below runs as
 before. In that walk a seated NPC first goes through
 `CHIM_Helpers.ComeCloserPath`, which places an XMarker 150 units from the player on the NPC's side and
@@ -783,6 +786,15 @@ is not added: the next direct line's `listener_inventory` read is the fresh inve
 
 Not verified in game. Equip gear and the other actions keep their previous handlers.
 
+
+A drink is food whose consumption sound is `ITMPotionUse` (`0x000B6435`, used by every vanilla and DLC
+drink), or food with a keyword whose EditorID contains `drink` or `alcohol`. Its inventory row carries
+`consume_kind: "drink"`. One base split over several extra lists (an owned bottle beside plain ones)
+is one drink: the plugin drinks a plain copy first, then the first extra list. It is no longer refused
+as `ambiguous_stack`. After an applied drink the NPC plays the stock drink idle: `ChairDrinkingStart`
+(`0x00065D07`) when seated, `IdleDrinkPotion` (`0x000D33B0`) when standing. `IdleStop_Loose` follows
+after ten seconds seated or six standing, while that idle is still the actor's own. Food and potions
+play no idle. Not verified in game.
 ## Toast
 
 ```json
@@ -809,9 +821,17 @@ native handle, the load and the chain are checked again before the first request
 second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
 Toast skips the start if the actor already has a current idle or a game scene. During the gap,
 the current idle takes priority. When that slot clears, the last played idle can still identify
-`0x0010528A` on the same actor. A different idle or a game scene ends tracking without a release.
+`0x0010528A` on the same actor. Only a game scene ends tracking without a release. Skyrim.esm names
+the pair `IdleMQ201ToastStart` and `IdleMQ201Drink`: the second one is the drink that ends the toast.
+The talk idles of the spoken line take the idle slot while the glass stays raised, so a replaced or
+unknown idle no longer ends the toast early; that early end left the actor stuck with the glass up.
 Cancellation can still request `0x00103656` for an eligible actor in the toast pose. If that request
-is refused, the plugin stops only a still-current `0x0010528A`. Cleanup is logged as cancellation.
+is refused, the plugin stops only a still-current `0x0010528A` and requests the stock standing drink
+`IdleDrinkPotion` (`0x000D33B0`) instead. Six seconds after the drink, `IdleStop_Loose`
+(`0x0010D9EE`) is requested while the actor's current or last idle is still one of those, so the
+pose always ends. After the drink idle the NPC drinks one carried drink (wine, ale, mead) when it has
+one, and that drink is posted as its `consume_item`. An NPC with no drink only plays the animation.
+Cleanup is logged as cancellation.
 
 `PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
 means both requests were recorded. Neither line means the idle started on screen or finished.
@@ -1278,6 +1298,40 @@ VR is covered: the nearby-item scan leaves out what is in either hand (see vr.md
 `PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
 `CHIM_Helpers` and `CHIM_Functions` scripts.
 
+## Go through
+
+Once health reports `go_through`, a direct line to a managed NPC within 2048 units of the player lists
+the load doors within 4096 units of that NPC and sends `"go_through": 1` with
+`"go_through_targets": [{"rid": "000165AB", "name": "Breezehome (Wooden Door)", "distance": 812.4}, ...]`,
+nearest first, at most 12. A load door is any reference that leads to another cell: a house door, a
+trapdoor, a cave mouth, a city gate, or the exit of the interior the NPC is in. The NPC need not see
+or face it. The name says where it leads, then what it is; a way out of an interior starts with
+`Outside`. A locked one is left out unless the NPC or a faction of its owns it. A cave entrance that a
+mod builds as an activator with a script, with no linked door, is not found. Each scan logs
+`go_through_scan` with `doors`, `listed` and `locked`. The server offers the names as a closed choice
+and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "go_through", "owner_rid": "0001A694",
+           "character_id": 42, "go_through": {"entrance_rid": "000165AB"}}
+```
+
+The same binding rules as Pick up item apply. `GoThrough` then ends whatever CHIM order or schedule
+task the NPC held and takes a Background Life slot of its own (`BglDrive::startLocal`): the Travel
+package walks the NPC to the door on the other side, so it stands up, opens the entrance and crosses as
+the game does, also when it unloads on the way. The NPC does not need Background Life. The slot is local
+to the plugin: `bgl.drive.list` leaves it out, and an ordinary `bgl.drive` for that NPC is refused with
+`has_order` meanwhile. A later line does not stop the walk.
+
+On the other side the receipt is `applied` / `went_through` and the NPC stays around the door. A player
+follower stays until another order (Follow brings it back); its `WaitingForPlayer` is set meanwhile so it
+is not pulled along when the player leaves. Any other NPC is let go after 4 game hours. Other reasons:
+`out_of_reach` (not across after 90 seconds), `entrance_unavailable`, `no_free_slot`, `interrupted`
+(death, bleedout, combat before crossing), `replaced` (another order took the NPC), `actors_unavailable`,
+`helper_unavailable`, `binding_mismatch`, `superseded`. The walk and the stay are not saved: after a load
+the server frees the slot, and a follower stays waiting until told to follow. The log lines are
+`go_through_started`, `bgl_drive_local` and `go_through_result`. Not verified in game.
+
 ## Use Soul Gaze
 
 `use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action
@@ -1363,13 +1417,67 @@ Confirm runs one `CHIM_Helpers` function, which reports once through `CHIM_Funct
 | Action | Helper | Applied when | Restored afterwards |
 |---|---|---|---|
 | attack | `CombatAttack` | the NPC is in combat 1 s after `StartCombat` (`combat_started`) | nothing |
-| brawl | `CombatBrawl` | the NPC is in combat 1 s after `StartCombat` (`brawl_started`) | weapons and spells, essential flag, Aggression, relationship rank, the player's crime gold with the NPC's crime faction |
+| brawl | `CombatBrawl` | vanilla `DGIntimidateQuest` (0x47AE6) is running within 10 s of `DialogueFavorGeneric.Brawl` (`brawl_started`) | nothing; the vanilla quest equips fists and cleans up at stage 200 |
 | surrender | `CombatSurrender` | the NPC is out of combat after `StopCombat` (`surrendered`) | Aggression |
 
-A brawl ends when either side is at 25% health, after 90 seconds, or when the NPC unloads or bleeds out;
-the NPC is essential for its length. A surrender holds the NPC out of combat for 60 seconds. Both restore
-inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
-`unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
+A brawl is Skyrim's own: `CombatBrawl` calls `FavorDialogueScript.Brawl` on `DialogueFavorGeneric` (0x5A6DC),
+which sends the FavorBrawlEvent story event that starts `DGIntimidateQuest`, as in Dwemer-Dynamics/CHIM PR 172.
+The quest keeps it unarmed and without bounty, turns it into a real fight when the player uses a weapon or magic
+(stage 150), and ends it when either side bleeds out (stage 15: the NPC, 180: the player). The helper then logs
+`brawl_player_won`, `brawl_npc_won`, `brawl_escalated`, `brawl_ended` or `brawl_timeout` (10 minutes) after the
+receipt. When the story manager refuses the event (its conditions rule out the NPC) or the quest is already
+running, the outcome is `unknown / not_observed`. A surrender holds the NPC out of combat for 60 seconds and
+restores Aggression inside the same Papyrus call. Other outcomes are `unknown / not_observed`.
+
+Before an attack or brawl helper runs, `CombatActions` ends the conversation hold on that NPC
+(`ConversationManners::releaseHoldOn`), whose `KeepOffsetFromActor` on the player would otherwise keep it standing.
+
+## Vampire feed
+
+`VampireFeed` (`src/features/dialogue/VampireFeed.*`). Offered only while this connection's health
+answer has `server.capabilities.vampire_feed` as JSON true, on a direct typed or spoken line that also
+carries `dialogue_actions: 1` and `action_receipts: 1` from the same generation, to a managed NPC that:
+
+- was reported as a vampire by its last `npc.add` (`is_vampire: true`; the game checks the `Vampire` keyword on the actor or its race, or `VampireFaction`, and sends the flag on every registration). The server stores the flag and offers the action only when it is set, so the client does not decide it. Not a Vampire Lord (its voice form);
+- is not dead, a child, mounted, in combat, bleeding out, in a kill move or sitting/sleeping.
+
+There is no wait between feeds: a vampire that just fed is offered the action again on its next line.
+
+The game then sends `vampire_feed: 1` with `vampire_feed_targets`: at most 16 rows of exactly
+`{rid, name, state, distance}` from `FollowActor::sceneRows()` (1024 units). A victim is an adult
+`ActorTypeNPC` that is not the player, not dead, not a vampire, and is either bleeding out
+(`state: "bleeding_out"`) or asleep (`state: "sleeping"`). No victim means no flag.
+
+A `dialogue.action` names `vampire_feed` with `result.vampire_feed` exactly `{target_rid}`. Only a
+receipt-marked message is used; it must match the captured chain, connection, load, owner, character id
+and one captured row. A second feed while one is pending is refused with `busy`. There is no player
+confirmation.
+
+The game thread rechecks both actors and picks the paired idle:
+
+| Victim | Idle |
+|---|---|
+| bleeding out | `IdleVampireStandingFeedFront_Loose` (Dawnguard.esm `0x00E6A8`) |
+| asleep in a bed | `VampireFeedingBedLeft_Loose` / `BedRight_Loose` (Skyrim.esm `0x2361F` / `0x23621`) |
+| asleep in a bedroll (`FurnitureBedRoll`) | `VampireFeedingBedRollLeft_Loose` / `BedRollRight_Loose` (`0x23622` / `0x23623`) |
+
+The side comes from where the feeder stands relative to the bed's heading. `CHIM_Helpers.VampireFeed`
+sheathes, walks to the victim, plays the idle with `PlayIdleWithTarget`, waits for `bIsSynced` (3 s to
+start, 20 s at most), restores the feeder's Health and reports once through
+`CHIM_Functions.notifyVampireFeed`:
+
+| Helper reason | Receipt |
+|---|---|
+| `fed` | `applied / fed` |
+| `actors_unavailable`, `interrupted` | `refused / actors_unavailable` |
+| `out_of_reach` (more than 256 units after walking) | `failed / out_of_reach` |
+| `engine_refused` (the engine would not start the idle) | `failed / engine_refused` |
+| anything else, never synced | `unknown / not_observed` |
+
+The victim survives and is otherwise unchanged; the engine adds no bounty because the feeder is not the
+player. On `fed`, `ActionEvents::onVampireFeed` sends an `npc.action` context event (`vampire_feed`,
+"X kneels over Y and drinks their blood.") so witnesses can react in later turns. A load or disconnect
+discards the report. Not tested in game.
 
 ## Console commands
 
@@ -1438,13 +1546,16 @@ every new line and on Reply cancelled or push-to-talk. Not verified in game.
 
 Sent while health has `server.capabilities.travel_to: true`. `TravelDestinations` lists at most 25
 locations whose world map marker the player has discovered (it can be fast travelled to) and whose
-marker is in the worldspace the listener stands in, nearest first, leaving out one within 4096
-units. An interior listener lists none. `rid` is the location's runtime FormID.
+marker is on the same map as the listener, nearest first, leaving out one within 4096 units. A walled
+city counts as its parent worldspace. Indoors the distances count from where the listener comes out,
+through the fewest doors, or from its location's marker when no way out is found
+(`travel_to_declined reason=no_way_out` when neither is known). `rid` is the location's runtime FormID.
 
 No `dialogue.action` follows. The server keeps the places its location catalog knows, lets the model
 choose one of them, and drives the NPC there through Background Life with
-`bgl.drive.for_dialogue`, as Return home does (see bgl-drive.md). The usual drive refusals apply,
-`player_teammate` among them: a follower follows the player, not Background Life. The server claims
+`bgl.drive.for_dialogue`, as Return home does (see bgl-drive.md). The NPC needs no Background Life
+setting. The trip replaces what the NPC was doing: a companion order (sit, wait, sleep, follow), a
+schedule task, or following the player, which a follower resumes after arriving. The server claims
 the drive only after the reply's closing line has played, so a cancelled reply never starts it.
 The outcome is the drive's history row on the server, not an action receipt. Not verified in game.
 

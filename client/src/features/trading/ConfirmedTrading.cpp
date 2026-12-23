@@ -6,6 +6,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ItemEvents.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -630,8 +631,8 @@ namespace chim {
         stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, argCommand.amount);
         if (refusal != TradeTransfer::Refusal::NONE) {
-            spdlog::info("gold_request_refused reason=check_{} amount={} player_gold={} npc_gold={} chain_id={}", static_cast<int>(refusal),
-                argCommand.amount, stacks.playerGold.total, stacks.npcGold.total, argCommand.chainId);
+            spdlog::info("gold_request_refused reason=check_{} amount={} stacks=({}) chain_id={}", static_cast<int>(refusal), argCommand.amount,
+                TradeTransfer::describeGold(stacks.playerGold, stacks.npcGold), argCommand.chainId);
             notify(refusalNotice(refusal, argCommand, stacks.playerGold.total), GOLD_NOTICE);
             return;
         }
@@ -775,6 +776,8 @@ namespace chim {
         stacks.npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         const auto refusal = TradeTransfer::checkGold(stacks.playerGold, stacks.npcGold, command.amount);
         if (refusal != TradeTransfer::Refusal::NONE) {
+            spdlog::info("gold_request_refused token={} reason=check_{} amount={} stacks=({})", waiting.token, static_cast<int>(refusal),
+                command.amount, TradeTransfer::describeGold(stacks.playerGold, stacks.npcGold));
             notify(refusalNotice(refusal, command, stacks.playerGold.total), GOLD_NOTICE);
             dropProposal("check_failed", {});
             return;
@@ -872,6 +875,8 @@ namespace chim {
             case TradeTransfer::Result::COMPLETED:
                 spdlog::info("trade_purchase_completed token={} item={:08X} price={}", taken.token, taken.itemId, command.price);
                 notify(std::format("Bought {} {} from {} for {} gold.", ITEM_COUNT, command.itemName, command.npcName, command.price));
+                // The NPC's next reply knows about the purchase, as after one in the BarterMenu.
+                ItemEvents::reportPurchase(*parties->npc, taken.itemId, ITEM_COUNT, command.price);
                 break;
             case TradeTransfer::Result::REFUSED:
                 notify(CHANGED_NOTICE);
@@ -935,7 +940,7 @@ namespace chim {
         const auto npcGold = TradeTransfer::captureOne(parties->npc, parties->gold);
         if (playerGold != taken.before.playerGold || npcGold != taken.before.npcGold ||
             TradeTransfer::checkGold(playerGold, npcGold, command.amount) != TradeTransfer::Refusal::NONE) {
-            spdlog::info("gold_request_refused token={} reason=changed player_gold={} npc_gold={}", taken.token, playerGold.total, npcGold.total);
+            spdlog::info("gold_request_refused token={} reason=changed stacks=({})", taken.token, TradeTransfer::describeGold(playerGold, npcGold));
             notify(GOLD_CHANGED_NOTICE, GOLD_NOTICE);
             return;
         }
@@ -957,6 +962,8 @@ namespace chim {
             case TradeTransfer::Result::COMPLETED:
                 spdlog::info("gold_request_completed token={} amount={} npc={}", taken.token, command.amount, command.npcName);
                 notify(std::format("Gave {} gold to {}.", command.amount, command.npcName), GOLD_NOTICE);
+                // The same fact as gold given in the GiftMenu, so the NPC's next reply knows about it.
+                ItemEvents::reportGiven(*parties->npc, parties->gold->GetFormID(), Text::from(parties->gold->GetName()), command.amount);
                 break;
             case TradeTransfer::Result::REFUSED:
                 spdlog::info("gold_request_refused token={} reason=not_exact amount={}", taken.token, command.amount);

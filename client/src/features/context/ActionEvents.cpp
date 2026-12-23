@@ -4,6 +4,7 @@
 #include "skyrim/GameTask.h"
 #include "skyrim/PlayerGrab.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/DrinkAnimation.h"
 
 #include "core/Config.h"
 #include "features/plugins/NpcOverrides.h"
@@ -163,6 +164,17 @@ namespace chim {
                 DialogueRequests::noteEventComment("bleedout");
             }
         }
+    }
+
+    void ActionEvents::onVampireFeed(RE::Actor* argFeeder, RE::Actor* argVictim, const std::string& argVictimName) {
+        // Always sent for a feed CHIM started: the feeder is the managed NPC the player was talking to.
+        if (!argFeeder) {
+            return;
+        }
+        const auto victimName = argVictim ? nameOf(argVictim) : argVictimName;
+        nlohmann::json details = {{"target_name", victimName}};
+        sendAction(argFeeder, "vampire_feed", std::format("{} kneels over {} and drinks their blood.", nameOf(argFeeder), victimName),
+            std::move(details), argVictim);
     }
 
     void ActionEvents::onTrackedStat(const RE::BSFixedString& argStat) {
@@ -802,9 +814,11 @@ namespace chim {
             spdlog::info("npc_consume_ignored reason=no_identity npc={:08X} base={:08X}", argActor->GetFormID(), baseFormId);
             return;
         }
-        const bool food = argItem->IsFood();
+        const bool drink = DrinkAnimation::isDrink(*argItem);
+        const bool food = !drink && argItem->IsFood();
+        const char* kind = drink ? "drink" : food ? "food" : "potion";
         sendAction(argActor, "consume_item", std::format("{} {} {}.", nameOf(argActor), food ? "consumes" : "drinks", name),
-            {{"item_name", name}, {"base_rid", ReferenceResolver::toRid(baseFormId)}, {"base_plugin", plugin}, {"kind", food ? "food" : "potion"}});
+            {{"item_name", name}, {"base_rid", ReferenceResolver::toRid(baseFormId)}, {"base_plugin", plugin}, {"kind", kind}});
     }
 
     void ActionEvents::onLoadReady(const LoadSession& argSession) {

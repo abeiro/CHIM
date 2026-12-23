@@ -36,9 +36,11 @@
 #include "features/dialogue/EquipGear.h"
 #include "features/interact/InteractActions.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/speech/BFA_API.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/plugins/PluginApi.h"
 #include "features/factions/FactionExport.h"
 #include "features/init/InitializeChim.h"
@@ -622,6 +624,7 @@ namespace chim {
         argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
         argVm->RegisterFunction("notifyCombatAction", SCRIPT_NAME, notifyCombatAction, false);
+        argVm->RegisterFunction("notifyVampireFeed", SCRIPT_NAME, notifyVampireFeed, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
@@ -688,6 +691,10 @@ namespace chim {
         argVm->RegisterFunction("RequestTurn", PluginApi::SCRIPT_NAME, requestTurn, false);
         argVm->RegisterFunction("SetMouthBusy", PluginApi::SCRIPT_NAME, setMouthBusy, true);
         argVm->RegisterFunction("IsMouthBusy", PluginApi::SCRIPT_NAME, isMouthBusy, true);
+        argVm->RegisterFunction("SetAnimationBusy", PluginApi::SCRIPT_NAME, setAnimationBusy, true);
+        argVm->RegisterFunction("IsAnimationBusy", PluginApi::SCRIPT_NAME, isAnimationBusy, true);
+        argVm->RegisterFunction("SetLocked", PluginApi::SCRIPT_NAME, setLocked, true);
+        argVm->RegisterFunction("IsLocked", PluginApi::SCRIPT_NAME, isLocked, true);
         argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
         // The rest of CHIM_API (overrides, release, confirmation, plugin status, actor state, action results).
         PluginApi::bind(argVm);
@@ -910,6 +917,21 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, argFunction, args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function={}", HELPERS_SCRIPT, argFunction);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::vampireFeed(RE::Actor* argNpc, RE::Actor* argVictim, RE::TESIdleForm* argIdle, const std::string& argToken) {
+        // The helper walks, plays the idle and calls notifyVampireFeed. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argVictim || !argIdle || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argVictim), std::move(argIdle), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "VampireFeed", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=VampireFeed", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -1306,6 +1328,13 @@ namespace chim {
         // The receipt is decided by CombatActions from the token it issued. A changed actor reports no outcome.
         runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool) {
             CombatActions::get().onHelperResult(actor, token, reason);
+        });
+    }
+
+    void Papyrus::notifyVampireFeed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // The receipt is decided by VampireFeed from the token it issued. A changed actor reports no outcome.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool) {
+            VampireFeed::get().onHelperResult(actor, token, reason);
         });
     }
 
@@ -1758,6 +1787,30 @@ namespace chim {
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
         return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
+    }
+
+    void Papyrus::setAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy) {
+        if (!argNpc) {
+            return;
+        }
+        ActorLocks::set(ActorLocks::Kind::Animation, argNpc->GetFormID(), argBusy);
+    }
+
+    bool Papyrus::isAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
+        return argNpc && ActorLocks::isLocked(ActorLocks::Kind::Animation, argNpc->GetFormID());
+    }
+
+    void Papyrus::setLocked(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argLocked) {
+        if (!argNpc || argNpc->IsPlayerRef()) {
+            spdlog::warn("actor_lock_refused kind=speech reason=actor");
+            return;
+        }
+        ActorLocks::set(ActorLocks::Kind::Speech, argNpc->GetFormID(), argLocked);
+        NpcOverrides::get().reportLock(argNpc->GetFormID(), argLocked);
+    }
+
+    bool Papyrus::isLocked(RE::StaticFunctionTag*, RE::Actor* argNpc) {
+        return argNpc && ActorLocks::isLocked(ActorLocks::Kind::Speech, argNpc->GetFormID());
     }
 
     bool Papyrus::headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken) {

@@ -186,6 +186,9 @@ namespace chim {
             // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
             const auto pickUpItem = capabilities->find("pick_up_item");
             result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
+            // Nearby doors are listed, and go_through offered, only to a server that says it takes them.
+            const auto goThrough = capabilities->find("go_through");
+            result.goThrough = goThrough != capabilities->end() && goThrough->is_boolean() && goThrough->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
             const auto suggestions = capabilities->find("auto_chat_suggestions");
             result.autoChatSuggestions = suggestions != capabilities->end() && *suggestions == true;
@@ -200,6 +203,9 @@ namespace chim {
             const auto pluginTurnRequests = capabilities->find("plugin_turn_requests");
             result.pluginTurnRequests = pluginTurnRequests != capabilities->end() && pluginTurnRequests->is_boolean() &&
                 pluginTurnRequests->get<bool>();
+            // NPC greetings go only to a server that says it takes dialogue.npc_greeting.
+            const auto greeting = capabilities->find("npc_auto_greeting");
+            result.npcAutoGreeting = greeting != capabilities->end() && greeting->is_boolean() && greeting->get<bool>();
             const auto candidates = capabilities->find("event_comment_candidates");
             result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
                 candidates->get<bool>();
@@ -284,6 +290,8 @@ namespace chim {
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
             const auto combatActions = capabilities->find("combat_actions");
             result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
+            const auto vampireFeed = capabilities->find("vampire_feed");
+            result.vampireFeed = vampireFeed != capabilities->end() && vampireFeed->is_boolean() && vampireFeed->get<bool>();
             const auto combatDecideFirst = capabilities->find("combat_decide_first");
             result.combatDecideFirst = combatDecideFirst != capabilities->end() && combatDecideFirst->is_boolean() && combatDecideFirst->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
@@ -800,6 +808,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::goThroughGeneration() const {
+        // The same connection rule as takeHeldItemGeneration(), for go_through alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.goThrough) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     bool ServerHandshake::autoChatSuggestions() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat && current.autoChatSuggestions;
@@ -904,6 +921,12 @@ namespace chim {
     bool ServerHandshake::pluginTurnRequests() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.pluginTurnRequests;
+    }
+
+    bool ServerHandshake::npcAutoGreeting() const {
+        // Same connection rule as event comments.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcAutoGreeting;
     }
 
     bool ServerHandshake::eventCommentCandidates() const {
@@ -1333,6 +1356,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::vampireFeedGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for vampire_feed alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.vampireFeed) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::castSpellGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for cast_spell alone.
         std::lock_guard lock(stateMutex);
@@ -1524,6 +1556,7 @@ namespace chim {
             && logged.npcTasks == argResult.npcTasks
             && logged.followActor == argResult.followActor
             && logged.combatActions == argResult.combatActions
+            && logged.vampireFeed == argResult.vampireFeed
             && logged.combatDecideFirst == argResult.combatDecideFirst
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
@@ -1578,8 +1611,8 @@ namespace chim {
                     argResult.useSoulGaze, argResult.timeSkipNearby, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
                     argResult.narratorPromptTexts, argResult.narratorActions, argResult.narratorGroup, argResult.narratorAutomaticSpeaker, argResult.distroAssistant, !argResult.assistantName.empty());
-                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
-                    argResult.setPace);
+                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={} vampire_feed={}", argResult.travelTo, argResult.moveTo,
+                    argResult.setPace, argResult.vampireFeed);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

@@ -119,6 +119,24 @@ class ContextEvent extends AbstractContextEvent
         return $event === null ? null : self::copyOf($event);
     }
 
+    /** Keeps the action a reply sent on that reply's line. See ContextEventDAO::noteReplyAction(). */
+    public static function noteReplyAction(int $lineMessageId, string $requestId, int $actionMessageId, string $action, string $item): bool
+    {
+        return ContextEventDAO::noteReplyAction($lineMessageId, $requestId, $actionMessageId, $action, $item);
+    }
+
+    /** Removes the action noted for an action message the game did not apply. See ContextEventDAO::dropReplyAction(). */
+    public static function dropReplyAction(string $requestId, int $actionMessageId): int
+    {
+        return ContextEventDAO::dropReplyAction($requestId, $actionMessageId);
+    }
+
+    /** Keeps the genre read after a reply on that reply's event; returns whether the event was found. */
+    public static function noteSceneGenre(int $id, string $playthroughId, string $requestId, string $genre): bool
+    {
+        return ContextEventDAO::noteSceneGenre($id, $playthroughId, $requestId, $genre);
+    }
+
     /**
      * Moves a pending dialogue line to a final status and adds the metadata; returns whether it changed.
      *

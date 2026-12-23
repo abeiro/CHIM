@@ -23,6 +23,12 @@ final class PromptWording
     public const EVENT_COMMENT = 'React to what just happened to the player in your own voice, as someone who saw it.';
     public const SCENE_CLASSIFIER = 'Choose the dominant genre of the recent dialogue between these Skyrim characters.';
     public const QUEST_PROGRESSION = 'Decide whether the dialogue line in the data completes the current step of one of the quests below.';
+    public const COMPANION_COMMENT = 'Address your player companion. The fighting has quieted for the moment. '
+        . 'Nobody has said anything to you. Do not claim a victory, a kill, a death, an injury, or facts about any opponent.';
+    public const IDLE_NPC_DIRECTIVE = 'You are the game director of a Skyrim roleplay. The player has been idle and nobody is talking. '
+        . 'Give exactly one instruction to the one actor below, so that they say one brief line aloud to the player. '
+        . 'The instruction says what the line is about or what the actor wants from the player. '
+        . 'The actor finds the words: do not write the line itself, and ask for no sigh, gesture or movement.';
 
     /** Identifies existing authoring owners without cloning their settings. */
     public const OWNER_IDS = ['wait_npc_diary'];
@@ -33,6 +39,7 @@ final class PromptWording
         'crosshair_observation' => self::CROSSHAIR_COMMENT,
         'npc_quest_comment' => self::QUEST_COMMENT,
         'combat_bark' => self::COMBAT_BARK,
+        'companion_comment' => self::COMPANION_COMMENT,
         'npc_event_comment' => self::EVENT_COMMENT,
         'scene_classifier' => self::SCENE_CLASSIFIER,
         'quest_progression' => self::QUEST_PROGRESSION,
@@ -48,11 +55,10 @@ final class PromptWording
         'narrator_welcome' => 'Keep the welcome to one or two brief sentences, with a short recap drawn only from the recent private dialogue and scene when there is any.',
         'narrator_random' => 'Keep it to one or two short present-tense sentences about the current scene.',
         'narrator_bored' => 'Keep it to one short private observation about the current scene.',
-        'npc_greeting' => 'The player has come back after some time away. Greet them in one brief sentence, spoken aloud.',
+        'npc_greeting' => 'On your own initiative, greet {{player}} in one brief sentence, the way you would after that time apart: from what you remember of them, how things stood between you, and where you are now.',
         'interact_reaction' => 'The player, who is near you, just did something to you. React in one brief sentence, spoken aloud.',
         'npc_bored_line' => 'It has been quiet for a while and nobody has said anything to you. On your own initiative, say one brief sentence to {{player}}, who is near you.',
         'npc_overheard_comment' => 'Add one brief remark of your own about what they said, to the player beside you or to them.',
-        'npc_combat_lull' => 'Address your player companion. The fighting has quieted for the moment and nobody has said anything to you.',
         'requested_npc_diary_style' => 'Write a private diary entry in the first person, at most 250 words. Use the profile to shape your voice and personality.',
         'player_diary_style' => 'Write in the first person, looking back on what the notes below say, in at most 250 words.',
         'continue_speaking' => ContinueSpeaking::TURN,
@@ -81,7 +87,7 @@ final class PromptWording
         'vision_place' => 'what kind of place it is, its buildings or landscape, light and mood.',
         'quest_draft' => 'You design short quests for a Skyrim roleplay game. Keep to The Elder Scrolls lore.',
         'biography_draft' => 'You write character sheets for NPCs in a Skyrim roleplay game, from the little the game records about them.',
-        'idle_npc_directive' => 'You are the game director of a Skyrim roleplay.',
+        'idle_npc_directive' => self::IDLE_NPC_DIRECTIVE,
         'rated_reply_insights' => 'Say what the well scored lines have in common and what the badly scored lines have in common.',
         'requested_npc_diary' => 'You write one private diary entry for a character of a role-playing game set in Skyrim.',
         'player_diary' => 'You write one private diary entry for {{player}}, the player\'s character in a role-playing game set in Skyrim.',
@@ -89,13 +95,31 @@ final class PromptWording
         'oghma_topic' => 'Name the one Skyrim lore topic the supplied line is about, in English, as its usual lore name.',
         'vision_scene' => 'Describe only the visible Skyrim scene in one or two short sentences.',
         'player_respeech' => 'Restyle only the supplied line as speech for the authored character.',
-        'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction.',
+        'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction. '
+            . 'The instruction says what the player character wants to say or do in this conversation. Write the words they say aloud '
+            . 'to the listener, in the first person, in the language of the instruction. Keep its intent, names, references and '
+            . 'targets; do not add new facts, promises or requests it does not imply.',
         'player_auto_chat_suggestions' => 'Write two different things the player character could say aloud to the listener. '
             . 'Give each a distinct intent, not two phrasings of one idea. Respond to the latest exchange or, if starting '
             . 'a conversation, use the listener and location for a relevant opening. Match the language of the conversation '
             . 'and the player’s voice. Use first person, preferably under 20 words per line. Do not invent facts, relationships '
             . 'or private knowledge. Avoid repeating previous suggestions.',
         'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
+    ];
+
+    /**
+     * Rules that follow the owned wording in the same request and stay required, because the answer parser depends on them.
+     * The editor shows them read-only; owned() never includes them.
+     */
+    public const OWNED_RULES = [
+        'companion_comment' => 'Only one brief sentence, at most 20 words, spoken aloud. No actions. '
+            . 'Do not claim facts beyond what you recently witnessed or the scene shows.',
+        'idle_npc_directive' => 'Use only this actor and only the player as listener: never add, name or address anyone else, '
+            . 'and start no action, fight, quest or event. Answer with the actor\'s exact name as "character", "player" as "listener" '
+            . 'and the instruction.',
+        'player_auto_chat' => 'Use the background, speech_style and history only to fit the voice and the conversation. '
+            . 'No narration, stage directions, quotation marks or speaker labels. '
+            . 'Return one JSON object containing only the string field text.',
     ];
 
     /** Names the specific checked-in worker file that owns each editable fragment. */

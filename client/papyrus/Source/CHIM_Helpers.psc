@@ -13,7 +13,7 @@ function FakeDialogueWith(Actor npc,Actor listener, int animation,int movehead) 
 		ModEvent.Send(handle)
 	endIf
 	
-	if ((animation > 0) && !npc.IsInCombat())
+	if ((animation > 0) && !npc.IsInCombat() && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(Game.GetForm(animation) as Idle)
 	else
 		;Debug.SendAnimationEvent(npc, "IdleDialogueExpressiveStart")	
@@ -208,7 +208,8 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	endIf
 	Debug.Trace("[CHIM] InspectTarget " + actionId + ": arrived, target dead " + target.IsDead())
 
-	if (target.IsDead())
+	bool knelt = target.IsDead() && !CHIM_API.IsAnimationBusy(npc)
+	if (knelt)
 		; Kneels by the body while searching it.
 		Debug.SendAnimationEvent(npc, "IdleSearchingChest")
 		Utility.Wait(2.5)
@@ -217,7 +218,9 @@ function InspectTarget(Actor npc, Actor target, String actionId, String helperTo
 	endIf
 
 	CHIM_Functions.completeInspect(npc, target, actionId, helperToken)
-	Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	if (!CHIM_API.IsAnimationBusy(npc))
+		Debug.SendAnimationEvent(npc, "IdleForceDefaultState")
+	endIf
 	npc.ClearLookAt()
 endFunction
 
@@ -325,7 +328,7 @@ function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
 	endIf
 	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
 	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
-	if (takeIdle)
+	if (takeIdle && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(takeIdle)
 	endIf
 	Utility.Wait(1.0)
@@ -373,7 +376,7 @@ function PickUpLooseItem(Actor npc, ObjectReference item, String token) global
 	npc.SetLookAt(item)
 	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
 	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
-	if (takeIdle)
+	if (takeIdle && !CHIM_API.IsAnimationBusy(npc))
 		npc.PlayIdle(takeIdle)
 	endIf
 	Utility.Wait(1.0)
@@ -1009,80 +1012,56 @@ function CombatAttack(Actor npc, Actor target, String token) global
 endFunction
 
 function CombatBrawl(Actor npc, Actor player, String token) global
-	; A non-lethal fist fight with the player. Everything changed here is put back when it ends:
-	; weapons and spells, the essential flag, Aggression, the relationship rank and the player's crime gold
-	; with the NPC's crime faction (so the brawl adds no bounty).
+	; A vanilla Skyrim brawl with the player: DialogueFavorGeneric.Brawl sends the FavorBrawlEvent story event,
+	; which starts DGIntimidateQuest. The quest equips fists, keeps it a brawl (no bounty, no death), escalates it
+	; to a real fight when the player uses a weapon or magic, and cleans up at stage 200. Nothing is changed here.
 	if (!npc || !player || !token || npc.IsDead() || player.IsDead())
 		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
 		return
 	endIf
-	ActorBase base = npc.GetActorBase()
-	bool wasEssential = base.IsEssential()
-	float aggression = npc.GetBaseActorValue("Aggression")
-	int rank = npc.GetRelationshipRank(player)
-	Faction crime = npc.GetCrimeFaction()
-	int goldNonViolent = 0
-	int goldViolent = 0
-	if (crime)
-		goldNonViolent = crime.GetCrimeGoldNonViolent()
-		goldViolent = crime.GetCrimeGoldViolent()
-	endIf
-	Weapon right = npc.GetEquippedWeapon(false)
-	Weapon left = npc.GetEquippedWeapon(true)
-	Spell spellLeft = npc.GetEquippedSpell(0)
-	Spell spellRight = npc.GetEquippedSpell(1)
-	base.SetEssential(true)
-	if (right)
-		npc.UnequipItem(right, false, true)
-	endIf
-	if (left)
-		npc.UnequipItem(left, false, true)
-	endIf
-	if (spellLeft)
-		npc.UnequipSpell(spellLeft, 0)
-	endIf
-	if (spellRight)
-		npc.UnequipSpell(spellRight, 1)
-	endIf
-	npc.SetActorValue("Aggression", 1.0)
-	npc.StartCombat(player)
-	Utility.Wait(1.0)
-	bool started = npc.IsInCombat()
-	if (started)
-		CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
-		float waited = 1.0
-		while (waited < 90.0 && npc.IsInCombat() && !npc.IsDead() && !player.IsDead() && npc.Is3DLoaded() && !npc.IsBleedingOut() && npc.GetActorValuePercentage("Health") > 0.25 && player.GetActorValuePercentage("Health") > 0.25)
-			Utility.Wait(0.5)
-			waited += 0.5
-		endWhile
-	endIf
-	npc.StopCombat()
-	npc.StopCombatAlarm()
-	npc.SetActorValue("Aggression", aggression)
-	npc.SetRelationshipRank(player, rank)
-	if (crime)
-		crime.SetCrimeGold(goldNonViolent)
-		crime.SetCrimeGoldViolent(goldViolent)
-	endIf
-	if (right && npc.GetItemCount(right) > 0)
-		npc.EquipItemEx(right, 1, false, false)
-	endIf
-	if (left && npc.GetItemCount(left) > 0)
-		npc.EquipItemEx(left, 2, false, false)
-	endIf
-	if (spellLeft)
-		npc.EquipSpell(spellLeft, 0)
-	endIf
-	if (spellRight)
-		npc.EquipSpell(spellRight, 1)
-	endIf
-	base.SetEssential(wasEssential)
-	npc.EvaluatePackage()
-	if (started)
-		CHIM_Functions.notifyCombatAction(npc, token, "brawl_ended")
-	else
+	FavorDialogueScript favorDialogue = Game.GetForm(0x0005A6DC) as FavorDialogueScript
+	Quest brawlQuest = Game.GetForm(0x00047AE6) as Quest
+	if (!favorDialogue || !brawlQuest || brawlQuest.IsRunning())
+		Debug.Trace("[CHIM] CombatBrawl: DGIntimidateQuest is unavailable or already running")
 		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+		return
 	endIf
+	favorDialogue.Brawl(npc)
+	float waited = 0.0
+	while (!brawlQuest.IsRunning() && waited < 10.0)
+		Utility.Wait(0.2)
+		waited += 0.2
+	endWhile
+	if (!brawlQuest.IsRunning())
+		; The story manager refused the event (its conditions rule out this NPC).
+		Debug.Trace("[CHIM] CombatBrawl: DGIntimidateQuest did not start for " + npc.GetDisplayName())
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+		return
+	endIf
+	CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
+	; Vanilla sets stage 15 when the NPC bleeds out, 150 on weapon or magic use and 180 when the player bleeds out.
+	; GetStageDone keeps the result after stage 200 stopped the quest.
+	String outcome = ""
+	waited = 0.0
+	while (outcome == "" && waited < 600.0)
+		if (brawlQuest.GetStageDone(150))
+			outcome = "brawl_escalated"
+		elseIf (brawlQuest.GetStageDone(180))
+			outcome = "brawl_npc_won"
+		elseIf (brawlQuest.GetStageDone(15))
+			outcome = "brawl_player_won"
+		elseIf (!brawlQuest.IsRunning())
+			outcome = "brawl_ended"
+		else
+			Utility.Wait(1.0)
+			waited += 1.0
+		endIf
+	endWhile
+	if (outcome == "")
+		outcome = "brawl_timeout"
+	endIf
+	Debug.Trace("[CHIM] CombatBrawl outcome " + outcome + " for " + npc.GetDisplayName())
+	CHIM_Functions.notifyCombatAction(npc, token, outcome)
 endFunction
 
 function CombatSurrender(Actor npc, Actor player, String token) global
@@ -1120,4 +1099,117 @@ function CombatSurrender(Actor npc, Actor player, String token) global
 	else
 		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
 	endIf
+endFunction
+
+; ---- Vampire feed dialogue action. chim.dll checked the vampire and its helpless victim and picked the paired idle.
+
+function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) global
+	; Walks npc (never runs) to victim, plays the paired vanilla feeding idle with victim, then heals npc. The victim
+	; lives and stays as it was. Reports once through notifyVampireFeed: fed, actors_unavailable, interrupted,
+	; out_of_reach.
+	; Evaluate the use of native Papyrys Function StartVampireFeed(Actor akTarget) native
+
+	if (!npc || !victim || !feedIdle || !token || npc.IsDead() || victim.IsDead())
+		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
+		return
+	endIf
+	if (CHIM_API.IsAnimationBusy(npc) || CHIM_API.IsAnimationBusy(victim))
+		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] VampireFeed " + token + ": start, distance " + npc.GetDistance(victim) + " " + feedIdle.getFormId())
+	
+	if (npc.IsDead() || victim.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyVampireFeed(npc, token, "interrupted")
+		return
+	endIf
+	
+	Package doNothing = Game.GetForm(0x654e2) as Package ; Package doNothing
+	ActorUtil.AddPackageOverride(npc, doNothing,100)
+	npc.EvaluatePackage()
+	
+	; Keep any lock another mod set on npc while it walked here: release only what this ritual takes.
+	bool wasBusy = CHIM_API.IsAnimationBusy(npc)
+	CHIM_API.SetAnimationBusy(npc, true)
+	npc.SetLookAt(victim,true)
+	
+	; PathToReference 0.5 walks. It ends beside the victim, or fails when there is no way there.
+	if (npc.GetDistance(victim) > 256.0)
+		npc.PathToReference(victim, 1)
+	endIf
+	
+	; We spawn a coin to mark a safe destination
+	; Creamos la moneda
+	MiscObject sacrifficeCoin = Game.GetForm(0x0000000f) as MiscObject
+	ObjectReference sacrifficeCoinRef = victim.PlaceAtMe(sacrifficeCoin, 1)
+
+	; Calculamos el punto medio entre la víctima y el NPC
+	float xOffset = (npc.GetPositionX() - victim.GetPositionX()) / 2.0
+	float yOffset = (npc.GetPositionY() - victim.GetPositionY()) / 2.0
+	float zOffset = (npc.GetPositionZ() - victim.GetPositionZ()) / 2.0
+
+	; Colocamos la moneda en el punto medio
+	sacrifficeCoinRef.MoveTo(victim, xOffset, yOffset, zOffset, true)
+
+	
+	float distance = npc.GetDistance(sacrifficeCoinRef)
+
+
+	if (distance > 640.0)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + distance)
+		CHIM_Functions.notifyVampireFeed(npc, token, "out_of_reach")
+		return 
+	endIf
+	if (distance <= 640.0 && distance > 100.0)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": short teleport, distance " + distance)
+		npc.PathToReference(sacrifficeCoinRef, 1)
+	endIf
+
+	if (npc.IsWeaponDrawn())
+		npc.SheatheWeapon()
+
+	endIf
+	Utility.Wait(1.5)	
+	
+	Debug.SendAnimationEvent(npc, "IdleRitualSkull1")
+	npc.SetDontMove(true)
+	Utility.Wait(5)
+	Debug.SendAnimationEvent(npc, "IdleRitualSkull2")
+			
+	bool wasLocked = CHIM_API.IsLocked(npc)
+	CHIM_API.SetLocked(npc, true)
+	
+	Spell absorbHealthSpell = Game.GetForm(0x0008d5c3) as Spell ; Replace with the actual FormID and plugin name
+	if absorbHealthSpell
+		absorbHealthSpell.Cast(npc, victim)
+	else
+		Debug.Trace("[CHIM] Absorb Health spell not found!")
+	endif
+	
+	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
+	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
+	
+	int waited = 5;
+	Utility.Wait(waited)
+	
+	npc.InterruptCast();
+	npc.SetDontMove(false)
+	
+	if (!wasLocked)
+		CHIM_API.SetLocked(npc, false)
+	endIf
+	if (!wasBusy)
+		CHIM_API.SetAnimationBusy(npc, false)
+	endIf
+
+	;remove coin marker
+	sacrifficeCoinRef.enable(false)
+	npc.ClearLookAt()
+			
+	ActorUtil.RemovePackageOverride(npc, doNothing)
+	npc.EvaluatePackage()
+				
+	Debug.Trace("[CHIM] VampireFeed " + token + ": fed after " + waited + " s")
+	CHIM_Functions.notifyVampireFeed(npc, token, "fed")
+
 endFunction

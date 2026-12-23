@@ -31,6 +31,12 @@ In an NPC's Background Life tab, the On/Off switch controls roster enrollment.
 Schedule, Control, Economy and Relation can each be changed independently or
 set to Inherit. These settings save immediately for the NPC across playthroughs,
 separately from the main NPC Save; the displayed choices come from the server.
+Home Place is a search box over the location catalog (`assets/location-picker.js`,
+`GET /api/v1/edit/locations?q=`). It offers the places `bgl.home` accepts: game
+locations, and custom ones typed City, Town or Home that lie in another location;
+places hidden from prompts are left out. The setting stores the name, so places
+sharing a name appear once, as the one the server takes. Save Home refuses a typed
+name the list does not have, and stores it as typed when the list cannot be read.
 
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo

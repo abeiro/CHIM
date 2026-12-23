@@ -59,6 +59,7 @@ use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
@@ -139,8 +140,10 @@ use Chim\Managers\ActionsManager\AcceptGiftAction;
 use Chim\Managers\ActionsManager\TrainingAction;
 use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GoThroughAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\VampireFeedAction;
 use Chim\Managers\ActionsManager\CombatDecision;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\ScheduleAction;
@@ -512,6 +515,12 @@ try {
         && $combatBinding === CombatAction::origin($input)
         ? $combatBinding : null;
     $combatOffer = $combatOrigin === null ? null : $combatOfferSnapshot;
+    // Vampire feed needs the game's own integer offer and its victims on this exact original line.
+    $input = VampireFeedAction::strip($input);
+    $vampireFeedOrigin = ($vampireFeedBinding ?? null) !== null && is_array($vampireFeedOfferSnapshot ?? null)
+        && $vampireFeedBinding === VampireFeedAction::origin($input)
+        ? $vampireFeedBinding : null;
+    $vampireFeedOffer = $vampireFeedOrigin === null ? null : $vampireFeedOfferSnapshot;
     // Deciding those actions before the reply needs the game's own integer opt-in on the same original line.
     $combatFirstOrigin = ($combatFirstBinding ?? null) !== null && $combatFirstBinding === CombatAction::origin($input)
         ? $combatFirstBinding : null;
@@ -524,6 +533,7 @@ try {
         TravelToAction::ACTION => [TravelToAction::class, $travelToBinding ?? null, $travelToSnapshot ?? [], [TravelToAction::DESTINATIONS]],
         MoveToAction::ACTION => [MoveToAction::class, $moveToBinding ?? null, $moveToTargetSnapshot ?? [], [MoveToAction::TARGETS]],
         PickUpItemAction::ACTION => [PickUpItemAction::class, $pickUpItemBinding ?? null, $pickUpItemSnapshot ?? [], [PickUpItemAction::TARGETS]],
+        GoThroughAction::ACTION => [GoThroughAction::class, $goThroughBinding ?? null, $goThroughSnapshot ?? [], [GoThroughAction::TARGETS]],
         SetPaceAction::ACTION => [SetPaceAction::class, $setPaceBinding ?? null, $setPaceSnapshot ?? [], [SetPaceAction::OPTIONS]],
     ] as $movementName => [$movementClass, $movementBinding, $movementCandidates, $movementFields]) {
         unset($input[$movementClass::CAPABILITY]);
@@ -897,6 +907,11 @@ try {
             $combatOrigin = null;
             $combatOffer = null;
         }
+        $input = VampireFeedAction::strip($input);
+        if ($vampireFeedOrigin !== VampireFeedAction::origin($input)) {
+            $vampireFeedOrigin = null;
+            $vampireFeedOffer = null;
+        }
         if ($combatFirstOrigin !== CombatAction::origin($input)) {
             $combatFirstOrigin = null;
         }
@@ -904,7 +919,7 @@ try {
             $npcTaskOrigin = null;
         }
         foreach ([TravelToAction::class => TravelToAction::DESTINATIONS, MoveToAction::class => MoveToAction::TARGETS,
-            PickUpItemAction::class => PickUpItemAction::TARGETS,
+            PickUpItemAction::class => PickUpItemAction::TARGETS, GoThroughAction::class => GoThroughAction::TARGETS,
             SetPaceAction::class => SetPaceAction::OPTIONS] as $movementClass => $movementField) {
             unset($input[$movementClass::CAPABILITY], $input[$movementField]);
             if (isset($movementOffers[$movementClass::ACTION])
@@ -1372,6 +1387,8 @@ try {
         followActorTargets: $followActorTargets,
         combatOrigin: $combatOrigin,
         combatOffer: $combatOffer,
+        vampireFeedOrigin: $vampireFeedOrigin,
+        vampireFeedOffer: $vampireFeedOffer,
         combatFirstOrigin: $combatFirstOrigin,
         npcTaskOrigin: $npcTaskOrigin,
         scheduleOrigin: $lineActionOrigins['create_schedule'] ?? null,
@@ -2867,29 +2884,30 @@ function processCompanionComment(
             if (!$current()) {
                 return;
             }
+        } elseif ($eventFact !== null) {
+            // A game event comment gets the whole dialogue prompt, as a bored line does: the profile as dialogue shows it
+            // (recent developments included), the relationship with the player, middle-term memory and the ordinary
+            // history, with the event in place of a player's line.
+            $rules = $overheard
+                ? 'Only one brief sentence, at most 20 words, spoken aloud. No actions. '
+                    . PromptWording::owned('npc_overheard_comment') . ' '
+                    . 'Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard.'
+                : 'On your own initiative, address ' . PlayerName::forDisplay() . ', who is near you. '
+                    . 'Only one brief sentence, at most 20 words, spoken aloud. No actions, gestures or stage directions. '
+                    . PromptWording::owned('npc_event_comment') . ' '
+                    . 'Do not address or name anyone else, and do not claim facts beyond what is said here, the scene or what you recently witnessed.';
+            ['messages' => $prompt, 'forced' => $pluginForced] = unpromptedLinePrompt(
+                $input, (int) $input['speaker_character_id'], $name, TurnKind::EVENT_COMMENT,
+                ['instruction' => $rules, 'situation' => $eventFact],
+                PromptManager::replyInstructions($language, 20), $request->requestId, withoutIdleActions: true
+            );
+            if (!$current()) {
+                return;
+            }
         } else {
             $scene = unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId);
-            $inScene = $scene === '' ? '' : ', the scene below';
-            if ($overheard) {
-                $situation = "Only one brief sentence, at most 20 words, spoken aloud. No actions. " . $eventFact . ' '
-                    . PromptWording::owned('npc_overheard_comment') . ' '
-                    . "Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard. ";
-            } elseif ($eventFact !== null) {
-                $situation = "Address the player, who is near you. Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . $eventFact . ' ' . PromptWording::owned('npc_event_comment') . ' '
-                    . "Do not address or name anyone else, and do not claim facts beyond what is said here{$inScene} or what you recently witnessed. ";
-            } else {
-                $situation = PromptWording::owned('npc_combat_lull') . ' '
-                    . "React in your own voice to a specific detail you noticed or something your companion said. "
-                    . "If nothing stands out, offer a personal thought. Avoid announcing the lull or repeating an earlier remark. "
-                    . "Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . "Do not claim a victory, a kill, a death, an injury, or facts about any opponent. ";
-            }
-            if ($eventFact !== null) {
-                $cue = '[Game event: ' . $eventFact . ' Give your brief remark now.]';
-            } else {
-                $cue = '[Game event: Give your companion a fresh remark now.]';
-            }
+            $situation = PromptWording::owned('companion_comment') . ' ' . PromptWording::OWNED_RULES['companion_comment'] . ' ';
+            $cue = '[Game event: The fighting has quieted. Give your brief remark now.]';
             $prompt = [
                 ['role' => 'system', 'content' => "Speak as {$name}. " . $situation . PromptManager::replyInstructions($language, 20)],
                 ['role' => 'system', 'content' => PromptManager::shortSpeechContext($npc, $input)],
@@ -2911,8 +2929,8 @@ function processCompanionComment(
             $input['playthrough_id'], $input['gamets'], (int) $input['speaker_character_id'], $name, $input['chain_id'],
             location: is_array($input['location'] ?? null) ? $input['location'] : []
         );
-        // A plugin comment and a bored line already filtered their core sections above; the other comments have none of their own.
-        $ownSections = $plugin !== null || $bored;
+        // A plugin comment, a bored line and an event comment already filtered their core sections above; a companion comment has none.
+        $ownSections = $plugin !== null || $bored || $eventFact !== null;
         $prompt = $ownSections ? $turnHooks->messages($request->requestId, $prompt) : $turnHooks->prompt($request->requestId, $prompt);
         if (!$current()) {
             return;
@@ -4036,13 +4054,16 @@ function acceptRechat(array $wire): void
         // The exchange can outlive its opening messages. An empty map still prevents a second Sleep offer.
         $refusals = $root['request_payload']['rechat_seal']['group_refusals'] ?? null;
         $declined = $refusals === null ? null : ($refusals[$rid->value] ?? null) === $characterId;
-        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined];
+        $groupAccepted = $root['request_payload']['rechat_seal']['group_accepted'] ?? null;
+        $agreed = GroupWillingness::agreedOrderOf($groupAccepted, $rid->value, $characterId);
+        $othersAgreed = GroupWillingness::othersAgreed($groupAccepted, $rid->value);
+        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed, $othersAgreed];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         sendErrorResponse(409, 'rechat_unavailable');
         return;
     }
-    [$input, $request, $id, $speaker, $listener, $lines, $declined] = $outcome['result'];
+    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed, $othersAgreed] = $outcome['result'];
     // Only the approved responder's state, read for this follow-up's session, chain and game times, shapes its voice,
     // and only while the follow-up still names the playthrough captured from its wire body.
     $voiceState = ActorVoiceState::validate(
@@ -4053,7 +4074,7 @@ function acceptRechat(array $wire): void
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
+        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
 }
 
 /**
@@ -4312,6 +4333,8 @@ function processDialogue(
     array $followActorTargets = [],
     ?array $combatOrigin = null,
     ?array $combatOffer = null,
+    ?array $vampireFeedOrigin = null,
+    ?array $vampireFeedOffer = null,
     ?array $combatFirstOrigin = null,
     ?array $npcTaskOrigin = null,
     ?array $scheduleOrigin = null,
@@ -4350,7 +4373,6 @@ function processDialogue(
     $deferredPlayerSpeech = null;
     // The player's line voicing while the NPC reply is prepared; null once published, or when there is none.
     $pendingPlayerSpeech = null;
-    $pendingScene = null;
     // The respeech rewrite of the player's line, asked before the NPC reply and used only when the NPC's action allows it.
     $respeechRewrite = null;
     // Publishes the player's line as soon as its voice is ready. $wait is used right before an NPC line goes out,
@@ -4713,6 +4735,14 @@ function processDialogue(
         }
         $combatOffered = CombatAction::names($combatActionRows);
         $combatTargets = in_array(CombatAction::ATTACK, $combatOffered, true) && is_array($combatOffer) ? $combatOffer['targets'] : [];
+        // Vampire feed uses that same direct line, on resolver lines with action receipts only, outside Director.
+        // The game offers it only to a vampire with a helpless victim in reach. Its metadata switch is on by default.
+        $vampireFeedRows = [];
+        if ($twoStep && $actionReceipts && $vampireFeedOrigin !== null && is_array($vampireFeedOffer) && !isSceneTurn($input)
+            && $listener->rid === ($vampireFeedOrigin['owner_rid'] ?? null)) {
+            $vampireFeedRows = VampireFeedAction::offeredRows($vampireFeedOffer, VampireFeedAction::readPolicy());
+        }
+        $vampireFeedTargets = $vampireFeedRows !== [] && is_array($vampireFeedOffer) ? $vampireFeedOffer['targets'] : [];
         // NPC tasks use that same direct line on the resolver path, and only with receipts: nothing is written until
         // the game confirms the published action on a line that is still current. The read is the NPC's own open
         // reminders while this load and this line are still current; any failure offers neither action.
@@ -5169,21 +5199,6 @@ function processDialogue(
                 $sceneLane = null;
             }
         }
-        // A tone hint gets only the time spent building the prompt. Multichat needs a timing answer too.
-        $startSceneCue = static function (array $prompt, array $lines) use (
-            $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $playerSpeechPoll, $rechat
-        ): ?Fiber {
-            if ($sceneLane === null || $prompt === [] || isset($input['turn_decision'])
-                || ($input['type'] ?? null) === 'dialogue.background' || ($rechat !== null && isset($input['multichat']))) {
-                return null;
-            }
-            $pending = new Fiber(static fn (): ?string => sceneToneCue(
-                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $lines,
-                $playerSpeechPoll, optional: true
-            ));
-            $pending->start();
-            return $pending;
-        };
         // Direct two-step actions use the same visible conversation even when scene classification is off.
         $sceneRequestId = $sceneLane !== null || ($twoStep && $rechat === null) ? $request->requestId : null;
         // A private thought only on the admitted, resolved NPC's own ordinary answer to the player's typed or spoken line,
@@ -5237,6 +5252,7 @@ function processDialogue(
         $groupOrders = [];
         $groupAnswers = [];
         $groupRefusals = null;
+        $groupAccepted = null;
         if ($groupOffer !== null && $readsActions && $actionReceipts && !$groupOrdersBlocked
             && !PlayerLineDelivery::isCheatLine($input) && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
@@ -5250,17 +5266,30 @@ function processDialogue(
                     $groupDeadline = hrtime(true) + GroupDecisionBatch::BUDGET_MS * 1_000_000;
                 }
             }
-            [$groupProposals, $groupRoster] = GroupOrders::plan(
-                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
+            [$groupProposals, $groupRoster, $groupFailed] = GroupOrders::plan(
+                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive,
+                listenerRid: listenerRid($input)
             );
+            // A line aimed at nobody may be for every companion. When the group decision could not be had, it must not
+            // become the nearest listener's own Follow, Wait, Sit, Sleep or Release, nor sound as if everyone agreed.
+            // An aimed line keeps its single-companion offer.
+            if ($groupFailed && GroupOrders::unaimed($groupOffer, $input)) {
+                $offersOrders = false;
+                $offersSeats = false;
+                $offersSleep = false;
+                $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
+                Logger::log(Logger::INFO, 'GroupOrders', "Request {$request->requestId}: group decision unavailable on an unaimed line; companion orders withheld.");
+            }
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
                     $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive,
                     deadline: $groupDeadline
                 );
+                $groupAccepted = GroupWillingness::acceptedByActor($groupOrders, $groupRoster);
             }
             if ($groupProposals !== null && !$groupAnswers) {
                 $groupRefusals = [];
+                $groupAccepted = [];
                 $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
             } elseif ($groupAnswers) {
                 $replyInstructions .= ' Give one natural reply matching these decisions. Leave action empty. Acceptance means willing, '
@@ -5271,6 +5300,16 @@ function processDialogue(
         }
         if ($rechat['declined'] ?? false) {
             $replyInstructions .= ' You declined the group order. If relevant, explain your own refusal in character. Do not repeat the order.';
+        }
+        if (is_string($rechat['agreed'] ?? null) && $rechat['agreed'] !== '') {
+            // The order is already carried out in the game. A later turn must not take it back or offer something else.
+            $replyInstructions .= ' You already agreed to the player\'s group order and are doing it now: ' . $rechat['agreed']
+                . '. Speak accordingly. Do not contradict it, refuse it now or offer to do something else instead.';
+        }
+        if (is_string($rechat['others_agreed'] ?? null) && $rechat['others_agreed'] !== '') {
+            // The whole group's plan, so no one offers to keep watch for a companion who is going to sleep too.
+            $replyInstructions .= ' The other companions also agreed to the player\'s group order and are doing it now: '
+                . $rechat['others_agreed'] . '. Do not speak as if they were doing something else.';
         }
         // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
         $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;
@@ -5297,7 +5336,6 @@ function processDialogue(
                 oghmaRequestId: $request->requestId
             );
             $prompt = $rendered['messages'];
-            $pendingScene = $startSceneCue($prompt, $rendered['sceneLines']);
             $offeredActions = $offersRechatAction && is_array($rendered['actions'] ?? null) ? $rendered['actions'] : [];
             $admittedActionOffers = $offersRechatAction && is_array($rendered['admitted_action_offers'] ?? null)
                 ? $rendered['admitted_action_offers']
@@ -5437,7 +5475,7 @@ function processDialogue(
                 ],
                 sleepOrders: $offersSleep,
                 sleepPolicy: $sleepPolicy,
-                combatActionRows: $combatActionRows,
+                combatActionRows: [...$combatActionRows, ...$vampireFeedRows],
                 guardActionsOnly: $readsGuardActions,
                 pluginTurn: $pluginTurn,
             );
@@ -5446,6 +5484,9 @@ function processDialogue(
             // A combat row that a saved restriction removed is not offered, so it cannot be published either.
             $combatOffered = array_values(array_intersect($combatOffered, array_column(array_filter($offeredActions, 'is_array'), 'name')));
             $combatTargets = in_array(CombatAction::ATTACK, $combatOffered, true) ? $combatTargets : [];
+            if (!in_array(VampireFeedAction::ACTION, array_column(array_filter($offeredActions, 'is_array'), 'name'), true)) {
+                $vampireFeedTargets = [];
+            }
             $admittedActionOffers = is_array($rendered['admitted_action_offers'] ?? null)
                 ? $rendered['admitted_action_offers']
                 : [];
@@ -5462,7 +5503,6 @@ function processDialogue(
             if ($thoughtOwner !== null && $prompt !== $rendered['messages']) {
                 $rendered['ownLines'] = [];
             }
-            $pendingScene = $startSceneCue($prompt, $rendered['sceneLines']);
             // Private inventory identifiers only go to the provider after the hook.
             if ($offersEquip && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 if (!$twoStep) {
@@ -5567,7 +5607,6 @@ function processDialogue(
                 $offeredActions = array_values(array_filter($offeredActions, static fn (array $row): bool =>
                     ($row['name'] ?? null) !== CastKnownSpellAction::ACTION));
             }
-            pollSceneCue($pendingScene);
             // The filters above are the last change to the offer. The capture copies ids only.
             if ($observation === null && $bookContext === null && $bookSummary === null && $actionObservation === null
                 && !isset($input['rechat_child_mode']) && $speaker->rid === RuntimeId::PLAYER
@@ -5658,7 +5697,6 @@ function processDialogue(
                 $privatePrompt = true;
             }
         }
-        pollSceneCue($pendingScene);
         // Keep spell data private and let the LLM request reject an empty filtered prompt as usual.
         if ($spellContext !== null && $prompt !== []) {
             $observationMessages[] = ['role' => 'user', 'content' => $spellContext];
@@ -5709,7 +5747,6 @@ function processDialogue(
             $privatePrompt = true;
             $ephemeralFeaturePrompt = true;
         }
-        pollSceneCue($pendingScene);
         // Once, after every plugin hook, while the same pending line, load and NPC still own it; each section only while
         // the selection the prompt was rendered with still keeps it. Kept out of stored prompts and payload logs.
         $questFacts = [];
@@ -5761,7 +5798,6 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
-        pollSceneCue($pendingScene);
         // What the game did with this NPC's recent actions (its receipts), and actions it named that were never sent,
         // only on the player's ordinary line to it, in either resolution mode. Read at prompt time from the receipt and
         // offer-capture rows, so nothing is written into history or memory and no reply is created. Like the reminders,
@@ -5811,6 +5847,25 @@ function processDialogue(
                 }
             }
         }
+        // Sentiment relationships (trial): the labels and strongest feelings an enabled NPC learned toward the player.
+        // Private and ephemeral like the attitude above; the old relationships stay as they are.
+        if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
+            && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)
+        ) {
+            $sentiments = SentimentManager::promptBlock(
+                $config,
+                $playthroughId,
+                $npcId,
+                (int) $input['gamets'],
+                is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
+                PlayerName::forDisplay()
+            );
+            if ($sentiments !== null) {
+                array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $sentiments]]);
+                $privatePrompt = true;
+                $ephemeralFeaturePrompt = true;
+            }
+        }
         // A journal read is private to the selected follower and never exposed to the prompt filter.
         if ($journalOrigin !== null && $listener?->rid === $journalOrigin['owner_rid'] && $npcId !== null && $prompt !== [] &&
             mayUseJournal($journalOrigin, $request->requestId, $npcId, $dialogueId)) {
@@ -5821,8 +5876,10 @@ function processDialogue(
         }
         DialogueStageTiming::mark('context_built');
         $publishReadyPlayerSpeech();
-        // Only a finished cue or a required Rechat timing decision can affect this prompt.
+        // The tone read after an earlier reply of this conversation. Only a Multichat follow-up asks now: the same
+        // decision also says whether this NPC cuts in, which has to be known before the reply.
         $timing = 'wait';
+        $classifyAfterReply = false;
         if (!DialogueRechat::backgroundCurrent($input)) {
             throw new GenerationCancelled('Nearby conversation ended before the scene cue.');
         }
@@ -5832,15 +5889,12 @@ function processDialogue(
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($input['turn_decision']['cue'])]);
             }
         } elseif ($sceneLane !== null && $prompt !== [] && ($input['type'] ?? null) !== 'dialogue.background') {
-            $sceneCue = pollSceneCue($pendingScene);
-            $pendingScene = null;
-            if ($rechat !== null && isset($input['multichat'])) {
-                $sceneCue = sceneToneCue(
-                    $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'],
-                    $playerSpeechPoll, implode(' ', $rechat['lines']), $timing
-                );
-            }
-            if ($sceneCue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
+            $classifyAfterReply = $rechat === null || !isset($input['multichat']);
+            $sceneCue = $classifyAfterReply ? $rendered['sceneCue'] : sceneToneCue(
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
+                implode(' ', $rechat['lines']), $timing
+            );
+            if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
@@ -5850,7 +5904,6 @@ function processDialogue(
                 : PromptWording::owned('npc_overlap') . ' At most ten words.';
             array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $guidance]]);
         }
-        DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
         // The NPC's own newest requested or automatic diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
@@ -5897,6 +5950,8 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
+        // The actions this turn sends, as [action message ID, action, action_item], kept on its last line once it is out.
+        $historyActions = [];
         // In a fight, attack, surrender, consume, equip_gear and cast_known_spell are decided from the player's line
         // before the reply (CombatDecision), so the action starts now. The global route includes Small. Those rows then
         // leave the reply's offer, so the reply cannot pick them again, and the reply is told what was decided.
@@ -5950,9 +6005,11 @@ function processDialogue(
                 }
                 if ($combatAction !== null) {
                     // Published before any line of the reply, so the game starts it now.
+                    $combatMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
                     publishDialogueAction($messages, $request, $input, $dialogueActionsOrigin, $npcId, $combatAction,
-                        reserveDialogueAction($messages, $request, $input, $messageIds[0]), true,
+                        $combatMessageId, true,
                         combatDirect: in_array($decidedName, CombatDecision::DIRECT_ACTIONS, true));
+                    $historyActions[] = [$combatMessageId, $combatAction['action'], is_string($decided['action_item'] ?? null) ? $decided['action_item'] : ''];
                 }
                 $decisionNote = $combatAction !== null
                     ? 'Combat decision, already made and starting now: ' . rtrim($decidedLabel, '.')
@@ -6182,7 +6239,7 @@ function processDialogue(
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields, $drunkHours,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, $originalEventId, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
-            $groupOrders, $groupRefusals, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
+            $groupOrders, $groupRefusals, $groupAccepted, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
             $publishPlayerSpeech, &$deliveredLines
@@ -6551,7 +6608,7 @@ function processDialogue(
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
-                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals);
+                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals, $groupAccepted);
                 DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
@@ -7205,6 +7262,7 @@ function processDialogue(
             }
             // The resolver's copy of the attack row carries the frozen targets. The prompt rows do not.
             $resolvable = CombatAction::withResolverTargets(DialogueActions::resolvable($offeredActions), $combatTargets);
+            $resolvable = VampireFeedAction::withResolverTargets($resolvable, $vampireFeedTargets);
             // The NPC's own open reminders reach only the closed choice, after every plugin hook.
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
@@ -7217,7 +7275,7 @@ function processDialogue(
                 // plugin actions can still change the ending, so keep their original ordering.
                 [$primary, $fallback] = $singleModel && $twoStep ? ActionResolver::decisionConnectors($config) : [null, null];
                 if ($singleModel && $twoStep && !$inRechat && !$offersSong && $admittedActionOffers === []
-                    && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
+                    && ($modelData['message'] ?? null) !== '' && $observation === null && $speechTagAllowlist === [] && !$replyCancelled(true)
                     && ModelSlot::sameModel($llmConnectorId, $primary ?? $fallback)) {
                     $lines = $tail;
                     $fields = $receivedFields;
@@ -7319,6 +7377,9 @@ function processDialogue(
                 } elseif (CombatAction::isCombat($resolved['action'] ?? null)) {
                     // Attack takes the checked target. Brawl and surrender take nothing. No first-call item or amount.
                     unset($modelData['action_item'], $modelData['item'], $modelData['amount'], $modelData['mode'], $modelData['action_target'], $modelData['target']);
+                } elseif (($resolved['action'] ?? null) === VampireFeedAction::ACTION) {
+                    // Vampire feed takes the checked victim only. No first-call target, item or amount.
+                    unset($modelData['action_item'], $modelData['item'], $modelData['amount'], $modelData['mode'], $modelData['action_target'], $modelData['target']);
                 } elseif (($resolved['action'] ?? null) === FollowActorAction::ACTION) {
                     // Targeted Follow takes the checked second-call target without first-call item fields.
                     unset($modelData['action_item'], $modelData['item'], $modelData['amount'], $modelData['mode']);
@@ -7360,15 +7421,16 @@ function processDialogue(
 
                     return QueuedMessage::findById($actionMessageId)?->getStatus() !== MessageStatus::Pending;
                 };
-                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forDecisionModel($afterSend)->agreedOrder(
+                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forAgreedOrder($afterSend)->agreedOrder(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
-                    $pollOrder
+                    $pollOrder,
+                    GoThroughAction::agreedOrders($movementChoices[GoThroughAction::ACTION] ?? [])
                 ));
                 $pendingOrder->start();
                 if ($pendingOrder->isTerminated()) {
-                    $modelData['action'] = $pendingOrder->getReturn();
+                    $modelData = GoThroughAction::agreedReply($pendingOrder->getReturn(), $movementChoices[GoThroughAction::ACTION] ?? []) + $modelData;
                     $pendingOrder = null;
                 }
             }
@@ -7647,7 +7709,12 @@ function processDialogue(
             }
             $replyData['listener'] = $input['dialogue']['speaker_name'] ?? '';
         }
-        $generatedText = requiredString($replyData['message'] ?? null, 'LLM response message');
+        // An end order the model chose without words (DialogueResponseParser::allowsEmptyMessage()) says nothing at all:
+        // the order alone leaves, in its own dialogue.action message, and the reply has no line.
+        $wordless = !$bookAction && ($replyData['message'] ?? null) === '';
+        $wordlessRelease = $wordless && ($offersOrders || $resolveOrders) && $companionOrderOrigin !== null && is_array($dialogueActionsOrigin)
+            && CompanionOrders::verbFor($replyData['action'] ?? null, $offersSeats) === 'release';
+        $generatedText = $wordless ? '' : requiredString($replyData['message'] ?? null, 'LLM response message');
         // The same canonical name and request are read again immediately before the action is built.
         // The fare and roster are read again inside hireCarriageQuote().
         foreach ($paidRides as $ride => $state) {
@@ -7711,9 +7778,9 @@ function processDialogue(
                 $modelData['action'] = '';
             }
         }
-        $dialogueAction = ($twoStep || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
+        $dialogueAction = ($twoStep || $wordlessRelease || $seatAction || $sleepAction || $rechatSleepAction || $rechatToastAction || $offersInspect || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersRentRoom || $offersMakeFollower || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered']) ? dialogueActionFields(
             $input, $npcId, $replyData,
-            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $seatAction || $sleepAction ? $companionOrderOrigin : null),
+            $rechatSleepAction ? $rechatActionOrigin : ($resolveOrders || $wordlessRelease || $seatAction || $sleepAction ? $companionOrderOrigin : null),
             $resolveTrade ? $confirmedTradingTwoStepOrigin : null,
             $inspectTarget,
             $offersSeats,
@@ -7861,6 +7928,19 @@ function processDialogue(
             Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: {$combatChoice} "
                 . ($dialogueAction === null ? 'dropped' : 'chosen for ' . $combatSelection['target_rid']));
         }
+        if ($vampireFeedTargets !== [] && ($replyData['action'] ?? null) === VampireFeedAction::ACTION) {
+            // One feed, exactly as the resolver checked it, while its switch is still on. Anything else is talk.
+            $feedSelection = ($modelData['action'] ?? null) === VampireFeedAction::ACTION
+                && ($replyData[VampireFeedAction::TARGET_FIELD] ?? null) === ($modelData[VampireFeedAction::TARGET_FIELD] ?? null)
+                && (VampireFeedAction::readPolicy()['enabled'] ?? null) === true
+                ? VampireFeedAction::selection($replyData, $vampireFeedTargets)
+                : null;
+            $dialogueAction = $feedSelection === null
+                ? null
+                : ['action' => VampireFeedAction::ACTION, 'fields' => VampireFeedAction::result($feedSelection)];
+            Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: vampire_feed "
+                . ($feedSelection === null ? 'dropped' : 'chosen for ' . $feedSelection['target_rid']));
+        }
         // Tags stay out of the lines, the history and the recalled reply. A book control is spoken as written.
         $spokenText = $speechTagAllowlist !== [] && !$bookAction
             ? SpeechTagSpeech::display($generatedText, $speechTagAllowlist)
@@ -7876,6 +7956,13 @@ function processDialogue(
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
             $sendRemainingLines($tail, $receivedFields);
+        } elseif ($wordless) {
+            if ($dialogueAction === null || !$wordlessRelease) {
+                // Nothing to say and no order to send. Close the pending reply before reserving anything.
+                throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
+            }
+            Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: wordless {$dialogueAction['action']}, no line sent.");
+            $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
         } else {
             if ($bookAction) {
                 // A book control replaces the reply's words, so its lines keep their single speech.
@@ -7994,8 +8081,8 @@ function processDialogue(
             $order = $pendingOrder->getReturn();
             if ($resolveOrders && $order !== '' && $dialogueAction === null
                 && QueuedMessage::findById($actionMessageId)?->getStatus() === MessageStatus::Pending) {
-                $orderReply = ['action' => $order] + $replyData;
-                $dialogueAction = dialogueActionFields(
+                $orderReply = GoThroughAction::agreedReply($order, $movementChoices[GoThroughAction::ACTION] ?? []) + $replyData;
+                $dialogueAction = movementDialogueAction($orderReply, $orderReply, $movementChoices) ?? dialogueActionFields(
                     $input, $npcId, $orderReply, $companionOrderOrigin, null, null, $offersSeats, sleepOrders: $sleepBound
                 );
                 if ($dialogueAction !== null) {
@@ -8041,16 +8128,27 @@ function processDialogue(
             if ($sameRideQuote && (!$anchorsClosingLine || is_int($closingMessageId)) && is_array($actionOrigin)) {
                 publishDialogueAction($messages, $request, $input, $actionOrigin, $npcId,
                     $dialogueAction, $actionMessageId, $actionReceipts || $rechatSleepAction || $rechatToastAction, $closingMessageId);
+                $historyActions[] = [$actionMessageId, $dialogueAction['action'], is_string($replyData['action_item'] ?? null) ? $replyData['action_item'] : ''];
                 $resolverIntent = '';
             } else {
                 cancelDialogueMessages($messages, [$actionMessageId]);
             }
             $actionMessageId = null;
         }
+        // Line-by-line history shows each action this turn really sent on the NPC's last line of the turn.
+        $lastLineMessageId = $publishedMessageIds[array_key_last($publishedMessageIds)] ?? null;
+        if (is_int($lastLineMessageId)) {
+            noteHistoryActions($request->requestId, $lastLineMessageId, $historyActions);
+        }
+        if ($wordless) {
+            // The reply's line message was only a placeholder for words that never came.
+            cancelDialogueMessages($messages, $messageIds);
+            $messageIds = [];
+        }
         // Every line is out: the thought is kept on the reply's first line, while this playthrough, its load and this turn
         // are still current (attachThoughtInTurn()), if that line is still pending or was heard and the spoken words are
         // the model's own. It never fails the reply.
-        if ($thought !== null && $thoughtEventId !== null && !$bookAction && $generatedText === ($modelData['message'] ?? null)) {
+        if ($thought !== null && $thoughtEventId !== null && !$bookAction && !$wordless && $generatedText === ($modelData['message'] ?? null)) {
             try {
                 attachThoughtInTurn($thoughtOwner, $messages, $request, $thoughtEventId, $thought);
             } catch (Throwable $exception) {
@@ -8088,7 +8186,18 @@ function processDialogue(
         if ($pluginTurn !== null) {
             GameBridge::completeTurn($pluginTurn['turn_id'], TurnCompletedEvent::SPOKEN);
         }
+        // The reply and its action are already with the game: the scene is read now, for the next turn's tone.
+        $classifyScene = static function () use (
+            &$thoughtEventId, $classifyAfterReply, $sceneLane, $input, $messages, $request, $playthroughId, $playerText, $rendered, $npcId, $spokenText
+        ): void {
+            if ($classifyAfterReply && $thoughtEventId !== null) {
+                storeSceneGenre($sceneLane, $input, $messages, $request, $playthroughId, $thoughtEventId, $playerText,
+                    $rendered['sceneLines'], $npcId, $spokenText);
+                DialogueStageTiming::mark('scene_classified');
+            }
+        };
         if ($rechat !== null) {
+            $classifyScene();
             return;
         }
         if (!$journalGrounded && $playerText !== null && $npcId !== null) {
@@ -8106,6 +8215,7 @@ function processDialogue(
                 is_string($replyData['emotion'] ?? null) ? $replyData['emotion'] : ''
             );
         }
+        $classifyScene();
     } catch (GenerationCancelled) {
         // A lost connection can cancel a later segment after an earlier one has been published.
         Playthrough::withActivePlaythrough($playthroughId, static function () use ($messages, $request): void {
@@ -8150,8 +8260,6 @@ function processDialogue(
                 . Logger::failureSummary($exception));
     } finally {
         $release?->__invoke();
-        // Dropping a suspended decision unwinds the transport's finally and closes its connection.
-        $pendingScene = null;
         // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
         $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
@@ -8561,6 +8669,7 @@ function startPlayerSpeech(
     ?array $control = null
 ): Closure {
     $messages = MessageHandler::createDefault();
+    $playerTts = false;
     try {
         $text = $effectiveText ?? requiredString($input['dialogue']['text'] ?? null, 'dialogue.text');
         $playerTts = ConfigManager::getPlayerTts();
@@ -8601,13 +8710,15 @@ function startPlayerSpeech(
     }
 
     return static function (bool $onlyIfReady = false) use (
-        $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+        $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control,
+        $playerTts
     ): bool {
         if ($onlyIfReady && $pendingAudio instanceof PendingPlayerAudio && !$pendingAudio->isReady()) {
             return false;
         }
         publishPlayerSpeech($messages, $request, $messageId, static function () use (
-            $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+            $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control,
+            $playerTts
         ): void {
             $audio = $pendingAudio === null ? null : audioOrNull(
                 static fn (): array => $pendingAudio instanceof Throwable ? throw $pendingAudio : $pendingAudio->finish(),
@@ -8615,7 +8726,7 @@ function startPlayerSpeech(
                 'Player line',
                 omitErrorDetail: $effectiveText !== null
             );
-            $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text);
+            $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text, $playerTts);
             if ($effectiveText === null || $originalEventId === null) {
                 $messages->complete($messageId, $payload);
                 return;
@@ -8804,6 +8915,7 @@ function rechatClosingAction(string $action): bool
         CombatAction::ATTACK,
         CombatAction::BRAWL,
         CombatAction::SURRENDER,
+        VampireFeedAction::ACTION,
     ], true);
 }
 
@@ -8893,14 +9005,15 @@ function publishRechatSegment(
     bool $showInHistory = true,
     ?array $narrationProof = null,
     array $batch = [],
-    ?array $groupRefusals = null
+    ?array $groupRefusals = null,
+    ?array $groupAccepted = null
 ): void {
     if (!DialogueRechat::backgroundCurrent($input)) {
         throw new GenerationCancelled('Nearby conversation ended before publication.');
     }
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
-        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals
+        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals, $groupAccepted
     ) {
         $root = DialogueRechat::root($input);
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
@@ -8935,7 +9048,8 @@ function publishRechatSegment(
                     $payload['result']['segment']['count'],
                     $payload['result']['rechat']['target'],
                     $endsConversation,
-                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupRefusals
+                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupRefusals,
+                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupAccepted
                 );
             }
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
@@ -8974,15 +9088,6 @@ function checkLineStillWanted(array $input, int $messageId): void
     }
 }
 
-// Advance network work without waiting for data or consuming a late cue.
-function pollSceneCue(?Fiber $pending): ?string
-{
-    if ($pending?->isSuspended()) {
-        $pending->resume();
-    }
-    return $pending?->isTerminated() ? $pending->getReturn() : null;
-}
-
 /**
  * Classifies the scene of this turn and returns its tone cue, or null when it gets none.
  *
@@ -8997,7 +9102,7 @@ function pollSceneCue(?Fiber $pending): ?string
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
     int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null,
-    ?string &$timing = null, bool $optional = false
+    ?string &$timing = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
@@ -9006,9 +9111,6 @@ function sceneToneCue(
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
             : static fn (): bool => $whileWaiting() || $superseded(),
-            service: $optional ? TypedChoice::forDecisionConnector(
-                $lane['connector_id'], record: false, transport: new CurlTransport(yieldWhilePending: true)
-            ) : null,
             speech: $speech, timing: $choice);
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
@@ -9019,6 +9121,37 @@ function sceneToneCue(
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
         return null;
+    }
+}
+
+/**
+ * Classifies the scene once the reply is out and keeps the genre on the reply's first event for the next turn's cue.
+ *
+ * Nothing waits for it. It reads the player's line, the delivered lines and this reply. A newer line abandons the call,
+ * and nothing is stored once another playthrough or load is active. Any failure only leaves the earlier genre in use.
+ *
+ * @param array{lane: string, connector_id: int} $lane
+ * @param list<string> $lines The bounded delivered lines buildPromptMessages() read from its loaded context.
+ */
+function storeSceneGenre(
+    array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId, int $eventId,
+    ?string $playerText, array $lines, ?int $npcId, string $reply
+): void {
+    try {
+        $current = static fn (): bool => is_string($input['session_id'] ?? null)
+            && Playthrough::findActiveSession() === ['playthrough_id' => $playthroughId, 'session_id' => $input['session_id']];
+        if (!$current() || $messages->isSuperseded($request)) {
+            return;
+        }
+        $name = $npcId === null ? null : Npc::findByCharacterId($npcId)?->getCanonicalName();
+        $genre = SceneClassifier::genreAfterReply(
+            $lane, $playerText, $lines, ($name ?? 'NPC') . ': ' . $reply, $request->requestId, supersededCheck($messages, $request)
+        );
+        if ($genre !== null && $current()) {
+            ContextEvent::noteSceneGenre($eventId, $playthroughId, $request->requestId, $genre);
+        }
+    } catch (Throwable $exception) {
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene after the reply', $exception);
     }
 }
 
@@ -9881,7 +10014,7 @@ function rememberActionOffer(
  *     carries no player_held_object of its own.
  * @return array{messages: array<int, array{role: string, content: string}>, nearbyFact: string, dialogueNearbyFact: string,
  *     actions: list<mixed>, inventoryKeys: array<int, array{string, int, string, string}>|null,
- *     selection: PromptContextSelection|null, sceneLines: list<string>,
+ *     selection: PromptContextSelection|null, sceneLines: list<string>, sceneCue: string|null,
  *     equipment: array{role: string, anchor: string, text: string}|null, ownLines: array<int, string>} inventoryKeys gives
  *     the catalog keys when the private inventory was left out. The private inventory uses the same selection as the main
  *     prompt. equipment is the block of messages that the provider-only rendering with equipped items changes, and its
@@ -9975,7 +10108,7 @@ function buildPromptMessages(
 ): array {
     if ($playthroughId === null) {
         return ['messages' => buildLlmMessages($input, $speaker, $extraFields), 'nearbyFact' => '', 'dialogueNearbyFact' => '', 'actions' => [],
-            'inventoryKeys' => null, 'selection' => null, 'sceneLines' => [], 'equipment' => null, 'ownLines' => []];
+            'inventoryKeys' => null, 'selection' => null, 'sceneLines' => [], 'sceneCue' => null, 'equipment' => null, 'ownLines' => []];
     }
 
     $routing = $input['routing'];
@@ -10235,7 +10368,9 @@ function buildPromptMessages(
 
     // Only loaded history lines the prompt still shows unchanged; no other query is made for these lines.
     $sceneLines = [];
+    $sceneCue = null;
     if ($sceneRequestId !== null) {
+        $sceneCue = SceneClassifier::storedCue($loadedContext->recentEvents, $input['conversation_id'] ?? null);
         $shownHistory = is_array($context->sections['history'] ?? null) ? $context->sections['history'] : [];
         $loadedHistory = is_array($loadedContext->sections['history'] ?? null) ? $loadedContext->sections['history'] : [];
         $visibleHistory = array_values(array_filter($loadedHistory, static fn (mixed $line): bool => in_array($line, $shownHistory, true)));
@@ -10595,7 +10730,7 @@ function buildPromptMessages(
     return ['messages' => $messages, 'historyMode' => $historyMode, 'nearbyFact' => $nearbyFact, 'dialogueNearbyFact' => $dialogueNearbyFact, 'actions' => $offeredActions,
         'admitted_action_offers' => $admittedActionOffers,
         'policy_withheld' => $policyWithheld,
-        'inventoryKeys' => $inventoryKeys, 'selection' => $selection, 'sceneLines' => $sceneLines, 'equipment' => $equipment,
+        'inventoryKeys' => $inventoryKeys, 'selection' => $selection, 'sceneLines' => $sceneLines, 'sceneCue' => $sceneCue, 'equipment' => $equipment,
         'ownLines' => $ownHistory, 'forcedReplyFields' => DialogueTurnHooks::replyFields($contextPayload?->forcedReplyFields() ?? [])];
 }
 
@@ -12209,6 +12344,27 @@ function rechatActionActorStillBound(array $input, string $requestId, string $ow
     }
 }
 
+/**
+ * Keeps on the reply line of queue message $lineMessageId each action of $actions that left in its message.
+ *
+ * An action message the publisher cancelled, or one never completed, is skipped. Failures are only logged.
+ *
+ * @param list<array{0: int, 1: string, 2: string}> $actions [action message ID, action name, the reply's action_item]
+ */
+function noteHistoryActions(string $requestId, int $lineMessageId, array $actions): void
+{
+    foreach ($actions as [$actionMessageId, $action, $item]) {
+        try {
+            $status = QueuedMessage::findById($actionMessageId)?->getStatus();
+            if ($status === MessageStatus::Completed || $status === MessageStatus::Delivered) {
+                ContextEvent::noteReplyAction($lineMessageId, $requestId, $actionMessageId, $action, mb_substr($item, 0, 256));
+            }
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: action {$action} not kept in history (" . $exception::class . ').');
+        }
+    }
+}
+
 function publishDialogueAction(
     MessageHandler $messages,
     MessageRequest $request,
@@ -12325,6 +12481,8 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
             $choices[$name] = $offer['candidates'];
         } elseif ($name === PickUpItemAction::ACTION && PickUpItemAction::labels($offer['candidates']) !== []) {
             $choices[$name] = $offer['candidates'];
+        } elseif ($name === GoThroughAction::ACTION && GoThroughAction::labels($offer['candidates']) !== []) {
+            $choices[$name] = $offer['candidates'];
         } elseif ($name === SetPaceAction::ACTION && $offer['candidates'] !== []) {
             $choices[$name] = $offer['candidates'];
         }
@@ -12334,7 +12492,7 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
 }
 
 /**
- * Adds the travel_to, move_to and set_pace rows with their frozen labels, after the rows the line already offers.
+ * Adds the travel_to, go_through, move_to, pick_up_item and set_pace rows with their frozen labels, after the rows the line already offers.
  *
  * @param list<array<string, mixed>> $rows
  * @param array<string, list<mixed>> $choices What movementChoices() returned.
@@ -12342,7 +12500,7 @@ function movementChoices(array $offers, array $input, string $listenerRid, strin
  */
 function withMovementRows(array $rows, array $choices): array
 {
-    foreach ([TravelToAction::class, MoveToAction::class, PickUpItemAction::class, SetPaceAction::class] as $class) {
+    foreach ([TravelToAction::class, GoThroughAction::class, MoveToAction::class, PickUpItemAction::class, SetPaceAction::class] as $class) {
         if (!isset($choices[$class::ACTION])) {
             continue;
         }
@@ -12378,6 +12536,11 @@ function movementDialogueAction(array $replyData, array $modelData, array $choic
         $selected = PickUpItemAction::selection($replyData, $choices[$action]);
 
         return $selected === null ? null : ['action' => $action, 'fields' => PickUpItemAction::result($selected)];
+    }
+    if ($action === GoThroughAction::ACTION && isset($choices[$action])) {
+        $selected = GoThroughAction::selection($replyData, $choices[$action]);
+
+        return $selected === null ? null : ['action' => $action, 'fields' => GoThroughAction::result($selected)];
     }
     if ($action === SetPaceAction::ACTION && isset($choices[$action])) {
         $selected = SetPaceAction::selection($replyData, $choices[$action]);
@@ -12808,6 +12971,7 @@ function conversationEcho(array $input): array
  *
  * @param array<string, mixed> $input
  * @param array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool}|null $audio Null sends the line as text only.
+ * @param bool $speakPlayerLines Whether Speak my lines (player.tts) is on, sent as result.speak_player_lines.
  * @return array<string, mixed>
  */
 function buildPlayerSpeechPayload(
@@ -12816,7 +12980,8 @@ function buildPlayerSpeechPayload(
     ?array $audio,
     ReferenceResolution $speaker,
     ?ReferenceResolution $listener,
-    string $text
+    string $text,
+    bool $speakPlayerLines = false
 ): array {
     return [
         'type' => 'dialogue.result',
@@ -12828,6 +12993,8 @@ function buildPlayerSpeechPayload(
         'gametm' => $input['gametm'],
         'result' => [
             'kind' => 'player_line',
+            // Speak my lines (player.tts). The DLL holds the reply for a silent line's reading time only when it is on.
+            'speak_player_lines' => $speakPlayerLines,
             'speaker_rid' => speakerRid($input),
             'speaker_character_id' => characterId($speaker),
             'speaker' => actorReference($speaker),

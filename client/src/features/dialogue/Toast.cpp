@@ -1,5 +1,6 @@
-// Toast. The plugin requests idle 0x0010528A on the game thread and, if this action still owns the
-// actor, idle 0x00103656. The gap is polled from the player update. It follows the existing speaking
+// Toast. The plugin requests idle 0x0010528A (IdleMQ201ToastStart) on the game thread and then
+// idle 0x00103656 (IdleMQ201Drink), the drink that ends the toast. A timed IdleStop follows, and the
+// NPC drinks one carried drink when it has one. The gap is polled from the player update. It follows the existing speaking
 // window and can be cancelled. No Papyrus script takes part, so the thread Papyrus runs on does not matter.
 // PlayIdle's return is logged as accepted or refused. It is never logged as the animation finishing.
 // A Rechat continuation keeps its own offer and posts its receipt from that same native result.
@@ -11,9 +12,12 @@
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ActionEvents.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/DrinkAnimation.h"
 
 #include <spdlog/spdlog.h>
 
@@ -125,7 +129,8 @@ namespace chim {
         }
         argBlock = Block::Ineligible;
         const auto* state = argActor.AsActorState();
-        if (!state || argActor.IsInCombat() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
+        if (!state || argActor.IsInCombat() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive ||
+            ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor.GetFormID())) {
             return std::nullopt;
         }
         switch (state->GetSitSleepState()) {
@@ -764,17 +769,14 @@ namespace chim {
         if (actor && actor->GetHandle().native_handle() != argPose.nativeHandle) {
             actor = nullptr;
         }
-        // Once another idle takes over, retire the token. A later idle with the same form
-        // must not revive this toast, even if the speech window is still open.
-        const auto idle = actor && LoadEpoch::matches(argPose.session) ? toastIdle(*actor) : IdleState::Replaced;
-        if (idle == IdleState::Unknown && isCurrent(actor, argPose.token) &&
-            std::chrono::steady_clock::now() - argPose.notedAt < MAX_RELEASE_WAIT) {
-            return;
-        }
-        if (idle == IdleState::Replaced || idle == IdleState::Unknown) {
+        // A lost actor, a load or a game scene ends the toast without an idle: the scene owns the actor now.
+        if (!actor || !LoadEpoch::matches(argPose.session) || actor->GetCurrentScene()) {
             settle(actor, argPose.token, "cancelled");
             return;
         }
+        // The talk idles of the spoken line replace the toast slot while the raised glass stays in the
+        // pose, so a replaced or unknown idle no longer ends the toast without its drink. The toast
+        // waits for the line to end, then always finishes with the drink and a timed IdleStop.
         const bool release = mayRelease(actor, argPose.token);
         if (!release && isCurrent(actor, argPose.token)) {
             return;
@@ -783,13 +785,48 @@ namespace chim {
             settle(actor, argPose.token, "cancelled");
             return;
         }
-        const bool accepted = playIdle(*actor, RELEASE_IDLE);
+        const auto idle = toastIdle(*actor);
+        bool accepted = playIdle(*actor, RELEASE_IDLE);
         const bool recorded = noteIdle(actor, argPose.token, RELEASE_IDLE, accepted);
-        // A refused ending must not strand a still-active toast. Never stop by history alone.
-        if (!accepted && LoadEpoch::matches(argPose.session) && toastIdle(*actor) == IdleState::Current) {
-            actor->GetActorRuntimeData().currentProcess->StopCurrentIdle(actor, false);
+        if (!accepted) {
+            // A refused ending must not strand a still-active toast. Never stop by history alone.
+            if (idle == IdleState::Current) {
+                actor->GetActorRuntimeData().currentProcess->StopCurrentIdle(actor, false);
+            }
+            // The MQ201 drink needs the toast pose. Without it the stock standing drink ends the toast.
+            accepted = DrinkAnimation::get().play(*actor);
+            spdlog::info("toast_drink_fallback message_id={} npc={:08X} accepted={}", argPose.messageId, argPose.actorId, accepted);
+        }
+        // The MQ201 pair can leave the actor holding the cup, so IdleStop follows while either pose is still ours.
+        DrinkAnimation::get().endLater(*actor, {START_IDLE, RELEASE_IDLE, DrinkAnimation::STANDING_IDLE}, DrinkAnimation::STANDING_HOLD);
+        if (accepted) {
+            drinkCarried(*actor, argPose.messageId);
         }
         settle(actor, argPose.token, release && recorded ? "dispatched" : "cancelled");
+    }
+
+    void Toast::drinkCarried(RE::Actor& argActor, std::int64_t argMessageId) {
+        // Game thread. The toast drinks one carried drink when the NPC has one. Having none is fine:
+        // the animation alone is the toast. Quest items and poison are never drunk.
+        auto inventory = argActor.GetInventory([](RE::TESBoundObject& argObject) {
+            const auto* item = argObject.As<RE::AlchemyItem>();
+            return item && DrinkAnimation::isDrink(*item);
+        });
+        for (const auto& [object, data] : inventory) {
+            const auto& [count, entry] = data;
+            auto* drink = object ? object->As<RE::AlchemyItem>() : nullptr;
+            if (!drink || count <= 0 || !entry || entry->IsQuestObject() || entry->IsLeveled()) {
+                continue;
+            }
+            const bool accepted = argActor.DrinkPotion(drink, DrinkAnimation::pickStack(*entry, count));
+            spdlog::info("toast_drink_consumed message_id={} npc={:08X} base={:08X} accepted={}", argMessageId, argActor.GetFormID(), drink->GetFormID(),
+                accepted);
+            if (accepted) {
+                ActionEvents::onNpcConsumed(&argActor, drink);
+            }
+            return;
+        }
+        spdlog::info("toast_drink_none message_id={} npc={:08X}", argMessageId, argActor.GetFormID());
     }
 
     bool Toast::isCurrent(RE::Actor* actor, const std::string& token) {

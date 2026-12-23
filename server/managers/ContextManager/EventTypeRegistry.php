@@ -99,6 +99,7 @@ final class EventTypeRegistry
                 'description' => ['type' => 'string', 'description' => 'A sentence about it; it becomes the text when none is sent.'],
                 ...self::FIGHT_AND_MAGIC_FIELDS,
                 'direction' => ['type' => 'enum', 'description' => 'Item transfers only: which way the items went.', 'options' => ['give', 'take']],
+                'trade' => ['type' => 'boolean', 'description' => 'Item transfers only: true when it was a trade with a merchant (sold, bought, paid or received).'],
                 'items' => ['type' => 'list', 'description' => 'Item transfers and equipment changes only: 1 to 32 items with a name and a count or an equipped flag.'],
                 'text' => self::TEXT_LINE,
             ],
@@ -162,6 +163,28 @@ final class EventTypeRegistry
             'required' => ['text', 'thought', 'run_id'],
             'roles' => ['actor'],
         ],
+        'bgl.travel' => [
+            'description' => 'An NPC set out on, finished or gave up a trip Background Life sent it on. Only Background Life writes it, '
+                . 'and only that NPC ever sees it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows.'],
+                'phase' => ['type' => 'string', 'description' => 'departed, arrived, home, stuck or not_started.'],
+                'history_id' => ['type' => 'integer', 'description' => 'The core_bgl_history row of the trip.'],
+            ],
+            'required' => ['text', 'phase', 'history_id'],
+            'roles' => ['actor'],
+        ],
+        'bgl.diary' => [
+            'description' => 'The diary entry of a Background Life run. Only the bgl-life worker writes it, and only its author ever sees it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows.'],
+                'run_id' => ['type' => 'integer', 'description' => 'The Background Life run that wrote it.'],
+            ],
+            'required' => ['text', 'run_id'],
+            'roles' => ['actor'],
+        ],
         'bgl.conversation' => [
             'description' => 'A conversation Background Life simulated between an NPC and someone near it, or a merchant it traded with, '
                 . 'while the player was away. Only the bgl-life worker writes it, and only the NPCs who talked have it.',
@@ -173,6 +196,21 @@ final class EventTypeRegistry
             ],
             'required' => ['text', 'summary', 'conversation_id'],
             'roles' => ['speaker'],
+        ],
+        'bgl.trade' => [
+            'description' => 'A purchase or sale a Background Life NPC made with a merchant, once it was simulated or the game carried it out. '
+                . 'Only Background Life writes it, and only the NPC and the merchant have it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows: who bought or sold what, from or to whom, for how much gold.'],
+                'action' => ['type' => 'string', 'description' => 'buy or sell, as the NPC did it.'],
+                'item' => ['type' => 'string', 'description' => 'The item name.'],
+                'count' => ['type' => 'integer', 'description' => 'How many.'],
+                'gold' => ['type' => 'integer', 'description' => 'The gold that changed hands.'],
+                'ledger_id' => ['type' => 'integer', 'description' => 'The core_bgl_ledger row of the deal.'],
+            ],
+            'required' => ['text', 'action', 'item', 'count', 'gold', 'ledger_id'],
+            'roles' => ['buyer', 'seller'],
         ],
         'editor.event' => [
             'description' => 'A note the NPC history editor wrote for the NPCs it names. Only that editor writes it. '

@@ -379,7 +379,7 @@ final class PromptManager
             // What the NPC can see from its own eyes, from the game's point-of-view scan; the names are game labels.
             // It changes as anyone moves, so it stays with the live sections instead of the cached character profile.
             'in_sight' => self::inSight($sections['character'] ?? null, $selection),
-            'adventuring_party' => self::section('adventuring_party', implode("\n", array_map(self::escape(...), $sections['party'] ?? []))),
+            'adventuring_party' => self::section('adventuring_party', self::partyLines($sections)),
             'points_of_interest' => self::section('points_of_interest', implode("\n", array_map(self::escape(...), $pointsOfInterest))),
         ];
         // A left-out section is emptied, not removed, so it stays reserved and plugin sections after it keep their place.
@@ -1100,9 +1100,10 @@ final class PromptManager
      * Writes one of the NPC's own earlier lines as the JSON answer it gave, with the fields the reply stored.
      *
      * Older lines stored no emotion_intensity or lang: the emotion falls back
-     * to neutral, the intensity to medium, and lang is left out. The action is
-     * not stored, so it is left out too: an empty one would claim the NPC only
-     * talked, and teach the model to agree to an order without acting on it.
+     * to neutral, the intensity to medium, and lang is left out. action and
+     * action_item are the action the reply sent to the game, when its line
+     * keeps one (ContextManager::REPLY_ACTION), so the model sees that it acted
+     * on an earlier order; a line that sent none, or an older line, has them empty.
      *
      * @param array<string, mixed> $line
      */
@@ -1120,6 +1121,10 @@ final class PromptManager
         if (is_string($line['lang'] ?? null) && $line['lang'] !== '') {
             $answer['lang'] = $line['lang'];
         }
+        // The action the reply sent to the game, when ContextManager kept one on the line; else empty. Both fields are
+        // always written, so the earlier answer shows the same shape as the reply the NPC must give.
+        $answer['action'] = $value('action', '');
+        $answer['action_item'] = $answer['action'] === '' ? '' : $value('action_item', '');
         $answer['message'] = $line['text'];
 
         return json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -2025,6 +2030,25 @@ final class PromptManager
             ...array_map(static fn (string $line): string => '- ' . $line, $lines)]));
     }
 
+    /**
+     * Returns the adventuring party one name a line: the player first, then the companions; '' without companions.
+     * The player leads the party, so a list of only the companions would read as if the player were not in it.
+     *
+     * @param array<string, mixed> $sections
+     */
+    private static function partyLines(array $sections): string
+    {
+        $companions = array_values(array_filter(
+            array_map(static fn (mixed $name): string => is_string($name) ? trim($name) : '', $sections['party'] ?? []),
+            static fn (string $name): bool => $name !== ''
+        ));
+        if ($companions === []) {
+            return '';
+        }
+
+        return implode("\n", array_map(self::escape(...), [self::playerName($sections['playerLook'] ?? null) . ' (the player)', ...$companions]));
+    }
+
     /** Returns the player's name as the game gave it, or the display name when it gave none. */
     private static function playerName(mixed $look): string
     {
@@ -2170,7 +2194,7 @@ final class PromptManager
             $selection->excludes('player_identity') ? '' : self::playerIdentity($sections['playerLook'] ?? null, $selection),
             $nearby($actors),
             $selection->excludes('adventuring_party') ? ''
-                : self::section('adventuring_party', implode("\n", array_map(self::escape(...), $sections['party'] ?? []))),
+                : self::section('adventuring_party', self::partyLines($sections)),
             $selection->excludes('nearby_creatures') ? ''
                 : self::section('nearby_creatures', self::creatureLines($sections['nearbyCreatures'] ?? [])),
         ];

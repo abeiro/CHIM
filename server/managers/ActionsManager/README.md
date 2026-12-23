@@ -74,10 +74,43 @@ receipts. The client captures two to five actors, their registrations and suppor
 thread. An explicit group replaces the active follower list. A speaker can answer without taking an order.
 The API keeps the original roster away from request filters and drops it if the direct line changes.
 
+The roster goes only on a line nobody was picked for. A line to an NPC the player aims at with the crosshair,
+chose in the Scene drawer or addressed by name (routing reason `crosshair` or `chosen`) is for that NPC alone:
+the client sends no `group_orders` (it logs `group_orders_skipped reason=targeted`), the server makes no
+`group_plan` call, and an order in it is that NPC's own, through the single-companion offer. To give a group
+order, the player speaks without aiming at anyone. This also keeps the extra decision call (about 2 s on a
+chat model) off every line said to one NPC.
+
 For an action-capable player turn with a roster, one decision request classifies the line and
 checks the explicit action and target for each companion against the player's words. The server
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
 group plan asks for clarification. There is no second model check of the proposed orders.
+The roster says where it came from: `selected: true` for a group the player chose in the chat,
+`false` for the active followers nearby when no group is selected. With `false` and a listener the
+player picked (routing reason `crosshair` or `chosen`, from a client that still sends the roster on such
+a line), the plan's state names that companion (`addressed`), and an order that names no companion and
+uses no group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A
+listener the client chose only because it was nearest (reason `nearest`, or no reason) was not
+addressed. With `selected: true`, or `false` and reason `nearest`, the state says
+`"spoken_to": "all companions"` and the scope and per-companion questions say that an unnamed order
+("let's go", "follow me", "wait here") is for everyone. Without that hint the decision model read
+"let's go" said to the air as one person's line (`normal` 0.99). A client that sends no `selected`, or
+no reason, gets neither hint. A line that contains a word of a companion's name ("Nodie" for "Nodie
+Softstep", leaving out a bracketed title) never gets the everyone hint either: with it, the model let a
+named order reach the companions not named.
+When the group decision cannot be had on a line aimed at nobody (`selected: true`, or routing reason
+`nearest`): decisions off, no decision connector, a failed or empty answer, or one after the time limit,
+`GroupOrders::plan` reports it as failed. The line then loses the listener's own Follow, Wait, Sit,
+Sleep and Release offer, and the reply asks the player to clarify the companions and their orders
+without acting or claiming success. Otherwise "let's go" to the air would move only the nearest
+follower. A scope of `normal` is an answer, not a failure, and an aimed line keeps its offer.
+A sleeping companion hears only what is said to it: the client leaves a sleeping (or falling asleep)
+member out of the roster unless it is the line's listener, so "come here" to an awake companion never
+wakes another.
+The plan request is saved in `core_llm_request_log` (purpose
+`decision` on the decision model, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
+The plan and the willingness request always ask the decision model first, even with `llm.action_fallback_always` on:
+that switch is for choosing an action, and the chat connector only retries a group decision the decision model could not give.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
@@ -668,6 +701,8 @@ and explicit backup requests are saved in `core_llm_request_log`. Automatic Smal
 `llm.action_fallback_always` ("Use always fallback chat connector", off by default) sends every
 choice to the effective backup when available, skipping the dedicated decision model.
 An empty Actions backup inherits Small background. Without either, the decision model is asked as usual.
+It covers choosing an action only. The group decisions (`group_plan` and `group_willingness`, see "Multiple
+companions on one player line") ignore it: the decision model is asked first and the chat connector only when that fails.
 A direct single-step line uses that same choice. Its dialogue reply does not keep a model-written
 action, target, item or price; book controls still write their own names. It is logged as
 `decision.dialogue.action`. A Director order is the same choice, logged as `decision.director.order`,
@@ -1348,7 +1383,7 @@ Not verified with a live model or in game.
 
 ### Closed choices: travel to, move to, set pace
 
-`travel_to` (`TravelToAction`), `move_to` (`MoveToAction`) and `set_pace` (`SetPaceAction`) are
+`travel_to` (`TravelToAction`), `go_through` (`GoThroughAction`), `move_to` (`MoveToAction`) and `set_pace` (`SetPaceAction`) are
 closed choices frozen per line (`ActionChoices`). The game attests the candidates on the original
 direct line, `index.php` binds and strips them before plugins run, and `request.php` adds each
 row only on the resolver path (`dialogue_actions: 1`, outside Rechat and Cheat Mode), with the
@@ -1359,17 +1394,27 @@ anything is published, so the model never names a place, person or pace the line
 The three are registered in `ActionRegistry` for the catalog only; `builtinRows` leaves them off.
 
 - **Travel to** (donor `TravelTo` / `LeadTheWayTo`). The game sends `travel_to: 1` and
-  `travel_to_destinations`: at most 25 discovered places in the listener's worldspace, each exactly
+  `travel_to_destinations`: at most 25 discovered places on the listener's map, also when it is indoors, each exactly
   `{rid, name, distance}` with the location's eight-digit runtime ID. The server decodes each ID and
   keeps only game locations of the location catalog that are not hidden and not where the NPC
-  already is (`BglDrive::attestedDestinations()`), by catalog name. It is offered only to an NPC
-  Background Life drives, whose NPC-scope `bgl.dialogue_travel_to` is on (off by default), that is
-  not on its way home and not within the shared one-minute dialogue-drive hold. Nothing goes out as a
+  already is (`BglDrive::attestedDestinations()`), by catalog name. It is offered to any
+  managed NPC, with or without Background Life, while the action is enabled in Configuration >
+  Actions, that is not on its way home and not within the shared one-minute dialogue-drive hold. Nothing goes out as a
   `dialogue.action`: like Return home, the chosen place becomes a Background Life dialogue drive bound
   to the reply's closing line (`BglDrive::propose()` now accepts a dialogue `travel`), carried out with
   `bgl.drive.for_dialogue` once that line has played. A cancelled reply never starts it. The outcome is
-  the drive's `core_bgl_history` row (`unknown_place`, `already_there`, `going_home`, `too_tired`,
-  `not_driven`, or the game's code such as `no_free_slot` or `player_teammate`), not an action receipt.
+  the drive's `core_bgl_history` row (`unknown_place`, `already_there`, `going_home`, `too_tired` for a
+  driven NPC, or the game's code such as `no_free_slot`), not an action receipt. The trip replaces a
+  companion order the NPC held, and a player follower follows again after arriving. On arrival a driven NPC stays there; any other is released to its own AI.
+- **Go through** (`GoThroughAction`, no donor). The game sends `go_through: 1` and `go_through_targets`:
+  at most 12 load doors within 4096 units of the NPC (house doors, trapdoors, cave mouths, city gates,
+  interior exits), each exactly `{rid, name, distance}`, the name saying where it leads. Entrances that
+  share a name are offered once, as the nearest. The first call's summary names them, and a reply that agrees in
+  words only may still pick one (`ActionResolver::agreedOrder()`). The `dialogue.action` has `result.go_through` =
+  `{entrance_rid}` and the receipt mark. The game walks the NPC through and keeps it there; it needs no
+  Background Life. Receipt reasons: `went_through` (applied), `entrance_unavailable`, `no_free_slot`,
+  `out_of_reach`, `interrupted`, `actors_unavailable`, `binding_mismatch`, `superseded`, `replaced`,
+  `helper_unavailable`.
 - **Move to** (donor `MoveTo`). The game sends `move_to: 1` and `move_to_targets`, the same row shape
   as `follow_actor_targets`. The player is never a target (that is `come_closer`), and a name two
   actors share is not offered. The `dialogue.action` has `result.move_to` = `{target_rid}` and the
@@ -1398,9 +1443,9 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `move_to`.
 
 Each is one `ActionDefinitions` entry (opt-in, bound by hand because its candidate list is frozen
-with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `set_pace`,
+with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `go_through`, `set_pace`,
 each with its own `coversReceipt` shape) and the health capabilities `travel_to`, `move_to`,
-`set_pace` and `pick_up_item`. No receipt migration is needed. Not verified with a live
+`set_pace`, `pick_up_item` and `go_through`. No receipt migration is needed. Not verified with a live
 model or in game.
 
 ### Combat: attack, brawl, surrender
@@ -1445,6 +1490,35 @@ Each action is its own `ActionDefinitions` entry (opt-in, custom binding, Prisma
 
 Known limits: bystanders who are allied to the NPC may still join a brawl. Not verified with a
 live model or in game.
+
+### Vampire feed
+
+`vampire_feed` (`VampireFeedAction`) lets a vampire NPC drink from a helpless person: someone knocked
+down and bleeding out, or asleep. It is **on by default** (its own `enabled` switch in action
+metadata, category Combat) but is only offered when the game says a victim is there.
+
+The game sends `vampire_feed: 1` beside `dialogue_actions: 1` and `action_receipts: 1` on the
+original direct line, with `vampire_feed_targets`: at most 16 rows of exactly
+`{rid, name, state, distance}`, where `state` is `bleeding_out` or `sleeping`. The NPC itself, the
+player, a zero runtime ID and any other shape are dropped; a repeated runtime ID drops the whole list.
+Both keys are stripped before plugins run and are not stored. The game decides eligibility: only a
+vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; migration 00000000000005 adds the column), not a Vampire Lord and not fighting, with no wait between feeds; only
+adult NPC victims, vampires included.
+
+It is offered only on resolver lines (not Cheat Mode, Rechat follow-ups, Director, observation, book
+or ambient turns). The prompt row adds "People here: Name (state), ..." so the model knows
+who is on offer. `ActionResolver` builds one closed option per frozen victim; the action takes exactly
+one of them. An item, a mode, a nonzero amount or the player drops the action. The published
+`dialogue.action` carries `result.vampire_feed` as exactly `{target_rid}` with the standard receipt
+mark.
+
+The game plays the vanilla paired feeding idle (standing feed for a bleeding-out victim, the bed or
+bedroll feed for a sleeper), heals the feeder and leaves the victim alive and unchanged. There is no
+player confirmation and no bounty. Applied receipts are `fed`; other reasons are listed in
+`VampireFeedAction::RECEIPT_REASONS`. Witnesses learn about it from the `npc.action` context event
+`vampire_feed`. Health advertises `server.capabilities.vampire_feed` as the JSON literal `true`.
+
+Known limits: not verified with a live model or in game.
 
 ### Combat decisions before the reply
 

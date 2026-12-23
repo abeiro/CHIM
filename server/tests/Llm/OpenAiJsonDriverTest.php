@@ -143,6 +143,69 @@ final class OpenAiJsonDriverTest extends TestCase
     }
 
     /**
+     * metadata.reasoning becomes OpenRouter's reasoning object; max_tokens wins over effort.
+     *
+     * @param array<string, mixed> $metadata
+     * @param array<string, mixed>|null $expected
+     */
+    #[DataProvider('reasoningSettings')]
+    public function testOpenRouterReasoningSettings(array $metadata, bool $reasoningModel, ?array $expected): void
+    {
+        $transport = new FakeTransport([]);
+        $settings = $this->settings(reasoningModel: $reasoningModel, metadata: $metadata);
+        (new OpenRouterJsonDriver($settings, $transport))->open(LLMRequest::forDialogue(self::MESSAGES, new DialogueResponseParser()));
+
+        if ($expected === null) {
+            $this->assertArrayNotHasKey('reasoning', $transport->lastBody());
+        } else {
+            $this->assertSame($expected, $transport->lastBody()['reasoning']);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: bool, 2: array<string, mixed>|null}>
+     */
+    public static function reasoningSettings(): array
+    {
+        return [
+            'nothing set' => [[], false, null],
+            'reasoning model fix only' => [[], true, ['exclude' => true]],
+            'effort and mode' => [['reasoning' => ['effort' => 'low', 'mode' => 'pro']], false, ['effort' => 'low', 'mode' => 'pro']],
+            'max tokens wins over effort' => [['reasoning' => ['effort' => 'high', 'max_tokens' => 800]], false, ['max_tokens' => 800]],
+            'explicit exclude false beats the fix' => [['reasoning' => ['enabled' => true, 'exclude' => false]], true, ['enabled' => true, 'exclude' => false]],
+            'disabled sends only enabled and exclude' => [['reasoning' => ['enabled' => false, 'effort' => 'high', 'mode' => 'pro']], true, ['enabled' => false, 'exclude' => true]],
+            'empty object' => [['reasoning' => []], false, null],
+        ];
+    }
+
+    /**
+     * A reasoning value OpenRouter would refuse is reported when the driver is created.
+     */
+    #[DataProvider('invalidReasoningSettings')]
+    public function testInvalidOpenRouterReasoningIsRejected(mixed $reasoning, string $message): void
+    {
+        $this->expectException(DriverConfigurationException::class);
+        $this->expectExceptionMessage($message);
+
+        new OpenRouterJsonDriver($this->settings(metadata: ['reasoning' => $reasoning]), new FakeTransport([]));
+    }
+
+    /**
+     * @return array<string, array{0: mixed, 1: string}>
+     */
+    public static function invalidReasoningSettings(): array
+    {
+        return [
+            'not an object' => ['high', 'must be an object'],
+            'unknown key' => [['budget' => 100], 'unknown keys: budget'],
+            'effort' => [['effort' => 'extreme'], 'effort must be one of'],
+            'max tokens' => [['max_tokens' => 0], 'max_tokens must be a whole number'],
+            'enabled' => [['enabled' => 'yes'], 'enabled must be true or false'],
+            'mode' => [['mode' => 'deep'], 'mode must be standard or pro'],
+        ];
+    }
+
+    /**
      * Request options can add parameters but never replace the model, messages, or stream flag.
      */
     public function testRequestOptionsCannotReplaceCoreParameters(): void

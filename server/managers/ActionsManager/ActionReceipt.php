@@ -24,6 +24,7 @@ namespace Chim\Managers\ActionsManager;
 use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
 use Chim\Core\Entities\Base\AbstractQueuedMessage;
 use Chim\Core\Entities\System\ActionReceipt as StoredActionReceipt;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
@@ -189,6 +190,14 @@ final class ActionReceipt
         $recorded = ($result['status'] ?? null) === StoredActionReceipt::RECORDED;
         if (is_array($result['task'] ?? null)) {
             NpcTaskAction::commit($result['task']);
+        }
+        if ($recorded && $receipt['outcome'] !== 'applied') {
+            // The reply line no longer shows an action the game did not run (ContextManager::REPLY_ACTION).
+            try {
+                ContextEvent::dropReplyAction($receipt['origin_request_id'], $receipt['action_message_id']);
+            } catch (\Throwable $exception) {
+                \Chim\Lib\SoftFailure::log('ActionReceipt', 'Removing a reply action from history', $exception);
+            }
         }
         if ($recorded && is_array($result['narrator_move'] ?? null)) {
             NarratorNpcActions::afterReceipt($receipt, $result['narrator_move']);

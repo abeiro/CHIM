@@ -30,6 +30,8 @@ namespace chim {
         static constexpr auto REPORT_PATH = "/api/v1/plugins/override";
         // Busy-mouth marks are reported under this scope prefix and the NPC's rid; Papyrus scopes may not use it.
         static constexpr auto MOUTH_SCOPE_PREFIX = "mouth:";
+        // Speech locks (ActorLocks) are reported under this scope prefix and the NPC's rid; Papyrus scopes may not use it.
+        static constexpr auto LOCK_SCOPE_PREFIX = "locked:";
         static constexpr std::size_t MAX_OVERRIDES = 256;
         static constexpr std::size_t MAX_SCOPE_ID_BYTES = 64;
         static constexpr int MIN_LISTEN_DISTANCE = 64;
@@ -51,7 +53,7 @@ namespace chim {
         // Ends every override of argScopeId. True when one was active.
         bool end(const std::string& argScopeId, Source argSource);
 
-        // True while argActorId has an active mute override.
+        // True while argActorId has an active mute override or a speech lock.
         bool isMuted(std::uint32_t argActorId);
 
         // True while argActorId has an active busy override. Busy-mouth marks are MouthBusy's.
@@ -68,6 +70,9 @@ namespace chim {
 
         // CHIM_API.SetMouthBusy changed argActorId's mark: reports scope mouth:<rid>, key busy, begun or ended.
         void reportMouth(std::uint32_t argActorId, bool argBusy);
+
+        // CHIM_API.SetLocked changed argActorId's speech lock: reports scope locked:<rid>, key mute, begun or ended.
+        void reportLock(std::uint32_t argActorId, bool argLocked);
 
     private:
         // One active override.

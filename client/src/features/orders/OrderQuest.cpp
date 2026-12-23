@@ -671,17 +671,17 @@ namespace chim {
             return Release::FAILED;
         }
         disableMode();
+        // Neither step needs the point's cell: waiting for it kept the slot taken for as long as the
+        // player stayed away, and for good when that cell never loaded again.
         if (const auto point = binding(MARKER_ALIAS)) {
-            const auto marker = point.get();
-            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
-                return Release::PENDING;
-            }
             auto* alias = markerAlias();
             if (!alias) {
+                hold = "point_alias_differs";
                 return Release::FAILED;
             }
             clear(quest, alias);
             if (binding(MARKER_ALIAS)) {
+                hold = "point_clear_unconfirmed";
                 spdlog::warn("companion_orders_point_refused reason=clear_unconfirmed");
                 return Release::FAILED;
             }
@@ -690,12 +690,12 @@ namespace chim {
             }
         }
         if (createdMarker) {
-            auto* marker = resolveOwned(createdMarker.handle, createdMarker.formId);
-            if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
-                return Release::PENDING;
+            if (auto* marker = resolveOwned(createdMarker.handle, createdMarker.formId)) {
+                marker->Disable();
+                marker->SetDelete(true);
+            } else {
+                spdlog::info("companion_orders_point_left slot={} point={:08X} reason=not_resolved", slotNumber, createdMarker.formId);
             }
-            marker->Disable();
-            marker->SetDelete(true);
             createdMarker = {};
         }
         return Release::DONE;
@@ -709,21 +709,25 @@ namespace chim {
         }
         resetPace();
         disableMode();
+        hold = "";
 
         // Alias 1 on a targeted order is a borrowed actor. Clear our fill even after the target's
         // handle stops resolving, without touching the actor or delaying the giver's own cleanup.
         if (followTarget) {
             const auto bound = binding(MARKER_ALIAS);
             if (bound && bound != followTarget) {
+                hold = "target_alias_changed";
                 return Release::FAILED;
             }
             if (bound) {
                 auto* alias = markerAlias();
                 if (!alias) {
+                    hold = "point_alias_differs";
                     return Release::FAILED;
                 }
                 clear(quest, alias);
                 if (binding(MARKER_ALIAS)) {
+                    hold = "point_clear_unconfirmed";
                     return Release::FAILED;
                 }
             }
@@ -731,6 +735,7 @@ namespace chim {
         }
         if (const auto bound = binding(ACTOR_ALIAS); bound || boundActor) {
             if (bound && bound != boundActor.handle && (boundActor || !scrub)) {
+                hold = "alias_holds_other_reference";
                 spdlog::warn("companion_orders_release_refused reason=alias_holds_other_reference slot={}", slotNumber);
                 return Release::FAILED;
             }
@@ -739,40 +744,63 @@ namespace chim {
                 reference = resolveOwned(boundActor.handle, boundActor.formId);
             }
             auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
-            if (!actor || !hasReadableProcess(*actor)) {
-                return Release::PENDING;
+            if (!actor) {
+                // The actor no longer exists as a reference, so it has no alias entry or package to check.
+                if (bound) {
+                    auto* alias = actorAlias();
+                    if (!alias) {
+                        hold = "actor_alias_differs";
+                        return Release::FAILED;
+                    }
+                    clear(quest, alias);
+                    if (binding(ACTOR_ALIAS)) {
+                        hold = "actor_clear_unconfirmed";
+                        return Release::FAILED;
+                    }
+                }
+                spdlog::info("companion_orders_actor_gone slot={} npc={:08X}", slotNumber, boundActor.formId);
+                boundActor = {};
             }
-            const auto before = entries(*actor);
-            if (bound) {
+            const auto before = actor ? entries(*actor) : AliasEntries{};
+            if (actor && bound) {
                 // A scrub may also clear the Follow and Wait entry of a save made before the Sit package.
                 if (!before.ownExact && !(scrub && !boundActor && before.ownEarlier)) {
+                    hold = "alias_entry_not_owned";
                     spdlog::warn("companion_orders_release_refused reason=alias_entry_not_owned slot={}", slotNumber);
                     logEntries(*actor);
                     return Release::FAILED;
                 }
                 auto* alias = actorAlias();
                 if (!alias) {
+                    hold = "actor_alias_differs";
                     return Release::FAILED;
                 }
                 clear(quest, alias);
                 const auto after = entries(*actor);
                 if (binding(ACTOR_ALIAS) || after.own || after.foreign != before.foreign) {
+                    hold = "actor_clear_unconfirmed";
                     spdlog::warn("companion_orders_release_refused reason=actor_clear_unconfirmed slot={}", slotNumber);
                     return Release::FAILED;
                 }
-            } else if (before.own) {
+            } else if (actor && before.own) {
+                hold = "alias_entry_without_fill";
                 spdlog::warn("companion_orders_release_refused reason=alias_entry_without_fill slot={}", slotNumber);
                 return Release::FAILED;
             }
-            releasedActor = {referenceHandle(*actor), actor->GetFormID()};
-            boundActor = {};
-            reevaluate(*actor);
+            if (actor) {
+                releasedActor = {referenceHandle(*actor), actor->GetFormID()};
+                boundActor = {};
+                reevaluate(*actor);
+            }
         }
         if (releasedActor) {
-            // An actor that cannot be read is never taken as free of CHIM packages.
+            // A loaded actor must have dropped CHIM's package. An unloaded one chooses again when the
+            // engine next runs its AI: its alias entry is gone, so CHIM's package is not among its
+            // choices. Until then touches() keeps every slot from binding that same actor.
             auto* reference = resolveOwned(releasedActor.handle, releasedActor.formId);
             auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
-            if (!actor || !hasReadableProcess(*actor) || runsOwnPackage(*actor)) {
+            if (actor && hasReadableProcess(*actor) && runsOwnPackage(*actor)) {
+                hold = "still_runs_order_package";
                 return Release::PENDING;
             }
             releasedActor = {};
@@ -783,6 +811,16 @@ namespace chim {
         }
         scrub = false;
         return Release::DONE;
+    }
+
+    RE::FormID OrderQuest::heldActorId() const {
+        // The alias first: in a scrub the ledger is empty.
+        if (quest) {
+            if (const auto reference = binding(ACTOR_ALIAS).get()) {
+                return reference->GetFormID();
+            }
+        }
+        return boundActor ? boundActor.formId : releasedActor.formId;
     }
 
     RE::ObjectRefHandle OrderQuest::binding(std::uint32_t argId) const {

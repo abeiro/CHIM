@@ -522,11 +522,11 @@ An ordinary player line or a Rechat follow-up of a conversation
 reads the player's current line and at most 8 delivered lines of the same
 conversation taken from the context `buildPromptMessages()` already loaded
 (300 characters a line, 3 KB in all), within 1000 ms and with no lock held.
-Only Rechat turns that need a timing answer wait for it. Ordinary dialogue
-drops unfinished tone requests as soon as the prompt is ready.
-The line must still be pending, the playthrough active with the same load and
-a follow-up's exchange open, before the call and after it. A server-written
-cue for an allowlisted genre is then inserted as one user message before the
+It runs after the reply and its action are published and keeps the genre on
+the reply's event (`scene_genre`); the next turn of the conversation uses it.
+Only a Multichat follow-up asks before its reply, because the same decision
+picks its timing. A server-written
+cue for an allowlisted genre is inserted as one user message before the
 answer format, after the prompt plugin hook; any failure or stale turn
 only leaves it out. Observations, books, action readings and companion
 comments never get one, and nothing changes in the request, the result or
@@ -2167,10 +2167,10 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
 absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
-(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
+(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `llm_sent`,
 `llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
 `line1_tts` (audio processing finished), `line1_published`,
-`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
+`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed`, `scene_classified` (asked after the reply) and `end` (after the
 memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
@@ -2377,6 +2377,13 @@ same dialogue-lock transaction as the final segment, its context event and
 request completion, the server writes `request_payload.rechat_seal` with
 `count` and the invited `target`. The server strips any incoming seal. The
 seal uses the existing request JSON, so there is no schema migration.
+An opening line with group orders also seals `group_refusals` (runtime ID to
+character ID) and `group_accepted` (runtime ID to `{id, order, target}`). A
+later turn by a companion who refused is told it declined; one who accepted is
+told the order it agreed to and is already doing, so its reply does not
+contradict it ("I'll keep first watch" after accepting to sleep). Every later
+turn is also told the orders the other companions accepted, so each one knows
+the whole group's plan.
 
 **Receipts.** The server checks the sealed count against delivered segments,
 unique indexes and qualified playback-start receipts, with the existing
@@ -2851,7 +2858,11 @@ too little to rewrite, so it is written with a different system prompt: the
 player character says a line that continues the current conversation, using
 the history, and the short text is only a hint of tone or direction. Both
 leads are editable in the Prompts Manager (`player_auto_chat` and
-`player_auto_chat_continue`); the JSON answer rules after them are fixed. The
+`player_auto_chat_continue`). The `player_auto_chat` text holds every rule about
+the line's content and language; only the fixed rules the editor shows below it
+(voice, no narration, JSON answer) follow. The rules after
+`player_auto_chat_continue` are fixed, but their language rule goes out only
+with the shipped lead, so a replaced lead decides the language. The
 choice is made on the server, so it applies to the Auto Chat mode and to a
 `**` line alike. A `**` typed alone in the chat is sent as the instruction `...`, so
 it always gets the continuation prompt.
@@ -3003,6 +3014,13 @@ reversed as speaker and listener. Ambient speech, overheard speech, pending
 lines, and lines whose source is `companion_comment`, `npc_greeting`,
 `combat_bark`, `npc_bored` or `quest_comment` do not count. A menu line that
 only carries `quest_rid` still counts.
+
+The line is written from the whole dialogue prompt, as a bored line is
+(`unpromptedLinePrompt()`: profile, memories, history, place and scene), with
+the greeting as the NPC's turn in place of a player's line. The turn tells the
+NPC how many game days have passed since the anchor (or that it has not talked
+with the player in a long while when there is none). Plugin hooks see it as
+turn kind `greeting`.
 
 An admission leases that anchor for 90 seconds and queues one
 `companion_comment` message for 15 seconds. The result is one `speech`

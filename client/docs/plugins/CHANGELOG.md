@@ -10,6 +10,11 @@ The first release: plugin API 1.0.0 with game API level 1. A plugin is one Skyri
 (a folder with `plugin.json`, plus PHP and/or content files under `assets/`) and an optional game half.
 The core is shaped for other games later ([other-games.md](other-games.md)).
 
+### Game API
+
+- `SetAnimationBusy` and `SetLocked` let a mod stop CHIM's animations on an NPC, or stop it talking,
+  while the mod's own scene runs.
+
 ### Manifest
 
 - `plugin.json` in `Data/CHIM/Plugins/<id>/`, checked against [plugin.schema.json](plugin.schema.json).

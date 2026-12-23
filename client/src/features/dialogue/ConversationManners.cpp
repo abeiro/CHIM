@@ -167,6 +167,12 @@ namespace chim {
         }
     }
 
+    void ConversationManners::releaseHoldOn(RE::FormID argActor, const char* argReason) {
+        if (argActor != 0 && held == argActor) {
+            releaseHold(argReason);
+        }
+    }
+
     void ConversationManners::endConversationWith(RE::FormID argActor) {
         if (argActor == 0) {
             return;

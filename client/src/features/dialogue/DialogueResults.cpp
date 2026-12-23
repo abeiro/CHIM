@@ -2484,7 +2484,7 @@ namespace chim {
         const auto content = payload->find("result");
         const auto owner = content != payload->end() && content->is_object() ? text(*content, "kind") : std::string{};
         if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled() &&
-            owner != "combat_bark" && owner != "companion_comment") {
+            owner != "combat_bark" && owner != "companion_comment" && owner != "npc_greeting") {
             bool owned = ConversationRegistry::ownsConversation(sessionId, id);
             if (!owned && owner == "npc_reply" && content->contains("rechat")) {
                 std::lock_guard lock(rechatMutex);
@@ -2747,6 +2747,10 @@ namespace chim {
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
         line->silentPlayerEcho = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID && line->audioPath.empty() && !line->audio;
+        // Older servers do not send the flag: their silent echoes keep the short timer and do not hold the reply.
+        const auto speakPlayerLines = result.find("speak_player_lines");
+        line->echoHoldsReply = line->silentPlayerEcho && speakPlayerLines != result.end() && speakPlayerLines->is_boolean() &&
+            speakPlayerLines->get<bool>();
         const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
             result.contains("player_presentation") && result["player_presentation"].is_object();
         const auto load = LoadEpoch::sessionOf(argOriginEpoch);
@@ -2854,7 +2858,8 @@ namespace chim {
             InteractCompositions::get().holdReaction(runId, argOriginEpoch, sessionId, afterMessage, std::move(play), std::move(drop));
             return;
         }
-        if (kind == "companion_comment") {
+        // An NPC greeting is bound and played exactly like a companion comment: it holds the same single slot.
+        if (kind == "companion_comment" || kind == "npc_greeting") {
             line->utteranceId = "message-" + std::to_string(argMessageId);
             const auto report = line->onEnded;
             if (!DialogueRequests::bindCompanionComment(*line, result, text(*payload, "conversation_id"))) {

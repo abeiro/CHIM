@@ -67,7 +67,10 @@ The initial allowlist is intentionally small:
 | `book.read` | The player read a book, note or letter; recorded by the server from `books/read` | not applicable |
 | `time.skip` | Game time the player skipped by waiting or sleeping | not applicable |
 | `bgl.thought` | A private inner thought Background Life gave an NPC while the player was away; recorded only by the `bgl-life` worker | not applicable |
+| `bgl.travel` | A trip Background Life sent an NPC on: it set out, arrived, gave up or never set out; recorded by `BglDrive`, private to that NPC | not applicable |
+| `bgl.diary` | The diary entry of a Background Life run; recorded only by the `bgl-life` worker, private to its author | not applicable |
 | `bgl.conversation` | A conversation Background Life simulated between an NPC and someone near it, or a merchant it traded with; recorded only by the `bgl-life` worker | not applicable |
+| `bgl.trade` | A purchase or sale a Background Life NPC made with a merchant, once simulated or carried out by the game; recorded only by `BglEconomy`, for the NPC and the merchant | not applicable |
 | `quest.objective_displayed` | The game showed the player a quest objective as new, completed or failed; with the journal's wording, the followers with the player learn it (see [WIRE-CONTRACT](./WIRE-CONTRACT.md#quest-events-questobjective_displayed-and-questjournal)) | `context.include.quest_progress` |
 | `quest.journal` | The player's journal quests, tracked ones marked active, held by the followers with the player; a prompt section, never history | `context.include.quest_progress` |
 
@@ -207,11 +210,18 @@ With a target NPC, `buildContext()` keeps:
   never has them, and `memory-context` never summarizes them (the diary
   reaches memory through `memory-sources`). `context.include.bgl_thought`
   takes them out.
+- its own `bgl.travel` and `bgl.diary` events, private in the same way and not
+  summarized either, so an NPC that travelled knows it when it next talks.
+  `context.include.bgl_travel` and `context.include.bgl_diary` take them out.
 - the `bgl.conversation` events it took part in: the NPCs who talked (those
   CHIM knows) are their characters and they have no party, so nobody else
   sees them, a follower of the player included. Unlike thoughts they are
   summarized into memories like spoken lines. `context.include.bgl_conversation`
   takes them out.
+- the `bgl.trade` events it took part in: a purchase or sale between a
+  Background Life NPC and a merchant CHIM knows, with the two of them as its
+  characters (`buyer`, `seller`) and no party, so nobody else sees it. Like
+  travel it is never summarized. `context.include.bgl_trade` takes them out.
 
 The dialogue endpoint never builds the scene history for an NPC it was asked to
 address but could not resolve, such as a line that arrives before that NPC's
@@ -225,7 +235,7 @@ Each of the five types has a switch, `context.include.npc_action`,
 `context.include.player_action`, `context.include.location`,
 `context.include.book_read` and `context.include.time_skip`, default on,
 that can be set globally, per profile and per NPC. A scene's context (no target NPC) has every type except
-`memory.recall` and `bgl.thought`, minus the ones switched off globally.
+`memory.recall`, `bgl.thought`, `bgl.travel` and `bgl.diary`, minus the ones switched off globally.
 
 `context.include.ambient_dialogue` is on by default and uses the same scopes.
 It controls game-authored background speech. An NPC still needs to have been

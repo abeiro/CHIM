@@ -193,12 +193,13 @@ namespace chim {
     }
 
     ConsumeSelection::Kind ConsumeSelection::classify(const LiveFacts& argFacts, std::int32_t argCapturedCount) {
-        // One current stack of food, drink or a potable potion. Poison and every other form stop here.
+        // One current base of food, drink or a potable potion. Poison and every other form stop here.
+        // Copies split over several extra lists (ownership, a plain bottle beside an owned one) are
+        // the same drink: the game thread picks one of them, so they are not ambiguous.
         if (!argFacts.found) {
             return Kind::Absent;
         }
-        if (argFacts.multipleEntries || argFacts.extraLists > 1 || argFacts.leveled ||
-            (argFacts.extraLists == 1 && argFacts.decoratedCount != argFacts.count)) {
+        if (argFacts.multipleEntries || argFacts.leveled) {
             return Kind::Ambiguous;
         }
         if (!argFacts.pluginMatches || argFacts.deleted || argFacts.count != argCapturedCount || argFacts.count < 1 || argCapturedCount < 1) {

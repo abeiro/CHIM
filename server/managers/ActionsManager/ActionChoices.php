@@ -6,7 +6,7 @@
  * The resolver expands a row with "choices" into one complete option per label and accepts only an
  * answer whose target is one of those labels (ActionResolver::fieldsFor()). The owning action maps the
  * chosen label back to its frozen candidate before anything is published, so the model can never name
- * a target, place, object or pace the line did not offer. travel_to, move_to, pick_up_item and set_pace use it.
+ * a target, place, object or pace the line did not offer. travel_to, go_through, move_to, pick_up_item and set_pace use it.
  */
 declare(strict_types=1);
 
@@ -95,7 +95,9 @@ final class ActionChoices
 
     /**
      * The resolver's reply fields for an answer to a row that carries choices: the action and its one label as
-     * action_target, or no action when the target is not one label, or an item or amount was filled in.
+     * action_target, or no action when the target is not one label. The label is the only argument these actions
+     * read, so a stray item or amount next to a valid label is ignored (the decision model sometimes copies a
+     * carried item's FormID from another action's row; log 9611 lost a pick_up_item that way).
      *
      * @param array<string, mixed> $answer
      * @param list<string> $labels
@@ -103,12 +105,6 @@ final class ActionChoices
      */
     public static function fields(string $name, array $answer, array $labels): array
     {
-        $item = $answer['item'] ?? '';
-        $amount = $answer['amount'] ?? 0;
-        if ((is_string($item) && trim($item) !== '') || (!is_string($item) && $item !== null)
-            || ($amount !== null && $amount !== 0 && $amount !== 0.0 && $amount !== '' && $amount !== '0')) {
-            return ['action' => ''];
-        }
         $label = self::pick($answer['target'] ?? null, $labels);
 
         return $label === null ? ['action' => ''] : ['action' => $name, 'action_target' => $label];

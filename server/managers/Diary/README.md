@@ -77,7 +77,10 @@ line must be a `core_context_event` that is:
 - the preview labels the speaker, listener, this NPC's role, and the exact
   speech text; the same attribution accompanies the line sent to the provider.
 - the preview shows the diarist's current prompt profile; the same profile
-  context is included in the provider request. It keeps the stored Recent
+  context is included in the provider request. It is the whole profile the
+  dialogue prompt knows (every authored or evolved text, goals, custom text and
+  home), plus sex and race (`ActorIdentity`) and the factions the NPC knows it
+  belongs to (`NpcFactions::own()`). It keeps the stored Recent
   developments (the dynamic-biography worker's text) even while the Dynamic
   profile flag is off, which the dialogue prompt hides.
 - made only of known payload, metadata and participant keys, with no
@@ -91,13 +94,30 @@ dialogue not involving this NPC, and anything private or
 malformed. An older reply may carry `payload.translation`; the diary uses the
 original `text`.
 
-The 120 newest candidate rows are checked; the 30 newest that qualify are
-kept, each cut to 600 characters, at most 9,000 characters in all, then sent
+A group-conversation line (`context_metadata.multichat`) qualifies like any other.
+
+The 400 newest candidate rows are checked; the newest `diary.history_events`
+that qualify (NPC, profile, NPC Defaults or Global; 5 to 60, default 30) are
+kept, each cut to 600 characters, at most 18,000 characters in all, then sent
 oldest first. The historical-context user message explicitly labels the lines
-as chronological, oldest first. The provider receives four messages in order:
-the existing system prompt, a user message with the current NPC prompt profile,
-a user message with these attributed historical lines, and a final user
-message with the roleplay and formatting instruction.
+as chronological, oldest first.
+
+With the lines go the diarist's previous page (its newest written page of any
+kind at or before the newest line, at most 1,500 characters) and its
+recollections: the versions of its middle-term memory written after that page,
+up to the newest line, oldest first, each at most 3,000 characters and 6,000 in
+all (newest kept first). Without a newer version the newest older one is sent;
+without a previous page only the newest version. None is sent while
+`memory.middle_term.enabled` is off for the NPC (`RequestedDiaries::storyContext()`).
+Both are part of the consented fingerprint and of the preview (`context`).
+
+The provider receives, in order: the existing system prompt, a user message
+with the current NPC prompt profile, one user message each for the previous
+page and the recollections when there are any, a user message with these
+attributed historical lines, and a final user message with the roleplay and
+formatting instruction. That instruction says the page is the diarist's own
+private diary, written in the first person to itself
+(`RequestedDiaries::PRIVATE_DIARY`); the automatic diary ends with the same words.
 
 ## Loading a save
 

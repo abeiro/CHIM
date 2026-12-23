@@ -208,8 +208,8 @@ and `payload.action` `items_transferred` or `equipment_changed`; there is no
 other carrier. The server records it like any `npc.action`
 (`core_context_event` is canonical) and adds one detail row in
 `core_physical_observation`, written in the same transaction. **Status:**
-the server accepts and stores it; the DLL does not send it yet; nothing has
-been tried in the game.
+the server accepts and stores it; the DLL sends it for follower exchanges,
+gifts and trades with merchants; none of it has been tried in the game.
 
 Roles in `characters_present`:
 
@@ -227,6 +227,7 @@ the narrative text and the detail row use only these):
 | `action` | `items_transferred` or `equipment_changed`. |
 | `direction` | Transfers only: `give` (items went from the actor to the target) or `take` (from the target to the actor). |
 | `items` | List of 1 to 32 objects. `name`: text, 1 to 128 characters, no control characters. Transfers: `count`, an integer from 1 to 1000000. Equipment changes: `equipped`, `true` or `false`. Optional `form_id`: the item's hexadecimal FormID, stored as eight uppercase digits. |
+| `trade` | Transfers only, optional: `true` when the transfer was a trade with a merchant (BarterMenu or a confirmed purchase). The player is the actor and the merchant the target. The text then says "sold" (`give`) or "bought" (`take`), or, for a fact whose items are all gold (`form_id` `0000000F`), "paid" (`give`) or "received" (`take`). Any value other than `true` or `false` is refused. |
 | `text` | Optional. When given it is kept as the narrative text; otherwise the server writes it from the fields above. `description` is not used for these actions. |
 
 Anything else in these rules (wrong type, count out of range, missing or
@@ -259,6 +260,14 @@ The player taking gold from Lydia is the same body with `"direction":
 has Lydia as `actor`, the player as `target` and `"direction": "give"`
 ("Lydia gave Gold x50 to Player."). Two NPCs give one fact, not one per
 side.
+
+A trade sends the items and the gold as separate facts, all with `"trade":
+true`. The player selling Belethor a sword for 40 gold is two facts:
+`"direction": "give"` with the sword ("Player sold Steel Sword x1 to
+Belethor.") and `"direction": "take"` with the gold ("Player received 40
+gold from Belethor."). Buying is `take` for the items ("Player bought ...
+from Belethor.") and `give` for the gold ("Player paid 40 gold to
+Belethor.").
 
 The player equips a sword in front of Lydia ("Player equipped Steel Sword
 and unequipped Iron Dagger."):

@@ -164,6 +164,8 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Vampire feed (VampireFeed).
+                "fed",
                 // Attack, brawl and surrender (CombatActions).
                 "combat_started",
                 "brawl_started",
@@ -193,6 +195,10 @@ namespace chim {
                 "records_missing",
                 // pick_up_item (PickUpItem) success.
                 "item_picked_up",
+                // go_through (GoThrough).
+                "went_through",
+                "entrance_unavailable",
+                "no_free_slot",
                 // take_held_item (TakeHeldItem): the VR hand never let go.
                 "still_held",
                 // end_conversation (EndConversation): ended, and whether a scene, combat or quest package kept the AI.

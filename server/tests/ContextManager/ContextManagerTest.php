@@ -1348,6 +1348,24 @@ final class ContextManagerTest extends TestCase
     }
 
     /**
+     * A trade with a merchant says sold, bought, paid or received, and its detail row keeps trade.
+     */
+    public function testPlayerTradesWithMerchant(): void
+    {
+        $sold = $this->transfer(self::PLAYER_RID, self::LYDIA_RID, 'give', [['name' => 'Iron Dagger', 'count' => 2, 'form_id' => '1397E']], true);
+        $bought = $this->transfer(self::PLAYER_RID, self::LYDIA_RID, 'take', [['name' => 'Bread', 'count' => 1]], true);
+        $paid = $this->transfer(self::PLAYER_RID, self::LYDIA_RID, 'give', [['name' => 'Gold', 'count' => 30, 'form_id' => 'F']], true);
+        $received = $this->transfer(self::PLAYER_RID, self::LYDIA_RID, 'take', [['name' => 'Gold', 'count' => 12, 'form_id' => '0000000F']], true);
+
+        $this->assertSame('Player sold Iron Dagger x2 to Lydia.', $sold->getPayload()['text']);
+        $this->assertSame('Player bought Bread x1 from Lydia.', $bought->getPayload()['text']);
+        $this->assertSame('Player paid 30 gold to Lydia.', $paid->getPayload()['text']);
+        $this->assertSame('Player received 12 gold from Lydia.', $received->getPayload()['text']);
+        $this->assertTrue($this->detail($sold)['payload']['trade']);
+        $this->assertSame([$this->lydia, 'actor'], [$this->detail($paid)['character_id'], $this->detail($paid)['payload']['player_role']]);
+    }
+
+    /**
      * A transfer between two NPCs is one detail row: the actor as character_id, the target as other_character_id.
      */
     public function testNpcToNpcTransferIsOneRow(): void
@@ -1412,6 +1430,8 @@ final class ContextManagerTest extends TestCase
             'no equipped' => [[$player], ['action' => 'equipment_changed', 'items' => [['name' => 'Steel Sword']]]],
             'bad form_id' => [[$player], ['action' => 'equipment_changed', 'items' => [['name' => 'Steel Sword', 'equipped' => true, 'form_id' => 'xyz']]]],
             'equipment target' => [[$player, $lydia], ['action' => 'equipment_changed', 'items' => [['name' => 'Steel Sword', 'equipped' => true]]]],
+            'string trade' => [[$player, $lydia], ['trade' => 'yes'] + $gold()],
+            'equipment trade' => [[$player], ['action' => 'equipment_changed', 'trade' => true, 'items' => [['name' => 'Steel Sword', 'equipped' => true]]]],
         ];
         foreach ($cases as $name => [$characters, $payload]) {
             try {
@@ -1818,15 +1838,17 @@ final class ContextManagerTest extends TestCase
     }
 
     /**
-     * Records an item transfer between two rids at 1000.1.
+     * Records an item transfer between two rids at 1000.1, marked as a trade when $trade is true.
      *
      * @param array<int, array<string, mixed>> $items
      */
-    private function transfer(string $actorRid, string $targetRid, string $direction, array $items): ContextEvent
+    private function transfer(string $actorRid, string $targetRid, string $direction, array $items, bool $trade = false): ContextEvent
     {
+        $payload = ['action' => 'items_transferred', 'direction' => $direction, 'items' => $items];
+
         return $this->record('npc.action', 1000, 1, [
             'characters_present' => [['rid' => $actorRid, 'role' => 'actor'], ['rid' => $targetRid, 'role' => 'target']],
-            'payload' => ['action' => 'items_transferred', 'direction' => $direction, 'items' => $items],
+            'payload' => $trade ? $payload + ['trade' => true] : $payload,
         ]);
     }
 

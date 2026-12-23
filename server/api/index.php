@@ -63,8 +63,10 @@ use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\ArrestPlayerAction;
 use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GoThroughAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\VampireFeedAction;
 use Chim\Managers\ActionsManager\CombatDecision;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\MoveToAction;
@@ -720,6 +722,8 @@ $followActorBinding = null;
 $followActorTargetSnapshot = [];
 $combatBinding = null;
 $combatOfferSnapshot = null;
+$vampireFeedBinding = null;
+$vampireFeedOfferSnapshot = null;
 $combatFirstBinding = null;
 $travelToBinding = null;
 $travelToSnapshot = [];
@@ -727,6 +731,8 @@ $moveToBinding = null;
 $moveToTargetSnapshot = [];
 $pickUpItemBinding = null;
 $pickUpItemSnapshot = [];
+$goThroughBinding = null;
+$goThroughSnapshot = [];
 $setPaceBinding = null;
 $setPaceSnapshot = [];
 $castSpellBinding = null;
@@ -924,12 +930,15 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasFollowActor = property_exists($decoded, FollowActorAction::CAPABILITY)
             || property_exists($decoded, FollowActorAction::TARGETS);
         $hasCombat = CombatAction::present($decoded);
+        $hasVampireFeed = VampireFeedAction::present($decoded);
         $hasTravelTo = property_exists($decoded, TravelToAction::CAPABILITY)
             || property_exists($decoded, TravelToAction::DESTINATIONS);
         $hasMoveTo = property_exists($decoded, MoveToAction::CAPABILITY)
             || property_exists($decoded, MoveToAction::TARGETS);
         $hasPickUpItem = property_exists($decoded, PickUpItemAction::CAPABILITY)
             || property_exists($decoded, PickUpItemAction::TARGETS);
+        $hasGoThrough = property_exists($decoded, GoThroughAction::CAPABILITY)
+            || property_exists($decoded, GoThroughAction::TARGETS);
         $hasSetPace = property_exists($decoded, SetPaceAction::CAPABILITY)
             || property_exists($decoded, SetPaceAction::OPTIONS);
         $hasCastSpell = property_exists($decoded, CastKnownSpellAction::CAPABILITY)
@@ -944,7 +953,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasMakeFollower = property_exists($decoded, MakeFollowerAction::CAPABILITY);
         $hasReturnBackHome = property_exists($decoded, 'return_back_home');
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders || $hasTrade
-            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasVampireFeed || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasGoThrough || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $original = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
         }
         if ($hasReturnBackHome) {
@@ -1246,6 +1255,22 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 unset($decoded->{$combatKey});
             }
         }
+        // Vampire feed is a separate offer. Only integer 1 binds, with at least one eligible victim row. The model
+        // later names one exposed victim. Both keys are stripped here, so a plugin can add neither the offer nor a victim.
+        if ($hasVampireFeed) {
+            $vampireFeedBinding = VampireFeedAction::origin($original);
+            // The server decides who is a vampire from the flag each npc.add stored; the client only sends the offer.
+            if ($vampireFeedBinding !== null && !VampireFeedAction::ownerIsVampire($vampireFeedBinding['owner_rid'])) {
+                $vampireFeedBinding = null;
+            }
+            if ($vampireFeedBinding !== null) {
+                $vampireFeedOfferSnapshot = VampireFeedAction::offer($original, $vampireFeedBinding['owner_rid']);
+                if ($vampireFeedOfferSnapshot === null) {
+                    $vampireFeedBinding = null;
+                }
+            }
+            unset($decoded->{VampireFeedAction::CAPABILITY}, $decoded->{VampireFeedAction::TARGETS});
+        }
         // Travel to, move to and set pace are closed choices: only the integer 1 binds, and the places, people or paces
         // the game attested on this line are frozen here. The model can later choose only one of them.
         if ($hasTravelTo) {
@@ -1275,6 +1300,16 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 }
             }
             unset($decoded->{PickUpItemAction::CAPABILITY}, $decoded->{PickUpItemAction::TARGETS});
+        }
+        // Go through is a closed choice too: the doors, trapdoors and cave mouths near the NPC are frozen here.
+        if ($hasGoThrough) {
+            if (($original[GoThroughAction::CAPABILITY] ?? null) === 1) {
+                $goThroughBinding = GoThroughAction::origin($original);
+                if ($goThroughBinding !== null) {
+                    $goThroughSnapshot = GoThroughAction::candidates($original, $goThroughBinding['owner_rid']);
+                }
+            }
+            unset($decoded->{GoThroughAction::CAPABILITY}, $decoded->{GoThroughAction::TARGETS});
         }
         if ($hasSetPace) {
             if (($original[SetPaceAction::CAPABILITY] ?? null) === 1) {
@@ -1384,7 +1419,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             unset($decoded->listener_spells);
         }
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders
-            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasRemoveGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasVampireFeed || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasGoThrough || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $body = json_encode(
                 $decoded,
                 JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE

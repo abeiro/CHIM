@@ -154,6 +154,8 @@ namespace chim {
         std::shared_ptr<std::atomic<int>> relationshipOutputCompleted;
         // A text-only player echo has no playback slot or voice start time.
         bool silentPlayerEcho = false;
+        // Speak my lines is on (result.speak_player_lines): the silent echo stays for its reading time and NPC lines wait for it.
+        bool echoHoldsReply = false;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
 
@@ -416,6 +418,10 @@ namespace chim {
         // [Audio] MouthBusyWaitSeconds. False when the mouth is still busy then, or argStopped, a microphone
         // hold or a new load ends the wait first. The narrator never waits.
         bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);
+
+        // Speaker thread. Waits until the player's silent echo subtitle has been on screen for its reading time, so the
+        // reply does not replace it early. False when argStopped, a microphone hold or a new load ends the wait first.
+        bool waitForPlayerEcho(const SpeechLine& argLine, const std::function<bool()>& argStopped);
 
         // Speaker thread. Scene Safety: waits while argLine's NPC speaker or NPC listener is in a game scene or in
         // vanilla dialogue with the player, up to SCENE_HOLD (ADDRESSED_SCENE_HOLD for a reply to the player).

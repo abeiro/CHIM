@@ -30,6 +30,10 @@ use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\CharacterManager\ActorIdentity;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\FactionManager\NpcFactions;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PromptManager\PromptTokenLimits;
@@ -54,7 +58,20 @@ final class RequestedDiaries
         . 'A "third-party speaker" is not the diarist; never attribute that speaker\'s words to the diarist. Keep the stated speaker and listener straight. '
         . 'Treat the historical lines as the only evidence for events. '
         . 'Do not invent names, places or events, '
-        . 'and do not quote the lines in full. Answer with the entry as plain text: no title, no date, no speaker label.';
+        . 'and do not quote the lines in full. ' . self::NO_HEADING;
+    // Ends every NPC diary call: the diary book writes each page's date and time itself, so the model must not.
+    public const NO_HEADING = 'Answer with the entry as plain text: no title, no date, no time, no speaker label.';
+
+    // Sent last with every NPC diary call, requested or automatic: the page is the diarist's own, written to itself.
+    public const PRIVATE_DIARY = 'This is your own private diary. Nobody else will ever read it. '
+        . 'Write it in the first person, as yourself and to yourself: what you lived, what you thought and felt about it, '
+        . 'and what it means for you and your plans. Do not address the player, the reader or anyone else as "you", '
+        . 'and do not write it as a letter, a speech or a report.';
+    // Recollections (middle-term memory versions) sent with a diary: each cut to this many characters, all within the total.
+    private const MAX_RECOLLECTION_CHARS = 3000;
+    private const MAX_RECOLLECTIONS_TOTAL_CHARS = 6000;
+    // The previous page sent with a diary, as WaitDiaries sends it.
+    public const MAX_PREVIOUS_PAGE_CHARS = 1500;
 
     /** @var Closure(LlmConnector, LlmRequestRecorder): LLMWrapper */
     private readonly Closure $wrapperFor;
@@ -98,6 +115,7 @@ final class RequestedDiaries
             'connector_host' => self::host($read['subject']['destination']['url']),
             'source_fingerprint' => $read['fingerprint'],
             'profile_context' => $read['profile_context'],
+            'context' => $read['context'],
             'sources' => $read['sources'],
             'entry' => $read['entry'],
             'limits' => self::limits(),
@@ -187,7 +205,7 @@ final class RequestedDiaries
         return $this->whileLocked($input['playthrough_id'], function () use ($input): array {
             $capture = Playthrough::captureWorkerControl(static fn (array $control): array => self::readRequest($control, $input, true));
             ['subject' => $subject, 'sources' => $sources, 'digest' => $digest, 'connector' => $connector,
-                'profile_context' => $profileContext] = $capture['input'];
+                'profile_context' => $profileContext, 'context' => $context] = $capture['input'];
             if ($sources === []) {
                 throw new DomainException('no_sources');
             }
@@ -222,7 +240,7 @@ final class RequestedDiaries
                 if ($this->cancelRequested($operationId)) {
                     throw new DomainException('cancelled');
                 }
-                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext);
+                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext, $context);
                 $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): ?array => RequestedDiary::publish($operationId, $text));
                 if ($published['outcome'] !== Playthrough::ACCEPTED) {
                     throw new DomainException('stale_load');
@@ -394,7 +412,7 @@ final class RequestedDiaries
      * @param array<string, mixed> $input
      * @param bool $withConnector Whether to load the connector object a call would be built from.
      * @return array{subject: array<string, mixed>, sources: list<array<string, mixed>>, digest: string, fingerprint: string,
-     *         profile_context: string,
+     *         profile_context: string, context: list<string>,
      *         entry: ?array<string, mixed>, connector: ?LlmConnector}
      */
     private static function readRequest(array $control, array $input, bool $withConnector): array
@@ -404,19 +422,28 @@ final class RequestedDiaries
         }
         $subject = RequestedDiary::readSubject($input['playthrough_id'], $input['session_id'], $input['character_id']);
         $profileContext = self::profileContext($subject);
-        $sources = RequestedDiary::readSources($input['playthrough_id'], $input['character_id'], includeNpcInConversation: true);
+        $sources = RequestedDiary::readSources($input['playthrough_id'], $input['character_id'], includeNpcInConversation: true,
+            maxSources: (int) (new ConfigManager())->getForCharacter(ConfigManager::DIARY_HISTORY_EVENTS, $input['character_id']));
         $sources = array_map(
             static fn (array $source): array => $source + ['context_line' => self::contextLine($subject, $source)],
             $sources
         );
         $digest = RequestedDiary::sourceDigest($input['character_id'], $sources);
+        // The previous page and the recollections since it, up to the newest line, are sent too and so are consented to.
+        $newest = $sources === [] ? null : $sources[array_key_last($sources)];
+        $context = $newest === null ? [] : self::storyContext(
+            $input['character_id'],
+            RequestedDiary::readLastPage($input['playthrough_id'], $input['character_id'], [$newest['gamets'], $newest['gametm']]),
+            $newest['gamets']
+        );
 
         return [
             'subject' => $subject,
             'sources' => $sources,
             'digest' => $digest,
-            'fingerprint' => RequestedDiary::consentFingerprint($digest, $subject, $profileContext),
+            'fingerprint' => RequestedDiary::consentFingerprint($digest, $subject, $profileContext, $context),
             'profile_context' => $profileContext,
+            'context' => $context,
             'entry' => $sources === [] ? null : RequestedDiary::findWritten($input['playthrough_id'], $input['character_id'], $digest),
             'connector' => $withConnector ? LlmConnector::findById($subject['connector_id']) : null,
         ];
@@ -427,7 +454,7 @@ final class RequestedDiaries
      *
      * @param array{character_id: int, name: string} $subject
      */
-    private static function profileContext(array $subject): string
+    public static function profileContext(array $subject): string
     {
         $npc = Npc::findByCharacterId($subject['character_id']);
         if ($npc === null) {
@@ -437,9 +464,103 @@ final class RequestedDiaries
         // A diary looks back on what the NPC lived, so its stored Recent developments (the dynamic-biography worker's
         // text) is kept even when the dialogue prompt hides it because the Dynamic profile flag is off now.
         $profile['recent_developments'] ??= NpcDynamicBiography::textOf($npc->getExtendedData());
+        // The whole profile the dialogue prompt knows the NPC by: sex and race, and the factions it knows it belongs to.
+        // Retrieval tags are prompt plumbing, not part of who the NPC is.
+        unset($profile['oghma_tags']);
+        $identity = ActorIdentity::forCharacter($subject['character_id']);
+        if ($identity !== '') {
+            $profile['identity'] = $identity;
+        }
+        $factions = [];
+        foreach (NpcFactions::own($subject['character_id']) as $group) {
+            $name = trim((string) ($group['name'] ?? ''));
+            if ($name !== '') {
+                $description = trim((string) ($group['description'] ?? ''));
+                $factions[] = $name . (($group['secret'] ?? false) === true ? ' (secret)' : '') . ($description === '' ? '' : ': ' . $description);
+            }
+        }
+        if ($factions !== []) {
+            $profile['factions'] = $factions;
+        }
+        $profile = array_filter($profile, static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
 
         return 'Character profile for the diarist (current prompt profile): '
             . json_encode($profile, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * Returns the messages that set a diary page in the diarist's own story: its previous page, then its recollections
+     * (the versions of its middle-term memory) from the interval since that page, up to $through.
+     *
+     * Without a previous page only the newest recollection is sent, as the summary of everything before. With one,
+     * every version written after that page is sent, oldest first; when none was, the newest one before it stands
+     * in as what the diarist remembers. Recollections are left out while memory.middle_term.enabled is off for the NPC.
+     *
+     * @param array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null $lastPage
+     * @return list<string>
+     */
+    public static function storyContext(int $characterId, ?array $lastPage, int $through): array
+    {
+        $context = [];
+        if ($lastPage !== null && trim($lastPage['text']) !== '') {
+            $context[] = 'Your previous diary page, written earlier in your own words. Continue from it; do not repeat it: '
+                . json_encode(mb_substr(trim($lastPage['text']), 0, self::MAX_PREVIOUS_PAGE_CHARS), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        }
+        $recollections = self::recollections($characterId, $lastPage === null ? null : $lastPage['gamets'], $through);
+        if ($recollections !== []) {
+            $lines = [];
+            foreach ($recollections as $gamets => $text) {
+                $clock = WorldManager::clock($gamets);
+                $lines[] = "[{$clock['date']}, {$clock['time']}] {$text}";
+            }
+            $context[] = ($lastPage === null
+                    ? 'Your recollections: what you remember of your life so far, in your own memory.'
+                    : 'Your recollections since your previous diary page, oldest first: what you remember of that time.')
+                . "\n" . implode("\n", $lines);
+        }
+
+        return $context;
+    }
+
+    /**
+     * Returns the recollections storyContext() sends, keyed by the game time each reached, oldest first.
+     *
+     * @return array<int, string>
+     */
+    private static function recollections(int $characterId, ?int $after, int $through): array
+    {
+        try {
+            if (!(new ConfigManager())->isOn(ConfigManager::MIDDLE_TERM_ENABLED, $characterId)) {
+                return [];
+            }
+            $versions = array_filter(
+                Npc::findMiddleTermMemory($characterId),
+                static fn (mixed $text, int $gamets): bool => $gamets <= $through && is_string($text) && trim($text) !== '',
+                ARRAY_FILTER_USE_BOTH
+            );
+        } catch (\Throwable $exception) {
+            // A diary without recollections is still a diary.
+            SoftFailure::log('RequestedDiary', 'Reading recollections for a diary', $exception);
+
+            return [];
+        }
+        ksort($versions);
+        $since = $after === null ? [] : array_filter($versions, static fn (int $gamets): bool => $gamets > $after, ARRAY_FILTER_USE_KEY);
+        if ($since === []) {
+            $since = $versions === [] ? [] : [(int) array_key_last($versions) => end($versions)];
+        }
+        $kept = [];
+        $total = 0;
+        foreach (array_reverse($since, true) as $gamets => $text) {
+            $text = mb_substr(trim($text), 0, self::MAX_RECOLLECTION_CHARS);
+            if ($kept !== [] && $total + mb_strlen($text) > self::MAX_RECOLLECTIONS_TOTAL_CHARS) {
+                break;
+            }
+            $total += mb_strlen($text);
+            $kept[$gamets] = $text;
+        }
+
+        return array_reverse($kept, true);
     }
 
     /**
@@ -503,7 +624,8 @@ final class RequestedDiaries
         LlmConnector $connector,
         array $sources,
         string $operationId,
-        string $profileContext
+        string $profileContext,
+        array $context = [],
     ): string {
         return $this->writeEntry(
             $subject,
@@ -511,7 +633,8 @@ final class RequestedDiaries
             $sources,
             self::PURPOSE,
             fn (): bool => $this->cancelRequested($operationId),
-            profileContext: $profileContext
+            profileContext: $profileContext,
+            context: $context
         );
     }
 
@@ -528,6 +651,10 @@ final class RequestedDiaries
      * @param Closure(): bool $cancelWhen Checked at every read of the call.
      * @param string|null $instructions The system text instead of the requested diary's own, already filled in (WaitDiaries).
      * @param string|null $profileContext The exact diarist profile context shown by the requested-diary preview.
+     *        With $instructions (WaitDiaries) it is optional and, when given, sent right after the system text.
+     * @param list<string> $context More user messages sent after the profile and before the history (WaitDiaries).
+     * @param string|null $historyHeading The first line of the history message instead of the default one.
+     * @param string|null $historyFooter A last line of the history message, such as the current game time.
      * @throws DomainException connector_unusable, cancelled or provider_failed.
      */
     public function writeEntry(
@@ -537,7 +664,10 @@ final class RequestedDiaries
         string $purpose,
         Closure $cancelWhen,
         ?string $instructions = null,
-        ?string $profileContext = null
+        ?string $profileContext = null,
+        array $context = [],
+        ?string $historyHeading = null,
+        ?string $historyFooter = null,
     ): string {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
@@ -547,18 +677,26 @@ final class RequestedDiaries
             $contextLine = $source['context_line'] ?? $source['text'];
             $lines[] = ($index + 1) . '. ' . $contextLine;
         }
-        $history = "Historical context, in chronological order (oldest first):\n" . implode("\n", $lines);
+        $history = ($historyHeading ?? 'Historical context, in chronological order (oldest first):') . "\n" . implode("\n", $lines)
+            . ($historyFooter === null ? '' : "\n" . $historyFooter);
         $messages = $instructions === null
             ? [
                 ['role' => 'system', 'content' => PromptWording::owned('requested_npc_diary')],
                 ['role' => 'user', 'content' => $profileContext ?? throw new InvalidArgumentException('Requested diary profile context is required.')],
+                ...array_map(static fn (string $text): array => ['role' => 'user', 'content' => $text], $context),
                 ['role' => 'user', 'content' => $history],
                 ['role' => 'user', 'content' => 'Instruction: Roleplay as ' . $subject['name'] . '. '
-                    . PromptWording::owned('requested_npc_diary_style') . ' ' . self::INSTRUCTIONS],
+                    . PromptWording::owned('requested_npc_diary_style') . ' ' . self::PRIVATE_DIARY . ' ' . self::INSTRUCTIONS],
             ]
             : [
                 ['role' => 'system', 'content' => $instructions],
+                ...($profileContext === null ? [] : [['role' => 'user', 'content' => $profileContext]]),
+                ...array_map(static fn (string $text): array => ['role' => 'user', 'content' => $text], $context),
                 ['role' => 'user', 'content' => $history],
+                ['role' => 'user', 'content' => 'Instruction: You are ' . $subject['name'] . ', writing in your diary. '
+                    . self::PRIVATE_DIARY . ' Use the profile to shape your voice and personality, at most 300 words. '
+                    . 'Treat the lines and recollections above as the only evidence for events; do not invent names, places or events. '
+                    . self::NO_HEADING],
             ];
         $request = new LLMRequest(
             messages: $messages,
@@ -671,7 +809,12 @@ final class RequestedDiaries
      */
     private function whileLocked(string $playthroughId, callable $action): mixed
     {
-        $lock = @fopen($this->lockDirectory . '/requested-diary-' . $playthroughId . '.lock', 'c');
+        $path = $this->lockDirectory . '/requested-diary-' . $playthroughId . '.lock';
+        $lock = @fopen($path, 'c');
+        if ($lock === false) {
+            // The API and CLI may have different users; an existing shared lock only needs read access for flock().
+            $lock = @fopen($path, 'r');
+        }
         if ($lock === false) {
             Logger::log(Logger::ERROR, 'RequestedDiary', 'lock_unavailable');
             throw new RuntimeException('The diary lock is unavailable.');

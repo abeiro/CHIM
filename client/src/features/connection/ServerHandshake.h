@@ -78,6 +78,7 @@ namespace chim {
         // npcTasks is server.capabilities.npc_tasks, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
         // combatActions is server.capabilities.combat_actions, JSON true on its own (attack, brawl, surrender).
+        // vampireFeed is server.capabilities.vampire_feed, JSON true on its own.
         // combatDecideFirst is server.capabilities.combat_decide_first, JSON true on its own (combat actions decided before the reply).
         // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
@@ -124,6 +125,8 @@ namespace chim {
             bool        narratorNpcActions = false;
             // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
             bool        pickUpItem = false;
+            // server.capabilities.go_through: a direct line may carry go_through and go_through_targets.
+            bool        goThrough = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
@@ -137,6 +140,9 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
+            // server.capabilities.npc_auto_greeting: dialogue.request accepts dialogue.npc_greeting, one line from an
+            // opted-in NPC when the player comes back after two game days.
+            bool        npcAutoGreeting = false;
             // server.capabilities.plugin_turn_requests: dialogue.request accepts dialogue.plugin_turn_request, a turn the
             // game asks a named NPC to take for a server plugin (CHIM_API.RequestTurn).
             bool        pluginTurnRequests = false;
@@ -174,6 +180,7 @@ namespace chim {
             bool        npcTasks = false;
             bool        followActor = false;
             bool        combatActions = false;
+            bool        vampireFeed = false;
             bool        combatDecideFirst = false;
             bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
@@ -351,6 +358,10 @@ namespace chim {
         // A direct line asks before it lists nearby loose objects and again right before the request is written.
         std::optional<std::uint64_t> pickUpItemGeneration() const;
 
+        // Any thread: the current generation while this connection reports go_through as JSON true, else nothing.
+        // A direct line asks before it lists nearby entrances and again right before the request is written.
+        std::optional<std::uint64_t> goThroughGeneration() const;
+
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.
         bool autoChat() const;
@@ -365,6 +376,10 @@ namespace chim {
 
         // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
         bool eventCommentCandidates() const;
+
+        // True only while the current connection accepts dialogue.npc_greeting. An older server refuses the type,
+        // so no NPC greeting is asked for without it.
+        bool npcAutoGreeting() const;
 
         // True only while the current connection accepts dialogue.plugin_turn_request.
         bool pluginTurnRequests() const;
@@ -575,6 +590,11 @@ namespace chim {
         // Any thread: true while this connection reports combat_decide_first as JSON true. A direct line in a fight
         // then asks the server to decide its combat actions before the reply.
         bool combatDecideFirst() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.vampire_feed as JSON true, else nothing. A direct line asks before it sets
+        // vampire_feed, and a vampire_feed dialogue.action is checked against it again.
+        std::optional<std::uint64_t> vampireFeedGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it

@@ -231,6 +231,48 @@ final class ContextEventDAO
         ) === 1;
     }
 
+    /**
+     * Keeps the action a reply sent on the line of queue message $lineMessageId, as context_metadata.reply_action.
+     *
+     * Only a dialogue line of $request is changed. Nothing is written once the game reported that action message
+     * refused, cancelled, expired, failed or unknown: only a sent or applied action is shown again.
+     */
+    public static function noteReplyAction(int $lineMessageId, string $request, int $actionMessageId, string $action, string $item): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = (CASE WHEN jsonb_typeof(context_metadata) = 'object' "
+            . "THEN context_metadata ELSE '{}' END) || jsonb_build_object('reply_action', jsonb_build_object("
+            . "'action', CAST(:action AS text), 'item', CAST(:item AS text), 'message_id', CAST(:action_message AS bigint))) "
+            . 'WHERE event_type = :dialogue AND request_id = :request AND context_metadata @> CAST(:filter AS JSONB) '
+            . "AND NOT EXISTS (SELECT 1 FROM core_action_receipt r WHERE r.action_message_id = :action_message AND r.outcome <> 'applied')",
+            [
+                'action' => $action, 'item' => $item, 'action_message' => $actionMessageId, 'dialogue' => self::DIALOGUE,
+                'request' => $request, 'filter' => json_encode(['message_id' => $lineMessageId], JSON_THROW_ON_ERROR),
+            ]
+        ) > 0;
+    }
+
+    /** Removes the reply_action of $request that names action message $actionMessageId; returns how many lines changed. */
+    public static function dropReplyAction(string $request, int $actionMessageId): int
+    {
+        return (int) self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = context_metadata - 'reply_action' "
+            . "WHERE event_type = :dialogue AND request_id = :request AND context_metadata->'reply_action'->'message_id' = to_jsonb(CAST(:action_message AS bigint))",
+            ['dialogue' => self::DIALOGUE, 'request' => $request, 'action_message' => $actionMessageId]
+        );
+    }
+
+    /** Keeps the genre read after a reply on that reply's event, for the next turn's scene cue. */
+    public static function noteSceneGenre(int $id, string $playthrough, string $request, string $genre): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = (CASE WHEN jsonb_typeof(context_metadata) = 'object' "
+            . "THEN context_metadata ELSE '{}' END) || jsonb_build_object('scene_genre', CAST(:genre AS text)) "
+            . 'WHERE id = :id AND playthrough_id = :playthrough AND request_id = :request AND event_type = :dialogue',
+            ['id' => $id, 'playthrough' => $playthrough, 'request' => $request, 'genre' => $genre, 'dialogue' => self::DIALOGUE]
+        ) === 1;
+    }
+
     /** Records the first presentation outcome without changing the original input event. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation
@@ -661,6 +703,87 @@ final class ContextEventDAO
     }
 
     /**
+     * Event types and npc.action actions the sentiments worker reads.
+     */
+    public const SENTIMENT_DIALOGUE_TYPES = ['dialogue', 'menu_dialogue', 'bgl.conversation'];
+    public const SENTIMENT_ACTIONS = ['combat_start', 'items_transferred'];
+
+    /**
+     * Returns the events one NPC took part in after a (gamets, gametm, id) point, oldest first, as plain rows.
+     *
+     * The sentiments worker's inputs: spoken dialogue, menu dialogue and background conversations the NPC spoke
+     * or heard, its background thoughts (actor), and its combat starts and item transfers (actor or target).
+     * Pending and cancelled lines, barks, greetings, companion comments and short-lived events are left out.
+     *
+     * @return list<array{id: int, event_type: string, gamets: int, gametm: int, recorded_at: string, chain_id: ?string, characters_present: list<array<string, mixed>>, payload: array<string, mixed>}>
+     */
+    public static function findSentimentSources(string $playthroughId, int $characterId, int $gamets, int $gametm, int $id, int $limit): array
+    {
+        $role = static fn (string $role): string => json_encode([['character_id' => $characterId, 'role' => $role]], JSON_THROW_ON_ERROR);
+        $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
+            'SELECT id, event_type, gamets, gametm, recorded_at, chain_id, characters_present, payload FROM core_context_event '
+            . 'WHERE playthrough_id = :playthrough AND event_type IN (:types) AND expires_gamets IS NULL '
+            . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) '
+            . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
+            . "AND (payload->>'source' IS NULL OR payload->>'source' NOT IN ('companion_comment', 'combat_bark', 'npc_greeting')) "
+            . 'AND ((event_type IN (:dialogue) AND (characters_present @> CAST(:speaker AS jsonb) OR characters_present @> CAST(:listener AS jsonb))) '
+            . "OR (event_type = 'bgl.thought' AND characters_present @> CAST(:actor AS jsonb)) "
+            . "OR (event_type = 'npc.action' AND (payload->>'action') IN (:actions) "
+            . 'AND (characters_present @> CAST(:actor AS jsonb) OR characters_present @> CAST(:target AS jsonb)))) '
+            . 'ORDER BY gamets, gametm, id LIMIT ' . max(1, min(1000, $limit)),
+            [
+                'playthrough' => $playthroughId,
+                'types' => [...self::SENTIMENT_DIALOGUE_TYPES, 'bgl.thought', 'npc.action'],
+                'dialogue' => self::SENTIMENT_DIALOGUE_TYPES,
+                'actions' => self::SENTIMENT_ACTIONS,
+                'spoken' => self::SPOKEN,
+                'gamets' => $gamets,
+                'gametm' => $gametm,
+                'id' => $id,
+                'speaker' => $role('speaker'),
+                'listener' => $role('listener'),
+                'actor' => $role('actor'),
+                'target' => $role('target'),
+            ],
+            ['types' => ArrayParameterType::STRING, 'dialogue' => ArrayParameterType::STRING, 'actions' => ArrayParameterType::STRING]
+        );
+        $decode = static fn (mixed $json): array => is_array($value = json_decode((string) $json, true)) ? $value : [];
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'event_type' => (string) $row['event_type'],
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+            'recorded_at' => (string) $row['recorded_at'],
+            'chain_id' => $row['chain_id'] === null ? null : (string) $row['chain_id'],
+            'characters_present' => array_values($decode($row['characters_present'])),
+            'payload' => $decode($row['payload']),
+        ], $rows);
+    }
+
+    /**
+     * Returns the NPCs that spoke with the player, or were spoken to by the player, in the newest $scan dialogue lines.
+     *
+     * The sentiments worker's candidates; the bounded scan keeps the read cheap on a long playthrough.
+     *
+     * @return list<int>
+     */
+    public static function findPlayerConversationPartners(string $playthroughId, int $scan): array
+    {
+        $ids = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            'SELECT DISTINCT (c->>\'character_id\')::int FROM (SELECT characters_present FROM core_context_event '
+            . "WHERE playthrough_id = :playthrough AND event_type IN ('dialogue', 'menu_dialogue') "
+            . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) AND characters_present @> CAST(:player AS jsonb) '
+            . 'ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . max(1, min(20000, $scan)) . ') recent, '
+            . "jsonb_array_elements(recent.characters_present) c WHERE c->>'role' IN ('speaker', 'listener') "
+            . "AND jsonb_typeof(c->'character_id') = 'number'",
+            ['playthrough' => $playthroughId, 'spoken' => self::SPOKEN, 'player' => json_encode([['player' => true]], JSON_THROW_ON_ERROR)]
+        );
+
+        return array_values(array_map('intval', $ids));
+    }
+
+    /**
      * Returns the location of the playthrough's newest location event at or before a game time, or null when that
      * event's location is not resolved or there is none. Ordered by gamets, gametm and id (core_context_event_type_idx).
      */
@@ -673,6 +796,22 @@ final class ContextEventDAO
         );
 
         return $locationId === null || $locationId === false ? null : (int) $locationId;
+    }
+
+    /**
+     * Returns the newest event of a playthrough at or before a game time (any time when null), or null when none.
+     *
+     * @return array{id: int, gamets: int, gametm: int}|null
+     */
+    public static function findLatestEventAtOrBefore(string $playthroughId, ?int $gamets): ?array
+    {
+        $row = self::getInstance()->entityManager->getConnection()->fetchAssociative(
+            'SELECT id, gamets, gametm FROM core_context_event WHERE playthrough_id = :playthrough'
+            . ($gamets === null ? '' : ' AND gamets <= :gamets') . ' ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            ['playthrough' => $playthroughId] + ($gamets === null ? [] : ['gamets' => $gamets])
+        );
+
+        return $row === false ? null : ['id' => (int) $row['id'], 'gamets' => (int) $row['gamets'], 'gametm' => (int) $row['gametm']];
     }
 
     /**

@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Chim\Tests\BglManager;
 
+use Chim\Core\Entities\System\BglDiary;
 use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\BglLetter;
 use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglRun;
@@ -25,6 +27,8 @@ use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameTimeoutException;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
@@ -173,6 +177,79 @@ final class BglDriveTest extends TestCase
         self::assertSame(['travel', 'executed', self::BARROW], [$row['action'], $row['status'], $row['args']['location_id']]);
     }
 
+    /**
+     * A place the player's letter names, typos included, is a destination for a week, though the NPC already answered it.
+     */
+    public function testAnsweredLetterWithTyposNamesADestination(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $now = 400 * self::HOUR;
+        $this->database->addLocation($now, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], $now, self::DRAGONSREACH);
+        $letter = function (int $gamets, string $body): void {
+            $id = BglLetter::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => $gamets, 'author_character_id' => null,
+                'recipient_character_id' => $this->npcs['Lydia'], 'title' => "Letter {$gamets}", 'body' => $body, 'run_id' => null]);
+            $this->database->connection->executeStatement(
+                "INSERT INTO core_bgl_letter_courier_receipt (letter_id, playthrough_id, session_id, gamets, state, created_at) "
+                . "VALUES (:id, :playthrough, :session, :gamets, 'received', NOW())",
+                ['id' => $id, 'playthrough' => self::PLAYTHROUGH, 'session' => '11111111-1111-4111-8111-111111111111', 'gamets' => $gamets]
+            );
+        };
+        $letter($now - 200 * self::HOUR, 'Wait for me at Bleak Falls Barrow.');
+        $letter($now - 30 * self::HOUR, 'I got the last fragment, please come to Elisium Estate asap.');
+        BglLetter::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => $now - 10 * self::HOUR, 'author_character_id' => $this->npcs['Lydia'],
+            'recipient_character_id' => null, 'title' => 'On my way', 'body' => 'I will come.', 'run_id' => null]);
+        $completion = FakeTextCompletion::always('{"thought": "To the estate.", "action": {"name": "travel", "place": "Elysum Estate", "reason": "the letter"}}');
+
+        $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
+
+        self::assertStringContainsString('- Elysium Estate', $completion->promptText(0));
+        // A letter of more than a week ago no longer sends the NPC anywhere.
+        self::assertStringNotContainsString('- Bleak Falls Barrow', $completion->promptText(0));
+        $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
+        self::assertSame(['travel', 'executed', self::ESTATE], [$row['action'], $row['status'], $row['args']['location_id']]);
+    }
+
+    /**
+     * A long playthrough passes 2^31 units of game time; its diary entries are still stored.
+     */
+    public function testDiaryOfALongPlaythroughIsStored(): void
+    {
+        $gamets = 2152827148;
+        BglDiary::insert(['playthrough_id' => self::PLAYTHROUGH, 'character_id' => $this->npcs['Lydia'], 'gamets' => $gamets,
+            'run_id' => null, 'location_id' => null, 'text' => 'Still here.']);
+
+        self::assertSame($gamets, (int) $this->database->connection->fetchOne('SELECT gamets FROM core_npc_diary'));
+    }
+
+    /**
+     * The trip and the diary of the run are in the traveller's own history, once each, and in nobody else's.
+     */
+    public function testTheTravellerRemembersTheTrip(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], 9 * self::HOUR, self::DRAGONSREACH);
+        $this->lifeWorker(FakeTextCompletion::always('{"thought": "Time to go.", "diary": "I leave for Riverwood today.", '
+            . '"action": {"name": "travel", "place": "Riverwood", "reason": "to trade."}}'))->run(new WorkerLimits(5, 60));
+        $this->recordGameTime(11 * self::HOUR);
+        $this->addPosition($this->npcs['Lydia'], 11 * self::HOUR, self::RIVERWOOD);
+        foreach ([1, 2] as $pass) {
+            (new BglTrackWorker(BglManager::createDefault(), $this->game(...)))->run(new WorkerLimits(1, 60));
+        }
+        $history = static fn (int $npc): array => array_values(array_filter(array_map(
+            static fn (array $line): ?string => in_array($line['event_type'], ['bgl.travel', 'bgl.diary'], true) ? $line['text'] : null,
+            ContextManager::createDefault()->recentHistory(new DialogueContextRequest(self::PLAYTHROUGH, 12 * self::HOUR, PHP_INT_MAX, npcCharacterId: $npc))
+        )));
+
+        self::assertSame([
+            'Lydia wrote in their diary: "I leave for Riverwood today."',
+            'Lydia set out for Riverwood from Dragonsreach (reason: to trade).',
+            'Lydia arrived at Riverwood after travelling from Dragonsreach.',
+        ], $history($this->npcs['Lydia']));
+        self::assertSame([], $history($this->npcs['Farengar']));
+    }
+
     /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */
     public function testAutoDriveYieldsToPersonalControl(): void {
         $lydia = $this->npcs['Lydia'];
@@ -244,6 +321,28 @@ final class BglDriveTest extends TestCase
         self::assertNotContains($this->npcs['Lydia'], array_column($manager->duePositions(self::PLAYTHROUGH), 'character_id'));
         $this->database->addLocation(9 * self::HOUR + BglManager::TRAVEL_TRACK_GAMETS, 'Whiterun');
         self::assertContains($this->npcs['Lydia'], array_column($manager->duePositions(self::PLAYTHROUGH), 'character_id'));
+    }
+
+    /**
+     * A daily NPC in drive mode is offered travel on its daily run and the game carries the trip out; it still never trades.
+     */
+    public function testDailyNpcTravelsToo(): void
+    {
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $this->setNpc($this->npcs['Lydia'], ['bgl.schedule' => 'daily', 'bgl.economy' => 'simulate']);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($this->npcs['Lydia'], 9 * self::HOUR, self::DRAGONSREACH);
+        $completion = FakeTextCompletion::always('{"thought": "I will visit Riverwood.", "action": {"name": "travel", "place": "Riverwood", "reason": "visit"}}');
+
+        $report = $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
+
+        self::assertSame(1, $report->unitsDone);
+        self::assertStringContainsString('{"name": "travel", "place": "..."}', $completion->promptText(0));
+        self::assertStringNotContainsString('"name": "sell"', $completion->promptText(0), 'a daily NPC never trades');
+        self::assertSame(1, $this->database->count('core_bgl_run', "mode = 'daily' AND status = 'done'"));
+        self::assertSame(BglDrive::DRIVE_METHOD, $this->calls[0][0] ?? null);
+        $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
+        self::assertSame(['travel', 'executed', 'Riverwood'], [$row['action'], $row['status'], $row['args']['place']]);
     }
 
     /**
@@ -522,6 +621,33 @@ final class BglDriveTest extends TestCase
             self::DRAGONSREACH, [])['rejection_reason'], 'going home is never too tiring');
         self::assertSame('proposed', $drive->propose(self::PLAYTHROUGH, $lydia, $late, ['name' => 'stay', 'intent' => 'sleep', 'reason' => null],
             self::DRAGONSREACH, [])['status']);
+    }
+
+    /**
+     * An exhausted NPC is not offered a journey, and one that still chooses it sleeps where it is instead, so the next
+     * run does not choose the same refused journey again.
+     */
+    public function testAnExhaustedNpcSleepsInsteadOfTravelling(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        BglHistory::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $lydia, 'gamets' => self::HOUR, 'action' => BglDrive::STAY,
+            'args' => ['place' => 'Dragonsreach', 'location_id' => self::DRAGONSREACH, 'intent' => 'work', 'started_gamets' => self::HOUR],
+            'reason' => null, 'status' => BglHistory::EXECUTED, 'rejection_reason' => null,
+        ]);
+        $this->database->addLocation(40 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 40 * self::HOUR, self::DRAGONSREACH);
+        $completion = FakeTextCompletion::always('{"thought": "Off to Riverwood.", "action": {"name": "travel", "place": "Riverwood", "reason": "trade"}}');
+
+        self::assertSame(1, $this->lifeWorker($completion)->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertStringContainsString('Lydia is too tired for a new journey now', $completion->promptText(0));
+        self::assertStringNotContainsString('{"name": "find"', $completion->promptText(0));
+        $rows = BglHistory::findRecent(self::PLAYTHROUGH, $lydia, 5);
+        self::assertSame(['stay', 'executed', 'sleep'], [$rows[0]['action'], $rows[0]['status'], $rows[0]['args']['intent']]);
+        self::assertSame(['travel', 'too_tired'], [$rows[1]['action'], $rows[1]['rejection_reason']]);
+        self::assertFalse(BglNeeds::exhausted(BglNeeds::forNpc(self::PLAYTHROUGH, $lydia, 41 * self::HOUR), 30.0), 'asleep, she is no longer awake');
     }
 
     /**
@@ -1254,6 +1380,8 @@ final class BglDriveTest extends TestCase
         return match ($method) {
             BglDrive::DRIVE_METHOD => $this->driveAnswer($params),
             BglDrive::RELEASE_METHOD => ['released' => true],
+            BglDrive::DIALOGUE_DRIVE_METHOD => $this->driveAnswer($params) + ['dialogue_request_id' => $params['request_id']],
+            BglDrive::DIALOGUE_RELEASE_METHOD => ['released' => true, 'dialogue_request_id' => $params['request_id']],
             BglDrive::ARRIVE_METHOD => $this->arriveError !== null
                 ? throw new GameCallFailedException($this->arriveError, 'refused') : ['moved' => true, 'target_rid' => 'FF000801'],
             BglDrive::LIST_METHOD => $this->listAnswer($params),
@@ -1446,6 +1574,55 @@ final class BglDriveTest extends TestCase
         $this->setNpc($lydia, ['bgl.control' => 'drive', 'bgl.enabled' => false]);
         \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertFalse($isAvailable(self::RIVERWOOD));
+    }
+
+    /**
+     * A travel agreed in conversation (travel_to) is offered to and runs for an NPC Background Life does not manage, which is let go there.
+     */
+    public function testDialogueTravelNeedsNoBackgroundLife(): void
+    {
+        $idle = $this->npcs['Idle'];
+        $session = '11111111-1111-4111-8111-111111111111';
+        $request = '8e2c18a7-9850-4cb4-8f11-ba7c94069eaf';
+        $chain = 'aa0c8d0d-c263-4f4b-b3c7-d219923ce735';
+        $this->setSession($session);
+        $this->recordGameTime(2 * self::HOUR);
+        $drive = $this->drive();
+        $places = [['location_id' => self::RIVERWOOD, 'name' => 'Riverwood']];
+        $propose = static fn (?array $dialogue): array => $drive->propose(self::PLAYTHROUGH, $idle, 2 * self::HOUR,
+            ['name' => 'travel', 'place' => 'Riverwood', 'reason' => 'dialogue'], self::DRAGONSREACH, $places, $dialogue);
+
+        self::assertTrue(\Chim\Managers\ActionsManager\TravelToAction::available($idle, self::PLAYTHROUGH));
+        self::assertSame('not_driven', $propose(null)['rejection_reason'], 'Background Life itself still may not move it');
+        $row = $propose(['session_id' => $session, 'actor_rid' => self::IDLE, 'request_id' => $request, 'chain_id' => $chain, 'closing_message_id' => 9910]);
+        self::assertSame(BglHistory::PROPOSED, $row['status']);
+
+        // The worker sends it once the closing line was played, although the NPC is not on the roster.
+        ContextEvent::record(
+            self::PLAYTHROUGH, 'dialogue', 2 * self::HOUR, 0, 'spoken', [], null, [], ['text' => 'Follow me.'],
+            ['message_id' => 9910, 'reason' => 'played', 'speech_confirmation' => 'confirmed', 'playback_session_id' => $session],
+            $request, $chain, new DateTimeImmutable()
+        );
+        $manager = BglManager::createDefault();
+        self::assertNotContains($idle, array_column($manager->roster(), 'character_id'));
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 2 * self::HOUR)['sent']);
+        $sent = array_values(array_filter($this->calls, static fn (array $call): bool => $call[0] === BglDrive::DIALOGUE_DRIVE_METHOD));
+        self::assertSame([1, 'travel', self::IDLE], [count($sent), $sent[0][1]['mode'], $sent[0][1]['actor']['rid']]);
+
+        // It keeps going on the next pass, and its position is asked for without the roster.
+        $this->slots = ['available' => true, 'slots' => [['slot' => 1, 'actor_rid' => self::IDLE, 'mode' => 'travel', 'target_rid' => 'FF000801',
+            'dialogue_request_id' => $request]]];
+        $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 2 * self::HOUR);
+        self::assertSame([BglDrive::TRAVEL, BglHistory::EXECUTED],
+            [$drive->state(self::PLAYTHROUGH, $idle)['action'], $drive->state(self::PLAYTHROUGH, $idle)['status']]);
+        self::assertSame([$idle], array_column($manager->dueScheduledPositions(self::PLAYTHROUGH), 'character_id'));
+
+        $this->addPosition($idle, 3 * self::HOUR, self::RIVERWOOD);
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $manager->roster(), 3 * self::HOUR)['arrived']);
+        $state = $drive->state(self::PLAYTHROUGH, $idle);
+        self::assertSame([BglDrive::RELEASE, 'arrived'], [$state['action'], $state['reason']]);
+        self::assertSame('Idle arrived at Riverwood.', BglDrive::describe($state, 'Idle'));
+        self::assertSame([], $manager->dueScheduledPositions(self::PLAYTHROUGH));
     }
 
     public function testDialogueReturnHomeCooldownFollowsTheHomeTrip(): void

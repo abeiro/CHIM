@@ -20,6 +20,7 @@
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/GoThrough.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -38,6 +39,7 @@
 #include "ui/ConfirmationView.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/orders/FollowActor.h"
 #include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -655,6 +657,19 @@ namespace chim {
             }
             return;
         }
+        if (action == GoThrough::ACTION) {
+            // The captured NPC and one offered entrance are checked again on the game thread before it walks.
+            const auto chosen = result.find(GoThrough::RESULT_FIELD);
+            if (chosen != result.end() && chosen->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                GoThrough::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else {
+                spdlog::info("go_through_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
+            }
+            return;
+        }
         if (action == PickUpItem::ACTION) {
             // The captured NPC and one offered reference are checked again on the game thread before anything moves.
             const auto picked = result.find(PickUpItem::RESULT_FIELD);
@@ -738,6 +753,16 @@ namespace chim {
             if (combat != result.end() && combat->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The player confirms first. The captured actor and target are checked again on the game thread.
                 CombatActions::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == VampireFeed::ACTION) {
+            const auto feed = result.find(VampireFeed::RESULT_FIELD);
+            if (feed != result.end() && feed->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured feeder and victim are checked again on the game thread before the helper runs.
+                VampireFeed::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

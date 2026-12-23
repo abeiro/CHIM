@@ -107,6 +107,7 @@ comment lists the scenario keys.
 
 | Script | Database | LLM | TTS | notify-server | Apache | Game | Writes |
 |---|---|---|---|---|---|---|---|
+| `diary-request.php` | yes | yes | | | | | diary entry and LLM log |
 | `dialogue-context-example.php` | yes | | | | | | no |
 | `dialogue-request-example.php` | | | | | yes | | through the API |
 | `global-context-report-example.php` | yes | yes¹ | | | | | LLM log only |
@@ -119,10 +120,43 @@ comment lists the scenario keys.
 | `npc-inventory-example.php` | yes | | | `--source=game` | | `--source=game` | no |
 | `npc-profile-generator-example.php` | yes | yes | | | | | yes² |
 | `search-memory.php` | yes | | | | | | no |
+| `sentiments-recalculate.php` | yes | yes³ | | | | | LLM log and cache³; snapshots with `--write` |
 | `tts-connector-update-example.php` | yes | | | | | | **yes** |
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
-¹ Not with `--no-llm`. ² Not with `--dry-run`.
+¹ Not with `--no-llm`. ² Not with `--dry-run`. ³ Not with `--dry-run`; answers already in the cache are not asked again.
+
+### sentiments-recalculate.php
+
+```
+php tests/sentiments-recalculate.php --from="Lydia" --to=player --limit=0
+```
+
+Recalculates the sentiment relationships (trial) of one NPC, or of every NPC that talked with the player, from
+the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
+reading, player name, decision connector and each NPC's sentiment settings (printed first) as the `sentiments` worker. It prints each evaluated item with the
+feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and
+their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` accepts only the player for
+now. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
+snapshots of each NPC with the result; `--playthrough=UUID` picks another save. See
+[SentimentManager](../managers/SentimentManager/README.md).
+
+### diary-request.php
+
+```
+php tests/diary-request.php "Lydia"
+```
+
+Resolves a character name (or ID), reports its inherited Auto Diary settings,
+and stops if Auto Diary is off. An active game load and eligible spoken dialogue
+are required. The script previews the profile, dialogue and Diary Connector and
+asks for consent before sending them to a real provider and storing a page.
+It returns an existing page instead of making a duplicate call.
+
+This is the manual requested-diary flow, not a simulated wait: unlike the
+wait-diary worker it uses requested-diary sources and instructions, and does
+not require the wait or nearby switches. Those switches are shown for
+diagnostics only.
 
 ## Context and dialogue
 

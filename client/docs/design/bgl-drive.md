@@ -10,7 +10,7 @@ the same way as the companion orders, so releasing the slot gives the NPC back t
 ## Records: Background Life slots in CHIM.esp
 
 `plugin/build_companion_orders.py` (consolidated mode) also writes `BGL_SLOTS = 10` Background Life
-slots after the five order slots. Each slot has a block of 8 light IDs, so later packages (Sleep,
+slots after the first five order slots. Each slot has a block of 8 light IDs, so later packages (Sleep,
 Eat, Work, Find) can be added without moving any ID:
 
 | Offset | Record | Type | Purpose |
@@ -87,6 +87,11 @@ travel; the server then switches to stay or releases the slot (a return home).
   with the reset key; see below), `dialogue_owned` (a scoped drive will not replace a slot that
   still carries a dialogue request), `no_marker`, `target_not_found`, `no_free_slot`,
   `drive_unavailable`, `mode_unavailable` (sleep or eat without their packages).
+- `bgl.drive.for_dialogue` carries what the NPC agreed to with the player, so it skips `has_order`,
+  `player_teammate` and the schedule task refusal: it ends those orders and takes the NPC. A follower
+  follows again once the slot is released.
+- `go_through` takes a slot of the plugin's own (`startLocal`; see dialogue-actions.md, Go through).
+  `bgl.drive.list` leaves it out, `bgl.drive` answers `has_order` and `bgl.release` does not empty it.
 - Companion orders win: when the player gives an order to an NPC in a Background Life slot,
   `CompanionOrders` releases that slot first.
 - The player wins too: `[Npcs] ResetKey` releases the NPC's slot (`reason=player_reset`) and

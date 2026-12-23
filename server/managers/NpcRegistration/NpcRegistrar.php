@@ -258,6 +258,9 @@ final class NpcRegistrar
         if ($request->essential !== null) {
             NpcActor::setEssential($formId->plugin, $formId->baseId, $request->essential);
         }
+        if ($request->vampire !== null) {
+            NpcActor::setVampire($formId->plugin, $formId->baseId, $request->vampire);
+        }
         $activation = $this->activate($registration['character_id'], $actor, $request);
 
         return NpcRegistrationResult::managed(
@@ -302,6 +305,9 @@ final class NpcRegistrar
             NpcFactions::store($characterId, $factions);
             if ($request->essential !== null) {
                 NpcActor::setEssential(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->essential);
+            }
+            if ($request->vampire !== null) {
+                NpcActor::setVampire(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->vampire);
             }
             $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
             $activation = $this->activate($characterId, $actor, $request);
@@ -349,6 +355,9 @@ final class NpcRegistrar
         }
         if ($request->essential !== null) {
             NpcActor::setEssential(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->essential);
+        }
+        if ($request->vampire !== null) {
+            NpcActor::setVampire(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->vampire);
         }
 
         $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);

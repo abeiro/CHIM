@@ -152,6 +152,21 @@ final class ConfigManager
     public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
     // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
     public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
+    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
+    public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
+    // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
+    public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
+    // Sentiment numbers an NPC, a profile or Global can tune (SentimentParameters reads them).
+    public const RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH = 'relationships.sentiments.reaction_strength';
+    public const RELATIONSHIP_SENTIMENTS_MIN_REACTION = 'relationships.sentiments.min_reaction';
+    public const RELATIONSHIP_SENTIMENTS_FADE_DAYS = 'relationships.sentiments.fade_days';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING = 'relationships.sentiments.prompt_min_feeling';
+    public const RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS = 'relationships.sentiments.prompt_feelings';
+    // Pace and cost of the sentiments worker, Global only.
+    public const RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS = 'relationships.sentiments.evaluations_per_pass';
+    public const RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR = 'relationships.sentiments.requests_per_hour';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL = 'relationships.sentiments.backfill';
+    public const RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS = 'relationships.sentiments.backfill_days';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -333,7 +348,7 @@ final class ConfigManager
     /** The built-in types a dialogue history admits that may be excluded; dialogue itself is protected. */
     public const HISTORY_EXCLUDABLE_EVENT_TYPES = [
         'ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'book.read', 'time.skip', 'bgl.thought',
-        'bgl.conversation', 'editor.event',
+        'bgl.travel', 'bgl.diary', 'bgl.conversation', 'bgl.trade', 'editor.event',
     ];
     // A plugin's type is plugin.<plugin id>.<event name>, with ManifestReader's id (at most 64 characters) and
     // event-name grammar. One ASCII expression serves PHP and the JSON Schema: the lookahead bounds the id alone,
@@ -438,7 +453,10 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_LOCATION = 'context.include.location';
     public const CONTEXT_INCLUDE_TIME_SKIP = 'context.include.time_skip';
     public const CONTEXT_INCLUDE_BGL_THOUGHT = 'context.include.bgl_thought';
+    public const CONTEXT_INCLUDE_BGL_TRAVEL = 'context.include.bgl_travel';
+    public const CONTEXT_INCLUDE_BGL_DIARY = 'context.include.bgl_diary';
     public const CONTEXT_INCLUDE_BGL_CONVERSATION = 'context.include.bgl_conversation';
+    public const CONTEXT_INCLUDE_BGL_TRADE = 'context.include.bgl_trade';
     public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
     // Quest text from the player's journal, for the followers who were with the player and nobody else.
     public const CONTEXT_INCLUDE_QUEST_PROGRESS = 'context.include.quest_progress';
@@ -810,12 +828,10 @@ final class ConfigManager
     // Background Life drive mode: the place a driven NPC goes back to with return_home.
     public const BGL_HOME = 'bgl.home';
     public const BGL_DIALOGUE_RETURN_HOME = 'bgl.dialogue_return_home';
-    // Dialogue travel_to: the NPC may lead the player to a place the game attested, through a Background Life drive.
     public const SCHEDULE_DIALOGUE = 'schedules.dialogue';
     public const SCHEDULE_BACKGROUND = 'schedules.background';
     public const SCHEDULE_AUTHOR = 'schedules.author';
     public const SCHEDULE_NOTIFY = 'schedules.notify';
-    public const BGL_DIALOGUE_TRAVEL_TO = 'bgl.dialogue_travel_to';
     // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
     public const BGL_ENCOUNTER_INITIATE = 'bgl.encounter.initiate';
@@ -903,8 +919,10 @@ final class ConfigManager
     private const PROFILE_AND_NPC = [self::SCOPE_PROFILE, self::SCOPE_NPC];
 
     // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
-    // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
+    // and DIARY_PROMPT. The requested diary keeps its own fixed limits and instructions.
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    // How many of the NPC's newest history events since its last diary page an automatic diary reads.
+    public const DIARY_HISTORY_EVENTS = 'diary.history_events';
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
@@ -935,8 +953,15 @@ final class ConfigManager
         . 'conversations.max_turns,conversations.background,dialogue.unprompted.max_per_10_minutes,'
         . 'dialogue.companion_comments.chance,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
         . 'speech.open_mic.npc_voice_policy,speech.open_mic.pause_in_combat,vision.background.enabled';
-    public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
-        . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
+    public const DIARY_PROMPT_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
+        . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
+        . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
+        . "Do not write the date or the time: the diary adds them to the page.";
+    // The default before the diary added the date itself; a stored copy of it reads as the current default.
+    public const DIARY_PROMPT_FORMER_DEFAULT = "You are #HERIKA_NAME#, writing a new page of your own private diary in a role-playing game set in Skyrim. "
+        . "Nobody else reads it. Write in the first person, to yourself, about what you lived since your last page: "
+        . "the events, the people (#PLAYER_NAME# among them), and what you thought and felt about them. "
+        . "Start the diary entry with the current date and time.";
 
     /**
      * Every setting, declared once: type, accepted range, default, scopes and a short description for the UI.
@@ -1004,7 +1029,7 @@ final class ConfigManager
         ],
         self::ACTION_RESOLUTION_CHAT_ALWAYS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Uses the Actions backup or Small background when available.',
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Decision connector. Only for choosing an action: group order decisions still ask the Decision connector first. Uses the Actions backup or Small background when available.',
         ],
         self::ACTION_OPTION_PRUNING => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -1359,6 +1384,60 @@ final class ConfigManager
             'unit' => 'percent', 'control' => 'chance',
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationships keep working.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
+            'unit' => 'connector',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Decision connector that scores sentiment relationships. Empty uses the Decisions connector. Off (0) asks no model.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.1, 20.0], 'default' => 4.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How strongly one line, diary entry or thought moves a sentiment relationship at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long relationships move less. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_MIN_REACTION => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.0, 20.0], 'default' => 0.9, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'The reaction multiplier of a sentiment relationship never falls below this, so old relationships still move. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_FADE_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 90.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'In-game days for a sentiment feeling to fade from its value to zero while the NPC and the player have no contact. 0 never fades. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING => [
+            'unit' => 'points',
+            'type' => 'int', 'range' => [0, 100], 'default' => 15, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Sentiment feelings below this (0-100) are left out of the dialogue prompt. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 17], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many of the strongest sentiment feelings the dialogue prompt names. 0 names only the relationship labels. Applies at once.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 500], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model requests the sentiments worker makes for one NPC before it moves to the next one. Answers already in the cache do not count.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 100000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most model requests the sentiments worker makes in any hour, recalculations included; it waits when they are used up. Answers from the cache do not count. 0 sets no limit.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL => [
+            'type' => 'choice', 'choices' => ['all', 'days', 'now'], 'choice_labels' => ['Whole history', 'Last days', 'From now on'],
+            'default' => 'all', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'What an NPC learns from when Sentiment Relationships is first turned on for it in a save: its whole history, only the last days (see Backfill days), or only what happens from now on. A recalculation starts from the same point.',
+        ],
+        self::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiment Relationships is first turned on for it.',
         ],
         self::RELATIONSHIP_NEVER_CLEAR_DATA => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -1938,10 +2017,23 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts the inner thoughts Background Life gave an NPC while the player was away (bgl.thought) in that NPC\'s own context.',
         ],
+        self::CONTEXT_INCLUDE_BGL_TRAVEL => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the trips Background Life sent an NPC on (bgl.travel: setting out, arriving) in that NPC's own context.",
+        ],
+        self::CONTEXT_INCLUDE_BGL_DIARY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the diary entries an NPC wrote in Background Life (bgl.diary) in that NPC's own context.",
+        ],
         self::CONTEXT_INCLUDE_BGL_CONVERSATION => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts the conversations Background Life simulated between NPCs while the player was away (bgl.conversation) '
                 . 'in the context of the NPCs who talked.',
+        ],
+        self::CONTEXT_INCLUDE_BGL_TRADE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the purchases and sales a Background Life NPC made with a merchant (bgl.trade) '
+                . 'in the context of that NPC and that merchant.',
         ],
         self::CONTEXT_INCLUDE_QUEST_PROGRESS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
@@ -2262,10 +2354,6 @@ final class ConfigManager
         self::SCHEDULE_NOTIFY => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
-        ],
-        self::BGL_DIALOGUE_TRAVEL_TO => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Lets this NPC agree, during dialogue, to lead the player to a place the game lists, while Background Life can move them.',
         ],
         // Unpublished: definitions() and all() omit these until the game can pair an encounter. Each is its own consent.
         // A stored NPC value is kept, but effectiveValuesForCharacter() stays at the default until published is true.
@@ -2701,6 +2789,11 @@ final class ConfigManager
             'unit' => 'seconds',
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_HISTORY_EVENTS => [
+            'unit' => 'events',
+            'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'description' => "How many of the NPC's most recent events a diary reads: since its last page for an automatic diary (what it said, heard and saw, other NPCs' lines included), and the newest dialogue lines for a diary you ask for.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -3666,6 +3759,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
+            self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
@@ -3717,6 +3811,7 @@ final class ConfigManager
         self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
+        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID,
     ];
 
     /** Tells whether a setting may store only a decision connector. */

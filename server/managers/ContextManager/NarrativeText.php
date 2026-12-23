@@ -91,8 +91,18 @@ final class NarrativeText
         if ($fact->action === PhysicalFact::ITEMS_TRANSFERRED) {
             $items = self::itemList(array_map(static fn (array $item): string => "{$item['name']} x{$item['count']}", $fact->items));
             $target = $targetName ?? self::UNKNOWN_ACTOR;
+            $give = $fact->direction === PhysicalFact::GIVE;
+            if ($fact->trade && $fact->onlyGold()) {
+                // A trade's gold is one amount, written as money rather than as an item.
+                $amount = array_sum(array_column($fact->items, 'count'));
 
-            return $fact->direction === PhysicalFact::GIVE ? "{$actor} gave {$items} to {$target}." : "{$actor} took {$items} from {$target}.";
+                return $give ? "{$actor} paid {$amount} gold to {$target}." : "{$actor} received {$amount} gold from {$target}.";
+            }
+            if ($fact->trade) {
+                return $give ? "{$actor} sold {$items} to {$target}." : "{$actor} bought {$items} from {$target}.";
+            }
+
+            return $give ? "{$actor} gave {$items} to {$target}." : "{$actor} took {$items} from {$target}.";
         }
 
         $changes = [];

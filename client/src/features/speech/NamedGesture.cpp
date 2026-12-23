@@ -5,6 +5,7 @@
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
+#include "features/plugins/ActorLocks.h"
 #include "features/references/ReferenceResolver.h"
 
 #include <Windows.h>
@@ -228,6 +229,9 @@ namespace chim {
         const auto* state = argActor->AsActorState();
         if (argActor->IsPlayerRef()) {
             return "player";
+        }
+        if (ActorLocks::isLocked(ActorLocks::Kind::Animation, argActor->GetFormID())) {
+            return "animation_busy";
         }
         if (!argActor->Is3DLoaded() || argActor->IsDead() || argActor->IsDisabled() || argActor->IsDeleted()) {
             return "not_in_world";

@@ -27,7 +27,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
 | `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
-| `relationships` | `relationships.update_chance`, `relationships.never_clear_data` |
+| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still
@@ -464,6 +464,9 @@ the global value, of an NPC's by the value that applies to it.
 | `context.include.location` | `location` |
 | `context.include.time_skip` | `time.skip` |
 | `context.include.bgl_thought` | `bgl.thought` (only ever in its own NPC's context) |
+| `context.include.bgl_travel` | `bgl.travel` (only ever in its own NPC's context) |
+| `context.include.bgl_diary` | `bgl.diary` (only ever in its own NPC's context) |
+| `context.include.bgl_trade` | `bgl.trade` (only in the context of the NPC and the merchant it traded with) |
 
 The first-meeting note is not an event type: the `first_meeting` entry of
 `context.prompt_excluded_sections` (every scope) leaves out the note that an
@@ -492,8 +495,8 @@ see the rules in `managers/ContextManager/README.md`.
 type `event_type_list`, every scope, default `[]`) is a JSON list of exact
 event types left out of the dialogue prompt history only. Accepted items are
 the admitted built-ins `ambient_dialogue`, `menu_dialogue`, `location`,
-`npc.action`, `player.action`, `book.read`, `time.skip` and `bgl.thought`,
-or a plugin type `plugin.<plugin id>.<event name>` (id
+`npc.action`, `player.action`, `book.read`, `time.skip`, `bgl.thought`,
+`bgl.travel` and `bgl.diary`, or a plugin type `plugin.<plugin id>.<event name>` (id
 `[a-z][a-z0-9]*(-[a-z0-9]+)*` of at most 64 characters, name
 `[a-z][a-z0-9_]{0,31}`). Direct conversation (`dialogue`) is protected and
 refused; ambient and menu dialogue may be listed. Names are exact:
@@ -775,7 +778,7 @@ See [model selection](../DecisionManager/README.md#model-selection).
 | --- | --- | --- | --- |
 | `decisions.enabled` | boolean | `true` | Enables dedicated and Small background choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
-| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. An empty backup uses Small background. Without either the switch has no effect. |
+| `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never the decision model. It covers choosing an action only: the group decisions (`group_plan`, `group_willingness`) still ask the decision model first. An empty backup uses Small background. Without either the switch has no effect. |
 | `llm.action_option_pruning` | boolean | `true` | On, the action resolver drops the people, item stacks and places the turn does not name, keeping named ones plus a short floor (`ActionOptionPruning`), so most turns need one decision call. Off offers every option as before. |
 
 The default whole-call limit is 1500 ms (`TypedChoice::TIMEOUT_MS`). A caller
@@ -1259,7 +1262,12 @@ works: that NPC is the only candidate and counts as a follower. An event
 comment shares the post-combat comment's place: the same refusal while the
 player speaks, a narrator reply is pending or a companion reading is open, the
 same 15-second start limit, and the same cancellation by new input, a load or
-a lost connection. Its wording is the Prompts Manager entry **NPC game event
-comment** (`npc_event_comment`). The event itself is a `player.action`, so
+a lost connection. Its prompt is the whole dialogue prompt of the chosen NPC, as
+a bored line's (`unpromptedLinePrompt()`): the profile as dialogue shows it
+(dynamic biography and recent developments included), the relationship with the
+player, middle-term memory, the scene and the ordinary history
+(`context.max_events`, `context.max_tokens`, without idle actions), with the
+event in place of a player's line and no actions. Its wording is the Prompts
+Manager entry **NPC game event comment** (`npc_event_comment`). The event itself is a `player.action`, so
 `context.include.player_action` still decides whether it reaches the NPCs'
 context.

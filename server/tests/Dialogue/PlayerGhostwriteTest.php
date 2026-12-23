@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Chim\Tests\Dialogue;
 
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
+use Chim\Managers\PromptManager\PromptWording;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -180,10 +181,26 @@ final class PlayerGhostwriteTest extends TestCase
     public function testAShortInstructionUsesTheContinuationPrompt(string $instruction, bool $short): void
     {
         self::assertSame($short, PlayerGhostwrite::isShortInstruction($instruction));
-        $fixed = $short ? PlayerGhostwrite::continueInstructions() : PlayerGhostwrite::instructions();
+        $fixed = $short ? PlayerGhostwrite::continueInstructions()
+            : PromptWording::DEFAULTS['player_auto_chat'] . ' ' . PromptWording::OWNED_RULES['player_auto_chat'];
         // Without a database the shipped wording is used, so the prompt is the fixed text whole.
         self::assertSame($fixed, PlayerGhostwrite::systemPrompt($instruction));
         self::assertStringEndsWith('Return one JSON object containing only the string field text.', $fixed);
+    }
+
+    public function testAnOwnLeadDecidesTheLanguage(): void
+    {
+        // The instruction wording owns the language rule; nothing the server adds after it may mention one.
+        self::assertStringContainsString('in the language of the instruction', PromptWording::DEFAULTS['player_auto_chat']);
+        self::assertSame(
+            'Use the background, speech_style and history only to fit the voice and the conversation. '
+            . 'No narration, stage directions, quotation marks or speaker labels. '
+            . 'Return one JSON object containing only the string field text.',
+            PromptWording::OWNED_RULES['player_auto_chat']
+        );
+
+        self::assertStringContainsString('in the language of the history', PlayerGhostwrite::continueInstructions());
+        self::assertStringNotContainsString('language', PlayerGhostwrite::continueInstructions(true));
     }
 
     public function testCleanLineKeepsOneSpokenLine(): void

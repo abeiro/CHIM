@@ -75,6 +75,10 @@ final class ContextManager
 
     // Metadata key that links an NPC reply to the queue message that delivers it.
     public const MESSAGE_ID = 'message_id';
+
+    // The context_metadata key of the action an NPC reply sent, shown again in its line-by-line earlier answer.
+    public const REPLY_ACTION = 'reply_action';
+
     // Metadata key of the ordinary player conversation a dialogue line belongs to (DialogueEventRecorder).
     public const CONVERSATION_ID = 'conversation_id';
 
@@ -115,8 +119,12 @@ final class ContextManager
         'time.skip' => ConfigManager::CONTEXT_INCLUDE_TIME_SKIP,
         // Private: stored with the NPC as its only character and no party, so only that NPC's history matches it.
         'bgl.thought' => ConfigManager::CONTEXT_INCLUDE_BGL_THOUGHT,
+        'bgl.travel' => ConfigManager::CONTEXT_INCLUDE_BGL_TRAVEL,
+        'bgl.diary' => ConfigManager::CONTEXT_INCLUDE_BGL_DIARY,
         // Stored with the NPCs who talked as its characters and no party, so only their histories match it.
         'bgl.conversation' => ConfigManager::CONTEXT_INCLUDE_BGL_CONVERSATION,
+        // Stored with the NPC and the merchant it traded with as its characters and no party.
+        'bgl.trade' => ConfigManager::CONTEXT_INCLUDE_BGL_TRADE,
         // Named recipients only. The editor stores an empty party, so a follower who was not named does not see it.
         'editor.event' => ConfigManager::CONTEXT_INCLUDE_EDITOR_EVENT,
         // Only the followers who were with the player; an identity-only objective names nobody.
@@ -128,7 +136,8 @@ final class ContextManager
     public const EVERYONE_EVENT_TYPES = ['time.skip'];
 
     // Events that belong to one NPC's mind, or to the player alone, never to a scene without a target NPC.
-    public const PRIVATE_EVENT_TYPES = [ContextEventType::MemoryRecall, ContextEventType::BglThought, ContextEventType::QuestJournal, ContextEventType::EditorEvent];
+    public const PRIVATE_EVENT_TYPES = [ContextEventType::MemoryRecall, ContextEventType::BglThought, ContextEventType::BglTravel, ContextEventType::BglDiary,
+        ContextEventType::QuestJournal, ContextEventType::EditorEvent];
 
     /** @var array<string, ContextEventNormalizer> Normalizers by event type value. */
     private array $normalizers = [];
@@ -476,14 +485,24 @@ final class ContextManager
      * the player, so text written as the player (Auto Chat) never uses what
      * only an NPC saw.
      *
+     * $after keeps only the events later than this moment (gamets, gametm, event ID). They are left out before lines
+     * are folded, because a folded line keeps the time of its first event.
+     *
+     * @param array{int, int, int}|null $after
      * @return list<array<string, mixed>> The lines as the dialogue history describes them (historyLine()).
      */
-    public function recentHistory(DialogueContextRequest $request, bool $withoutExpiring = false, bool $playerWitnessed = false): array
+    public function recentHistory(DialogueContextRequest $request, bool $withoutExpiring = false, bool $playerWitnessed = false, ?array $after = null): array
     {
         $tokens = 0;
         $events = $this->selectHappened($request, $tokens, $withoutExpiring);
         if ($playerWitnessed) {
             $events = array_values(array_filter($events, static fn (ContextEvent $event): bool => self::playerWasPresent($event)));
+        }
+        if ($after !== null) {
+            $events = array_values(array_filter(
+                $events,
+                static fn (ContextEvent $event): bool => [$event->getGamets(), $event->getGametm(), (int) $event->getId()] > $after
+            ));
         }
 
         $this->loadPluginMarks($events);
@@ -1392,8 +1411,8 @@ final class ContextManager
      */
     private static function sceneEventTypes(): array
     {
-        // Only the participants receive a Background Life conversation, and only the followers quest progress.
-        $excluded = [...self::PRIVATE_EVENT_TYPES, ContextEventType::BglConversation, ContextEventType::QuestObjectiveDisplayed];
+        // Only the participants receive a Background Life conversation or trade, and only the followers quest progress.
+        $excluded = [...self::PRIVATE_EVENT_TYPES, ContextEventType::BglConversation, ContextEventType::BglTrade, ContextEventType::QuestObjectiveDisplayed];
 
         return array_values(array_map(
             static fn (ContextEventType $type): string => $type->value,
@@ -1459,6 +1478,12 @@ final class ContextManager
                 $line[$field] = trim($payload[$field]);
             }
         }
+        // The action this reply sent to the game, kept on its line once published (ContextEvent::noteReplyAction()).
+        $replyAction = $event->getContextMetadata()[self::REPLY_ACTION] ?? null;
+        if ($own && is_array($replyAction) && is_string($replyAction['action'] ?? null) && $replyAction['action'] !== '') {
+            $line['action'] = $replyAction['action'];
+            $line['action_item'] = is_string($replyAction['item'] ?? null) ? $replyAction['item'] : '';
+        }
 
         return $line;
     }
@@ -1513,7 +1538,8 @@ final class ContextManager
      * A reply is split into several dialogue events for speech: the same
      * request, speaker and listener, one after the other. The joined line
      * keeps the first segment's ids and game time, the texts in order,
-     * separated by a space, and the first stored value of each reply field.
+     * separated by a space, and the first stored value of each reply field
+     * and of the sent action (action, action_item).
      * Lines of different requests, speakers or listeners are never joined.
      *
      * @param list<array<string, mixed>> $lines
@@ -1538,6 +1564,11 @@ final class ContextManager
                     if (!isset($last[$field]) && isset($line[$field])) {
                         $last[$field] = $line[$field];
                     }
+                }
+                // The sent action is kept on the reply's last segment, so the joined line takes it from there.
+                if (!isset($last['action']) && isset($line['action'])) {
+                    $last['action'] = $line['action'];
+                    $last['action_item'] = $line['action_item'] ?? '';
                 }
                 $joined[count($joined) - 1] = $last;
                 continue;

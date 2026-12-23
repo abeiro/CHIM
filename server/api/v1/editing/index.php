@@ -93,6 +93,10 @@
  *          target_name, before_affinity, after_affinity, before_type, after_type, reason,
  *          game_time and created_at. Unavailable fields are null. Private notes, authored
  *          detail and dialogue are not selected. No query parameters. Answers are never cached.
+ * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments
+ *          reads the sentiment relationship (trial) of that source NPC toward the player: enabled,
+ *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
+ *          to 12 earlier vectors) or none. No query parameters. Answers are never cached.
  * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-attitude
  *          reads how that source NPC currently sees the player: status applied (learned affinity
  *          and type), neutral (nothing learned: 0, neutral) or not_loaded (null values, this
@@ -1170,6 +1174,18 @@ try {
             handleRelationshipPlayerAttitude($editor, $editEntity, $editMethod, $editKey);
             return;
         }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
+            handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH) {
+            handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
+            handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_AUTOMATIC_LOCK_PATH) {
             handleRelationshipAutomaticLock($editor, $editEntity, $editMethod, $editKey);
             return;
@@ -1440,6 +1456,110 @@ function handleRelationshipPlayerAttitude(EntityEditor $editor, string $entity, 
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_attitude_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The current attitude toward the player could not be read.']);
+        return;
+    }
+
+    sendJsonResponse(200, $answer);
+}
+
+/**
+ * Reads the sentiment relationship (trial) of one source NPC toward the player, without caching.
+ *
+ * GET only, no query parameters. A database failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET']);
+    try {
+        $answer = $editor->readRelationshipPlayerSentiments($entity, $key, $_GET);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_sentiments_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The sentiments toward the player could not be read.']);
+        return;
+    }
+
+    sendJsonResponse(200, $answer);
+}
+
+/**
+ * Answers the detailed sentiment report of one NPC toward the player as an HTML page (never cached).
+ *
+ * GET reads only the reply cache and asks no model. POST {"confirm": true} also asks the model for missing answers
+ * and must be same-origin with X-Chim-Request relationship-sentiments-report, checked before the body is read.
+ * X-Chim-Sentiment-Uncached tells how many evaluations the report could not include (with "+" when at least).
+ * The page is self-contained, escapes every text and runs no script. A failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleSentimentsReport(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET', 'POST']);
+    if ($_GET !== []) {
+        throw EditError::invalid('The report does not accept query parameters.');
+    }
+    $originRefusal = EntityEditor::sentimentsReportRefusal($_SERVER, $method);
+    if ($originRefusal !== null) {
+        sendJsonResponse(403, ['error' => $originRefusal]);
+        return;
+    }
+    $values = $method === 'POST' ? readEditBody() : [];
+    if ($method === 'POST') {
+        set_time_limit(600);
+    }
+    try {
+        $answer = $editor->sentimentsReport($entity, $key, $method, $values);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'sentiments_report_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The sentiment report could not be built.']);
+        return;
+    }
+
+    http_response_code(200);
+    header('Content-Type: text/html; charset=utf-8');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+    header('X-Content-Type-Options: nosniff');
+    header('X-Chim-Sentiment-Uncached: ' . $answer['uncached'] . ($answer['complete'] ? '' : '+'));
+    header('X-Chim-Sentiment-Requests: ' . $answer['requests']);
+    echo $answer['html'];
+}
+
+/**
+ * Estimates, queues or cancels the recalculation of one NPC's sentiment relationship toward the player.
+ *
+ * GET needs no marker and asks no model. POST ({"confirm": true}) and DELETE must be same-origin with
+ * X-Chim-Request relationship-sentiments-recalculation, checked before the body is read. Answers are never
+ * cached. A database failure is logged by exception class only.
+ *
+ * @param list<string> $key
+ */
+function handleSentimentsRecalculation(EntityEditor $editor, string $entity, string $method, array $key): void
+{
+    header('Cache-Control: no-store');
+    requireEditMethod($method, ['GET', 'POST', 'DELETE']);
+    if ($_GET !== []) {
+        throw EditError::invalid('The recalculation does not accept query parameters.');
+    }
+    $originRefusal = EntityEditor::sentimentsRecalculationRefusal($_SERVER, $method);
+    if ($originRefusal !== null) {
+        sendJsonResponse(403, ['error' => $originRefusal]);
+        return;
+    }
+    $values = $method === 'POST' ? readEditBody() : [];
+    try {
+        $answer = $editor->sentimentsRecalculation($entity, $key, $method, $values);
+    } catch (EditError $exception) {
+        throw $exception;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'sentiments_recalculation_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The recalculation could not be estimated, queued or cancelled. A change may or may not have been stored.']);
         return;
     }
 

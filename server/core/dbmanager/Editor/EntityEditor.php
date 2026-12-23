@@ -78,6 +78,16 @@ use Chim\Core\Entities\System\SaveLabel;
 use Chim\Core\Entities\Relationships\RelationshipProposal;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcSentiment;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentRecalculation;
+use Chim\Managers\SentimentManager\SentimentReport;
+use Chim\Managers\SentimentManager\SentimentEvaluator;
+use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
+use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
@@ -224,6 +234,18 @@ final class EntityEditor
     public const RELATIONSHIP_HISTORY_PATH = 'history';
     // The last segment of how one source NPC currently sees the player in the loaded save. It is not a character ID.
     public const RELATIONSHIP_PLAYER_ATTITUDE_PATH = 'player-attitude';
+    // The last segment of the sentiment relationship (trial) of one source NPC toward the player. Read-only.
+    public const RELATIONSHIP_PLAYER_SENTIMENTS_PATH = 'player-sentiments';
+    // The last segment of the recalculation of that sentiment relationship: GET estimates, POST queues, DELETE cancels.
+    public const RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH = 'player-sentiments-recalculation';
+    // X-Chim-Request value for queueing or cancelling a recalculation from a page of this server.
+    public const RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER = 'relationship-sentiments-recalculation';
+    // The last segment of the detailed sentiment report (HTML): GET from the cache only, POST also asks the model.
+    public const RELATIONSHIP_SENTIMENTS_REPORT_PATH = 'player-sentiments-report';
+    // X-Chim-Request value for a report that asks the model.
+    public const RELATIONSHIP_SENTIMENTS_REPORT_MARKER = 'relationship-sentiments-report';
+    // Model requests one report may make at most, so the page answers within minutes.
+    public const REPORT_MAX_REQUESTS = 60;
     // The last segment of a user-invoked relationship preview. It is not a character ID and it writes nothing.
     public const RELATIONSHIP_BUILD_PREVIEW_PATH = RelationshipBuildPreview::PATH;
     // X-Chim-Request value for changing that lock from a page of this server.
@@ -386,6 +408,25 @@ final class EntityEditor
                 'method' => 'GET',
                 'statuses' => ['applied', 'neutral', 'not_loaded'],
                 'writes' => false,
+            ],
+            'player_sentiments' => [
+                'path' => self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH,
+                'method' => 'GET',
+                'statuses' => ['learned', 'none'],
+                'writes' => false,
+            ],
+            'sentiments_report' => [
+                'path' => self::RELATIONSHIP_SENTIMENTS_REPORT_PATH,
+                'methods' => ['GET', 'POST'],
+                'body' => ['confirm'],
+                'marker' => self::RELATIONSHIP_SENTIMENTS_REPORT_MARKER,
+                'max_requests' => self::REPORT_MAX_REQUESTS,
+            ],
+            'sentiments_recalculation' => [
+                'path' => self::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH,
+                'methods' => ['GET', 'POST', 'DELETE'],
+                'body' => ['confirm'],
+                'marker' => self::RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER,
             ],
             'automatic_lock' => [
                 'path' => self::RELATIONSHIP_AUTOMATIC_LOCK_PATH,
@@ -646,6 +687,224 @@ final class EntityEditor
         }
 
         return ['playthrough_id' => $playthroughId, 'source_character_id' => $source] + $result['attitude'];
+    }
+
+    /**
+     * Reads the sentiment relationship (trial) of one source NPC toward the player. It writes nothing.
+     *
+     * The key is the playthrough, the relationships segment, the source character and player-sentiments; query
+     * parameters are refused. The answer says whether the feature is on for the NPC (enabled), and with status
+     * learned the 17-dimension vector and the labels at the playthrough's newest game time, the evaluation count,
+     * the game time of the last snapshot and up to 12 earlier vectors (history, newest first). Label evidence text
+     * is never returned. Status none means no snapshot yet. A missing source NPC is 404 not_found.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function readRelationshipPlayerSentiments(string $name, array $key, array $query): array
+    {
+        if (!$this->hasRelationships($name)) {
+            throw EditError::notFound("Entity '{$name}' has no relationships.");
+        }
+        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
+            throw EditError::invalid('The player sentiments are addressed as /' . $name . '/{playthrough_id}/'
+                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH . '.');
+        }
+        $sourceText = $key[2];
+        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
+        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
+            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
+        }
+        if ($query !== []) {
+            throw EditError::invalid('The player sentiments do not accept query parameters.');
+        }
+        if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $key[0]) !== 1) {
+            throw EditError::invalid('The playthrough ID must be a lowercase UUID.');
+        }
+        [$playthroughId, $source] = [$key[0], (int) $sourceText];
+        if (Npc::findByCharacterId($source) === null) {
+            throw EditError::notFound('not_found: the source NPC does not exist.');
+        }
+        $config = new ConfigManager();
+        $parameters = SentimentParameters::forCharacter($config, $source);
+        $answer = [
+            'playthrough_id' => $playthroughId,
+            'source_character_id' => $source,
+            'enabled' => SentimentManager::enabledFor($config, $source),
+            'settings' => $parameters->summary(),
+            'recalculation' => SentimentRecalculation::status($playthroughId, $source),
+            'status' => 'none',
+            'vector' => null,
+            'labels' => [],
+            'evaluations' => 0,
+            'updated_gamets' => null,
+            'history' => [],
+        ];
+        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0), $parameters);
+        if ($current === null) {
+            return $answer;
+        }
+        $history = [];
+        foreach (NpcSentiment::historyTowardPlayer($playthroughId, $source, 13) as $snapshot) {
+            $history[] = ['gamets' => $snapshot['cursor_gamets'], 'evaluations' => $snapshot['evaluations'], 'vector' => $snapshot['vector']];
+        }
+
+        return [
+            'status' => 'learned',
+            'vector' => $current['vector'],
+            'labels' => array_map(static fn (array $label): array => array_intersect_key($label, array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $current['labels']),
+            'evaluations' => $current['evaluations'],
+            'updated_gamets' => $current['updated_gamets'],
+            'history' => array_slice($history, 1, 12),
+        ] + $answer;
+    }
+
+    /**
+     * Refuses a cross-site report that would ask the model; GET (cache only) needs no marker.
+     *
+     * @param array<string, mixed> $server
+     */
+    public static function sentimentsReportRefusal(array $server, string $method): ?string
+    {
+        if ($method === 'GET') {
+            return null;
+        }
+
+        return SameOriginRequest::check($server, self::RELATIONSHIP_SENTIMENTS_REPORT_MARKER) ? null : 'invalid_origin';
+    }
+
+    /**
+     * Refuses a cross-site change of a sentiment recalculation; GET needs no marker.
+     *
+     * @param array<string, mixed> $server
+     */
+    public static function sentimentsRecalculationRefusal(array $server, string $method): ?string
+    {
+        if ($method === 'GET') {
+            return null;
+        }
+
+        return SameOriginRequest::check($server, self::RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER) ? null : 'invalid_origin';
+    }
+
+    /**
+     * Estimates (GET), queues (POST {"confirm": true}) or cancels (DELETE) the recalculation of one NPC's sentiment
+     * relationship toward the player. GET asks no model; the estimate counts the items the replay would evaluate,
+     * an upper bound of its model requests (cached answers are free). POST replaces a pending job.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function sentimentsRecalculation(string $name, array $key, string $method, array $values): array
+    {
+        [$playthroughId, $source] = $this->sentimentPairKey($name, $key, self::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH);
+        if ($method === 'POST') {
+            if ($values !== ['confirm' => true]) {
+                throw EditError::invalid('Queue a recalculation with exactly {"confirm": true}.');
+            }
+            if (!SentimentManager::enabledFor(new ConfigManager(), $source)) {
+                throw EditError::invalid('Sentiment Relationships is off for this NPC.');
+            }
+
+            return ['queued' => true, 'recalculation' => SentimentRecalculation::queue($playthroughId, $source)];
+        }
+        if ($method === 'DELETE') {
+            return ['cancelled' => NpcSentimentRecalculationDAO::cancel($playthroughId, $source), 'recalculation' => null];
+        }
+        $estimate = SentimentRecalculation::estimate($playthroughId, $source);
+        $budget = SentimentWorker::remainingBudget(new ConfigManager());
+
+        return [
+            'estimated_evaluations' => $estimate['evaluations'],
+            'complete' => $estimate['complete'],
+            'start_gamets' => $estimate['start_gamets'],
+            'hourly_budget_left' => $budget,
+            'recalculation' => SentimentRecalculation::status($playthroughId, $source),
+        ];
+    }
+
+    /**
+     * Builds the detailed sentiment report of one NPC toward the player as an HTML page.
+     *
+     * GET replays the pair's history from where it starts with the NPC's current settings, answering only from the
+     * reply cache: it asks no model, and stops at the first answer the cache lacks ('uncached' counts what follows).
+     * POST {"confirm": true} asks the decision model for the missing answers too, within the hourly request budget
+     * and at most REPORT_MAX_REQUESTS requests; it stores nothing but the request log and the cache.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array{html: string, uncached: int, complete: bool, requests: int}
+     */
+    public function sentimentsReport(string $name, array $key, string $method, array $values): array
+    {
+        [$playthroughId, $source] = $this->sentimentPairKey($name, $key, self::RELATIONSHIP_SENTIMENTS_REPORT_PATH);
+        $ask = $method === 'POST';
+        if ($ask && $values !== ['confirm' => true]) {
+            throw EditError::invalid('Ask the model for a report with exactly {"confirm": true}.');
+        }
+        $config = new ConfigManager();
+        $connectorId = SentimentWorker::connectorId($config);
+        if ($connectorId === null) {
+            throw EditError::conflict('no_decision_connector: set Sentiment Relationships Model or the Decisions connector.');
+        }
+        try {
+            $driver = LLMWrapper::forDecisionConnectorId($connectorId);
+        } catch (DriverConfigurationException) {
+            throw EditError::conflict('decision_connector_unusable: the Sentiment Relationships Model connector cannot be used; check its API key.');
+        }
+        $evaluator = new SentimentEvaluator($driver, true, true, !$ask);
+        $budget = $ask ? SentimentWorker::remainingBudget($config) : null;
+        $limit = $ask ? min(self::REPORT_MAX_REQUESTS, $budget ?? self::REPORT_MAX_REQUESTS) : null;
+        $entry = SentimentReport::replay($playthroughId, $source, $evaluator, SentimentParameters::forCharacter($config, $source),
+            SentimentRecalculation::startState($playthroughId, $source), null, $limit);
+        $notes = ["Save {$playthroughId}. Model: {$driver->getModel()}. Replayed from where the history of this relationship starts, with the current settings: "
+            . 'with unchanged settings it ends where the learned feelings are.'];
+        $notes[] = $ask
+            ? sprintf('Model requests made for this report: %d; answers read from the cache: %d.', $evaluator->requests, $evaluator->cacheHits)
+            : sprintf('Built from the cache only (%d answers); no model was asked.', $evaluator->cacheHits);
+
+        return [
+            'html' => SentimentReport::html([$entry], $entry['player'], $notes),
+            'uncached' => $entry['stopped'] === null ? 0 : $entry['remaining'],
+            'complete' => $entry['remaining_complete'],
+            'requests' => $evaluator->requests,
+        ];
+    }
+
+    /**
+     * Checks the key of a sentiment pair route of the player and returns the playthrough and the source NPC.
+     *
+     * @param list<string> $key
+     * @return array{0: string, 1: int}
+     */
+    private function sentimentPairKey(string $name, array $key, string $path): array
+    {
+        if (!$this->hasRelationships($name)) {
+            throw EditError::notFound("Entity '{$name}' has no relationships.");
+        }
+        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== $path) {
+            throw EditError::invalid('This route is addressed as /' . $name . '/{playthrough_id}/'
+                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . $path . '.');
+        }
+        $sourceText = $key[2];
+        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
+        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
+            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
+        }
+        if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $key[0]) !== 1) {
+            throw EditError::invalid('The playthrough ID must be a lowercase UUID.');
+        }
+        [$playthroughId, $source] = [$key[0], (int) $sourceText];
+        if (Npc::findByCharacterId($source) === null) {
+            throw EditError::notFound('not_found: the source NPC does not exist.');
+        }
+        if (!NpcSentimentRecalculationDAO::playthroughExists($playthroughId)) {
+            throw EditError::notFound('not_found: the playthrough does not exist.');
+        }
+
+        return [$playthroughId, $source];
     }
 
     /**

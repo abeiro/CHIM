@@ -2361,6 +2361,16 @@
         // the read-only GET .../relationships/{source}/player-attitude. Older servers show nothing in its place.
         const attitudeCap = limits.player_attitude?.method === 'GET' && limits.player_attitude.writes === false
             && limits.player_attitude.path === 'player-attitude';
+        // Feelings Toward The Player (sentiment relationships, trial): only when the schema announces the read-only
+        // GET .../relationships/{source}/player-sentiments.
+        const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
+            && limits.player_sentiments.path === 'player-sentiments';
+        // Recalculate: only when the schema announces .../player-sentiments-recalculation (GET estimate, POST queue, DELETE cancel) and its marker.
+        const recalcCap = sentimentCap && limits.sentiments_recalculation?.path === 'player-sentiments-recalculation'
+            && typeof limits.sentiments_recalculation.marker === 'string' && limits.sentiments_recalculation.marker !== '' ? limits.sentiments_recalculation : null;
+        // Detailed Report: only when the schema announces .../player-sentiments-report (GET from the cache, POST also asks the model) and its marker.
+        const reportCap = sentimentCap && limits.sentiments_report?.path === 'player-sentiments-report'
+            && typeof limits.sentiments_report.marker === 'string' && limits.sentiments_report.marker !== '' ? limits.sentiments_report : null;
         const sourceName = typeof npc.canonical_name === 'string' && npc.canonical_name !== '' ? npc.canonical_name : `NPC #${sourceId}`;
         const pageSize = 50;
         const uid = `npc-rel-${sourceId}`;
@@ -2389,7 +2399,25 @@
                     <div><dt>Source</dt><dd data-player-source></dd></div>
                 </dl>
                 <p class="npc-rel-player-status" data-player-status role="status" aria-live="polite">Choose a save to see how ${escapeHtml(sourceName)} sees the player.</p>
+                <p class="npc-rel-sent-settings" data-player-sentiments-note hidden>Sentiment Relationships is on for ${escapeHtml(sourceName)}: conversations no longer change this relationship toward the player. Feelings Toward The Player below learns from them instead. Relationships with other NPCs keep changing here.</p>
                 <button type="button" class="npc-rel-player-retry" data-player-retry hidden>Try again</button>
+            </section>` : ''}
+            ${sentimentCap ? `<section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
+                <div class="npc-rel-player-head"><div>
+                    <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
+                    <p class="npc-rel-player-note" id="${uid}-sent-note">Trial. The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
+                    <button type="button" class="npc-rel-player-refresh" data-sent-refresh hidden>Refresh</button></div>
+                <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
+                <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
+                <p class="npc-rel-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
+                <p class="npc-rel-sent-settings" data-sent-settings hidden></p>
+                ${reportCap ? `<div class="npc-rel-sent-recalc" data-sent-report-row hidden>
+                    <button type="button" class="secondary" data-sent-report>Detailed Report</button>
+                    <span data-sent-report-status role="status" aria-live="polite"></span></div>` : ''}
+                ${recalcCap ? `<div class="npc-rel-sent-recalc" data-sent-recalc-row hidden>
+                    <button type="button" class="secondary" data-sent-recalc>Recalculate</button>
+                    <button type="button" class="secondary" data-sent-recalc-cancel hidden>Cancel Recalculation</button>
+                    <span data-sent-recalc-status role="status" aria-live="polite"></span></div>` : ''}
             </section>` : ''}
             <div class="npc-rel-table-wrap" data-table-wrap hidden><table class="npc-rel-table">
                 <caption class="visually-hidden">How ${escapeHtml(sourceName)} sees other NPCs</caption>
@@ -2796,6 +2824,197 @@
                 attitudeBox.querySelector(selector).addEventListener('click', () => { if (!attitudeReading) loadAttitude(); });
             }
         }
+        // Feelings Toward The Player. GET (no-store) .../relationships/{source}/player-sentiments answers {playthrough_id,
+        // source_character_id, enabled, status (learned or none), vector (17 feelings 0-100), labels (type, category,
+        // strength, displayName), evaluations, updated_gamets, history}, trusted only for the playthrough shown and this NPC.
+        // Read with the other panels when the playthrough shown changes and on Refresh. It never writes.
+        const sentimentBox = sentimentCap ? find('[data-player-sentiments]') : null;
+        const SENTIMENT_DIMENSIONS = ['Love','Affection','Desire','Trust','Respect','Gratitude','Loyalty','Protectiveness','Admiration','Submission','Rivalry','Fear','Distrust','Resentment','Hate','Contempt','Jealousy'];
+        const HOSTILE_SENTIMENTS = new Set(['Fear','Distrust','Resentment','Hate','Contempt','Jealousy']);
+        let sentimentSequence = 0, sentimentReading = false;
+        const loadSentiments = async () => {
+            if (!sentimentBox || !current()) return;
+            const labelList = sentimentBox.querySelector('[data-sent-labels]'), bars = sentimentBox.querySelector('[data-sent-bars]');
+            const statusLine = sentimentBox.querySelector('[data-sent-status]'), refreshButton = sentimentBox.querySelector('[data-sent-refresh]');
+            const sequence = ++sentimentSequence;
+            if (shown === null) {
+                labelList.hidden = true; bars.hidden = true; refreshButton.hidden = true;
+                statusLine.textContent = `Choose a save to see the feelings of ${sourceName} toward the player.`;
+                return;
+            }
+            const playthroughId = shown.playthrough_id;
+            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; }
+            sentimentBox.dataset.for = playthroughId;
+            sentimentReading = true; refreshButton.hidden = false; refreshButton.setAttribute('aria-disabled', 'true');
+            sentimentBox.setAttribute('aria-busy', 'true');
+            statusLine.textContent = 'Reading the feelings…';
+            const still = () => current() && sequence === sentimentSequence && shown?.playthrough_id === playthroughId;
+            try {
+                const answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments`,
+                    { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+                if (!still()) return;
+                const vector = answer?.vector;
+                const valid = answer && answer.playthrough_id === playthroughId && answer.source_character_id === sourceId && typeof answer.enabled === 'boolean'
+                    && ((answer.status === 'none' && vector === null)
+                        || (answer.status === 'learned' && vector && SENTIMENT_DIMENSIONS.every(name => Number.isSafeInteger(vector[name]) && vector[name] >= 0 && vector[name] <= 100)
+                            && Array.isArray(answer.labels)));
+                if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
+                drawSentimentSettings(answer);
+                const off = answer.enabled ? '' : ' Sentiment Relationships is off for this NPC, so nothing new is learned and its replies do not use them.';
+                if (answer.status === 'none') {
+                    labelList.hidden = true; bars.hidden = true;
+                    statusLine.textContent = `${sourceName} has no learned feelings toward the player in this save yet.${off}`;
+                    return;
+                }
+                labelList.replaceChildren(...(answer.labels.length ? answer.labels : [null]).map(label => {
+                    const item = document.createElement('li');
+                    if (label === null) { item.textContent = 'No relationship label yet'; item.dataset.empty = '1'; return item; }
+                    const name = typeof label.displayName === 'string' ? label.displayName : String(label.type ?? '');
+                    item.textContent = name === label.type || typeof label.type !== 'string' ? name : `${name} (${label.type})`;
+                    if (Number.isSafeInteger(label.strength)) item.title = `${label.category ?? ''} · strength ${label.strength}`.trim();
+                    return item;
+                }));
+                bars.replaceChildren(...SENTIMENT_DIMENSIONS.map(name => {
+                    const row = document.createElement('div'), title = document.createElement('span'), track = document.createElement('span'), fill = document.createElement('span'), value = document.createElement('span');
+                    row.className = 'npc-rel-sent-row'; title.textContent = name; track.className = 'npc-rel-sent-track';
+                    fill.className = 'npc-rel-sent-fill'; fill.style.width = `${vector[name]}%`; if (HOSTILE_SENTIMENTS.has(name)) fill.dataset.hostile = '1';
+                    value.className = 'npc-rel-sent-value'; value.textContent = String(vector[name]);
+                    track.append(fill); row.append(title, track, value);
+                    row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${name} ${vector[name]} of 100`);
+                    return row;
+                }));
+                labelList.hidden = false; bars.hidden = false;
+                const count = Number.isSafeInteger(answer.evaluations) ? answer.evaluations : 0;
+                statusLine.textContent = `Learned from ${count} ${count === 1 ? 'evaluation' : 'evaluations'}; feelings fade when they do not meet.${off}`;
+            } catch (error) {
+                if (!still()) return;
+                labelList.hidden = true; bars.hidden = true;
+                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
+                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
+                statusLine.textContent = `The feelings toward the player could not be read (${why}). Nothing was changed.`;
+            } finally {
+                if (sequence === sentimentSequence) { sentimentReading = false; refreshButton.removeAttribute('aria-disabled'); sentimentBox.removeAttribute('aria-busy'); }
+            }
+        };
+        sentimentBox?.querySelector('[data-sent-refresh]').addEventListener('click', () => { if (!sentimentReading) loadSentiments(); });
+        // Effective settings: the numbers this NPC uses now (its own, else its profile's, else Global), from the read above.
+        // A pending recalculation shows its progress; Recalculate asks for the estimate first and queues only after a confirmation.
+        function drawSentimentSettings(answer) {
+            const line = sentimentBox.querySelector('[data-sent-settings]'), settings = answer?.settings;
+            const number = value => typeof value === 'number' && Number.isFinite(value);
+            if (settings && ['reaction_strength', 'min_reaction', 'fade_days', 'prompt_min_feeling', 'prompt_feelings'].every(key => number(settings[key]))) {
+                const fade = settings.fade_days === 0 ? 'never fade' : `fade over ${settings.fade_days} game ${settings.fade_days === 1 ? 'day' : 'days'}`;
+                line.textContent = `Effective settings: reaction strength ${settings.reaction_strength}, minimum reaction ${settings.min_reaction}, feelings ${fade}; the prompt names up to ${settings.prompt_feelings} feelings of at least ${settings.prompt_min_feeling}. Change them in Settings, the profile or this NPC.`;
+                line.hidden = false;
+            } else {
+                line.hidden = true;
+            }
+            // The old system no longer learns this NPC's relationship toward the player while the new one is on.
+            const oldNote = container.querySelector('[data-player-sentiments-note]');
+            if (oldNote) oldNote.hidden = answer?.enabled !== true;
+            const reportRow = reportCap ? sentimentBox.querySelector('[data-sent-report-row]') : null;
+            if (reportRow) reportRow.hidden = answer?.status !== 'learned';
+            if (!recalcCap) return;
+            const row = sentimentBox.querySelector('[data-sent-recalc-row]'), status = sentimentBox.querySelector('[data-sent-recalc-status]');
+            const cancel = sentimentBox.querySelector('[data-sent-recalc-cancel]'), job = answer?.recalculation;
+            row.hidden = !answer?.enabled && !job;
+            cancel.hidden = !job;
+            if (job && Number.isSafeInteger(job.evaluations)) {
+                const total = Number.isSafeInteger(job.estimated_evaluations) ? ` of about ${job.estimated_evaluations}` : '';
+                status.textContent = `Recalculating in the background: ${job.evaluations}${total} evaluations done, ${job.requests ?? 0} model requests. The current feelings stay until it finishes.`;
+            } else if (!sentimentRecalcBusy) {
+                status.textContent = '';
+            }
+        }
+        let sentimentRecalcBusy = false;
+        const recalcPath = () => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments-recalculation`;
+        const recalcHeaders = recalcCap ? { ...markedHeaders, 'X-Chim-Request': recalcCap.marker } : null;
+        const recalcAct = async (work) => {
+            if (sentimentRecalcBusy || !shown) return;
+            const status = sentimentBox.querySelector('[data-sent-recalc-status]');
+            sentimentRecalcBusy = true;
+            try {
+                await work(status);
+            } catch (error) {
+                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
+                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
+                status.textContent = `The recalculation could not be handled (${why}). Refresh to see whether it was queued.`;
+            }
+            // Re-read while still busy, so the message of this action stays next to the new state.
+            try { await loadSentiments(); } finally { sentimentRecalcBusy = false; }
+        };
+        sentimentBox?.querySelector('[data-sent-recalc]')?.addEventListener('click', () => recalcAct(async (status) => {
+            status.textContent = 'Counting what a recalculation would evaluate…';
+            const estimate = await request(recalcPath(), { cache: 'no-store', signal: AbortSignal.timeout(60000) });
+            const count = Number.isSafeInteger(estimate?.estimated_evaluations) ? estimate.estimated_evaluations : null;
+            if (count === null) throw new Error('the estimate could not be read');
+            const budget = Number.isSafeInteger(estimate.hourly_budget_left) && estimate.hourly_budget_left < count
+                ? ` The worker may make only ${estimate.hourly_budget_left} more requests this hour, so if many answers are new the replay spreads over several hours.` : '';
+            const amount = `${estimate.complete ? '' : 'at least '}${count} ${count === 1 ? 'evaluation' : 'evaluations'}`;
+            if (!window.confirm(`Recalculate the feelings of ${sourceName} toward the player from the start of their history with the current settings?\n\nIt replays ${amount}: at most that many model requests. Answers already in the cache are free, and settings do not change the questions, so a replay after a settings change costs almost nothing.${budget}\n\nIt runs in the background; the current feelings stay until it finishes.`)) {
+                status.textContent = 'Nothing was queued.';
+                return;
+            }
+            await request(recalcPath(), { method: 'POST', headers: recalcHeaders, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(60000) });
+            status.textContent = 'Recalculation queued.';
+        }));
+        // Detailed Report: the step-by-step replay as an HTML page in a new tab. The tab opens on the click (so no popup
+        // blocker stops it) and shows the page once it is built. The first build reads the reply cache only and costs
+        // nothing; when answers are missing it asks whether to ask the model for them (at most max_requests), and
+        // otherwise shows the free report, which stops where the cache ends.
+        let sentimentReportBusy = false;
+        sentimentBox?.querySelector('[data-sent-report]')?.addEventListener('click', async () => {
+            if (sentimentReportBusy || !shown) return;
+            const status = sentimentBox.querySelector('[data-sent-report-status]');
+            const path = `${apiBase}/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments-report`;
+            const tab = window.open('', '_blank');
+            if (tab) tab.document.title = 'Sentiment Report';
+            const fetchReport = async (options) => {
+                const response = await fetch(path, { cache: 'no-store', ...options });
+                if (!response.ok) {
+                    const body = await response.json().catch(() => ({}));
+                    throw new Error(body.error || `The API returned HTTP ${response.status}.`);
+                }
+                return { html: await response.text(), uncached: response.headers.get('X-Chim-Sentiment-Uncached') ?? '0' };
+            };
+            sentimentReportBusy = true;
+            status.textContent = 'Building the report from the cache…';
+            try {
+                let report = await fetchReport({ signal: AbortSignal.timeout(120000) });
+                const missing = Number.parseInt(report.uncached, 10) || 0;
+                if (missing > 0) {
+                    const most = Math.min(missing, Number.isSafeInteger(reportCap.max_requests) ? reportCap.max_requests : missing);
+                    if (window.confirm(`The cache does not hold every answer: ${report.uncached} ${missing === 1 ? 'evaluation is' : 'evaluations are'} not cached yet, so the free report stops there.\n\nAsk the model for them now? That makes up to ${most} model ${most === 1 ? 'request' : 'requests'} (within the hourly budget) and can take a few minutes. Cancel shows the free report.`)) {
+                        status.textContent = 'Asking the model for the missing answers… this can take a few minutes.';
+                        report = await fetchReport({ method: 'POST', headers: { 'Accept': 'text/html', 'Content-Type': 'application/json', 'X-Chim-Request': reportCap.marker },
+                            body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(660000) });
+                    }
+                }
+                const url = URL.createObjectURL(new Blob([report.html], { type: 'text/html' }));
+                setTimeout(() => URL.revokeObjectURL(url), 600000);
+                if (tab && !tab.closed) {
+                    tab.location.href = url;
+                    status.textContent = 'Report opened in a new tab.';
+                } else {
+                    // The browser blocked the new tab: offer a link the user can open with a click of their own.
+                    const link = document.createElement('a');
+                    link.href = url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open the report';
+                    status.replaceChildren('The browser blocked the new tab. ', link);
+                }
+            } catch (error) {
+                if (tab && !tab.closed) tab.close();
+                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
+                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
+                status.textContent = `The report could not be built (${why}).`;
+            } finally {
+                sentimentReportBusy = false;
+            }
+        });
+        sentimentBox?.querySelector('[data-sent-recalc-cancel]')?.addEventListener('click', () => recalcAct(async (status) => {
+            if (!window.confirm(`Cancel the recalculation of ${sourceName}? The current feelings stay as they are.`)) return;
+            await request(recalcPath(), { method: 'DELETE', headers: recalcHeaders, signal: AbortSignal.timeout(15000) });
+            status.textContent = 'Recalculation cancelled.';
+        }));
         // 🔒 Source-wide automatic-update lock: one setting for this NPC (all its targets) in the playthrough shown,
         // read with GET and changed with a revision-checked PUT of .../relationships/{source}/automatic-lock. phase:
         // none (no playthrough shown), loading, ready, saving, checking, unknown (a change whose outcome is not known),
@@ -4118,6 +4337,7 @@
             rowsOffset = 0; rowsTotal = 0;
             loadRows(0);
             loadAttitude();
+            loadSentiments();
             loadHistory();
             startLock();
         };

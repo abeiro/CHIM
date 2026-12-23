@@ -7,6 +7,8 @@
 #include <charconv>
 #include "skyrim/GameTask.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/VampireFeed.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -383,6 +385,10 @@ namespace chim {
             const auto portrait = npc->find("portrait_image_id");
             AutoPortraits::get().onManaged(rid, sessionId, portrait != npc->end() && portrait->is_string() ? portrait->get<std::string>() : std::string{});
             reportActivation(*npc, rid, *session, requestId);
+            // An NPC the player meets may greet them; the server decides whether it does.
+            if (result.active) {
+                DialogueRequests::noteNpcActivated(rid, session->localEpoch);
+            }
         } else if (status == "rejected") {
             result.reason = text(argData, "reason");
             if (!registry.setResult(rid, sessionId, requestId, result)) {
@@ -541,6 +547,7 @@ namespace chim {
         }
         agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
         agent.essential = argActor->IsEssential();
+        agent.vampire = VampireFeed::isVampire(*argActor);
         if (base->npcClass) {
             agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
@@ -733,6 +740,8 @@ namespace chim {
         }
         // Always sent: the server replaces its stored flag with each registration (isEssential).
         npc[ESSENTIAL_FIELD] = argAgent.essential;
+        // Always sent too: the server replaces its stored flag, so a cured vampire stops being offered the feed.
+        npc[VAMPIRE_FIELD] = argAgent.vampire;
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;
         }

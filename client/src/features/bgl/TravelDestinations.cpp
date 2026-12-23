@@ -3,8 +3,10 @@
 #include "features/bgl/TravelDestinations.h"
 
 #include "core/Text.h"
+#include "features/bgl/BglPlaces.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/LoadDoors.h"
 
 #include <spdlog/spdlog.h>
 
@@ -23,24 +25,37 @@ namespace chim {
             float distance = 0.0f;
             RE::FormID formId = 0;
         };
+
+        // Whether one can walk between two worldspaces on one map: a walled city shares its parent's coordinates.
+        bool sameMap(const RE::TESWorldSpace* argLeft, const RE::TESWorldSpace* argRight) {
+            if (argLeft == argRight) {
+                return argLeft != nullptr;
+            }
+            const auto root = BglPlaces::mapRoot(argLeft);
+            return root != 0 && root == BglPlaces::mapRoot(argRight);
+        }
     }
 
     bool TravelDestinations::collect(RE::Actor& argListener, nlohmann::json& argPlaces) {
         argPlaces = nlohmann::json::array();
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* cell = argListener.GetParentCell();
-        const auto* world = argListener.GetWorldspace();
-        if (!ActorCondition::onMainThread() || !data || !cell || cell->IsInteriorCell() || !world) {
+        if (!ActorCondition::onMainThread() || !data) {
             return false;
         }
-        const auto origin = argListener.GetPosition();
+        // Indoors the trip starts where the listener comes out.
+        const auto outside = LoadDoors::outsideOf(argListener);
+        if (!outside) {
+            spdlog::info("travel_to_declined npc={:08X} reason=no_way_out", argListener.GetFormID());
+            return false;
+        }
+        const auto origin = outside->position;
         std::vector<Place> places;
         for (const auto* location : data->GetFormArray<RE::BGSLocation>()) {
             if (!location || location->IsDeleted()) {
                 continue;
             }
             const auto marker = location->worldLocMarker.get();
-            if (!marker || marker->IsDeleted() || marker->GetWorldspace() != world) {
+            if (!marker || marker->IsDeleted() || !sameMap(marker->GetWorldspace(), outside->world)) {
                 continue;
             }
             const auto* map = marker->extraList.GetByType<RE::ExtraMapMarker>();

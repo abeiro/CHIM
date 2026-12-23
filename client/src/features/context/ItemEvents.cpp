@@ -1,4 +1,4 @@
-// Follower exchange, player equipment and gift facts. See ItemEvents.h.
+// Follower exchange, player equipment, gift and trade facts. See ItemEvents.h.
 
 #include "features/context/ItemEvents.h"
 
@@ -15,7 +15,9 @@
 #include "features/vision/BackgroundVision.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -62,9 +64,18 @@ namespace chim {
             }
             return;
         }
+        if (argMenuName == RE::BarterMenu::MENU_NAME) {
+            if (argOpening) {
+                openBarterWindow();
+            } else {
+                closeBarterWindow();
+            }
+            return;
+        }
         if (argMenuName == RE::LoadingMenu::MENU_NAME && argOpening) {
             std::lock_guard lock(stateMutex);
             gift = GiftWindow();
+            barter = BarterWindow();
         }
         if (!enabled) {
             return;
@@ -106,7 +117,8 @@ namespace chim {
         // Only a move between the player and the window's partner, inside the engine's own transfer
         // call of that window on the same thread, is counted. A move of the partner outside such a call
         // is unexplained and ends the window; moves with any other container are not part of it. While a
-        // GiftMenu is open, every move from the player to a container is kept until the receiver is known.
+        // GiftMenu is open, every move from the player to a container is kept until the receiver is known;
+        // while a BarterMenu is open, every move to or from the player is kept until the merchant is known.
         if ((argEvent.oldContainer != PLAYER_FORM_ID && argEvent.newContainer != PLAYER_FORM_ID) || argEvent.itemCount <= 0) {
             return;
         }
@@ -118,6 +130,13 @@ namespace chim {
                 gift.moves.push_back({other, argEvent.baseObj, argEvent.itemCount});
             } else {
                 gift.truncated = true;
+            }
+        }
+        if (barter.open && other != 0) {
+            if (barter.moves.size() < MAX_BARTER_MOVES) {
+                barter.moves.push_back({other, argEvent.baseObj, argEvent.itemCount, give});
+            } else {
+                barter.truncated = true;
             }
         }
         if (!enabled) {
@@ -529,6 +548,157 @@ namespace chim {
         spdlog::info("item_given_reported receiver={:08X} item={:08X} facts={}", given.partnerFormId, argBase, sent);
     }
 
+    void ItemEvents::reportPurchase(RE::Actor& argNpc, RE::FormID argBase, std::int32_t argCount, std::int32_t argPrice) {
+        // The same trade facts as a purchase in the BarterMenu: the item the player bought, then the gold paid.
+        const auto epoch = LoadEpoch::current();
+        if (!LoadEpoch::isReady(epoch) || argCount <= 0) {
+            return;
+        }
+        std::vector<BarterMove> moves{{argNpc.GetFormID(), argBase, argCount, false}};
+        if (argPrice > 0) {
+            moves.push_back({argNpc.GetFormID(), GOLD_FORM_ID, argPrice, true});
+        }
+        std::uint32_t unnamed = 0;
+        const auto    sent = queueTrade(argNpc, 0, epoch, moves, unnamed);
+        spdlog::info("item_purchase_reported merchant={:08X} item={:08X} count={} price={} facts={} unnamed_items={}", argNpc.GetFormID(), argBase, argCount,
+            argPrice, sent, unnamed);
+    }
+
+    void ItemEvents::openBarterWindow() {
+        // The engine sets the merchant before it opens the menu. Only the handle value is copied here.
+        const auto      merchant = MenuTargets::barterTarget();
+        const auto      epoch = LoadEpoch::current();
+        std::lock_guard lock(stateMutex);
+        barter = BarterWindow();
+        barter.open = true;
+        barter.token = ++nextToken;
+        barter.epoch = epoch;
+        barter.merchantHandle = merchant;
+    }
+
+    void ItemEvents::closeBarterWindow() {
+        // The window is taken under the lock, so a later move never joins it. On the engine thread it is
+        // sent at once, ahead of any later dialogue request; anywhere else the next game task sends it.
+        BarterWindow closed;
+        {
+            std::lock_guard lock(stateMutex);
+            closed = std::move(barter);
+            barter = BarterWindow();
+        }
+        if (!closed.open) {
+            return;
+        }
+        if (isEngineThread()) {
+            sendBarter(closed);
+            return;
+        }
+        GameTask::add(SKSE::GetTaskInterface(), [closed = std::move(closed)]() { sendBarter(closed); });
+    }
+
+    void ItemEvents::sendBarter(const BarterWindow& argBarter) {
+        // Sent only in the load the menu opened in and while the merchant is still a loaded, living NPC.
+        // A move with any container other than the merchant or its merchant containers is not part of the trade.
+        if (argBarter.moves.empty()) {
+            spdlog::info("item_barter_closed token={} facts=0", argBarter.token);
+            return;
+        }
+        RE::NiPointer<RE::TESObjectREFR> merchantRef;
+        const bool                       stale = argBarter.epoch != LoadEpoch::current() || !LoadEpoch::isReady(argBarter.epoch);
+        const char*                      checked = stale ? "stale_window" : verifyNpc(argBarter.merchantHandle, merchantRef);
+        if (std::string_view(checked) != "verified") {
+            spdlog::warn("item_barter_dropped token={} reason={}", argBarter.token, checked);
+            return;
+        }
+        auto* merchant = merchantRef->As<RE::Actor>();
+        auto  sides = merchantContainers(*merchant);
+        sides.push_back(merchant->GetFormID());
+        std::vector<BarterMove> moves;
+        for (const auto& move : argBarter.moves) {
+            if (std::find(sides.begin(), sides.end(), move.other) != sides.end()) {
+                moves.push_back(move);
+            }
+        }
+        std::uint32_t unnamed = 0;
+        const auto    sent = queueTrade(*merchant, argBarter.token, argBarter.epoch, moves, unnamed);
+        spdlog::info("item_barter_closed token={} merchant={:08X} facts={} moves={} kept_moves={} unnamed_items={} truncated={}", argBarter.token,
+            merchant->GetFormID(), sent, argBarter.moves.size(), moves.size(), unnamed, argBarter.truncated);
+    }
+
+    std::size_t ItemEvents::queueTrade(RE::Actor& argMerchant, std::uint64_t argToken, std::uint64_t argEpoch, const std::vector<BarterMove>& argMoves,
+        std::uint32_t& argUnnamed) {
+        // Sold items first, then bought items, each added up per item; gold is never listed among them.
+        // The gold of every move is added up to one amount, sent last in its own fact.
+        Window traded;
+        traded.token = argToken;
+        traded.partnerFormId = argMerchant.GetFormID();
+        traded.readyEpoch = argEpoch;
+        traded.trade = true;
+        std::int64_t goldPaid = 0;
+        for (const bool give : {true, false}) {
+            for (const auto& move : argMoves) {
+                if (move.give != give) {
+                    continue;
+                }
+                if (move.base == GOLD_FORM_ID) {
+                    goldPaid += give ? move.count : -static_cast<std::int64_t>(move.count);
+                } else {
+                    addTransfer(traded, give, move.base, itemName(move.base), move.count);
+                }
+            }
+        }
+        if (goldPaid != 0) {
+            // Its own batch, so the gold never joins a batch of sold or bought items.
+            const bool paid = goldPaid > 0;
+            const auto amount = static_cast<std::int32_t>((std::min)(std::llabs(goldPaid), static_cast<long long>(std::numeric_limits<std::int32_t>::max())));
+            if (!traded.truncated && traded.batches.size() < MAX_FACTS_PER_EXCHANGE) {
+                traded.batches.push_back({paid, {}});
+                addTransfer(traded, paid, GOLD_FORM_ID, itemName(GOLD_FORM_ID), amount);
+            } else {
+                traded.truncated = true;
+            }
+        }
+        argUnnamed = traded.unnamedItems;
+        std::size_t sent = 0;
+        std::size_t dropped = 0;
+        if (traded.batches.empty()) {
+            return sent;
+        }
+        // Registering first queues a new NPC's npc.add ahead of the facts, as for a gift.
+        NpcRegistration::registerActor(&argMerchant);
+        traded.party = ContextEvents::party();
+        queueTransfers(traded, ContextEvents::currentGametm(), sent, dropped);
+        if (dropped || traded.truncated) {
+            spdlog::warn("item_trade_truncated token={} limit_facts={} dropped_facts={}", argToken, MAX_FACTS_PER_EXCHANGE, dropped);
+        }
+        return sent;
+    }
+
+    std::vector<RE::FormID> ItemEvents::merchantContainers(RE::Actor& argActor) {
+        // A faction change of the save comes after the base record's entry and overrides its rank; a
+        // negative rank means not a member.
+        std::vector<std::pair<RE::TESFaction*, std::int8_t>> ranks;
+        argActor.VisitFactions([&ranks](RE::TESFaction* argFaction, std::int8_t argRank) {
+            if (!argFaction) {
+                return false;
+            }
+            const auto known = std::find_if(ranks.begin(), ranks.end(), [argFaction](const auto& argEntry) { return argEntry.first == argFaction; });
+            if (known != ranks.end()) {
+                known->second = argRank;
+            } else {
+                ranks.emplace_back(argFaction, argRank);
+            }
+            return false;
+        });
+        std::vector<RE::FormID> containers;
+        for (const auto& [faction, rank] : ranks) {
+            const auto* container = faction->IsVendor() ? faction->vendorData.merchantContainer : nullptr;
+            if (rank >= 0 && container && !container->IsDeleted()) {
+                containers.push_back(container->GetFormID());
+            }
+        }
+        return containers;
+    }
+
     void ItemEvents::rejectLocked(const char* argReason) {
         // The first reason is kept; the window then ignores everything until it closes.
         if (window.state == WindowState::None || window.state == WindowState::Rejected) {
@@ -637,6 +807,7 @@ namespace chim {
 
     void ItemEvents::queueTransfers(const Window& argWindow, std::int64_t argGametm, std::size_t& argSent, std::size_t& argDropped) {
         // One fact per batch. The player is always the actor; the direction says who ended up with the items.
+        // A trade's facts also say that it was a trade, so the server writes sold, bought, paid or received.
         const auto characters = nlohmann::json::array({{{"rid", ReferenceResolver::toRid(PLAYER_FORM_ID)}, {"role", "actor"}},
             {{"rid", ReferenceResolver::toRid(argWindow.partnerFormId)}, {"role", "target"}}});
         for (const auto& batch : argWindow.batches) {
@@ -651,8 +822,11 @@ namespace chim {
                 ++argDropped;
                 continue;
             }
-            ContextEvents::sendCaptured("npc.action", characters, argWindow.party,
-                {{"action", "items_transferred"}, {"direction", batch.give ? "give" : "take"}, {"items", std::move(items)}}, argWindow.readyEpoch, argGametm);
+            nlohmann::json payload{{"action", "items_transferred"}, {"direction", batch.give ? "give" : "take"}, {"items", std::move(items)}};
+            if (argWindow.trade) {
+                payload["trade"] = true;
+            }
+            ContextEvents::sendCaptured("npc.action", characters, argWindow.party, std::move(payload), argWindow.readyEpoch, argGametm);
             ++argSent;
         }
     }

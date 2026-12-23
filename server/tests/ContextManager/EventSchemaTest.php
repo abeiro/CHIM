@@ -94,7 +94,7 @@ final class EventSchemaTest extends TestCase
             self::assertNull($type->lifetimeHours);
         }
         self::assertSame(
-            ['name', 'description', 'source', 'plugin_id', 'recorded_by', 'stored', 'fields', 'roles', 'visible_to', 'include_switch', 'included', 'lifetime_hours'],
+            ['name', 'description', 'source', 'plugin_id', 'recorded_by', 'stored', 'fields', 'roles', 'visible_to', 'include_switch', 'included', 'lifetime_hours', 'text_template'],
             array_keys($registry->toArray()[0])
         );
     }

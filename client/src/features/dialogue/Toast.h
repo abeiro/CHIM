@@ -33,7 +33,8 @@ namespace chim {
         // dialogue.action name and the result field. The field is JSON true; the request flag is integer 1.
         static constexpr auto ACTION = "toast";
         static constexpr auto RESULT_FIELD = "toast";
-        // HerikaServer 015c076e ScriptProxy PlayIdle pair. The second idle releases the first pose.
+        // HerikaServer 015c076e ScriptProxy PlayIdle pair: IdleMQ201ToastStart, then IdleMQ201Drink,
+        // the drink that releases the raised glass.
         static constexpr RE::FormID START_IDLE = 0x0010528A;
         static constexpr RE::FormID RELEASE_IDLE = 0x00103656;
         // Longest gap between the two requests. Matches the speech estimate ceiling so a line cannot
@@ -180,6 +181,10 @@ namespace chim {
         // Game thread. One check of a toast between its two idles. argPose is a copy taken under the mutex.
         // Requests the release idle, settles a cancelled toast, or leaves it for the next check.
         void poll(const Pose& argPose);
+
+        // Game thread. Drinks one carried drink after the toast's drink idle and reports it as the NPC's
+        // consume_item. Logs and does nothing else when the NPC carries none.
+        void drinkCarried(RE::Actor& argActor, std::int64_t argMessageId);
 
         // Game thread. The toast may keep waiting only for this token, handle, load, chain and start idle.
         bool isCurrent(RE::Actor* actor, const std::string& token);

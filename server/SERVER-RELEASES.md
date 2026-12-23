@@ -17,6 +17,11 @@ on another development branch. When integrating those changes here, append
 them with new numbers after the latest migration. Inserting them before 6
 would invalidate the history of databases that already applied 6.
 
+Migration 7 adds `core_npc_sentiment_snapshot` and the temporary
+`tmp_sentiment_decision_cache` for the sentiment relationships trial
+(see `managers/SentimentManager/README.md`). It only creates tables; its
+down() drops them.
+
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub

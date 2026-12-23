@@ -97,9 +97,28 @@ Bool Function EndOverride(String scopeId) Global Native
   it does not pick the NPC for an unprompted line. Marks end on a load.
 - **Overrides:** keys `mute`, `busy`, `listen_distance`, `comment_cooldown`
   ([server-api.md](server-api.md#overrides)). `scopeId` is 1 to 64 characters of `[A-Za-z0-9_.:-]`,
-  not starting with `mouth:`. `BeginOverride` refuses the player. Overrides end on `EndOverride`, a load,
+  not starting with `mouth:` or `locked:`. `BeginOverride` refuses the player. Overrides end on `EndOverride`, a load,
   or when the player enters another interior cell or worldspace; walking between exterior cells of one
   worldspace keeps them.
+
+## Scene locks
+
+```papyrus
+Function SetAnimationBusy(Actor npc, Bool busy) Global Native
+Bool Function IsAnimationBusy(Actor npc) Global Native
+Function SetLocked(Actor npc, Bool locked) Global Native
+Bool Function IsLocked(Actor npc) Global Native
+```
+
+For a mod whose own scene owns an NPC. Both locks stay until the mod releases them or a save is
+loaded; unlike overrides, a change of cell keeps them.
+
+- **Animation busy:** CHIM sends the NPC no animation: no talking gesture, lute or toast idle, idle of
+  an action (searching a body, taking or picking up an item, vampire feeding) or stumble. An action
+  still runs without its idle, except vampire feeding, which is not offered. Lip sync, facial
+  expression, head turning and walking are unchanged.
+- **Locked:** the NPC does not talk: no replies, comments or barks. A line already playing finishes.
+  The server is told, so it does not pick the NPC. `SetLocked` refuses the player.
 
 ## Release an NPC from CHIM
 
@@ -535,6 +554,7 @@ actor (or form, for a handler) counts as a null pointer.
 | `formIdOf(plugin, localId)` | Gives the runtime id of `localId` in a game file, such as `("Skyrim.esm", 0x14)`; 0 when the file is not loaded. |
 | `sendContextEventById` | `sendContextEvent`, with `actorFormIds` |
 | `requestTurnById`, `setMouthBusyById`, `isMouthBusyById` | `requestTurn`, `setMouthBusy`, `isMouthBusy` |
+| `setAnimationBusyById`, `isAnimationBusyById`, `setLockedById`, `isLockedById` | `setAnimationBusy`, `isAnimationBusy`, `setLocked`, `isLocked` |
 | `beginOverrideById`, `releaseActorById`, `confirmById` | `beginOverride`, `releaseActor`, `confirm` |
 | `setActorStateById`, `clearActorStateById` | `setActorState`, `clearActorState` |
 | `findNearbyActorId` | `findNearbyActor`; answers the actor's id, 0 for none |
@@ -571,7 +591,7 @@ CHIM client and server developers. Actors are `{"plugin": "<game file>", "refid"
 | `dialogue.plugin_turn_request` on `POST /api/v1/dialogue/request` | `RequestTurn`. Answers 202 accepted (a short line follows), 200 `skipped`, or 200 `started` with `length: full` (a `plugin.turn` with the same `turn_id` follows). |
 | `POST /api/v1/plugins/turn-result` | A turn the game ended itself: `skipped` or `failed` with a reason |
 | `POST /api/v1/plugins/action-result` | `CompleteRequest`, a cancelled confirmation or an expired action, once per request |
-| `POST /api/v1/plugins/override`, `POST /api/v1/plugins/actor-state` | `BeginOverride`/`EndOverride`/`SetMouthBusy`; `SetActorState`/`ClearActorState` (`ttl_seconds` 0 with a `text` keeps the fact for the playthrough; an empty `text` removes it) |
+| `POST /api/v1/plugins/override`, `POST /api/v1/plugins/actor-state` | `BeginOverride`/`EndOverride`/`SetMouthBusy`/`SetLocked`; `SetActorState`/`ClearActorState` (`ttl_seconds` 0 with a `text` keeps the fact for the playthrough; an empty `text` removes it) |
 | `POST /api/v1/plugins/route` | `callRoute`, `CallRoute` |
 | `POST /api/v1/plugins/ask` | `ask`, `Ask`: `{plugin_id, ask, args}`, answered `{status, body}` like a route. Sent outside the ordered queue, since the server waits for the model. |
 

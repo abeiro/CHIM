@@ -75,6 +75,26 @@ final class DialogueTurnHarnessTest extends TestCase
     }
 
     /**
+     * The scene is classified only once every line is with the game, and its tone reaches the next turn's prompt.
+     */
+    public function testSceneIsClassifiedAfterTheReplyForTheNextTurn(): void
+    {
+        $turn = $this->harness->run(['llm' => self::reply(), 'decision' => ['q1' => 'o2']]);
+        $scene = array_values(array_filter($turn['calls'], static fn (array $call): bool => str_contains($call['body'], 'dominant genre')));
+        $this->assertCount(1, $scene, $turn['answer'] . $turn['log']);
+        $this->assertGreaterThan(max(array_column($this->npcLines($turn), 'completed_ms')), $scene[0]['start_ms']);
+        $this->assertStringContainsString(substr(self::FIRST, 0, 20), $scene[0]['body']);
+        $this->assertStringNotContainsString('Scene tone for this reply', $turn['llm_bodies'][0]);
+
+        // The game reports the lines spoken, so they enter the history.
+        $connection = $this->harness->schema->connection;
+        $this->assertSame(1, (int) $connection->fetchOne("SELECT COUNT(*) FROM core_context_event WHERE context_metadata->>'scene_genre' = 'action'"));
+        $connection->executeStatement("UPDATE core_context_event SET dialogue_status = 'spoken' WHERE dialogue_status = 'pending'");
+        $next = $this->harness->run(['llm' => self::reply()]);
+        $this->assertStringContainsString('The mood is urgent and physical', $next['llm_bodies'][0] ?? '', $next['answer'] . $next['log']);
+    }
+
+    /**
      * With the player's voice on, the player's line is voiced and still queued before the NPC's lines.
      */
     public function testPlayerVoiceComesBeforeTheReply(): void

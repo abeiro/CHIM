@@ -78,6 +78,10 @@ namespace chim {
         // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.
         static bool combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.VampireFeed(npc, victim, idle, token): walks npc to the victim, plays the paired
+        // feeding idle and heals npc. The helper calls notifyVampireFeed once. Returns false when it could not be queued.
+        static bool vampireFeed(RE::Actor* argNpc, RE::Actor* argVictim, RE::TESIdleForm* argIdle, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.GiveGoldApproach(npc, recipient, token). The helper walks
         // npc toward the recipient when they are farther than 512, and reports the measured result.
         // Give gold and give item both use this helper. Returns false when it could not be queued.
@@ -222,6 +226,9 @@ namespace chim {
 
         // CHIM_Functions.notifyCombatAction: a combat helper reports what it observed.
         static void notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // CHIM_Functions.notifyVampireFeed: the feeding helper reports what it observed.
+        static void notifyVampireFeed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
         // Lets a suspended Come Closer helper stop when the line or connection changed.
         static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
@@ -418,6 +425,19 @@ namespace chim {
 
         // CHIM_API.IsMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_API.SetAnimationBusy(npc, busy): CHIM sends npc no animation while it is busy. Safe from any thread.
+        static void setAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
+
+        // CHIM_API.IsAnimationBusy(npc): true while npc is marked animation-busy in this load. Safe from any thread.
+        static bool isAnimationBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_API.SetLocked(npc, locked): npc does not talk while locked, and the server is told
+        // (NpcOverrides::reportLock). Refuses the player. Safe from any thread.
+        static void setLocked(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argLocked);
+
+        // CHIM_API.IsLocked(npc): true while npc is locked from talking in this load. Safe from any thread.
+        static bool isLocked(RE::StaticFunctionTag*, RE::Actor* argNpc);
 
         // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on
         // npc now (HeadTracking). Called by CHIM_Helpers.LookAtTracked before it turns the head. Safe from any thread.

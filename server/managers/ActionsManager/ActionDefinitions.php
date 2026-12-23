@@ -747,6 +747,20 @@ final class ActionDefinitions
                 receiptField: PickUpItemAction::RESULT_FIELD,
                 capability: PickUpItemAction::CAPABILITY,
             ),
+            new ActionDefinition(
+                family: GoThroughAction::ACTION,
+                label: 'Go through',
+                owner: GoThroughAction::class,
+                rows: static fn (): array => GoThroughAction::actions(),
+                scopes: ['npc'],
+                requestFlag: GoThroughAction::CAPABILITY,
+                candidates: [GoThroughAction::TARGETS],
+                optIn: true,
+                resolution: ActionChoices::KEY,
+                receipt: [GoThroughAction::class, 'coversReceipt'],
+                receiptField: GoThroughAction::RESULT_FIELD,
+                capability: GoThroughAction::CAPABILITY,
+            ),
             // Attack, brawl and surrender: off by default behind their own metadata switch, bound by hand on one line
             // (CombatAction::offer), and appended by request.php with the target names it still accepts (optIn).
             new ActionDefinition(
@@ -792,6 +806,23 @@ final class ActionDefinitions
                 receiptField: CombatAction::SURRENDER,
                 confirmation: ActionDefinition::CONFIRM_PRISMA_ACTION,
                 metadata: $text,
+            ),
+            // Vampire feed: a vampire NPC drinks from one frozen helpless victim. Bound by hand on one line
+            // (VampireFeedAction::offer) and appended by request.php with the victims it still accepts (optIn).
+            new ActionDefinition(
+                family: VampireFeedAction::ACTION,
+                label: 'Vampire feed',
+                owner: VampireFeedAction::class,
+                rows: static fn (): array => VampireFeedAction::actions(),
+                scopes: ['npc'],
+                requestFlag: VampireFeedAction::CAPABILITY,
+                candidates: [VampireFeedAction::TARGETS],
+                optIn: true,
+                resolution: VampireFeedAction::RESOLUTION,
+                receipt: [VampireFeedAction::class, 'coversReceipt'],
+                receiptField: VampireFeedAction::ACTION,
+                metadata: $text,
+                capability: VampireFeedAction::CAPABILITY,
             ),
             // Typed narrator actions: scope narrator only, offered on a private narrator reply by its own generate field
             // (NarratorActions), never by a dialogue line, so no row is ever listed on an NPC or Director turn.

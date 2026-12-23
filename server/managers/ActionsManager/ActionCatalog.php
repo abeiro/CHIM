@@ -321,6 +321,7 @@ final class ActionCatalog
                 'give_item_to' => self::giveItemToAction($definition),
                 'follow_actor' => self::followActorAction($definition),
                 CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatAction($definition),
+                VampireFeedAction::ACTION => self::vampireFeedAction($definition),
                 'cast_known_spell' => self::castKnownSpellAction($definition),
                 'add_bounty' => self::addBountyAction($definition),
                 'pay_bounty' => self::payBountyAction($definition),
@@ -1200,6 +1201,41 @@ final class ActionCatalog
     }
 
     /**
+     * Describes Vampire feed: a vampire NPC drinks from one frozen helpless victim with the paired vanilla animation.
+     *
+     * @param array<string, mixed> $definition
+     * @return array<string, mixed>
+     */
+    private static function vampireFeedAction(array $definition): array
+    {
+        return self::entry($definition, VampireFeedAction::ACTION, 'Vampire feed', 'VampireFeedAction::actions()', 'managers/ActionsManager/VampireFeedAction.php') + [
+            'inputs' => [
+                ['field' => 'target', 'text' => 'Two-step: one exact offered name. It becomes action_target after the check.'],
+            ],
+            'inputs_note' => 'The target must be one frozen ' . VampireFeedAction::TARGETS . ' row within ' . VampireFeedAction::CANDIDATE_RANGE . ' units of the NPC; the game refuses one that is not helpless (bleeding out, restrained, unconscious, asleep or tied up). The player, the NPC itself, a repeated runtime id, an ambiguous name, an item and a nonzero amount drop the action.',
+            'two_step' => 'Resolver lines only. The reply names an intent and the closed choice picks one victim from the frozen list.',
+            'gates' => [
+                'On by default. Turn it off with this action\'s enabled switch in action metadata.',
+                'Offered only on a direct typed or spoken player line that the game sent with "' . DialogueActions::CAPABILITY . '": 1, "' . ActionReceipt::CAPABILITY . '": 1 and "' . VampireFeedAction::CAPABILITY . '": 1, to the registered NPC that answers it, and only while at least one eligible victim remains.',
+                'The game offers it only while the NPC has the Vampire keyword, is awake, out of combat, not mounted and not a Vampire Lord. There is no wait between feeds. Victims are humanoid adults that are not the player and are bleeding out or asleep.',
+                'The offer is bound to the original request, its playthrough, its chain, its speaker and that listener. ' . VampireFeedAction::CAPABILITY . ' and ' . VampireFeedAction::TARGETS . ' are stripped before plugins run and are not stored. A plugin cannot add the offer or a victim.',
+                'Not offered on Cheat Mode, Rechat follow-up, observation, book, Director or ambient turns, or when MiniMe marks the line as needing no action. A cancelled or stale line publishes nothing.',
+                'The game walks the NPC to the victim and plays the paired vanilla feeding idle: the bed or bedroll feed for a sleeper, the Dawnguard standing feed for someone bleeding out. The feeder is healed and the victim survives. Nearby NPCs get the act as an npc.action event. No bounty is added, since the game only gives bounties to the player.',
+            ],
+            'limitation' => 'An older game sends no ' . VampireFeedAction::CAPABILITY . ' flag, so this action is never listed. Not verified with a live model or in game.',
+            'tech' => [
+                ['Game flag', VampireFeedAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1 and ' . ActionReceipt::CAPABILITY . ': 1'],
+                ['Health capability', 'server.capabilities.' . VampireFeedAction::CAPABILITY . ' = true'],
+                ['Targets', VampireFeedAction::TARGETS . ' = [{rid, name, state, distance}], state from VampireFeedAction::STATES'],
+                ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
+                ['Enabled default', 'true'],
+                ['Receipt', 'Declared in ActionDefinitions; VampireFeedAction::coversReceipt checks result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
+                ['Receipt reasons', 'applied: fed; refused: ' . implode(', ', VampireFeedAction::RECEIPT_REASONS['refused']) . '; failed: ' . implode(', ', VampireFeedAction::RECEIPT_REASONS['failed'])],
+            ],
+        ];
+    }
+
+    /**
      * Describes Add Bounty. The donor command adds one crime's gold in the guard's jurisdiction.
      *
      * The prompt names no faction. The published plugin keeps the observation's wire case, and the
@@ -1549,10 +1585,10 @@ final class ActionCatalog
             'gates' => [
                 'Offered on a direct typed or spoken player line outside Rechat that the game sent with "' . DialogueActions::CAPABILITY . '": 1 and "' . TravelToAction::CAPABILITY . '": 1, to the registered NPC that answers it.',
                 'The game attests at most ' . TravelToAction::MAX_DESTINATIONS . ' discovered places in ' . TravelToAction::DESTINATIONS . '. Only those that are game locations of the location catalog, not hidden and not where the NPC already is, are offered, each by its catalog name.',
-                'This NPC must explicitly allow ' . ConfigManager::BGL_DIALOGUE_TRAVEL_TO . ', with Background Life enabled and driving it, and must not be on its way home. One dialogue drive per in-game minute, shared with Return home.',
+                'The NPC needs no Background Life setting; it must not be on its way home. One dialogue drive per in-game minute, shared with Return home.',
                 'Nothing is published as a dialogue.action. The chosen place becomes a Background Life dialogue drive bound to the closing line, carried out with bgl.drive.for_dialogue once that line has played.',
             ],
-            'limitation' => 'A player follower is refused by the game (player_teammate): followers follow the player, not Background Life. The outcome is the drive\'s history row, not an action receipt. Not verified in game.',
+            'limitation' => 'The trip replaces whatever the NPC was doing by order (sit, wait, sleep, follow), also for a player follower, who follows again after arriving. The outcome is the drive\'s history row, not an action receipt. Not verified in game.',
             'tech' => [
                 ['Game flag', TravelToAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Health capability', 'server.capabilities.' . TravelToAction::CAPABILITY . ' = true'],
