@@ -373,7 +373,7 @@ final class DatabaseBackupEditor
         $versions = ReleaseDatabase::versions();
         $later = count($versions) - $manifest['migration_count'];
         $relation = $later === 0 ? 'same' : 'older';
-        if (($versions[$manifest['migration_count'] - 1] ?? null) !== $manifest['schema_version']) {
+        if (!ReleaseDatabase::supportsBackup($manifest['migration_count'], $manifest['schema_version'])) {
             $relation = 'unsupported';
         }
         $body = [

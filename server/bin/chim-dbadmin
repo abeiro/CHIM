@@ -46,6 +46,9 @@ JOB = re.compile(r"[0-9a-f]{32}")
 BACKUP = re.compile(r"\d{8}T\d{6}Z-(?:manual|scheduled|uploaded|pre-restore|pre-reset|pre-update)-[0-9a-f]{8}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ALLOWED_EXTENSIONS = ("plpgsql", "vector")
+# Databases that ran 6 before 4 and 5 were merged may still run them, as ReleaseDatabase::checkHistory() allows.
+LATE_MIGRATIONS = ("Chim\\Migrations\\Version00000000000004", "Chim\\Migrations\\Version00000000000005")
+LATE_AFTER = "Chim\\Migrations\\Version00000000000006"
 # Pre-update dumps (bin/chim-lifecycle) are whole-database dumps: they also hold the CREATE DATABASE entry and any
 # leftover test schemas. Those entries are left out of the restore list. chim uses public and one schema
 # per server plugin, plugin_<id> (PluginSchemas::schemaOf()).
@@ -217,6 +220,11 @@ class Admin:
         files = (self.app / "core/dbmanager/migrations").glob("Version*.php")
         return sorted("Chim\\Migrations\\" + path.stem for path in files if re.fullmatch(r"Version\d{14}", path.stem))
 
+    def release_history(self, applied):
+        """The history a database that applied these migrations must have: a prefix, less any late ones it lacks."""
+        late = [version for version in LATE_MIGRATIONS if version not in applied] if LATE_AFTER in applied else []
+        return [version for version in self.migration_versions()[:len(applied) + len(late)] if version not in late]
+
     def services(self, action):
         for unit in self.units:
             if self.manager == "systemd":
@@ -370,7 +378,10 @@ class Admin:
             raise JobError("The backup holds schemas or extensions chim does not use.")
         versions = self.migration_versions()
         count = manifest.get("migration_count")
-        if type(count) is not int or not 1 <= count <= len(versions) or versions[count - 1] != manifest["schema_version"]:
+        schema = manifest.get("schema_version")
+        missing = versions.index(schema) + 1 - count if schema in versions and type(count) is int else -1
+        if type(count) is not int or not 1 <= count <= len(versions) or not (
+                missing == 0 or (0 < missing <= len(LATE_MIGRATIONS) and schema >= LATE_AFTER)):
             raise JobError("This backup does not match a supported CHIM release. Check the server version.")
         return manifest, dump, contents, sorted(extensions)
 
@@ -425,7 +436,9 @@ class Admin:
                                      "-c", "SET search_path = pg_catalog; "
                                      "SELECT version::pg_catalog.text FROM public.doctrine_migration_versions ORDER BY 1",
                                      capture=True, environment={"PGPASSWORD": config["password"]}).strip()
-            if loaded.splitlines() != self.migration_versions()[:manifest["migration_count"]]:
+            applied = loaded.splitlines()
+            if (applied != self.release_history(applied) or len(applied) != manifest["migration_count"]
+                    or applied[-1:] != [manifest["schema_version"]]):
                 raise JobError("The loaded database does not match the backup's schema version.")
         except Exception:
             self.sql(f'DROP DATABASE IF EXISTS "{staged}" WITH (FORCE)')
