@@ -2162,7 +2162,7 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 ```text
 [DialogueTiming] ... turn {"request_id":"<server request id>","outcome":"completed","started_at":"...Z",
   "line1_message_id":5,"stages_ms":{"received":0.5,"admitted":13.8,...,"end":1139.9},
-  "minime_ms":{"action":71.3,"embed":10.8}} [request_id=<game request id>]
+  "minime_ms":{"memory":71.3,"embed":10.8}} [request_id=<game request id>]
 ```
 
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
@@ -2171,7 +2171,8 @@ absent. Stages: `received`, `admitted`, `player_speech` (player line recorded an
 `llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
 `line1_tts` (audio processing finished), `line1_published`,
 `game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed`, `scene_classified` (asked after the reply) and `end` (after the
-memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
+memory recall). `minime_ms` is MiniMe's own call time, also when the call was sent early (prefetched). What each
+memory search of the turn found, and why not, is in `core_memory_recall_audit` (see `managers/MemoryManager/README.md`). `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
 

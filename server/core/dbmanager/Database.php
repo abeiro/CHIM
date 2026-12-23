@@ -61,6 +61,7 @@ use Chim\Core\DbManager\Dao\RequestOutcomeReadDAO;
 use Chim\Core\DbManager\Dao\DialogueWordsReadDAO;
 use Chim\Core\DbManager\Dao\MemoryDAO;
 use Chim\Core\DbManager\Dao\MemoryRecordDAO;
+use Chim\Core\DbManager\Dao\MemoryRecallAuditDAO;
 use Chim\Core\DbManager\Dao\NpcTaskDAO;
 use Chim\Core\DbManager\Dao\NarratorNpcActionDAO;
 use Chim\Core\DbManager\Dao\NpcActorDAO;
@@ -171,6 +172,7 @@ final class Database
         DialogueWordsReadDAO::class,
         MemoryDAO::class,
         MemoryRecordDAO::class,
+        MemoryRecallAuditDAO::class,
         NpcTaskDAO::class,
         FactionDAO::class,
         NarratorNpcActionDAO::class,

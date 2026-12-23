@@ -40,6 +40,13 @@ final class MiniMeClient implements MiniMeClientInterface
     private array $lastDurationsMs = [];
 
     /**
+     * What each call of the last analyze() or embed() gave, by endpoint (memory, embed), for the memory audit.
+     *
+     * @var array<string, array{ms: float, status: string, error?: string, label?: string|null}>
+     */
+    private array $lastCalls = [];
+
+    /**
      * Keeps the service address and the time budget of a call.
      */
     public function __construct(
@@ -144,18 +151,23 @@ final class MiniMeClient implements MiniMeClientInterface
             }
             $answers = [];
             $this->lastDurationsMs = [];
+            $this->lastCalls = [];
             foreach ($handles as $name => $handle) {
                 $this->lastDurationsMs[$name] = round(1000 * (float) curl_getinfo($handle, CURLINFO_TOTAL_TIME), 1);
                 $error = $errors[spl_object_id($handle)] ?? 'no answer within the time budget';
-                $answers[$name] = $this->decode($handle, (string) curl_multi_getcontent($handle), $error);
+                $answers[$name] = $this->decode($handle, (string) curl_multi_getcontent($handle), $error, $name);
                 curl_multi_remove_handle($multi, $handle);
             }
             curl_multi_close($multi);
+            $vector = $this->vectorOf($answers['embed']);
+            $this->noteAnswer('memory', $answers['memory'] === null ? null : self::triggerOf($answers['memory']) !== null,
+                ['label' => is_string($answers['memory']['label'] ?? null) ? $answers['memory']['label'] : null]);
+            $this->noteAnswer('embed', $answers['embed'] === null ? null : $vector !== null);
 
             return new DialogueIntent(
                 self::triggerOf($answers['memory']),
                 null,
-                $this->vectorOf($answers['embed'])
+                $vector
             );
         };
     }
@@ -171,6 +183,19 @@ final class MiniMeClient implements MiniMeClientInterface
     }
 
     /**
+     * Returns what each call of the last analyze() or embed() gave, by endpoint: its time, status and error or label.
+     *
+     * The status is answered, invalid (an answer MiniMe should not give, such as an unknown label or a vector of
+     * another model) or failed (no answer: a connection error, a timeout or an HTTP error, given in "error").
+     *
+     * @return array<string, array{ms: float, status: string, error?: string, label?: string|null}>
+     */
+    public function lastCalls(): array
+    {
+        return $this->lastCalls;
+    }
+
+    /**
      * Returns the embedding of a text, or null when MiniMe did not answer with the installed model.
      *
      * @return array<int, float>|null
@@ -179,8 +204,12 @@ final class MiniMeClient implements MiniMeClientInterface
     {
         $handle = $this->postHandle(self::EMBED, $text);
         $body = curl_exec($handle);
+        $this->lastCalls = [];
+        $answer = $this->decode($handle, is_string($body) ? $body : '', curl_error($handle), 'embed');
+        $vector = $this->vectorOf($answer);
+        $this->noteAnswer('embed', $answer === null ? null : $vector !== null);
 
-        return $this->vectorOf($this->decode($handle, is_string($body) ? $body : '', curl_error($handle)));
+        return $vector;
     }
 
     /**
@@ -221,19 +250,41 @@ final class MiniMeClient implements MiniMeClientInterface
     /**
      * Returns the decoded JSON answer of a finished call, or null (logged) when it failed; $error is curl's error, '' for none.
      *
+     * The call's time, and why it failed, are kept in lastCalls() under $name.
+     *
      * @return array<string, mixed>|null
      */
-    private function decode(CurlHandle $handle, string $body, string $error): ?array
+    private function decode(CurlHandle $handle, string $body, string $error, string $name): ?array
     {
         $url = (string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $this->lastCalls[$name] = ['ms' => round(1000 * (float) curl_getinfo($handle, CURLINFO_TOTAL_TIME), 1), 'status' => 'failed'];
         if ($error !== '' || $status !== 200) {
-            Logger::log(Logger::INFO, 'MiniMe', "{$url} gave no answer: " . ($error !== '' ? $error : "HTTP {$status}"));
+            $reason = $error !== '' ? $error : "HTTP {$status}";
+            $this->lastCalls[$name]['error'] = $reason;
+            Logger::log(Logger::INFO, 'MiniMe', "{$url} gave no answer: {$reason}");
             return null;
         }
         $answer = json_decode($body, true);
+        if (!is_array($answer)) {
+            $this->lastCalls[$name]['error'] = 'the answer is not a JSON object';
+            return null;
+        }
 
-        return is_array($answer) ? $answer : null;
+        return $answer;
+    }
+
+    /**
+     * Marks a call that gave an answer as answered or invalid; a call without an answer ($usable null) stays failed.
+     *
+     * @param array<string, mixed> $details Extra facts of the answer, such as the trigger label.
+     */
+    private function noteAnswer(string $name, ?bool $usable, array $details = []): void
+    {
+        if ($usable === null || !isset($this->lastCalls[$name])) {
+            return;
+        }
+        $this->lastCalls[$name] = ['ms' => $this->lastCalls[$name]['ms'], 'status' => $usable ? 'answered' : 'invalid'] + $details;
     }
 
     /**
