@@ -75,6 +75,10 @@ final class ContextManager
 
     // Metadata key that links an NPC reply to the queue message that delivers it.
     public const MESSAGE_ID = 'message_id';
+
+    // The context_metadata key of the action an NPC reply sent, shown again in its line-by-line earlier answer.
+    public const REPLY_ACTION = 'reply_action';
+
     // Metadata key of the ordinary player conversation a dialogue line belongs to (DialogueEventRecorder).
     public const CONVERSATION_ID = 'conversation_id';
 
@@ -1474,6 +1478,12 @@ final class ContextManager
                 $line[$field] = trim($payload[$field]);
             }
         }
+        // The action this reply sent to the game, kept on its line once published (ContextEvent::noteReplyAction()).
+        $replyAction = $event->getContextMetadata()[self::REPLY_ACTION] ?? null;
+        if ($own && is_array($replyAction) && is_string($replyAction['action'] ?? null) && $replyAction['action'] !== '') {
+            $line['action'] = $replyAction['action'];
+            $line['action_item'] = is_string($replyAction['item'] ?? null) ? $replyAction['item'] : '';
+        }
 
         return $line;
     }
@@ -1528,7 +1538,8 @@ final class ContextManager
      * A reply is split into several dialogue events for speech: the same
      * request, speaker and listener, one after the other. The joined line
      * keeps the first segment's ids and game time, the texts in order,
-     * separated by a space, and the first stored value of each reply field.
+     * separated by a space, and the first stored value of each reply field
+     * and of the sent action (action, action_item).
      * Lines of different requests, speakers or listeners are never joined.
      *
      * @param list<array<string, mixed>> $lines
@@ -1553,6 +1564,11 @@ final class ContextManager
                     if (!isset($last[$field]) && isset($line[$field])) {
                         $last[$field] = $line[$field];
                     }
+                }
+                // The sent action is kept on the reply's last segment, so the joined line takes it from there.
+                if (!isset($last['action']) && isset($line['action'])) {
+                    $last['action'] = $line['action'];
+                    $last['action_item'] = $line['action_item'] ?? '';
                 }
                 $joined[count($joined) - 1] = $last;
                 continue;

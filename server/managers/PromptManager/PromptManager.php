@@ -1100,9 +1100,10 @@ final class PromptManager
      * Writes one of the NPC's own earlier lines as the JSON answer it gave, with the fields the reply stored.
      *
      * Older lines stored no emotion_intensity or lang: the emotion falls back
-     * to neutral, the intensity to medium, and lang is left out. The action is
-     * not stored, so it is left out too: an empty one would claim the NPC only
-     * talked, and teach the model to agree to an order without acting on it.
+     * to neutral, the intensity to medium, and lang is left out. action and
+     * action_item are the action the reply sent to the game, when its line
+     * keeps one (ContextManager::REPLY_ACTION), so the model sees that it acted
+     * on an earlier order; a line that sent none, or an older line, has them empty.
      *
      * @param array<string, mixed> $line
      */
@@ -1120,10 +1121,10 @@ final class PromptManager
         if (is_string($line['lang'] ?? null) && $line['lang'] !== '') {
             $answer['lang'] = $line['lang'];
         }
-        // The reply's action fields are not stored with the line, so they stay empty here. They are still written, so the
-        // earlier answer shows the same shape as the reply the NPC must give.
-        $answer['action'] = '';
-        $answer['action_item'] = '';
+        // The action the reply sent to the game, when ContextManager kept one on the line; else empty. Both fields are
+        // always written, so the earlier answer shows the same shape as the reply the NPC must give.
+        $answer['action'] = $value('action', '');
+        $answer['action_item'] = $answer['action'] === '' ? '' : $value('action_item', '');
         $answer['message'] = $line['text'];
 
         return json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

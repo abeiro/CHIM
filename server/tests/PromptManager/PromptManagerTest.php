@@ -484,7 +484,8 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * In the standard mode the answering NPC's own replies are assistant messages with its JSON answer.
+     * In the standard mode the answering NPC's own replies are assistant messages with its JSON answer,
+     * including the action a reply sent when its line keeps one.
      */
     public function testStandardHistoryWritesOwnRepliesAsAssistantJson(): void
     {
@@ -493,7 +494,8 @@ final class PromptManagerTest extends TestCase
             ['event_type' => 'dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Greetings! Well met.', 'own' => true,
                 'mood' => 'happy', 'emotion_intensity' => 'strong', 'gesture' => 'applause', 'lang' => 'en'],
             ['event_type' => 'menu_dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Need something?', 'own' => true],
-            ['event_type' => 'dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Old line.', 'own' => true],
+            ['event_type' => 'dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Old line.', 'own' => true,
+                'action' => 'give_item_to', 'action_item' => '0x0001F4A2'],
             ['event_type' => 'location', 'text' => 'Varek arrived at Rorikstead.'],
         ]]), 'Nodie', historyMode: 'standard');
 
@@ -505,7 +507,7 @@ final class PromptManagerTest extends TestCase
         // A vanilla line stays as the game wrote it.
         $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something?'], $messages[5]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
-            . '"emotion_intensity":"medium","gesture":"","action":"","action_item":"","message":"Old line."}'], $messages[6]);
+            . '"emotion_intensity":"medium","gesture":"","action":"give_item_to","action_item":"0x0001F4A2","message":"Old line."}'], $messages[6]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[7]);
         $this->assertStringContainsString('Dialogue turn for Nodie', $messages[8]['content']);
         $this->assertCount(10, $messages);

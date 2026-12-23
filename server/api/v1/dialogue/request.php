@@ -5950,6 +5950,8 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
+        // The actions this turn sends, as [action message ID, action, action_item], kept on its last line once it is out.
+        $historyActions = [];
         // In a fight, attack, surrender, consume, equip_gear and cast_known_spell are decided from the player's line
         // before the reply (CombatDecision), so the action starts now. The global route includes Small. Those rows then
         // leave the reply's offer, so the reply cannot pick them again, and the reply is told what was decided.
@@ -6003,9 +6005,11 @@ function processDialogue(
                 }
                 if ($combatAction !== null) {
                     // Published before any line of the reply, so the game starts it now.
+                    $combatMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
                     publishDialogueAction($messages, $request, $input, $dialogueActionsOrigin, $npcId, $combatAction,
-                        reserveDialogueAction($messages, $request, $input, $messageIds[0]), true,
+                        $combatMessageId, true,
                         combatDirect: in_array($decidedName, CombatDecision::DIRECT_ACTIONS, true));
+                    $historyActions[] = [$combatMessageId, $combatAction['action'], is_string($decided['action_item'] ?? null) ? $decided['action_item'] : ''];
                 }
                 $decisionNote = $combatAction !== null
                     ? 'Combat decision, already made and starting now: ' . rtrim($decidedLabel, '.')
@@ -8124,11 +8128,17 @@ function processDialogue(
             if ($sameRideQuote && (!$anchorsClosingLine || is_int($closingMessageId)) && is_array($actionOrigin)) {
                 publishDialogueAction($messages, $request, $input, $actionOrigin, $npcId,
                     $dialogueAction, $actionMessageId, $actionReceipts || $rechatSleepAction || $rechatToastAction, $closingMessageId);
+                $historyActions[] = [$actionMessageId, $dialogueAction['action'], is_string($replyData['action_item'] ?? null) ? $replyData['action_item'] : ''];
                 $resolverIntent = '';
             } else {
                 cancelDialogueMessages($messages, [$actionMessageId]);
             }
             $actionMessageId = null;
+        }
+        // Line-by-line history shows each action this turn really sent on the NPC's last line of the turn.
+        $lastLineMessageId = $publishedMessageIds[array_key_last($publishedMessageIds)] ?? null;
+        if (is_int($lastLineMessageId)) {
+            noteHistoryActions($request->requestId, $lastLineMessageId, $historyActions);
         }
         if ($wordless) {
             // The reply's line message was only a placeholder for words that never came.
@@ -12331,6 +12341,27 @@ function rechatActionActorStillBound(array $input, string $requestId, string $ow
         Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: Rechat action actor could not be checked (" . $exception::class . ').');
 
         return false;
+    }
+}
+
+/**
+ * Keeps on the reply line of queue message $lineMessageId each action of $actions that left in its message.
+ *
+ * An action message the publisher cancelled, or one never completed, is skipped. Failures are only logged.
+ *
+ * @param list<array{0: int, 1: string, 2: string}> $actions [action message ID, action name, the reply's action_item]
+ */
+function noteHistoryActions(string $requestId, int $lineMessageId, array $actions): void
+{
+    foreach ($actions as [$actionMessageId, $action, $item]) {
+        try {
+            $status = QueuedMessage::findById($actionMessageId)?->getStatus();
+            if ($status === MessageStatus::Completed || $status === MessageStatus::Delivered) {
+                ContextEvent::noteReplyAction($lineMessageId, $requestId, $actionMessageId, $action, mb_substr($item, 0, 256));
+            }
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: action {$action} not kept in history (" . $exception::class . ').');
+        }
     }
 }
 

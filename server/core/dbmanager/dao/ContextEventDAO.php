@@ -231,6 +231,37 @@ final class ContextEventDAO
         ) === 1;
     }
 
+    /**
+     * Keeps the action a reply sent on the line of queue message $lineMessageId, as context_metadata.reply_action.
+     *
+     * Only a dialogue line of $request is changed. Nothing is written once the game reported that action message
+     * refused, cancelled, expired, failed or unknown: only a sent or applied action is shown again.
+     */
+    public static function noteReplyAction(int $lineMessageId, string $request, int $actionMessageId, string $action, string $item): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = (CASE WHEN jsonb_typeof(context_metadata) = 'object' "
+            . "THEN context_metadata ELSE '{}' END) || jsonb_build_object('reply_action', jsonb_build_object("
+            . "'action', CAST(:action AS text), 'item', CAST(:item AS text), 'message_id', CAST(:action_message AS bigint))) "
+            . 'WHERE event_type = :dialogue AND request_id = :request AND context_metadata @> CAST(:filter AS JSONB) '
+            . "AND NOT EXISTS (SELECT 1 FROM core_action_receipt r WHERE r.action_message_id = :action_message AND r.outcome <> 'applied')",
+            [
+                'action' => $action, 'item' => $item, 'action_message' => $actionMessageId, 'dialogue' => self::DIALOGUE,
+                'request' => $request, 'filter' => json_encode(['message_id' => $lineMessageId], JSON_THROW_ON_ERROR),
+            ]
+        ) > 0;
+    }
+
+    /** Removes the reply_action of $request that names action message $actionMessageId; returns how many lines changed. */
+    public static function dropReplyAction(string $request, int $actionMessageId): int
+    {
+        return (int) self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = context_metadata - 'reply_action' "
+            . "WHERE event_type = :dialogue AND request_id = :request AND context_metadata->'reply_action'->'message_id' = to_jsonb(CAST(:action_message AS bigint))",
+            ['dialogue' => self::DIALOGUE, 'request' => $request, 'action_message' => $actionMessageId]
+        );
+    }
+
     /** Keeps the genre read after a reply on that reply's event, for the next turn's scene cue. */
     public static function noteSceneGenre(int $id, string $playthrough, string $request, string $genre): bool
     {
