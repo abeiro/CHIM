@@ -441,7 +441,7 @@ final class DecisionActionResolverTest extends TestCase
         // The model's weight for getting dressed is shared by every option that names a named piece.
         $resolver = $this->resolver(static function (array $criteria) use (&$seen): array {
             $seen = $criteria;
-            $dressing = array_filter($criteria, static fn (string $text): bool => preg_match('/Black Mage (Robes|Boots)/', $text) === 1);
+            $dressing = array_filter($criteria, static fn (string $text): bool => preg_match('/(?<!Hooded )Black Mage (Robes|Boots)/', $text) === 1);
             $weights = [];
             foreach ($criteria as $key => $text) {
                 $weights[$key] = isset($dressing[$key]) ? 0.59 / count($dressing) : ($key === 'none' ? 0.41 : 0.0);
