@@ -1552,7 +1552,10 @@ biography text and no matching template, and returns them as `item`. The body
 may instead be `{"instructions": "..."}`: the author's custom instructions, at
 most 1000 characters after trimming (blank means none), added to the prompt
 under "Additional instructions from the user". They steer the content only and
-are not stored. Any other key or type is `400`. Manual
+are not stored. It may also hold `"connector_id"`: one of the LLM connectors the
+GET below lists, or null; without it the default connector answers
+(`biography.generation.connector_id`, else the large background model, else
+Characters & World). Any other key, type or connector is `400`. Manual
 NPC edits leave the biography lock as set unless they explicitly change
 `lock_profile`. Generation never replaces text: refusals are `409 {error, reason}` with reason
 `no_connector`, `profile_locked`, `no_actor`,
@@ -1562,6 +1565,12 @@ it) or `changed_meanwhile`; an unknown NPC is
 from a page of this server (`SameOriginRequest` with
 `X-Chim-Request: biography-generate`); otherwise it is `403 invalid_origin`
 before any check or model call. See `managers/CharacterManager/README.md`.
+
+`GET /npc/{id}/biography/generate` feeds the editor's Generate Biography
+dialog and makes no model call: `item` holds `default_connector_id` (null when
+none is set), `connectors` (every LLM connector except decision-only models,
+`{id, label, model}`) and `refusal` (`{reason, error}` as the POST would refuse
+now, or null).
 
 ### Dynamic profile
 

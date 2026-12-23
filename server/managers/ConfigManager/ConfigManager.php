@@ -2468,7 +2468,7 @@ final class ConfigManager
         self::BIOGRAPHY_GENERATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for the Generate biography action. Leave empty to use the Characters & World model.',
+            'description' => 'Default connector for the Generate biography action. Leave empty to use the large background model, then the Characters & World model. Authors can pick another in the Generate Biography dialog.',
         ],
         self::QUEST_CREATION_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,

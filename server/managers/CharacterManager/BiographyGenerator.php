@@ -8,8 +8,8 @@
  * checks. It is refused, before any model call, when
  * no model is chosen, the profile is
  * locked, the NPC has no actor link, it already has biography text, or an
- * enabled biography template matches it. The model
- * (biography.generation.connector_id, else llm.background.large_connector_id,
+ * enabled biography template matches it. The model (the connector the author
+ * picked in the editor, else biography.generation.connector_id, else llm.background.large_connector_id,
  * else llm.character_connector_id) is
  * asked once for five texts, and they are stored only if every authored
  * field is still empty at that moment. Objects keep their registration lock, fill gaps only and also get appearance and a goal.
@@ -22,6 +22,7 @@ use Chim\Managers\PromptManager\PromptTokenLimits;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Core\Entities\System\NpcBiographyGeneration;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Workers\LlmTextCompletion;
 use Chim\Workers\TextCompletion;
@@ -54,7 +55,7 @@ final class BiographyGenerator
     public const MAX_INSTRUCTIONS_CHARACTERS = 1000;
 
     /**
-     * Uses the given completion, or else the generation connector, or else the Characters & World one.
+     * Uses the given completion, or else the picked connector, the generation connector, the large background model or Characters & World.
      */
     public function __construct(
         private readonly ConfigManager $config = new ConfigManager(),
@@ -74,14 +75,17 @@ final class BiographyGenerator
      * $instructions, when given, are the author's custom instructions; they
      * steer the content only and never the reply format or the rules.
      *
+     * $connectorId, when given, is the LLM connector the author picked; the
+     * caller checks it against connectorChoices().
+     *
      * @param (Closure(Closure(): bool): bool)|null $publish
      * @return array<string, int|string>
      * @throws BiographyGenerationRefused When the NPC may not get one; its reason says why.
      * @throws RuntimeException When the model's answer cannot be used. Nothing is stored then.
      */
-    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null): array
+    public function generate(int $characterId, ?Closure $publish = null, ?string $objectDescription = null, ?string $instructions = null, ?int $connectorId = null): array
     {
-        $completion = $this->completion();
+        $completion = $this->completion($connectorId);
         if ($completion === null) {
             throw new BiographyGenerationRefused(BiographyGenerationRefused::NO_CONNECTOR);
         }
@@ -93,14 +97,7 @@ final class BiographyGenerator
         }
         try {
             $subject = NpcBiographyGeneration::findSubject($characterId);
-            $refusal = match (true) {
-                $subject === null => BiographyGenerationRefused::NOT_FOUND,
-                $subject['locked'] && !$subject['object'] => BiographyGenerationRefused::LOCKED,
-                $subject['actor'] === null => BiographyGenerationRefused::NO_ACTOR,
-                ($subject['object'] ? $subject['object_complete'] : $subject['has_biography']) => BiographyGenerationRefused::HAS_BIOGRAPHY,
-                $subject['has_template'] => BiographyGenerationRefused::TEMPLATE_AVAILABLE,
-                default => null,
-            };
+            $refusal = self::refusalFor($subject);
             if ($refusal !== null) {
                 throw new BiographyGenerationRefused($refusal);
             }
@@ -210,19 +207,88 @@ final class BiographyGenerator
     }
 
     /**
-     * Returns the completion to use, or null when no character connector is configured.
+     * Returns why the NPC may not get a generated biography now, as a BiographyGenerationRefused reason, or null when it may.
+     *
+     * @param array<string, mixed>|null $subject What NpcBiographyGeneration::findSubject() read.
      */
-    private function completion(): ?TextCompletion
+    private static function refusalFor(?array $subject): ?string
     {
-        if ($this->completion !== null) {
-            return $this->completion;
+        return match (true) {
+            $subject === null => BiographyGenerationRefused::NOT_FOUND,
+            $subject['locked'] && !$subject['object'] => BiographyGenerationRefused::LOCKED,
+            $subject['actor'] === null => BiographyGenerationRefused::NO_ACTOR,
+            ($subject['object'] ? $subject['object_complete'] : $subject['has_biography']) => BiographyGenerationRefused::HAS_BIOGRAPHY,
+            $subject['has_template'] => BiographyGenerationRefused::TEMPLATE_AVAILABLE,
+            default => null,
+        };
+    }
+
+    /**
+     * Reads what the editor's Generate Biography dialog shows before any model call: the default connector, the
+     * connectors the author may pick instead, and why generation would be refused now (null when it would run).
+     *
+     * @return array{default_connector_id: int|null, connectors: list<array{id: int, label: string, model: string|null}>, refusal: array{reason: string, error: string}|null}
+     */
+    public static function options(int $characterId): array
+    {
+        $connectors = self::connectorChoices();
+        $defaultId = self::defaultConnectorId();
+        $reason = self::refusalFor(NpcBiographyGeneration::findSubject($characterId));
+        // With no default the author can still pick a connector; only an empty list refuses.
+        if ($reason === null && $defaultId === null && $connectors === []) {
+            $reason = BiographyGenerationRefused::NO_CONNECTOR;
         }
-        // An explicit generation connector wins, including an invalid one. Otherwise the large background model, then Characters & World. Never the default background model.
-        $connectorId = ConfigManager::resolveTaskConnector(
+        $refusal = $reason === null ? null : new BiographyGenerationRefused($reason);
+
+        return [
+            'default_connector_id' => $defaultId,
+            'connectors' => $connectors,
+            'refusal' => $refusal === null ? null : ['reason' => $refusal->reason, 'error' => $refusal->getMessage()],
+        ];
+    }
+
+    /**
+     * Lists the LLM connectors an author may pick for a biography: every chat connector, without decision-only models.
+     *
+     * @return list<array{id: int, label: string, model: string|null}>
+     */
+    public static function connectorChoices(): array
+    {
+        $choices = [];
+        foreach (EntityEditor::createDefault()->globalConnectorChoices()['llm'] as $choice) {
+            if ($choice['decision_only']) {
+                continue;
+            }
+            $choices[] = ['id' => (int) $choice['id'], 'label' => (string) $choice['label'],
+                'model' => is_string($choice['model']) ? $choice['model'] : null];
+        }
+
+        return $choices;
+    }
+
+    /**
+     * Returns the connector used when the author picks none: the generation connector, else the large background
+     * model, else Characters & World; null when none is set. Never the default background model.
+     */
+    public static function defaultConnectorId(): ?int
+    {
+        // An explicit generation connector wins, including an invalid one.
+        return ConfigManager::resolveTaskConnector(
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
             ConfigManager::LLM_BACKGROUND_LARGE,
             [ConfigManager::LLM_CHARACTER]
         )['connector_id'];
+    }
+
+    /**
+     * Returns the completion to use, or null when no connector is picked or configured.
+     */
+    private function completion(?int $connectorId): ?TextCompletion
+    {
+        if ($this->completion !== null) {
+            return $this->completion;
+        }
+        $connectorId ??= self::defaultConnectorId();
 
         return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => PromptTokenLimits::get('biography_draft')]);
     }

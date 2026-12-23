@@ -32,7 +32,9 @@
  * - POST   /edit/profile-starters/create           creates the missing starters, their rules and an empty follower profile.
  * - POST   /edit/profile-starters/remove           deletes the starter rules and the starter profiles nothing uses.
  *          The three POSTs need same-origin JSON with X-Chim-Request: profile-starters (403 invalid_origin).
- * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {} or {"instructions": "..."}).
+ * - GET    /edit/npc/{character_id}/biography/generate    the dialog's default connector, connectors to pick and any refusal.
+ * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none
+ *          (body {}, or optional "instructions" and "connector_id"; no connector_id uses the large background model).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
  * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh). The wheel also sends playthrough_id and session_id.
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
@@ -744,23 +746,37 @@ try {
     // An author asks for a first biography of an NPC that has none; it never replaces authored text.
     if ($editEntity === 'npc' && count($editKey) === 3 && $editKey[1] === 'biography' && $editKey[2] === 'generate') {
         header('Cache-Control: no-store');
-        requireEditMethod($editMethod, ['POST']);
+        requireEditMethod($editMethod, ['GET', 'POST']);
+        if ($_GET !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
+            throw EditError::invalid('Biography generation takes a canonical NPC ID and no query parameters.');
+        }
+        // The dialog's read: the default connector, the connectors to pick from and any refusal. No model call.
+        if ($editMethod === 'GET') {
+            sendJsonResponse(200, ['item' => BiographyGenerator::options((int) $editKey[0])]);
+            return;
+        }
         // It spends a model call, so only a page of this server may ask, like the other paid routes.
         if (!SameOriginRequest::check($_SERVER, BiographyGenerator::MARKER)) {
             sendJsonResponse(403, ['error' => 'invalid_origin']);
             return;
         }
         $body = readEditBody();
-        if ($_GET !== [] || array_diff(array_keys($body), ['instructions']) !== [] || preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647) {
-            throw EditError::invalid('Biography generation takes a canonical NPC ID, a JSON object with at most instructions and no query parameters.');
+        if (array_diff(array_keys($body), ['instructions', 'connector_id']) !== []) {
+            throw EditError::invalid('Biography generation takes a JSON object with at most instructions and connector_id.');
         }
         // Optional custom instructions from the author; blank means none.
         $instructions = array_key_exists('instructions', $body) ? $body['instructions'] : '';
         if (!is_string($instructions) || mb_strlen($instructions = trim($instructions), 'UTF-8') > BiographyGenerator::MAX_INSTRUCTIONS_CHARACTERS) {
             throw EditError::invalid('instructions must be text of at most ' . BiographyGenerator::MAX_INSTRUCTIONS_CHARACTERS . ' characters.');
         }
+        // Optional LLM connector the author picked; null or absent uses the default (large background model).
+        $connectorId = $body['connector_id'] ?? null;
+        if ($connectorId !== null && (!is_int($connectorId)
+            || !in_array($connectorId, array_column(BiographyGenerator::connectorChoices(), 'id'), true))) {
+            throw EditError::invalid('connector_id must be one of the LLM connectors offered for biographies, or null.');
+        }
         try {
-            sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate((int) $editKey[0], instructions: $instructions === '' ? null : $instructions)]);
+            sendJsonResponse(200, ['item' => (new BiographyGenerator())->generate((int) $editKey[0], instructions: $instructions === '' ? null : $instructions, connectorId: $connectorId)]);
         } catch (BiographyGenerationRefused $refusal) {
             $status = $refusal->reason === BiographyGenerationRefused::NOT_FOUND ? 404 : 409;
             sendJsonResponse($status, ['error' => $refusal->getMessage(), 'reason' => $refusal->reason]);

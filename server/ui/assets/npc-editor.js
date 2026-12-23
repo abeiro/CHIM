@@ -2087,9 +2087,10 @@
         }
         // A first biography is written only on request, for a saved NPC without biography text, and never replaces any.
         if (saved && mode === 'edit' && shell?.dataset.apiBase) {
-            // Like the donor's AI Generate Profile, it sits in the header toolbar between Save and Cancel; its
-            // progress and answer show under the header with the other save feedback. A small dialog says what it does
-            // and takes optional custom instructions, kept for the next try while the editor stays open.
+            // Like the donor's AI Generate Profile, it sits in the header toolbar between Save and Cancel. Clicking it
+            // always opens a small dialog: it says why a biography cannot be written now, or takes the model (the large
+            // background model by default) and optional custom instructions, and shows the progress and the answer.
+            // Instructions and the picked model are kept for the next try; the model is also remembered in this browser.
             const generate = document.createElement('button'); generate.type = 'button'; generate.className = 'secondary'; generate.textContent = 'Generate biography';
             generate.setAttribute('data-npc-biography-generate','');
             const status = document.createElement('p'); status.className = 'npc-biography-status'; status.setAttribute('role','status');
@@ -2099,8 +2100,11 @@
                 cancelButton.before(generate);
             } else panels.get('roleplay').append(generate);
             summary.append(status);
-            const INSTRUCTIONS_MAX = 1000;
+            const INSTRUCTIONS_MAX = 1000, CONNECTOR_KEY = 'chim.npcBiographyConnector';
             let running = false, dialog = null, instructions = '';
+            // '' is the default model; otherwise a connector ID as text.
+            let connectorChoice = (() => { try { return localStorage.getItem(CONNECTOR_KEY) || ''; } catch { return ''; } })();
+            const api = shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate';
             // Why a biography may not be generated now, or '' when it may.
             const blocked = () => {
                 if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
@@ -2110,17 +2114,26 @@
                 if (last.phase === 'saving' || last.phase === 'unknown' || last.changed.length) return 'Finish or check your save first.';
                 return '';
             };
-            const block = text => { status.dataset.blocked = ''; status.textContent = text; };
+            // Progress and answers show in the open dialog and under the header, so they stay readable after it closes.
+            const say = (text,failed = false) => {
+                status.textContent = text;
+                const line = dialog?.querySelector('[data-dialog-status]');
+                if (line) { line.textContent = text; line.classList.toggle('error',failed); }
+            };
+            const block = text => { status.dataset.blocked = ''; say(text,true); };
+            const lockDialog = locked => dialog?.querySelectorAll('textarea, select, [data-generate]').forEach(control => { control.disabled = locked; });
             const run = async () => {
                 if (running || !page.isConnected) return;
                 const reason = blocked();
                 if (reason) { block(reason); return; }
                 delete status.dataset.blocked;
-                running = true; generate.disabled = true; status.textContent = 'Writing the biography… This can take a minute.';
+                running = true; generate.disabled = true; lockDialog(true);
+                say('Writing the biography… This can take a minute.');
                 const body = instructions.trim() ? {instructions:instructions.trim()} : {};
+                if (connectorChoice) body.connector_id = Number(connectorChoice);
                 let response = null, result = null;
                 try {
-                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
+                    response = await fetch(api,{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:JSON.stringify(body)});
                     result = await response.json();
                 } catch {
                     // A lost connection or an error page that is not JSON: the server may still have stored a biography.
@@ -2132,39 +2145,46 @@
                 if (response?.ok && item && typeof item === 'object' && !Array.isArray(item)) {
                     // Edits made while waiting are kept: the page is reloaded only when nothing would be lost.
                     if (last.changed.length || last.phase === 'saving' || last.phase === 'unknown' || memoryDirty()) {
-                        status.textContent = 'Biography written. You edited this NPC meanwhile, so the page was not reloaded. Save or discard your edits, then reload to check the biography.';
+                        say('Biography written. You edited this NPC meanwhile, so the page was not reloaded. Save or discard your edits, then reload to check the biography.');
                     } else {
-                        status.textContent = 'Biography written. Reloading the NPC…';
+                        say('Biography written. Reloading the NPC…');
                         if (reload) reload(); else window.location.reload();
                     }
                     return;
                 }
-                running = false; generate.disabled = false;
+                running = false; generate.disabled = false; lockDialog(false);
                 if (response && !response.ok && typeof result?.error === 'string') {
                     // The server refused or failed and said so; its message may already say nothing was stored.
-                    status.textContent = /nothing was (stored|changed)/i.test(result.error) ? result.error : result.error+' Nothing was changed.';
+                    say(/nothing was (stored|changed)/i.test(result.error) ? result.error : result.error+' Nothing was changed.',true);
                 } else {
-                    status.textContent = 'Biography outcome unknown: the server gave no clear answer. Reload the NPC to check whether a biography was written.';
+                    say('Biography outcome unknown: the server gave no clear answer. Reload the NPC to check whether a biography was written.',true);
                 }
             };
             generate.addEventListener('click',() => {
-                if (running || dialog || !page.isConnected) return;
-                const reason = blocked();
-                if (reason) { block(reason); return; }
-                delete status.dataset.blocked;
+                if (dialog || !page.isConnected) return;
+                const reason = running ? '' : blocked();
+                if (!running && !reason) delete status.dataset.blocked;
                 dialog = document.createElement('dialog'); dialog.className = 'npc-bio-generate-dialog'; dialog.dataset.npcBiographyGenerateDialog = '';
                 dialog.setAttribute('aria-labelledby','npc-bio-generate-title'); dialog.setAttribute('aria-describedby','npc-bio-generate-note');
                 dialog.innerHTML = '<form method="dialog"><div class="chim-dialog-head"><h2 id="npc-bio-generate-title">Generate Biography</h2><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div><p class="muted" data-name></p>'
+                    +'<label for="npc-bio-generate-connector">Model</label>'
+                    +'<select id="npc-bio-generate-connector" data-connector disabled><option value="">Loading models…</option></select>'
                     +'<label for="npc-bio-generate-instructions">Custom instructions (optional)</label>'
                     +'<textarea id="npc-bio-generate-instructions" rows="5" maxlength="'+INSTRUCTIONS_MAX+'" aria-describedby="npc-bio-generate-count" placeholder="For example: a former Thalmor spy who hates magic"></textarea>'
                     +'<p class="muted npc-bio-generate-count" id="npc-bio-generate-count"></p>'
                     +'<p class="muted" id="npc-bio-generate-note">Uses one AI request. It only fills an empty biography.</p>'
-                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate>Generate</button></div></form>';
+                    +'<p class="npc-bio-generate-status" role="status" data-dialog-status></p>'
+                    +'<div class="npc-bio-generate-actions chim-dialog-foot"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" data-generate disabled>Generate</button></div></form>';
                 dialog.querySelector('[data-name]').textContent = 'For '+literal(saved.canonical_name)+'.';
                 const text = dialog.querySelector('textarea'), counter = dialog.querySelector('#npc-bio-generate-count');
+                const picker = dialog.querySelector('[data-connector]'), submit = dialog.querySelector('[data-generate]');
                 const count = () => { counter.textContent = [...text.value].length.toLocaleString('en-US')+' / '+INSTRUCTIONS_MAX.toLocaleString('en-US')+' characters'; };
                 text.value = instructions; count();
                 text.addEventListener('input',() => { instructions = text.value; count(); });
+                picker.addEventListener('change',() => {
+                    connectorChoice = picker.value;
+                    try { if (connectorChoice) localStorage.setItem(CONNECTOR_KEY,connectorChoice); else localStorage.removeItem(CONNECTOR_KEY); } catch { /* a per-browser convenience only */ }
+                });
                 const close = () => {
                     if (!dialog) return;
                     const closing = dialog; dialog = null; observer.disconnect(); window.removeEventListener('pagehide',close);
@@ -2180,8 +2200,45 @@
                 dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
                 // Escape closes only this dialog, never the editor around it.
                 dialog.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
-                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); close(); run(); });
+                // The dialog stays open while the biography is written, so its answer shows where the author is looking.
+                dialog.querySelector('form').addEventListener('submit',event => { event.preventDefault(); if (!submit.disabled) run(); });
                 page.append(dialog); dialog.showModal(); text.focus();
+                // Reopened while a request is out: it shows that request's progress.
+                if (running) {
+                    picker.replaceChildren(new Option('Writing with the chosen model…',''));
+                    text.disabled = true; say(status.textContent);
+                    return;
+                }
+                if (reason) { block(reason); picker.replaceChildren(new Option('Default model','')); return; }
+                // The models and whether this NPC can get a biography now; no model call.
+                const opened = dialog;
+                fetch(api,{cache:'no-store',headers:{Accept:'application/json'}}).then(response => response.ok ? response.json() : null).catch(() => null).then(result => {
+                    if (dialog !== opened || running) return;
+                    const options = result?.item;
+                    const connectors = Array.isArray(options?.connectors) ? options.connectors.filter(entry => Number.isSafeInteger(entry?.id) && typeof entry.label === 'string') : [];
+                    const defaultId = Number.isSafeInteger(options?.default_connector_id) ? options.default_connector_id : null;
+                    const named = connector => connector.label+(connector.model && connector.model !== connector.label ? ' ('+connector.model+')' : '');
+                    picker.replaceChildren();
+                    if (!options || typeof options !== 'object') {
+                        // Without the list only the default model can be used; the server still checks everything.
+                        picker.append(new Option('Default model',''));
+                        connectorChoice = '';
+                        say('The model list could not be read, so the default model is used.',true);
+                    } else {
+                        if (defaultId !== null) {
+                            const base = connectors.find(entry => entry.id === defaultId);
+                            picker.append(new Option('Default: '+(base ? named(base) : 'connector '+defaultId),''));
+                        }
+                        for (const connector of connectors) picker.append(new Option(named(connector),String(connector.id)));
+                        // A remembered model that is gone falls back to the default, or to the first model when no default is set.
+                        if (![...picker.options].some(option => option.value === connectorChoice)) connectorChoice = picker.options[0]?.value ?? '';
+                        picker.value = connectorChoice;
+                        picker.disabled = picker.options.length < 2;
+                        if (options.refusal && typeof options.refusal.error === 'string') { say(options.refusal.error,true); return; }
+                        say('');
+                    }
+                    submit.disabled = false;
+                });
             });
         }
         const extras = new Map();

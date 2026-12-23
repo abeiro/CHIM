@@ -51,9 +51,10 @@ are `DynamicProfileRefused` with a reason; see `api/v1/editing/README.md`.
 `BiographyGenerator::generate()` writes `core`, `npc_static_bio`,
 `personality`, `occupation` and `speechstyle` for a registered NPC that has
 no biography, from its name, base description and its actor's race, gender
-and class, with one JSON call to `biography.generation.connector_id`, or to
-`llm.character_connector_id` when that is empty (never the default
-background model). It runs only
+and class, with one JSON call to the connector the author picked in the
+Generate Biography dialog, else `biography.generation.connector_id`, else the
+large background model (`llm.background.large_connector_id`), else
+`llm.character_connector_id` (never the default background model). It runs only
 when asked (`POST /api/v1/edit/npc/{id}/biography/generate`, the NPC editor's
 Generate biography button). The author may add custom instructions (at most
 1000 characters); they go to the model in their own section of the user
