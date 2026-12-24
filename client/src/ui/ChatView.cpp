@@ -1362,6 +1362,7 @@ namespace chim {
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
                     {"definitions", std::move(definitions)}, {"history", narrator->history},
                     {"automaticProblem", NarratorDialogue::automaticProblem()}, {"retire", ServerHandshake::get().narratorRetire()}};
+                target["narrator"]["dynamicProfile"] = narrator->dynamicProfile;
                 if (!narrator->addressedId.empty()) {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
@@ -1564,7 +1565,7 @@ namespace chim {
             switchTarget(*session, choice == "assistant" ? TalkTarget::ASSISTANT : TalkTarget::NPC, {});
             prepareOpening();
         } else if (action == "narratorTarget" || action == "narratorPick" || action == "narratorSelect" || action == "narratorEdit" ||
-                   action == "narratorCommentary" || action == "narratorRetire") {
+                   action == "narratorCommentary" || action == "narratorUpdateProfile" || action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
                 return;
             }
@@ -1629,7 +1630,9 @@ namespace chim {
                 return;
             }
             bool queued = false;
-            if (action == "narratorSelect") {
+            if (action == "narratorUpdateProfile") {
+                queued = NarratorDialogue::updateProfile(*session, readText("checkpoint"), readText("target"));
+            } else if (action == "narratorSelect") {
                 queued = NarratorDialogue::select(*session, readText("narrator"), readText("checkpoint"));
             } else if (action == "narratorRetire") {
                 // The page confirmed in place; the default narrator and the capability are checked again here.

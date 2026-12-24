@@ -249,10 +249,11 @@ final class NarratorCheckpoints
         $playthrough = self::id($input['playthrough_id'] ?? null);
         $session = self::id($input['session_id'] ?? null);
         $action = $input['action'] ?? null;
-        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route'], true)) {
+        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route', 'update_profile'], true)) {
             throw new InvalidArgumentException();
         }
         $exact = ['cancel' => ['action', 'operation_id', 'playthrough_id', 'session_id'],
+            'update_profile' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id'],
             'retire' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id'],
             'route' => ['action', 'parent', 'playthrough_id', 'session_id', 'text']][$action] ?? null;
         if ($exact !== null && (array_diff(array_keys($input), $exact) !== [] || array_diff($exact, array_keys($input)) !== [])) {
@@ -300,6 +301,12 @@ final class NarratorCheckpoints
             throw new InvalidArgumentException();
         }
         $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+        if ($action === 'update_profile') {
+            return [
+                'playthrough_id' => $playthrough, 'session_id' => $session, 'operation_id' => $operation,
+                'parent' => $parent, 'narrator_id' => self::id($input['narrator_id']),
+            ] + NarratorDynamicProfile::update($playthrough, $session, self::id($parent), $operation, $input['narrator_id'], $digest);
+        }
         if ($action === 'generate') {
             if ($parent === null) {
                 throw new DomainException();
@@ -640,6 +647,7 @@ final class NarratorCheckpoints
                     $history = $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']);
                 }
             }
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $speaking, $settings, $prefs);
             // Decided before the claim, so a refused reading or summary leaves the operation free.
             $reading = $book === null ? null : self::admitBook($playthrough, $session, $manifest, $speaking, $entry['definition'], $settings, $book);
             $summary = $summaryRid === null ? null : self::admitBookSummary($playthrough, $session, $summaryRid);
@@ -897,6 +905,9 @@ final class NarratorCheckpoints
             return null;
         }
 
+        if (isset($entry['dynamic'])) {
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $narrator, $settings, NarratorConversation::read($playthrough));
+        }
         return ['manifest' => $manifest, 'definition' => $entry['definition'], 'settings' => $settings];
     }
 
@@ -1147,6 +1158,9 @@ final class NarratorCheckpoints
             'read_all_history_supported' => true,
             'narrator_history_access' => self::historyAccess($manifest),
         ];
+        if (isset($entries[$selected]['dynamic'])) {
+            $described['dynamic_profile'] = (object) NarratorDynamicProfile::values($dao, $entries[$selected], $selected);
+        }
         if ($token !== null && ($manifest['selection_token'] ?? null) === $token) {
             $described['authored_selection'] = $selected;
         }
@@ -1411,6 +1425,7 @@ final class NarratorCheckpoints
                 return null;
             }
 
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $speaker, $settings, NarratorConversation::read($playthrough));
             return ['speaker' => $speaker, 'speaker_definition' => $entry['definition'], 'settings' => $settings,
                 'history' => $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']),
                 'background' => self::background($playthrough, $settings)] + $prepared;
