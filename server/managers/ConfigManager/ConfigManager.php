@@ -832,7 +832,7 @@ final class ConfigManager
     public const SCHEDULE_BACKGROUND = 'schedules.background';
     public const SCHEDULE_AUTHOR = 'schedules.author';
     public const SCHEDULE_NOTIFY = 'schedules.notify';
-    // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
+    // Encounter consent. NPC-only and default off.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
     public const BGL_ENCOUNTER_INITIATE = 'bgl.encounter.initiate';
     public const BGL_ENCOUNTER_LETHAL = 'bgl.encounter.lethal';
@@ -2355,23 +2355,21 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
         ],
-        // Unpublished: definitions() and all() omit these until the game can pair an encounter. Each is its own consent.
-        // A stored NPC value is kept, but effectiveValuesForCharacter() stays at the default until published is true.
         self::BGL_ENCOUNTER_PARTICIPATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC be selected for a Background Life encounter. Off by default. Stored only on the NPC, and not shown until encounter pairing exists.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this NPC to take part in nearby Background Life fights. Both NPCs must opt in.',
         ],
         self::BGL_ENCOUNTER_INITIATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC start a Background Life encounter. Off by default. Does not by itself allow participation, death or loot.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this participant to start a fight when Auto Actions is on.',
         ],
         self::BGL_ENCOUNTER_LETHAL => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets a Background Life encounter authorize death for this NPC. Off by default. Does not apply a death.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this participant to die in a fight. Otherwise a lethal injury becomes incapacitation.',
         ],
         self::BGL_ENCOUNTER_LOOT => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC be authorized to take eligible belongings after a Background Life encounter. Off by default. Does not move items.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this winner to take plain, unequipped items from a defeated participant.',
         ],
         self::BGL_HOME => [
             'type' => 'place', 'default' => '', 'scopes' => self::EVERY_SCOPE,

@@ -7,7 +7,7 @@
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const validCharacter = value => /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 2147483647;
     const STAY_WORDS = {sleep: 'sleeping at', eat: 'eating at', work: 'working at', socialize: 'with others at', relax: 'staying at'};
-    const KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Inception'};
+    const KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', encounter: 'Encounter', inception: 'Inception'};
     const INCEPTION_STATES = {pending: 'waiting for the next run', done: 'followed', cancelled: 'replaced before a run'};
     // What wrote a diary entry (core_npc_diary.source), with the labels the diary book uses.
     const DIARY_SOURCES = {requested: 'Asked by you', after_wait: 'After a wait', after_sleep: 'After sleep', background_life: 'Background Life'};

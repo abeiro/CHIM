@@ -39,7 +39,7 @@ final class BglGameJournal
     public const MAX_NAME = 128;
 
     // The entry kinds the web History shows, all of which the game may show.
-    public const KINDS = ['thought', 'diary', 'letter', 'deal', 'move', 'conversation', 'inception'];
+    public const KINDS = ['thought', 'diary', 'letter', 'deal', 'move', 'conversation', 'encounter', 'inception'];
 
     private const REQUIRED = ['type', 'playthrough_id', 'session_id', 'character_id'];
     private const OPTIONAL = ['limit', 'offset'];
