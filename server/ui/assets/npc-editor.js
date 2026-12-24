@@ -9,7 +9,7 @@
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -320,7 +320,6 @@
             // Individual Memory Bank joins General only as the schema's boolean (the form's own checkbox); otherwise it stays in Info.
             if (general.has(key) && (key !== 'individual_memory_enabled' || control.type === 'checkbox')) group = 'general';
             else if (roleplay.has(key)) group = 'roleplay';
-            else if (key === 'relationships') group = 'relationships';
             else if (backgroundLifeFields.has(key)) group = 'background-life';
             controls.set(key,{control,group});
             if (fieldPlaceholders[key] && 'placeholder' in control && !control.placeholder) control.placeholder = fieldPlaceholders[key];
@@ -2293,6 +2292,24 @@
             note.className = 'muted'; note.textContent = 'Save the NPC first.';
             panels.get('relationships').append(note);
         }
+        // The stored sentiment seeds, read only: each target's relation, three strongest feelings and evidence labels.
+        const seeds = saved?.sentiments?.targets;
+        if (seeds && typeof seeds === 'object' && !Array.isArray(seeds) && Object.keys(seeds).length) {
+            const view = document.createElement('details'); view.className = 'npc-sentiment-seeds';
+            const title = document.createElement('summary'); title.textContent = 'Sentiments ('+Object.keys(seeds).length+')';
+            const hint = document.createElement('p'); hint.className = 'muted'; hint.textContent = 'Starting feelings from the biography. Read only; not used in dialogue yet.';
+            const list = document.createElement('ul');
+            for (const [name,target] of Object.entries(seeds)) {
+                const feelings = Object.entries(target?.vector ?? {}).filter(([,score]) => Number.isInteger(score) && score > 0)
+                    .sort((left,right) => right[1]-left[1]).slice(0,3).map(([feeling,score]) => feeling+' '+score);
+                const evidence = (Array.isArray(target?.evidence) ? target.evidence : []).map(record => record?.type).filter(type => typeof type === 'string');
+                const item = document.createElement('li'), strong = document.createElement('strong');
+                strong.textContent = name;
+                item.append(strong,' · '+[target?.kind === 'group' ? 'Group' : '',target?.relation,feelings.join(', '),evidence.join(', ')].filter(Boolean).join(' · '));
+                list.append(item);
+            }
+            view.append(title,hint,list); panels.get('relationships').append(view);
+        }
         // Schedules and tasks: their own scoped forms outside the record form, so Enter, Save and the draft check stay theirs.
         // Nothing is read until the tab is first shown.
         let plans = null;
@@ -2616,7 +2633,7 @@
                 importButton.after(resetButton);
                 const RESET_TEXT = ['core','npc_static_bio','personality','occupation','appearance','speechstyle'];
                 // Template values a reset must never apply here, named in the confirmation when the row has them.
-                const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',relationships:'Relationships',tts_filter_preset:'Voice Filter'};
+                const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',sentiments:'Sentiments',tts_filter_preset:'Voice Filter'};
                 const filled = value => typeof value === 'string' && value.trim() !== '';
                 const getJson = async path => {
                     let response = null, result = null;
@@ -2682,7 +2699,7 @@
                     for (const field of RESET_TEXT) if (filled(row[field])) data[field] = row[field];
                     if (filled(row.skills)) data.skills = row.skills;
                     if (filled(row.goals)) data.goals = row.goals;
-                    const kept = Object.keys(RESET_KEPT).filter(field => filled(row[field]) && !(field === 'relationships' && row[field].replace(/\s+/g,'') === '{}')).map(field => RESET_KEPT[field]);
+                    const kept = Object.keys(RESET_KEPT).filter(field => filled(row[field]) && !(field === 'sentiments' && row[field].includes('"targets":{}'))).map(field => RESET_KEPT[field]);
                     let result;
                     try { result = plan(data); }
                     catch (error) { say('Reset NPC: '+error.message+' Nothing was changed.'); return; }
@@ -2928,7 +2945,7 @@
             // Any other answer, every 5xx included, is an unknown outcome. The restore state lives as long as this editor
             // (closing the window keeps it) and holds the host Save until a reload or a same-state check settles it.
             if (typeof apiBase === 'string' && characterId !== null) {
-                // The allowlisted fields of a version and of current_profile. The legacy relationships text is not one.
+                // The allowlisted fields of a version and of current_profile. The sentiment seeds are not one.
                 const VERSION_FIELDS = ['prompt_head','core','base','npc_static_bio','personality','occupation','appearance','speechstyle',
                     'oghma_knowledge_tags','emote_moods','tags','public_summary','public_appearance','background_life_goals','goals'];
                 // The list shown is bounded whatever the server sends; the server keeps at most its retention.

@@ -1775,7 +1775,7 @@ CREATE TABLE core_npc (
     oghma_knowledge_tags text,
     emote_moods text,
     personality text,
-    relationships text,
+    sentiments jsonb,
     occupation text,
     appearance text,
     skills text,
