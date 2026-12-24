@@ -204,7 +204,9 @@ every plugin hook. It lists, oldest first, at most 4 game receipts of the
 last 10 minutes in the request's load session (applied, refused, cancelled,
 expired or failed, with a short reason; `unknown` is left out) and at most 2
 actions the model named while the resolver ran but that were never sent
-(`core_action_offer_capture.unfulfilled_intent`). The header says these are
+(`core_action_offer_capture.unfulfilled_intent`). A consume of an item the NPC
+did not carry is stored as `consume: <item> (not carried)` and shown as "you have
+no <item> left" (see Consume in the ActionsManager README). The header says these are
 facts from the game, allow no action, and must not be contradicted by
 claiming an action happened. Nothing is written into history or memory, and
 no reply is created for an outcome.

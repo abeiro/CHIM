@@ -18,6 +18,7 @@ use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\ScheduleAction;
 use Chim\Managers\PluginManager\Api\ActionContract;
@@ -2302,7 +2303,11 @@ final class PromptManager
                     || mb_strlen($intent, 'UTF-8') > DialogueActions::MAX_INTENT_LENGTH || preg_match('/\p{Cc}/u', $intent) === 1) {
                     continue;
                 }
-                $lines[] = '  <outcome>You meant to act (' . self::escape($intent) . '), but no game action was carried out.</outcome>';
+                $missing = ConsumeAction::missingIntentItem($intent);
+                $lines[] = $missing !== null
+                    ? '  <outcome>You meant to consume ' . self::escape($missing) . ', but you carry none: you have no '
+                        . self::escape($missing) . ' left.</outcome>'
+                    : '  <outcome>You meant to act (' . self::escape($intent) . '), but no game action was carried out.</outcome>';
                 continue;
             }
             if (($row['kind'] ?? null) === 'content') {

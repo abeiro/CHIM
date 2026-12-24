@@ -14,6 +14,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
+#include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
@@ -64,6 +65,9 @@
 
 namespace chim {
     namespace {
+        // The longest item name an item_missing notice shows. The server sends at most this many bytes.
+        constexpr std::size_t MAX_FEEDBACK_ITEM_BYTES = 40;
+
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
             const std::string& argSessionId, std::uint64_t argOriginEpoch, RE::FormID argSpeakerId, bool argSpoken) {
@@ -93,21 +97,46 @@ namespace chim {
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
 
-        // A delivered closing line can carry a fixed failure code. Never display model text here.
-        void showActionFeedback(std::string_view argCode, std::uint64_t argEpoch, const std::string& argSessionId) {
+        // True for a short plain item name: letters, digits, spaces, apostrophes, hyphens and periods only.
+        bool plainItemName(std::string_view argName) {
+            if (argName.empty() || argName.size() > MAX_FEEDBACK_ITEM_BYTES || argName.front() == ' ' || argName.back() == ' ') {
+                return false;
+            }
+            return std::ranges::all_of(argName, [](char argChar) {
+                const auto byte = static_cast<unsigned char>(argChar);
+                return byte >= 0x80 || std::isalnum(byte) || argChar == ' ' || argChar == '\'' || argChar == '-' || argChar == '.';
+            });
+        }
+
+        // A delivered closing line can carry a fixed failure code. Never display model text here, except the
+        // item_missing name, which the server and this check both limit to a short plain item name.
+        void showActionFeedback(std::string_view argCode, std::string argItem, RE::FormID argSpeakerId, std::uint64_t argEpoch,
+            const std::string& argSessionId) {
             const char* notice = nullptr;
             if (argCode == "unclear") {
                 notice = "CHIM: Please be more specific about the action.";
             } else if (argCode == "unavailable") {
                 notice = "CHIM: Could not process that action. Try again.";
-            } else {
+            } else if (argCode != "item_missing" || !plainItemName(argItem)) {
                 return;
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [argEpoch, argSessionId, notice]() {
-                    if (LoadEpoch::matches(argEpoch, argSessionId)) {
-                        RE::SendHUDMessage::ShowHUDMessage(notice, nullptr, false);
+                GameTask::add(tasks, [argEpoch, argSessionId, notice, item = std::move(argItem), argSpeakerId]() {
+                    if (!LoadEpoch::matches(argEpoch, argSessionId)) {
+                        return;
                     }
+                    if (notice) {
+                        RE::SendHUDMessage::ShowHUDMessage(notice, nullptr, false);
+                        return;
+                    }
+                    // The consume the reply named found no such item on the NPC: "[CHIM] Janich Brunten has no Wine."
+                    auto* speaker = RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
+                    const std::string speakerName = speaker ? Text::from(speaker->GetDisplayFullName()) : std::string();
+                    if (speakerName.empty()) {
+                        return;
+                    }
+                    const std::string missing = "[CHIM] " + speakerName + " has no " + item + ".";
+                    RE::SendHUDMessage::ShowHUDMessage(missing.c_str(), nullptr, false);
                 });
             }
         }
@@ -2637,13 +2666,14 @@ namespace chim {
                 } else {
                     group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, echoed,
                                         feedback = text(groupResult, "action_feedback"),
+                                        feedbackItem = text(groupResult, "action_feedback_item"),
                                         speakerId = canonical.speakerId](const SpeechGroupResult& argResult) {
                         const bool spoken = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                             argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
                         EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         if (spoken) {
-                            showActionFeedback(feedback, argOriginEpoch, sessionId);
+                            showActionFeedback(feedback, feedbackItem, speakerId, argOriginEpoch, sessionId);
                         }
                         std::optional<std::vector<SpeechOutputProof>> proofs;
                         if (echoed) {
@@ -2774,13 +2804,14 @@ namespace chim {
             const bool directReply = kind == "npc_reply" && line->listenerId == SpeechLine::PLAYER_ID && !result.contains("rechat");
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
                                 speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted,
-                                directReply, feedback = text(result, "action_feedback")](SpeechOutcome argOutcome) {
+                                directReply, feedback = text(result, "action_feedback"),
+                                feedbackItem = text(result, "action_feedback_item")](SpeechOutcome argOutcome) {
                 const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 if (directReply && spoken) {
-                    showActionFeedback(feedback, argOriginEpoch, sessionId);
+                    showActionFeedback(feedback, feedbackItem, speakerId, argOriginEpoch, sessionId);
                 }
                 // Only a reply the server recorded as spoken can be quest evidence, so the vanilla quest
                 // decision starts from the played report's own answer, never before it.

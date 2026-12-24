@@ -1320,6 +1320,22 @@ Both resolution modes require one exact offered base FormID. The result is a sep
 A marked receipt reports `applied` with `item_consumed` only after engine acceptance and an exact
 one-item inventory decrement. Potion effects are unobserved.
 
+A toast that drinks a carried drink shows the same game notice as Consume, `[CHIM] <NPC> consumes
+<item>.`, so a drink used up by a toast is not a surprise later.
+
+When a two-step reply names `consume` with an item the NPC does not carry and the decision chooses
+nothing, no action is sent (log 14862: a toast had already drunk the Wine). `ConsumeAction::missingItem()`
+keeps the reply's item only as a plain name of at most 40 bytes, never a FormID, and not when an
+offered form shares a word of three or more letters with it. Then:
+
+- The reply's closing line to the player carries `result.action_feedback` `item_missing` and
+  `result.action_feedback_item` with that name. The game shows `[CHIM] <NPC> has no <item>.` once
+  the line is spoken. It checks the name again and shows nothing for any other text. On the shared
+  model (Single Model Mode), lines that already went out before the decision carry no notice.
+- The turn's unfulfilled intent is stored as `consume: <item> (not carried)`, and the next prompt's
+  outcome says the NPC meant to consume it but has none left. There is no second model call and no
+  spoken follow-up line.
+
 ### Give gold to
 
 `give_gold_to` (`GiveGoldToAction`) follows donor `GiveGoldTo` at HerikaServer `2bdde717`
