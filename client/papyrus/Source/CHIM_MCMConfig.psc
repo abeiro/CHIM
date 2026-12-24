@@ -179,7 +179,7 @@ event OnPageReset(string a_page)
 	if CHIM_Functions.getChimVersion() == ""
 		; Native getters are missing, so every value would be a default and not the real setting.
 		AddHeaderOption("CHIM")
-		AddHelp(AddTextOption("chim.dll", "Not loaded", OPTION_FLAG_DISABLED), "chim.dll is not loaded, so CHIM settings and status cannot be read. Check that SKSE and the CHIM plugin are installed.")
+		AddHelp(AddTextOption("CHIM Plugin", "Not loaded", OPTION_FLAG_DISABLED), "The CHIM plugin did not load. Check that SKSE and CHIM are installed.")
 	elseif a_page == "" || a_page == PAGE_CONTROLS
 		ShowControls()
 	elseif a_page == PAGE_VOICE
@@ -189,22 +189,21 @@ event OnPageReset(string a_page)
 	elseif a_page == PAGE_WORLD
 		ShowWorld()
 	elseif a_page == "NPC Activation"
-		AddHeaderOption("Actor Categories")
-		AddNpcMode("Humanoids", "Npcs.Humanoids")
-		AddNpcMode("Followers And Teammates", "Npcs.Followers")
-		AddNpcMode("Undead", "Npcs.Undead")
-		AddNpcMode("Daedra", "Npcs.Daedra")
-		AddNpcMode("Dragons", "Npcs.Dragons")
-		AddNpcMode("Dwarven Automatons", "Npcs.Automatons")
-		AddNpcMode("Other Creatures", "Npcs.Creatures")
-		AddNpcMode("Animals And Wildlife", "Npcs.Wildlife")
-		AddNpcMode("Pets And Mounts", "Npcs.Pets")
-		AddNpcMode("Children", "Npcs.Children")
+		AddHeaderOption("NPC Types")
+		AddNpcMode("Humanoids", "Npcs.Humanoids", NpcModeHelp("People of every race."))
+		AddNpcMode("Followers And Teammates", "Npcs.Followers", NpcModeHelp("Your followers. This wins over every other type."))
+		AddNpcMode("Undead", "Npcs.Undead", NpcModeHelp("Draugr, skeletons and other undead creatures. Vampires and ghosts of people count as Humanoids."))
+		AddNpcMode("Daedra", "Npcs.Daedra", NpcModeHelp(""))
+		AddNpcMode("Dragons", "Npcs.Dragons", NpcModeHelp(""))
+		AddNpcMode("Dwarven Automatons", "Npcs.Automatons", NpcModeHelp(""))
+		AddNpcMode("Other Creatures", "Npcs.Creatures", NpcModeHelp("Giants, Falmer, hagravens, spriggans and other creatures."))
+		AddNpcMode("Animals And Wildlife", "Npcs.Wildlife", NpcModeHelp(""))
+		AddNpcMode("Pets And Mounts", "Npcs.Pets", NpcModeHelp("Horses, dogs, farm animals and named animals."))
+		AddNpcMode("Children", "Npcs.Children", NpcModeHelp(""))
 		SetCursorPosition(1)
-		AddHeaderOption("Restrictions Only")
-		AddNpcMode("Guards", "Npcs.Guards")
-		AddNpcMode("Merchants", "Npcs.Merchants")
-		AddFlag("Named/Unique Only", "Npcs.NamedOnly", "Only discover actors flagged as unique.")
+		AddHeaderOption("Restrictions")
+		AddNpcMode("Guards", "Npcs.Guards", "Makes guards stricter than their NPC type. Auto: guards follow their type. Manual: AI stays off until you use the Activate NPC key. Off: CHIM ignores them.")
+		AddFlag("Named/Unique Only", "Npcs.NamedOnly", "Only named NPCs are added by themselves. Generic NPCs, such as bandits, are skipped, but the Activate NPC key still works on them.")
 	elseif a_page == "VR Controls"
 		ShowVrControls()
 	elseif a_page == "VR Interface"
@@ -301,7 +300,7 @@ event OnOptionSelect(int a_option)
 		endif
 	endif
 	if a_option == initializeOption && initializeOption >= 0
-		if ShowMessage("Initialize CHIM?\n\nSends your locations, factions and missing voice samples, then builds the map tiles of this world. It continues after you close this menu.", true, "$Yes", "$No")
+		if ShowMessage("Initialize CHIM?\n\nSends your locations, factions and missing voice samples, then builds the map of this world. It continues after you close this menu.", true, "$Yes", "$No")
 			ShowMessage(CHIM_Functions.startInitialize(), false)
 		endif
 		return
@@ -398,7 +397,7 @@ string function GetCustomControl(int a_keyCode)
 	return KeyOwner(a_keyCode, "")
 endFunction
 
-; Page order: Controls first, Status last.
+; Page order: Controls first, then NPC Activation just above Status; VR pages last.
 function SetPages()
 	if CHIM_Functions.isDependencyLoaded("VR")
 		Pages = new string[9]
@@ -412,38 +411,38 @@ function SetPages()
 	Pages[1] = PAGE_VOICE
 	Pages[2] = PAGE_DIALOGUE
 	Pages[3] = PAGE_WORLD
-	Pages[4] = PAGE_STATUS
-	Pages[5] = "NPC Activation"
+	Pages[4] = "NPC Activation"
+	Pages[5] = PAGE_STATUS
 endFunction
 
 ; VR-only bindings and feedback settings.
 function ShowVrControls()
 	AddHeaderOption("Conversation")
-	AddKey("Cancel Reply", "VR.CancelReplyKey", "Stop recording or cancel the current reply and its pending actions.")
-	AddFlag("Controller Haptics", "VR.Haptics", "Pulse on voice input, mute changes, confirmations and item handovers.")
-	AddNumber("Haptic Strength", "VR.Strength", 0.0, 100.0, 1.0, "{0}", "", "Pulse duration as a percentage. Zero disables feedback.")
-	AddNumber("Haptic Hand", "VR.HapticHand", 0.0, 2.0, 1.0, "{0}", "", "0 automatic, 1 right, 2 left. Handovers use the hand holding the item.")
-	AddFlag("Left Hand Dominant", "VR.LeftHanded", "Use the left hand when the input device is unknown.")
-	AddFlag("Show Conversation Target", "VR.ShowTarget", "Briefly show the initial listener when voice input starts.")
+	AddKey("Cancel Reply", "VR.CancelReplyKey", "Stops your recording, or cancels the current reply.")
+	AddFlag("Controller Haptics", "VR.Haptics", "Vibrates the controller when you talk, mute, confirm or hand over an item.")
+	AddNumber("Haptic Strength", "VR.Strength", 0.0, 100.0, 1.0, "{0}", "", "How long each vibration lasts. 0 turns vibration off.")
+	AddNumber("Haptic Hand", "VR.HapticHand", 0.0, 2.0, 1.0, "{0}", "", "Which controller vibrates: 0 automatic, 1 right, 2 left. Handing over an item always uses the hand holding it.")
+	AddFlag("Left Hand Dominant", "VR.LeftHanded", "Turn on if you are left-handed. CHIM then uses your left hand when it cannot tell which hand you used.")
+	AddFlag("Show Conversation Target", "VR.ShowTarget", "Briefly shows who will hear you when you start talking.")
 	string[] targets = VoiceTargets()
 	int targetOption = AddMenuOption("Conversation Target", targets[CHIM_Functions.getConfigNumber("VR.TargetMode") as int])
 	AddRow(targetOption, ROW_MENU, "VR.TargetMode", "Conversation Target")
-	AddHelp(targetOption, "Choose how to address nearby NPCs. Focus keeps the last conversation partner while you look away. Restart after changing.")
-	AddFlag("Head Gestures", "VR.HeadGestures", "After an NPC answers, look at them and nod or shake twice to respond silently. Experimental. Restart after changing.")
-	AddFlag("Wave To Greet", "VR.Wave", "Look at a nearby NPC and wave an empty hand twice. Requires hand tracking through HIGGS. Experimental. Restart after changing.")
-	AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
+	AddHelp(targetOption, "Who hears you. Automatic: the NPC you point at with your main hand, or else the one you look at. Headset: the NPC you look at. Right Hand or Left Hand: the NPC you point at. Conversation Focus: the last NPC you spoke to, even when you look away. Restart the game to apply.")
+	AddFlag("Head Gestures", "VR.HeadGestures", "After an NPC answers, look at them and nod or shake your head twice to answer without speaking. Experimental.")
+	AddFlag("Wave To Greet", "VR.Wave", "Look at a nearby NPC and wave an empty hand twice to greet them. Needs HIGGS. Experimental.")
+	AddFlag("VRIK Gestures", "VR.Gestures", "Adds CHIM actions to VRIK, so you can bind them to VRIK gestures.")
 endFunction
 
 ; Headset presentation preferences.
 function ShowVrInterface()
 	AddHeaderOption("Wrist")
-	AddNumber("Wrist Display", "VR.WristMode", 0.0, 2.0, 1.0, "{0}", "", "0 off, 1 glance, 2 always visible. Requires controller tracking. Restart after changes.")
-	AddNumber("Display Hand", "VR.WristHand", 0.0, 2.0, 1.0, "{0}", "", "0 non-dominant, 1 right, 2 left.")
+	AddNumber("Wrist Display", "VR.WristMode", 0.0, 2.0, 1.0, "{0}", "", "Shows CHIM info on your wrist: 0 off, 1 when you look at it, 2 always.")
+	AddNumber("Display Hand", "VR.WristHand", 0.0, 2.0, 1.0, "{0}", "", "Which wrist shows it: 0 your off hand, 1 right, 2 left.")
 	AddHeaderOption("Subtitles")
-	AddFlag("Directional Subtitles", "VR.Directional", "Add speaker details to native NPC dialogue. Restart after changes.")
-	AddFlag("Speaker Names", "VR.CaptionNames", "Disable if another subtitle renderer adds names.")
-	AddFlag("Direction Indicators", "VR.CaptionArrows", "Show left, right or behind at the start of each line.")
-	AddNumber("Maximum Captions", "VR.CaptionLimit", 1.0, 8.0, 1.0, "{0}", "", "Maximum simultaneous CHIM subtitles. Other speakers are preserved.")
+	AddFlag("Directional Subtitles", "VR.Directional", "Adds the speaker's name and direction to subtitles of normal game dialogue.")
+	AddFlag("Speaker Names", "VR.CaptionNames", "Shows who is speaking. Turn off if another subtitle mod already shows names.")
+	AddFlag("Direction Indicators", "VR.CaptionArrows", "Starts each subtitle with where the speaker is: left, right or behind.")
+	AddNumber("Maximum Captions", "VR.CaptionLimit", 1.0, 8.0, 1.0, "{0}", "", "Most CHIM subtitles shown at once.")
 endFunction
 
 ; Status labels distinguish installation from runtime capability and player-confirmed feedback.
@@ -454,65 +453,70 @@ function ShowVrStatus()
 		return
 	endif
 	AddHeaderOption("Game")
-	AddStatus("Skyrim VR", CHIM_Functions.vrStatus(0), "Runtime version. Reaching this menu does not verify every address.")
-	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "Running client build.")
-	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Offline"), "Check the server address if offline.")
-	AddStatus("VR Address Library", CHIM_Functions.vrStatus(13), "Checks for the VR database file. Individual addresses are not verified.")
-	AddStatus("Player Update", CHIM_Functions.vrStatus(1), "Input fallback keeps CHIM running when another plugin owns the update hook.")
+	AddStatus("Skyrim VR", CHIM_Functions.vrStatus(0), "Your Skyrim VR version.")
+	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "The CHIM plugin version you are running.")
+	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Offline"), "Whether CHIM can reach your server. If Offline, check the server address in CHIM Settings.")
+	AddStatus("VR Address Library", CHIM_Functions.vrStatus(13), "Whether VR Address Library is installed. CHIM needs it in VR.")
+	AddStatus("Input Tracking", CHIM_Functions.vrStatus(1), "How CHIM reads your controls. Fallback is normal when another mod uses the main method; CHIM still works.")
 	AddHeaderOption("Integrations")
-	AddStatus("VRIK", CHIM_Functions.vrStatus(2), "Assign CHIM gestures in VRIK to verify delivery.")
-	AddStatus("HIGGS", CHIM_Functions.vrStatus(3), "Hand interaction requires a connection to HIGGS.")
-	AddStatus("Spell Wheel VR", CHIM_Functions.vrStatus(4), "Install the separate CHIM preset and enable menu orbs.")
-	AddStatus("Magelight UI", CHIM_Functions.vrStatus(5), "Checks the active host for VR support.")
-	AddStatus("Controllers", CHIM_Functions.vrStatus(6), "Use the pulse tests to check feedback.")
+	AddStatus("VRIK", CHIM_Functions.vrStatus(2), "Whether VRIK is found. Bind CHIM gestures in VRIK to use them.")
+	AddStatus("HIGGS", CHIM_Functions.vrStatus(3), "Whether HIGGS is found. Hand features such as Wave To Greet need it.")
+	AddStatus("Spell Wheel VR", CHIM_Functions.vrStatus(4), "Whether Spell Wheel VR is found. To use it with CHIM, install the CHIM preset and turn on menu orbs.")
+	AddStatus("Magelight UI", CHIM_Functions.vrStatus(5), "Whether Magelight UI is found and supports VR.")
+	AddStatus("Controllers", CHIM_Functions.vrStatus(6), "Your controllers. Use the pulse tests below to check vibration.")
 	SetCursorPosition(1)
 	AddHeaderOption("Voice")
-	AddStatus("Microphone", CHIM_Functions.microphoneSetup("device"), "Use Voice & Audio to test or change this device.")
-	AddStatus("Open Mic", CHIM_Functions.microphoneSetup("status"), "Use Voice & Audio for calibration and recovery.")
-	AddStatus("Recognition", CHIM_Functions.microphoneSetup("recognition"), "Last open mic settings reported by the server.")
-	AddStatus("Playback", CHIM_Functions.vrStatus(7), "Audio output initialization. Listen to a reply to verify sound.")
+	AddStatus("Microphone", CHIM_Functions.microphoneSetup("device"), "The microphone CHIM uses. Change or test it on the Voice & Audio page.")
+	AddStatus("Open Mic", CHIM_Functions.microphoneSetup("status"), "Whether open mic is on, muted or listening. Use Calibrate Open Mic or Reconnect Microphone on the Voice & Audio page.")
+	AddStatus("Recognition", CHIM_Functions.microphoneSetup("recognition"), "The open mic settings your server last reported.")
+	AddStatus("Playback", CHIM_Functions.vrStatus(7), "Whether CHIM's voice playback started. Listen to a reply to be sure.")
 	AddHeaderOption("Conversation")
-	AddStatus("Targeting", CHIM_Functions.vrStatus(9), "Current voice targeting mode.")
-	AddStatus("Listener", CHIM_Functions.vrStatus(8), "Initial recipient if you speak now.")
+	AddStatus("Targeting", CHIM_Functions.vrStatus(9), "How CHIM picks who hears you. Change it with Conversation Target on the VR Controls page.")
+	AddStatus("Listener", CHIM_Functions.vrStatus(8), "Who would hear you if you spoke now.")
 	AddHeaderOption("Tests")
 	leftPulse = AddTextOption("Left Controller", "Pulse")
+	AddHelp(leftPulse, "Vibrates this controller once.")
 	rightPulse = AddTextOption("Right Controller", "Pulse")
+	AddHelp(rightPulse, "Vibrates this controller once.")
 	micTest = AddTextOption("Test Microphone", "Start")
+	AddHelp(micTest, "Speak for five seconds to see your microphone level. Nothing is sent.")
 	testCaption = AddTextOption("Test Subtitles", "Preview")
+	AddHelp(testCaption, "Shows a sample subtitle after you close this menu.")
 	refreshVr = AddTextOption("Refresh Status", "Refresh")
+	AddHelp(refreshVr, "Checks everything on this page again.")
 endFunction
 
 ; Bind ordinary controls on all runtimes.
 function ShowControls()
 	AddHeaderOption("Chat & Tools")
-	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.")
-	AddKey("Chat", "Chat.ToggleKey", "Opens the CHIM chat window.")
-	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
-	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
-	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
-	AddKey("Soulgaze", "Soulgaze.Key", "Sends the game window or single-eye VR mirror to the vision server. Unbind to disable, including chat and gestures.")
-	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: store this place's look. Double-tap: the crosshair NPC's look and portrait. Hold: the NPC comments. Off: every press comments.")
-	AddFlag("Automatic NPC Portraits", "Vision.AutoPortraits", "Captures and uploads missing NPC portraits at least 15 seconds apart. Turn off to reduce pauses in crowds. Manual refresh still works. Flatscreen only.")
+	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu.")
+	AddKey("Chat", "Chat.ToggleKey", "Opens the chat window, where you type to NPCs.")
+	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context window: the last lines of the conversation.")
+	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold and speak to talk to the NPC you look at, or the nearest one.")
+	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic. Hold to calibrate it. Open mic must also be on in your server settings. To turn open mic off, unbind this key and restart the game.")
+	AddKey("Soulgaze", "Soulgaze.Key", "Shows your screen to a nearby NPC so they can comment on it. Needs vision set up on your server. Unbind it to turn Soulgaze off.")
+	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: remember how this place looks. Double-tap: remember how the NPC you look at looks, and take their portrait. Hold: the NPC comments. Off: every press makes the NPC comment.")
+	AddFlag("Automatic NPC Portraits", "Vision.AutoPortraits", "Takes portraits of NPCs who have none, at most one every 15 seconds. Needs Phantasm. Turn off if the game stutters in crowds. Not in VR.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("NPC Controls")
-	AddKey("Activate NPC", "Npcs.ActivateKey", "Toggles AI for the actor under the crosshair.")
-	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
-	AddKey("Interact", "Interact.Key", "Opens Interact on what the crosshair points at, like the Interact power.")
-	AddKey("Configure CHIM NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
+	AddKey("Activate NPC", "Npcs.ActivateKey", "Turns AI on or off for the NPC you look at.")
+	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every CHIM order and Background Life task on the NPC you look at, so they go back to their normal routine.")
+	AddKey("Interact", "Interact.Key", "Opens Interact for what you look at, like the Interact power.")
+	AddKey("Configure CHIM NPC", "Npcs.EditKey", "Opens the NPC editor for the NPC you look at, or the last one you spoke to. Change their bio, voice and settings there.")
 endFunction
 
 ; How AI voice lines are played and recorded.
 function ShowVoice()
 	AddHeaderOption("Playback")
-	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
-	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
-	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
-	AddNumber("Interior Playback Dropoff", "Audio.InteriorPlaybackDropoff", 25.0, 200.0, 1.0, "{0}%", "", "How quickly NPC voices fade with distance indoors. Higher fades faster. Requires Directional Audio.")
-	AddNumber("Exterior Playback Dropoff", "Audio.ExteriorPlaybackDropoff", 25.0, 200.0, 1.0, "{0}%", "", "How quickly NPC voices fade with distance outdoors. Higher fades faster. Requires Directional Audio.")
-	AddFlag("Lower Music During Speech", "Audio.DuckMusic", "Lowers music while foreground speech or a bard song plays.")
-	AddFlag("Muffle Obstructed Voices", "Audio.Muffle", "Softens spatial NPC voices out of sight or underwater.")
-	AddFlag("Pause In Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
+	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of all AI voices.")
+	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of the narrator and your own voice, on top of Main Volume.")
+	AddFlag("Directional Audio", "Audio.Spatial", "Plays each voice from where the speaker stands. Off plays every voice from the centre.")
+	AddNumber("Interior Playback Dropoff", "Audio.InteriorPlaybackDropoff", 25.0, 200.0, 1.0, "{0}%", "", "How fast NPC voices get quieter with distance indoors. Higher is faster. Needs Directional Audio.")
+	AddNumber("Exterior Playback Dropoff", "Audio.ExteriorPlaybackDropoff", 25.0, 200.0, 1.0, "{0}%", "", "How fast NPC voices get quieter with distance outdoors. Higher is faster. Needs Directional Audio.")
+	AddFlag("Lower Music During Speech", "Audio.DuckMusic", "Turns the music down while an NPC speaks or a bard sings.")
+	AddFlag("Muffle Obstructed Voices", "Audio.Muffle", "Muffles NPC voices out of sight or underwater. Needs Directional Audio.")
+	AddFlag("Pause In Menus", "Audio.PauseWithMenus", "Pauses NPC speech while a menu pauses the game.")
 	if CHIM_Functions.isDependencyLoaded("VR")
 		; Wait only for the device list. No microphone is opened by this request.
 		int micGeneration = pageGeneration
@@ -522,23 +526,27 @@ function ShowVoice()
 		endif
 		AddHeaderOption("Microphone")
 		micPicker = AddMenuOption("Voice Input", CHIM_Functions.microphoneSetup("device"))
-		AddHelp(micPicker, "Choose the push-to-talk microphone. Open mic uses it unless you selected a separate device in CHIM Settings.")
+		AddHelp(micPicker, "The microphone for push-to-talk. Open mic uses it too, unless you picked another one in CHIM Settings.")
 		micOpen = AddTextOption("Open Mic Device", CHIM_Functions.microphoneSetup("open"), OPTION_FLAG_DISABLED)
+		AddHelp(micOpen, "The microphone open mic listens with. Change it in CHIM Settings.")
 		micStatus = AddTextOption("Open Mic Status", CHIM_Functions.microphoneSetup("status"), OPTION_FLAG_DISABLED)
+		AddHelp(micStatus, "Whether open mic is on, muted or listening.")
 		micRefresh = AddTextOption("Refresh Devices", "Scan")
+		AddHelp(micRefresh, "Looks for microphones you plugged in.")
 		micTest = AddTextOption("Test Microphone", "Start")
-		AddHelp(micTest, "Speak for five seconds. Shows the local voice input level without sending audio.")
+		AddHelp(micTest, "Speak for five seconds to see your microphone level. Nothing is sent.")
 		micReconnect = AddTextOption("Reconnect Microphone", "Retry")
+		AddHelp(micReconnect, "Restarts the microphone if it stopped working.")
 		micCalibrate = AddTextOption("Calibrate Open Mic", StatusText(calibrateOnClose, "On close", "Start"))
-		AddHelp(micCalibrate, "Start calibration when you close the menu. Open mic must be enabled and unmuted.")
+		AddHelp(micCalibrate, "Calibrates open mic when you close this menu. Open mic must be on and unmuted.")
 	endif
 
 	SetCursorPosition(1)
 	AddHeaderOption("Voice & Face")
-	AddNumber("Max Recording Time", "Voice.MaxSeconds", 1.0, 15.0, 0.5, "{1} s", "", "A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.")
-	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
-	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed.")
-	AddFlag("DCMF Emotions", "LipSync.DCMFEmotions", "Sends each NPC line's emotion to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR.")
+	AddNumber("Max Recording Time", "Voice.MaxSeconds", 1.0, 15.0, 0.5, "{1} s", "", "Longest push-to-talk recording. Hold the key longer and the recording is thrown away.")
+	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "How much NPC mouths move while they speak.")
+	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets the Better Facial Animations mod move NPC faces, if you have it.")
+	AddFlag("DCMF Emotions", "LipSync.DCMFEmotions", "Shows the emotion of each NPC line on their face through the DCMF mod. Needs DCMF. Not in VR.")
 endFunction
 
 ; Let the existing listener finish its scan without blocking the game thread.
@@ -592,43 +600,43 @@ endEvent
 
 function ShowDialogue()
 	AddHeaderOption("Scenes")
-	AddFlag("Scene Safety", "Dialogue.SceneSafety", "Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.")
+	AddFlag("Scene Safety", "Dialogue.SceneSafety", "CHIM waits while an NPC is in a game scene or normal dialogue with you, so it never cuts them off. Leave on unless NPCs stay silent too long.")
 	AddHeaderOption("HUD")
-	AddFlag("Recent Context At Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
-	AddFlag("Info HUD At Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
+	AddFlag("Recent Context At Startup", "Chat.ShowRecentContext", "Shows the Recent Context window when the game starts. The CHIM menu and the Context Window key still show or hide it.")
+	AddFlag("Info HUD At Startup", "Menu.ShowInfoHud", "Shows the Info HUD when the game starts: your target, server link, voice, open mic, AI mode and profile. The CHIM menu still turns it on or off.")
 	if !CHIM_Functions.isDependencyLoaded("VR")
-		AddNumber("Menu Scale", "Menu.UiScale", 100.0, 200.0, 10.0, "{0}%", "", "Makes every CHIM window bigger, on top of the automatic size for your screen resolution.")
+		AddNumber("Menu Scale", "Menu.UiScale", 100.0, 200.0, 10.0, "{0}%", "", "Makes every CHIM window bigger. Raise it if the text is too small.")
 	endif
 endFunction
 
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.
 function ShowWorld()
 	AddHeaderOption("Ranges")
-	AddNumber("NPC Discovery Range", "Npcs.AddDistance", 0.0, 16384.0, 256.0, "{0} units", "No limit", "NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.")
-	AddNumber("Hearing Range", "Context.ListenDistance", 256.0, 16384.0, 128.0, "{0} units", "", "Ambient dialogue farther than this is not reported. About 70 units per metre.")
-	AddNumber("Nearby Actor Range", "Context.NearbyDistance", 512.0, 32768.0, 256.0, "{0} units", "", "Actors within this distance are sent with each of your lines, so the line can name them.")
-	AddFlag("Perception", "Perception.Enabled", "Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.")
+	AddNumber("NPC Discovery Range", "Npcs.AddDistance", 0.0, 16384.0, 256.0, "{0} units", "No limit", "NPCs join CHIM once they are this close. No limit adds every loaded NPC at once. About 70 units is 1 metre.")
+	AddNumber("Hearing Range", "Context.ListenDistance", 256.0, 16384.0, 128.0, "{0} units", "", "How far NPCs hear what you and others say or do. Chatter farther away is ignored. About 70 units is 1 metre.")
+	AddNumber("Nearby NPC Range", "Context.NearbyDistance", 512.0, 32768.0, 256.0, "{0} units", "", "NPCs and creatures this close are known when you talk, so you can mention them by name.")
+	AddFlag("Perception", "Perception.Enabled", "Lets NPCs react to what they see. Also turn on NPC perception in your server settings.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("Seats")
-	AddNumber("Seat Search Range", "Seat.SearchRadius", 100.0, 8100.0, 100.0, "{0} units", "", "Seats farther than this from you are not considered for Take a seat.")
-	AddNumber("Seat Duration", "Seat.DurationGameHours", 0.5, 72.0, 0.5, "{1} game hours", "", "How long a seated NPC stays seated, in in-game hours.")
+	AddNumber("Seat Search Range", "Seat.SearchRadius", 100.0, 8100.0, 100.0, "{0} units", "", "How far from you CHIM looks for a seat when you ask an NPC to sit.")
+	AddNumber("Seat Duration", "Seat.DurationGameHours", 0.5, 72.0, 0.5, "{1} game hours", "", "How many game hours an NPC stays seated.")
 endFunction
 
 ; The plugin's state when the page opened, and the server catalog exports.
 function ShowStatus()
-	AddHeaderOption("Status When Opened")
-	AddStatus("chim.dll", CHIM_Functions.getChimVersion(), "Version and build of the running CHIM plugin.")
-	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Not connected"), "Connected once the server link is open and the server has greeted the plugin.")
+	AddHeaderOption("Plugin & Server")
+	AddStatus("CHIM Plugin", CHIM_Functions.getChimVersion(), "The CHIM plugin version you are running.")
+	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Not connected"), "Whether CHIM is connected to your server. If not, check that the server is running and its address in CHIM Settings.")
 
-	AddHeaderOption("Server Catalog")
+	AddHeaderOption("Send Game Data")
 	int[] progress = CHIM_Functions.getFactionExportProgress()
 	initializeOption = AddTextOption("Initialize CHIM", "Start")
-	AddHelp(initializeOption, "Sends your locations, factions and missing voice samples one after another, then builds the map tiles of the world you stand in (outdoors). Runs on its own on the first load of a new load order.")
+	AddHelp(initializeOption, "Sends your locations, factions and missing voice samples to the server, then builds the map of this world. Use it outdoors. It runs by itself when your load order changes.")
 	exportVoicesOption = AddTextOption("Export Game Voices", "Send")
-	AddHelp(exportVoicesOption, "Sends one available sample per voice type to your CHIM server. Use TTS Studio to prepare provider voices after the export finishes.")
+	AddHelp(exportVoicesOption, "Sends a sample of each game voice to your server. Then set up AI voices from them in TTS Studio.")
 	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))
-	AddHelp(sendFactionsOption, "Sends every faction of your load order, all plugins, so the server's Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.")
+	AddHelp(sendFactionsOption, "Sends every faction in your load order to the server. It runs by itself for each new load order. Use it after adding faction mods mid-game, and stay on this page until it finishes.")
 endFunction
 
 ; Send All Factions: starts chim.dll's faction export and waits on this page, showing the progress on the
@@ -668,7 +676,7 @@ endFunction
 
 ; A status row: read-only, since it is not a setting, and checked once, when the page opened.
 function AddStatus(string a_label, string a_value, string a_help)
-	AddHelp(AddTextOption(a_label, a_value, OPTION_FLAG_DISABLED), a_help + " Checked when this page opened; reopen the page to check again.")
+	AddHelp(AddTextOption(a_label, a_value, OPTION_FLAG_DISABLED), a_help + " Reopen this page to check again.")
 endFunction
 
 ; Records a setting row of the current page and returns its index, or -1 when the page is full.
@@ -708,7 +716,12 @@ function AddKey(string a_label, string a_setting, string a_help)
 	endif
 	int option = AddKeyMapOption(a_label, keyCode, OPTION_FLAG_WITH_UNMAP)
 	AddRow(option, ROW_KEY, a_setting, a_label)
-	AddHelp(option, a_help + " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in key; the unmap button unbinds it.")
+	; Unbinding Open Mic turns open mic off only after a restart, which its own help says.
+	if a_setting == "Voice.OpenMicKey"
+		AddHelp(option, a_help)
+	else
+		AddHelp(option, a_help + " Applies at once.")
+	endif
 endFunction
 
 ; Label of the CHIM key that has a_keyCode, other than a_except (a chim.ini name), or "".
@@ -737,7 +750,7 @@ string function KeyOwner(int a_keyCode, string a_except)
 	settings[8] = "Interact.Key"
 	labels[8] = "Interact"
 	settings[9] = "Npcs.EditKey"
-	labels[9] = "Edit NPC"
+	labels[9] = "Configure CHIM NPC"
 	settings[10] = "VR.CancelReplyKey"
 	labels[10] = "Cancel Reply"
 	int i = 0
@@ -851,12 +864,21 @@ string[] function NpcModes()
 	return modes
 endFunction
 
+; Help of an NPC type row: a_types (which NPCs the row covers, or "") and what each mode does.
+string function NpcModeHelp(string a_types)
+	string help = "Auto: AI is on. Manual: CHIM knows them, but AI stays off until you use the Activate NPC key. Off: CHIM ignores them; the Activate NPC key still works."
+	if a_types == ""
+		return help
+	endif
+	return a_types + " " + help
+endFunction
+
 ; Reuse the numeric settings and defaults shared with the other menu.
-function AddNpcMode(string a_label, string a_setting)
+function AddNpcMode(string a_label, string a_setting, string a_help)
 	string[] modes = NpcModes()
 	int option = AddMenuOption(a_label, modes[CHIM_Functions.getConfigNumber(a_setting) as int])
 	AddRow(option, ROW_MENU, a_setting, a_label)
-	AddHelp(option, "Auto enables AI. Manual registers the actor with AI off. Off skips registration. The activation key works in every mode." + NextStartHelp(a_setting))
+	AddHelp(option, a_help + NextStartHelp(a_setting))
 endFunction
 
 ; Update the displayed choice only after the write succeeds.
@@ -876,9 +898,9 @@ string[] function VoiceTargets()
 	string[] choices = new string[5]
 	choices[0] = "Automatic"
 	choices[1] = "Headset"
-	choices[2] = "Right hand"
-	choices[3] = "Left hand"
-	choices[4] = "Conversation focus"
+	choices[2] = "Right Hand"
+	choices[3] = "Left Hand"
+	choices[4] = "Conversation Focus"
 	return choices
 endFunction
 
@@ -897,9 +919,9 @@ endFunction
 ; Help ending for a setting saved for the next start.
 string function NextStartHelp(string a_setting)
 	if a_setting == "Menu.UiScale" || a_setting == "Vision.AutoPortraits"
-		return " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in value."
+		return " Applies at once."
 	endif
-	return " Saved to chim.ini's " + a_setting + " and used from the next time the game starts. Default restores the built-in value."
+	return " Restart the game to apply."
 endFunction
 
 string function NotSavedText()

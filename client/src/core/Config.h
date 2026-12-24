@@ -69,7 +69,6 @@ namespace chim {
         float npcPets = 1.0f;
         float npcChildren = 1.0f;
         float npcGuards = 0.0f;
-        float npcMerchants = 0.0f;
         bool npcNamedOnly = false;
         std::vector<std::string> npcAlways;
         std::vector<std::string> npcNever;

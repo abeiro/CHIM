@@ -265,7 +265,7 @@ Always. The stock ActorTypeNPC keyword follows Humanoids. Lists use commas.
 Always and Never accept race or keyword editor IDs and actor base records
 such as Example.esp|012345. NamedOnly checks the unique flag.
 Followers take precedence, then dragons, automatons, daedra, undead, pets,
-wildlife, creatures and humanoids. Children, guards and merchants only restrict.
+wildlife, creatures and humanoids. Guards only restrict.
 Pets include horses, unique animals, dogs, huskies and domestic livestock.
 
 onActorLoaded and readActor admit Auto and Manual for registration.
