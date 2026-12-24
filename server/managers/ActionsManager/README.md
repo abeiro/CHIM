@@ -1518,7 +1518,7 @@ original direct line, with `vampire_feed_targets`: at most 16 rows of exactly
 `{rid, name, state, distance}`, where `state` is `bleeding_out` or `sleeping`. The NPC itself, the
 player, a zero runtime ID and any other shape are dropped; a repeated runtime ID drops the whole list.
 Both keys are stripped before plugins run and are not stored. The game decides eligibility: only a
-vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; migration 00000000000005 adds the column), not a Vampire Lord and not fighting, with no wait between feeds; only
+vampire NPC (`is_vampire` on its stored link, set by each `npc.add`; the release baseline creates the column), not a Vampire Lord and not fighting, with no wait between feeds; only
 adult NPC victims, vampires included.
 
 It is offered only on resolver lines (not Cheat Mode, Rechat follow-ups, Director, observation, book

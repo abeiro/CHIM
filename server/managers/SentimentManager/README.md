@@ -45,7 +45,7 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentClassifier` | Labels from a vector and evidence records (the POC's `classifyWithStrength()`; its divergent `classify()` was not ported). Pure. |
 | `SentimentRules` | Arithmetic: score deltas, reaction multiplier, combat, combat recovery, silence decay. Pure. |
 | `SentimentQuestions` | The decision questions and states (the POC's texts) and reading the answers. |
-| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the temporary reply cache in front. |
+| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the decision reply cache in front. |
 | `SentimentSources` | Turns one NPC's events and diary entries into ordered items. |
 | `SentimentEngine` | Advances the stored state item by item. |
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
