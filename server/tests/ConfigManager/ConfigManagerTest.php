@@ -61,7 +61,7 @@ final class ConfigManagerTest extends TestCase
 
         // Pausing changes neither the connector nor the roster switch, which stays an NPC setting.
         self::assertFalse($manager->set(ConfigManager::BGL_LLM_ENABLED, false));
-        self::assertSame(0, $manager->get(ConfigManager::BGL_LLM_CONNECTOR_ID));
+        self::assertNull($manager->get(ConfigManager::BGL_LLM_CONNECTOR_ID));
         self::assertSame([ConfigManager::SCOPE_NPC], $definitions[ConfigManager::BGL_ENABLED]['scopes']);
         self::assertFalse($manager->set(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, false));
         foreach (['false', 0, null] as $invalid) {

@@ -853,7 +853,7 @@ belongs to the victim and loot permission belongs to the winner. See
 | `bgl.courier.timeout_seconds` | integer 30 to 3600 | `180` | global | Real seconds the game's courier may take to reach the player; after that the letters are sent without a courier and without the fee. |
 | `bgl.courier.daily_limit` | integer 0 to 100 | `0` | global | Most letters the player may send in one game day. 0 is no limit. |
 | `bgl.llm_enabled` | boolean | `true` | global | Master switch of Background Life's model requests. Off, `bgl-life` reports nothing pending and stays idle; the connector, the roster (`bgl.enabled`), every other BGL setting and queued Run now tasks are kept and resume when it is on again. |
-| `bgl.llm_connector_id` | integer | `0` | global | Background Life's own connector; `0` leaves its LLM worker idle. |
+| `bgl.llm_connector_id` | integer | empty | global | Background Life's own connector. Empty uses the large tasks model; `0` leaves its LLM worker idle. |
 | `bgl.track.max_age_hours` | integer 1 to 168 | `24` | global | Game hours before an observed NPC's position is read again. |
 | `bgl.track.drive_max_age_hours` | integer 1 to 24 | `1` | global | Game hours before a driven NPC's position is read again. |
 | `bgl.track.hourly` | boolean | `false` | npc | Hourly tracking for this NPC. On caps its refresh age at one game hour and never lengthens a shorter one. Off uses the observed or driven age. |

@@ -230,7 +230,7 @@ final class BglLifeWorker implements WorkerInterface
         }
         $completion = $this->completion();
         if ($completion === null) {
-            return WorkerReport::idle(self::NAME, 'bgl.llm_connector_id is off and llm.background.large_connector_id is not set');
+            return WorkerReport::idle(self::NAME, 'bgl.llm_connector_id is off, or it and llm.background.large_connector_id are not set');
         }
         $due = $this->due($playthroughId);
         if ($due !== [] && $this->budgetLeft() <= 0) {
