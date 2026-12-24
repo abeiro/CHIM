@@ -42,7 +42,6 @@
 #define UNICODE
 #endif
 #include <Windows.h>
-#include <shellapi.h>
 
 #include "ui/PrismaUI_API.h"
 
@@ -150,24 +149,6 @@ namespace chim {
                 return "Set up a diary model in CHIM Settings first.";
             }
             return code == "provider_failed" ? "The diary model could not write an entry." : "Could not confirm the diary entry. Check Diaries.";
-        }
-
-        // Opens the CHIM server's home page in the player's web browser. Game thread only.
-        void openServerHome() {
-            // The address is checked as the in-game browser checks it (http only, no credentials), so nothing else is run.
-            const auto url = BrowserView::homeUrl();
-            if (url.empty()) {
-                RE::SendHUDMessage::ShowHUDMessage("The CHIM server address is not a plain http address.", nullptr, false);
-                return;
-            }
-            const std::wstring wide(url.begin(), url.end());
-            const auto result = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-            if (result <= 32) {
-                spdlog::warn("server_home_open_failed code={}", result);
-                RE::SendHUDMessage::ShowHUDMessage("Your web browser could not be opened.", nullptr, false);
-                return;
-            }
-            RE::SendHUDMessage::ShowHUDMessage("The CHIM server opened in your web browser.", nullptr, false);
         }
     }
 
@@ -1008,9 +989,8 @@ namespace chim {
         } else if (action == "customLocation") {
             handOff("custom_location", []() { UtilitiesView::openFromMenu(true); });
         } else if (action == "browserHome") {
-            // The server home page opens in the player's web browser; the menu closes.
-            close();
-            openServerHome();
+            // The server home page opens in the in-game browser, like the other server pages.
+            handOff("browser_home", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
         } else if (action == "serverPlugins") {
             // The Plugins button opens the native Plugins window; the action keeps its original name.
             handOff("plugins", []() { PluginsView::openFromMenu(); });
