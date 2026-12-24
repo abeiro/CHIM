@@ -1296,13 +1296,13 @@
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
-            // Sentiment Relationships (relationships.sentiments.enabled), the trial NPC-to-player feelings, right after Private
-            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, Off by default. Its learned
+            // Sentiment Relationships (relationships.sentiments.enabled), the NPC-to-player feelings, right after Private
+            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, On by default. Its learned
             // feelings show in Relationships > Feelings Toward The Player.
             toggle({key:sentimentsKey,name:'Sentiment Relationships',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
                 attrs:{cell:'npcSentiments',status:'npcSentimentsStatus',choice:'npcSentimentsChoice'},
-                hint:'Trial. Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. The old relationship toward you stops updating; relationships with other NPCs are unchanged.',
-                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global, else Off',
+                hint:'Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. Relationships with other NPCs are not learned yet.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',
                 offNote:'Stays off even when its profile or Global is On.',
                 place: cell => {
                     const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
