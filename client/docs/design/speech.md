@@ -36,8 +36,10 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
    one clip per emotion, triggered by the event's text, that sets the matching `Dialogue*`/`Mood*`
    expressions, stops the engine's own dialogue emotion and holds the face until the closing `neutral`
    clip fades it out. It does not scale with the strength (`numArg`). DCMF replaces Mfg Fix, so
-   `mfgfix.dll` must be removed. Every NPC line's end sends
-   `neutral`.
+   `mfgfix.dll` must be removed. The event goes only when the emotion changes, so the sentences of one
+   reply keep the face DCMF already shows. The closing `neutral` goes `[LipSync] ExpressionHoldSeconds`
+   after the NPC's last line, the same held release as the game expression, and a next line of the NPC
+   calls it off. The `neutral` clip fades the face out over 1.5 s; each emotion clip holds up to 10 min.
 
 Around that core it also does rechat chains, director scenes, PrismaUI chat pushes, narrator renaming,
 watchdog threads, phase logging and MusicManager special cases.

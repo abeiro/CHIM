@@ -88,16 +88,41 @@ namespace chim {
             }
         }
 
-        // Game thread: releases argActor's expression after [LipSync] ExpressionHoldSeconds, unless the NPC's next
-        // line changes the face first or another game is loaded. Each held release is one short sleeping thread
-        // that then queues a game task; lines of one NPC play one after another, so only a few wait at a time.
+        // The emotion DCMF shows on each NPC's face now, by FormID: sent when a line starts and let go with the
+        // closing "neutral". The next line of a reply with the same emotion sends nothing, so the face is not
+        // started over at each sentence. Each entry keeps the loaded game it was sent in, since DCMF starts over
+        // with a new one. Game thread only.
+        struct DcmfFace {
+            std::string   emotion;
+            std::uint64_t epoch = 0;
+        };
+        std::unordered_map<RE::FormID, DcmfFace> dcmfShown;
+
+        // Game thread: lets argActorId's face go: the game expression override, and DCMF's emotion if one shows.
+        void releaseFace(RE::FormID argActorId, RE::Actor* argActor) {
+            if (const auto shown = dcmfShown.find(argActorId); shown != dcmfShown.end()) {
+                const bool sameGame = shown->second.epoch == LoadEpoch::current();
+                dcmfShown.erase(shown);
+                if (sameGame) {
+                    PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, argActorId);
+                }
+            }
+            if (argActor) {
+                clearExpressionOverride(*argActor);
+            }
+        }
+
+        // Game thread: releases argActor's expression, or its DCMF emotion, after [LipSync] ExpressionHoldSeconds,
+        // unless the NPC's next line changes the face first or another game is loaded. Each held release is one
+        // short sleeping thread that then queues a game task; lines of one NPC play one after another, so only a
+        // few wait at a time.
         void releaseExpressionLater(RE::Actor& argActor) {
             const auto actorId = argActor.GetFormID();
             const auto hold = Config::get().lipSync.expressionHoldSeconds;
             const auto* tasks = SKSE::GetTaskInterface();
             if (hold <= 0.0f || !tasks) {
                 expressionTokens.erase(actorId);
-                clearExpressionOverride(argActor);
+                releaseFace(actorId, &argActor);
                 return;
             }
             const auto token = expressionTokens[actorId];
@@ -111,16 +136,15 @@ namespace chim {
                             return;
                         }
                         expressionTokens.erase(held);
-                        if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId); actor && actor->Is3DLoaded()) {
-                            clearExpressionOverride(*actor);
-                        }
+                        auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
+                        releaseFace(actorId, actor && actor->Is3DLoaded() ? actor : nullptr);
                     });
                 }).detach();
             } catch (const std::system_error& argError) {
                 // Without a timer thread the face is released now rather than kept forever.
                 spdlog::warn("expression_hold_failed actor={:08X} code={}", actorId, argError.code().value());
                 expressionTokens.erase(actorId);
-                clearExpressionOverride(argActor);
+                releaseFace(actorId, &argActor);
             }
         }
 
@@ -2140,12 +2164,10 @@ namespace chim {
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine && !argFiller) {
             Papyrus::endDialogue(actor);
-            if (dcmfEmotions()) {
-                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
-            }
         }
-        // The line's own expression stays a moment after the words, where it shows best, and then goes.
-        if (argClearExpression) {
+        // The line's own expression, or its DCMF emotion, stays a moment after the words, where it shows best, and
+        // then goes. A next line of the same reply comes within that moment and keeps the face.
+        if (argClearExpression || dcmfShown.contains(actor->GetFormID())) {
             releaseExpressionLater(*actor);
         }
         if (argMoveMouth) {
@@ -2443,7 +2465,12 @@ namespace chim {
             // An expression an earlier line left on the face would fight DCMF, so it is taken off first.
             clearExpressionOverride(*actor);
             noteExpressionChanged(actor->GetFormID());
-            PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
+            // Only a new emotion is sent: the next sentence of the same reply keeps the face DCMF already shows.
+            auto& shown = dcmfShown[actor->GetFormID()];
+            if (shown.emotion != argLine.emotion || shown.epoch != LoadEpoch::current()) {
+                shown = {argLine.emotion, LoadEpoch::current()};
+                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
+            }
             return true;
         }
         const auto expression = EXPRESSIONS.find(argLine.expression);
