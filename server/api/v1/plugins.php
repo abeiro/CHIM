@@ -10,6 +10,8 @@
  *                                         "database_guard" is {guarded, role, message, sql}: whether plugin SQL runs
  *                                         as the limited chim_plugins role (PluginSchemas::status()).
  *                                         "game_problem" is null, or why the configured game is not served.
+ * - GET   /plugins?fields=summary      {"plugins": [...]}: a short entry per installed plugin for the in-game Plugins
+ *                                         window (PluginManager::summaries()), without README, tables or settings.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
  *                                         default) or chim-plugin (topic=chim, legacy CHIM plugins, not compatible with CHIM 4),
@@ -22,7 +24,13 @@
  * - GET   /plugins/{id}/image          the picture its manifest "image" names, or 404.
  * - GET   /plugins/{id}/logs?severity=&limit=  its newest server log lines, newest first, and its failure record
  *                                         (pluginLogs()).
- * - PATCH /plugins/{id}/settings       changes settings from a JSON object of name => value.
+ * - GET   /plugins/{id}/settings?for=game|web  its settings form (pluginSettingsAnswer()): the plugin, its
+ *                                         settings in sections, and the connectors its connector settings may pick.
+ *                                         for=game leaves out the settings declared "ingame": false.
+ * - PATCH /plugins/{id}/settings?for=  saves a JSON object of name => value, only the keys sent; null resets one to
+ *                                         its default (clears a secret). Nothing is saved unless every value passes:
+ *                                         400 {"error", "fields": {name: message}}. 200 answers the form as GET does,
+ *                                         plus "changed": the settings whose value the save changed.
 
  * - POST  /plugins/{id}/enable         switches it on.
  * - POST  /plugins/{id}/disable        switches it off.
@@ -48,6 +56,11 @@
  * Every answer describes the plugin as it is afterwards, except scan
  * (one outcome per plugin) and uninstall ({"uninstalled": id}). Like the
  * rest of this local API, there is no authentication.
+ *
+ * PATCH /plugins/{id}/settings and POST /plugins/scan, /plugins/{id}/enable, /disable and /uninstall come only from
+ * a page of this server or the game: SameOriginRequest with X-Chim-Request: plugins, a JSON Content-Type and an
+ * Origin (or Referer) equal to the address the request was sent to, from any machine. Otherwise 403
+ * {"error": "invalid_origin"}.
  */
 declare(strict_types=1);
 
@@ -57,11 +70,14 @@ use Chim\Core\Entities\System\Plugin;
 use Chim\Lib\GameProfile;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
 use Chim\Lib\ServerLogReader;
 use Chim\Managers\PluginManager\PluginDrafts;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\PluginState;
+use Chim\Managers\PluginManager\PluginSettings;
+use Chim\Managers\PluginManager\SettingsInvalidException;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -69,6 +85,9 @@ const PLUGINS_MAX_BODY_BYTES = 65536;
 // A draft file is at most 2 MiB; its JSON body escapes some characters, so the body may be larger.
 const PLUGINS_DRAFT_MAX_BODY_BYTES = 4194304;
 const PLUGINS_ACTIONS = ['enable', 'disable', 'upgrade', 'uninstall'];
+// The X-Chim-Request value of the settings, scan, enable, disable and uninstall writes (SameOriginRequest).
+const PLUGINS_MARKER = 'plugins';
+const PLUGINS_MARKED_ACTIONS = ['enable', 'disable', 'uninstall'];
 // Plugin browser lists by ?topic= value => GitHub topic; each has its own cache file, plugin-catalog-<key>.json.
 const PLUGINS_CATALOG_TOPICS = ['chim4' => 'chim4-plugin', 'chim' => 'chim-plugin'];
 const PLUGINS_CATALOG_DIR = __DIR__ . '/../../cache';
@@ -85,7 +104,9 @@ try {
     $manager = PluginManager::createDefault();
 
     if ($pluginId === null) {
-        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+        if (allowsPluginsMethod($pluginMethod, ['GET']) && ($_GET['fields'] ?? null) === 'summary') {
+            sendJsonResponse(200, ['plugins' => $manager->summaries()]);
+        } elseif ($pluginMethod === 'GET') {
             sendJsonResponse(200, [
                 'plugins' => $manager->describeAll(),
                 'problems' => $manager->problems()->gameProblems(),
@@ -94,7 +115,7 @@ try {
             ]);
         }
     } elseif ($pluginId === 'scan' && $pluginAction === null) {
-        if (allowsPluginsMethod($pluginMethod, ['POST'])) {
+        if (allowsPluginsMethod($pluginMethod, ['POST']) && !refusesUnmarkedPluginWrite()) {
             sendJsonResponse(200, ['scanned' => (object) $manager->scan()]);
         }
     } elseif ($pluginId === 'catalog' && $pluginAction === null) {
@@ -132,12 +153,22 @@ try {
             sendJsonResponse(200, ['plugin' => $manager->describe($pluginId), 'connectors' => pluginConnectorChoices()]);
         }
     } elseif ($pluginAction === 'settings' && count($pluginPath) === 2) {
-        if (allowsPluginsMethod($pluginMethod, ['PATCH'])) {
-            $manager->changeSettings($pluginId, readPluginsBody(true));
-            sendJsonResponse(200, ['plugin' => $manager->describe($pluginId)]);
+        if (allowsPluginsMethod($pluginMethod, ['GET', 'PATCH'])) {
+            $forGame = pluginsFormTarget($_GET);
+            if ($pluginMethod === 'GET') {
+                sendJsonResponse(200, pluginSettingsAnswer($manager, $pluginId, $forGame));
+            } elseif (refusesUnmarkedPluginWrite()) {
+                return;
+            } else {
+                $changed = $manager->saveSettings($pluginId, readPluginsBody(true));
+                sendJsonResponse(200, pluginSettingsAnswer($manager, $pluginId, $forGame) + ['changed' => $changed]);
+            }
         }
     } elseif (in_array($pluginAction, PLUGINS_ACTIONS, true) && count($pluginPath) === 2) {
         if (!allowsPluginsMethod($pluginMethod, ['POST'])) {
+            return;
+        }
+        if (in_array($pluginAction, PLUGINS_MARKED_ACTIONS, true) && refusesUnmarkedPluginWrite()) {
             return;
         }
         if ($pluginAction === 'uninstall') {
@@ -158,6 +189,12 @@ try {
     }
 } catch (JsonException $exception) {
     sendJsonResponse(400, ['error' => 'The request body is not valid JSON: ' . $exception->getMessage()]);
+} catch (SettingsInvalidException $exception) {
+    $count = count($exception->fields);
+    sendJsonResponse(400, [
+        'error' => 'Nothing was saved: ' . $count . ($count === 1 ? ' setting is' : ' settings are') . ' not valid.',
+        'fields' => (object) $exception->fields,
+    ]);
 } catch (InvalidArgumentException $exception) {
     $status = str_starts_with($exception->getMessage(), 'Unknown plugin') ? 404 : 400;
     sendJsonResponse($status, ['error' => $exception->getMessage()]);
@@ -180,6 +217,51 @@ function allowsPluginsMethod(string $method, array $allowed): bool
     sendJsonResponse(405, ['error' => 'Method not allowed; use ' . implode(' or ', $allowed) . '.']);
 
     return false;
+}
+
+/**
+ * Answers 403 {"error": "invalid_origin"} and returns true when a plugins write lacks the same-origin marker.
+ *
+ * The check (SameOriginRequest, X-Chim-Request: plugins) compares the Origin with the address the request was sent
+ * to, so it works from any machine that reaches the server; it only stops other web sites.
+ */
+function refusesUnmarkedPluginWrite(): bool
+{
+    if (SameOriginRequest::check($_SERVER, PLUGINS_MARKER)) {
+        return false;
+    }
+    sendJsonResponse(403, ['error' => 'invalid_origin']);
+
+    return true;
+}
+
+/**
+ * Tells whether a settings form is asked for the game (?for=game) rather than the web page (?for=web, the default).
+ *
+ * @param array<mixed> $query
+ * @throws InvalidArgumentException When "for" is something else.
+ */
+function pluginsFormTarget(array $query): bool
+{
+    $target = $query['for'] ?? 'web';
+    if (!in_array($target, ['web', 'game'], true)) {
+        throw new InvalidArgumentException('"for" must be web or game.');
+    }
+
+    return $target === 'game';
+}
+
+/**
+ * Returns one plugin's settings form with the connectors each of its connector kinds may pick.
+ *
+ * @return array{plugin: array<string, mixed>, sections: list<array<string, mixed>>, connectors: object}
+ */
+function pluginSettingsAnswer(PluginManager $manager, string $id, bool $forGame): array
+{
+    $form = $manager->settingsForm($id, $forGame);
+    $kinds = PluginSettings::connectorKinds($manager->manifest($id)?->settings ?? []);
+
+    return $form + ['connectors' => (object) ($kinds === [] ? [] : array_intersect_key(pluginConnectorChoices(), array_flip($kinds)))];
 }
 
 /**

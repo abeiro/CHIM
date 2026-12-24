@@ -75,6 +75,9 @@ php bin/plugins.php pack /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
   does not declare. ... add "<hook>" to "hooks" in plugin.json.` A hook listed but never used is only a
   warning: chim prepares its value for nothing. `"warnings": []` means they match. `link` reports both
   as warnings.
+- **Label check:** a setting `label`, `group` or option label with a word in lower case is a warning,
+  such as `Setting "remember_hours" label "Remember blessings for (game hours)" is not in Title Case`.
+  It never fails `pack`.
 
 Compare the folder hash with the game's log line `plugin_scanned … folder_hash=` to see whether the
 game has your latest files.

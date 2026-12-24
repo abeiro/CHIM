@@ -181,7 +181,7 @@
             save.disabled = true;
             status.textContent = 'Saving…';
             try {
-                const response = await fetch(url + '/settings', {method: 'PATCH', headers: {'Content-Type': 'application/json', Accept: 'application/json'}, body: JSON.stringify(changed)});
+                const response = await fetch(url + '/settings', {method: 'PATCH', headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': 'plugins'}, body: JSON.stringify(changed)});
                 const answer = await response.json().catch(() => null);
                 if (!response.ok) throw new Error(answer?.error || 'The settings were not saved.');
                 for (const name of Object.keys(changed)) {

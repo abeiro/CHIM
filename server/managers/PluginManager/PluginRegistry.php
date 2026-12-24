@@ -124,12 +124,7 @@ final class PluginRegistry
 
         $plugins = [];
         foreach ($manifests as $manifest) {
-            $settings = $manifest->defaultSettings();
-            foreach ($savedSettings[$manifest->id] ?? [] as $name => $value) {
-                if (array_key_exists($name, $settings) && ManifestReader::matchesType($value, $manifest->settings[$name])) {
-                    $settings[$name] = $value;
-                }
-            }
+            $settings = PluginSettings::effective($manifest->settings, $savedSettings[$manifest->id] ?? []);
             $plugins[$manifest->id] = [
                 'name' => $manifest->name,
                 'version' => $manifest->version,
