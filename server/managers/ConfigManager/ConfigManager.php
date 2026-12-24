@@ -2496,8 +2496,8 @@ final class ConfigManager
         ],
         self::MIDDLE_TERM_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
-            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector that updates each NPC\'s recollections; 0 for none.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector that updates each NPC\'s recollections. Leave empty to use the large tasks model; 0 for none.',
         ],
         self::MIDDLE_TERM_MIN_MEMORIES => [
             'unit' => 'count',

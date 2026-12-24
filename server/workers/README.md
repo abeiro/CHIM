@@ -415,7 +415,7 @@ recalled for a conversation, and summarizing them would copy them again.
 | Key | Default | Purpose |
 |---|---|---|
 | `memory.summary.enabled` | true | Turns `memory-context` summaries on; only a stored `false` turns them off. |
-| `memory.middle_term.llm_connector_id` | 0 (off) | Connector of `middle-term` (old `CORE_CONNECTOR_MEDIUMTERM`). |
+| `memory.middle_term.llm_connector_id` | empty (large tasks model) | Connector of `middle-term` (old `CORE_CONNECTOR_MEDIUMTERM`). `0` is off. |
 | `memory.middle_term.min_memories` | 10 | New memories needed for the next summary. |
 | `memory.middle_term.keep` | 5 | Summaries kept per NPC. |
 | `memory.middle_term.enabled` | true | Recollections. Missing means on. An explicit false at global, NPC defaults, profile or NPC turns that level off. |

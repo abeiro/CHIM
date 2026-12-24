@@ -692,7 +692,7 @@ The memory workers read these settings (see `workers/README.md`):
 | --- | --- | --- | --- | --- |
 | `memory.summary.enabled` | boolean | `true` | global | Allows new memory summaries when a legacy connector is assigned. `false` pauses generation and keeps the assignment. |
 | `memory.middle_term.enabled` | boolean | `true` | global, profile, npc | Keeps a running summary of the NPC's recent memories. Missing means on. An explicit false at that level turns it off. |
-| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the recollections; `0` leaves the worker idle and keeps the assignment. |
+| `memory.middle_term.llm_connector_id` | integer | empty | global | Connector that writes the recollections. Empty uses the large tasks model; `0` leaves the worker idle. |
 | `memory.middle_term.min_memories` | integer | `10` | global | New memories needed before a summary is updated. |
 | `memory.middle_term.keep` | integer | `5` | global | Summaries kept per NPC. |
 
