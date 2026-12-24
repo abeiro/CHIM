@@ -185,7 +185,7 @@ namespace chim {
         // dialogue with the player, and never silence such an NPC's own voice (SpeakerEligibility::busyInGame).
         bool sceneSafety = true;
 
-        // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
+        // [Audio]: how AI voice lines are played. 100% dropoff keeps the original CHIM distance curve.
         struct Audio {
             float volume = 100.0f;           // Volume, percent (old _sound_volume)
             float headVoiceVolume = 100.0f;  // HeadVoiceVolume: narrator and player lines (old _head_voice_volume)
@@ -193,6 +193,8 @@ namespace chim {
             bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
+            float interiorPlaybackDropoff = 100.0f;
+            float exteriorPlaybackDropoff = 100.0f;
             bool  duckMusic = true;
             bool  muffle = true;
             bool  pauseWithMenus = true;     // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)

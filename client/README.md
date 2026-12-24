@@ -47,6 +47,7 @@ Holding the key for 0.3 seconds or more always opens the full menu, and the whee
 full menu.
 
 - [Daily NPC schedules](docs/design/npc-schedule.md)
+- [NPC voice playback indoors and outdoors](docs/design/speech.md)
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
