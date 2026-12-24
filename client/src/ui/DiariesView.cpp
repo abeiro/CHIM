@@ -406,6 +406,11 @@ namespace chim {
             }
             return;
         }
+        if (action == "narratorDiary") {
+            close();
+            BrowserView::openAfterHandoff(BrowserView::Page::NARRATOR_DIARY);
+            return;
+        }
         if (action == "playerDiary") {
             close();
             BrowserView::openAfterHandoff(BrowserView::Page::PLAYER_DIARY);

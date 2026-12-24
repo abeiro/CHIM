@@ -47,6 +47,8 @@ namespace chim {
                 return "/ui/configuration?tab=profiles";
             case BrowserView::Page::PLAYER_DIARY:
                 return "/ui/configuration?tab=player&ingame=1&diary=1";
+            case BrowserView::Page::NARRATOR_DIARY:
+                return "/ui/?section=roleplay&tab=diaries#narrator";
             case BrowserView::Page::PLAYER:
                 return "/ui/configuration?tab=player&ingame=1";
             case BrowserView::Page::NARRATORS:
@@ -295,6 +297,10 @@ namespace chim {
         }
         if (argPage.page == Page::PLAYER || argPage.page == Page::PLAYER_DIARY) {
             url += "&playthrough=" + current->playthroughId;
+        }
+        if (argPage.page == Page::NARRATOR_DIARY) {
+            // The frame must see this exact game load, even if another client connects before it opens.
+            url += "/" + current->playthroughId + "/" + current->sessionId;
         }
         if (argPage.record > 0 && (argPage.page == Page::NPCS || argPage.page == Page::PROFILES)) {
             url += (argPage.page == Page::NPCS ? "/" : "&profile=") + std::to_string(argPage.record);
