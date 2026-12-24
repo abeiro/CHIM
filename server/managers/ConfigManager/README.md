@@ -881,10 +881,10 @@ and player-only quest advancement in Memory & Others, "Quests".
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `quest.engine.enabled` | boolean | `false` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
+| `quest.engine.enabled` | boolean | `true` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
 | `quest.engine.connector_id` | integer | unset | decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
-| `quest.dialogue_intent.enabled` | boolean | `false` | Reads supported dialogue for quest intent with the Quest Engine connector. |
-| `quest.ai_progression.enabled` | boolean | `false` | Moves an activated CHIM quest to its next step from supported dialogue. |
+| `quest.dialogue_intent.enabled` | boolean | `true` | Reads supported dialogue for quest intent with the Quest Engine connector. |
+| `quest.ai_progression.enabled` | boolean | `true` | Moves an activated CHIM quest to its next step from supported dialogue. |
 | `quest.player_only_advancement` | boolean | `true` | On by default: only dialogue from the player can move a quest forward. Turn it off to let an NPC deliver an eligible quest step. |
 | `quest.vanilla.enabled` | boolean | `true` | On by default: lets the game ask, through `POST /api/v1/quests/vanilla-decide`, which offered vanilla or modded quest line the player meant. Uses the Quest Engine connector; the other Quest Engine switches do not gate it. |
 | `quest.vanilla.shadow` | boolean | `true` | On by default: a vanilla decision is logged in `core_vanilla_quest_decision` and the game is never told to run the line. |

@@ -2530,8 +2530,9 @@ the current step's assets, places the next step's when a step advances, and
 deletes a quest's world objects when it completes or is stopped. Given items
 and letters stay with the player.
 Authoring leaves Skyrim's quest journal and private objective observations
-alone. In Global Connectors, Quest Creation is off by default and requires
-an explicit model. Manual drafting, saving and activation remain available.
+alone. In Global Connectors, Quest Creation is on by default and uses the
+large tasks model unless it has its own. Manual drafting, saving and activation
+remain available.
 A playthrough can hold up to 64 quests and 32 active revisions, with up to
 50 revisions saved per quest.
 
