@@ -86,6 +86,8 @@
 
     // Sends one command of this opening. A read takes the next request receipt, a write the next write
     // receipt, so the answer to an older one is stale.
+    var MAX_COMMAND_BYTES = 64 * 1024;
+
     function command(action, extra) {
         if (!active || typeof window.chimPluginsCommand !== 'function') { return false; }
         var message = {action: action, opening: opening};
@@ -99,7 +101,10 @@
             write = message.write = nextWrite;
         }
         Object.keys(extra || {}).forEach(function (key) { message[key] = extra[key]; });
-        window.chimPluginsCommand(JSON.stringify(message));
+        var json = JSON.stringify(message);
+        // The game drops a command over 64 KiB (PluginsView::MAX_COMMAND_LENGTH, counted in UTF-8 bytes).
+        if (unescape(encodeURIComponent(json)).length > MAX_COMMAND_BYTES) { return false; }
+        window.chimPluginsCommand(json);
         return true;
     }
 
@@ -503,9 +508,14 @@
 
     function save() {
         if (!form || saving || fenced || !Object.keys(edits).length) { return; }
+        // A field that still shows a typing error blocks the save, as it disables the Save button.
+        if (Object.keys(rows).some(function (key) { return !!rows[key].typing; })) { return; }
         var values = {};
         Object.keys(edits).forEach(function (key) { values[key] = edits[key]; });
-        if (!command('save', {plugin: current, values: values})) { return; }
+        if (!command('save', {plugin: current, values: values})) {
+            saveNote("The settings weren't sent. Shorten long texts and try again.", 'error');
+            return;
+        }
         saving = true;
         refreshForm();
         saveNote('Saving...');
@@ -515,6 +525,8 @@
     function saveResult(state) {
         var data = state.data || {};
         saving = false;
+        // A late answer for a plugin the window has since left belongs to no open form.
+        if (!waitingSave && data.plugin && data.plugin !== current) { return; }
         fenced = state.fenced === true;
         var outcome = state.status;
         if (['saved', 'refused', 'unknown'].indexOf(outcome) >= 0) {
