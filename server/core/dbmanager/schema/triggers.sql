@@ -84,6 +84,9 @@ CREATE TRIGGER core_timeline_archive AFTER DELETE ON core_game_milestone REFEREN
 CREATE TRIGGER core_timeline_archive AFTER DELETE ON core_memory REFERENCING OLD TABLE AS archived_rows FOR EACH STATEMENT EXECUTE FUNCTION core_timeline_archive_row();
 
 -- next
+CREATE TRIGGER core_timeline_archive AFTER DELETE ON core_narrator_diary REFERENCING OLD TABLE AS archived_rows FOR EACH STATEMENT EXECUTE FUNCTION core_timeline_archive_row();
+
+-- next
 CREATE TRIGGER core_timeline_archive AFTER DELETE ON core_npc_diary REFERENCING OLD TABLE AS archived_rows FOR EACH STATEMENT EXECUTE FUNCTION core_timeline_archive_row();
 
 -- next

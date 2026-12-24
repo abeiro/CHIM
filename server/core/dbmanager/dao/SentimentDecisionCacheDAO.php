@@ -1,12 +1,12 @@
 <?php
 
 /**
- * TEMPORARY: owns tmp_sentiment_decision_cache, the decision reply cache of the sentiments trial.
+ * Owns tmp_sentiment_decision_cache, the decision reply cache of the sentiments worker.
  *
  * Not a core_ table and not a domain entity (see core/dbmanager/PLAN.MD, "Table naming and entity ownership"):
- * it only spares repeated decision requests while the sentiment rules are tuned and the same history is replayed.
+ * it only spares repeated decision requests when the same history is replayed, for example by a recalculation.
  * The key is the SHA-256 of the model, state and questions, as the proof of concept keyed its cache files, so any
- * change to the prompt or the model is a miss. Entries never expire; the table is dropped when the trial ends.
+ * change to the prompt or the model is a miss. Entries never expire.
  * A hit is counted here and is never written to core_llm_request_log, so it costs nothing in the CHIM totals.
  */
 declare(strict_types=1);
