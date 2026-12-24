@@ -5316,12 +5316,11 @@ ${escapeHtml(value)}</textarea>`;
         const withSettings = editing && ['profile', 'npc'].includes(entity.name);
         const withSettingsPanel = withSettings && entity.name !== 'npc';
         const npcInfoReads = editing && entity.name === 'npc';
-        // The NPC's legacy relationships text is no longer shown or sent from Edit/Create NPC; the stored text and its API stay.
-        // The Relationships tab shows the playthrough's directed relationships instead.
+        // The NPC's sentiment seeds are not a form field: npc-editor.js shows them read only on the Relationships tab.
         const fields = visibleFields(entity).filter((field) => (mode !== 'create' || field.writable_on_create)
             && !(withBackground && entity.background.columns.includes(field.name))
             && !(field.name === 'id' && namedRecordEntities.includes(entity.name) && !isEditable(field))
-            && !(entity.name === 'npc' && field.name === 'relationships'));
+            && !(entity.name === 'npc' && field.name === 'sentiments'));
         if (entity.name === 'profile') {
             fields.sort((left, right) => Number(Boolean(profileConnectorLabels[right.name]))
                 - Number(Boolean(profileConnectorLabels[left.name])));

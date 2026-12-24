@@ -15,12 +15,13 @@
  * loading an older save, never fills a field again. Fields: short
  * description (core), background (npc_static_bio, with the catalog's skills
  * text as expertise), personality, speech style, appearance, occupation,
- * goals, Oghma knowledge tags and voice (voiceid, NULL in every shipped row, so it is reported as
+ * goals, sentiments, Oghma knowledge tags and voice (voiceid, NULL in every shipped row, so it is reported as
  * no_catalog_value and no voice is assigned). Catalog goals are filled only
  * when every line is an explicit "* text" bullet, as active goals with ids
  * taken from their text
  * (NpcProfileValues::parseCatalogGoals()); other goals text is reported as
- * unusual_catalog_value and never filled. Stock relationships stay as legacy text.
+ * unusual_catalog_value and never filled. Stock sentiments (core_npc.sentiments) are seeds the
+ * sentiment engine does not read yet.
  * Voice filters, race, gender, translations and an NPC's own notes are not
  * imported, and an NPC's Custom text (core_npc_custom) is never read or
  * written.
@@ -29,7 +30,7 @@
  * catalog (runCsv()): its rows reach NPCs only through their npc_name in the
  * same identity map, by the same rules and into the same ledger, so it fills
  * only NPCs never imported before. Its voiceid and oghma_knowledge_tags are imported; its
- * tts_filter_preset, like its other identity and relationship columns, is not.
+ * tts_filter_preset, like its identity, sentiments and legacy relationships columns, is not.
  */
 declare(strict_types=1);
 
@@ -45,16 +46,19 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
 {
     public const CATALOG_FILE = __DIR__ . '/../../../data/npc_biographies.json';
     public const IDENTITY_FILE = __DIR__ . '/../../../data/npc_biography_identities.json';
-    public const CATALOG_VERSION = '1';
+    public const CATALOG_VERSION = '2';
     public const CATALOG_ROWS = 1293;
-    public const CATALOG_DIGEST = 'c40d200e34ed95b388a141f9e292f8496c5048fb08fd8721e2dea039e09d1f01';
-    public const IDENTITY_DIGEST = 'f8ec2e0cb43157afb770a1d120391d1a2b7c4eb0c4d8773f008c3c1dc1cfb267';
+    public const CATALOG_DIGEST = '3a6130f57c5daaccb626c6b30cee503734da0352844d4259628aed7d655e920e';
+    public const IDENTITY_DIGEST = '6fae2e89af2b04e2508351dc7110381d76114992b439816c28b1986ce50bef1a';
     public const FIELDS = NpcBiographyImportDAO::FIELDS;
-    // The columns of the donor's bio_templates CSV (data/example_bios_format.csv at the pinned commit).
+    // The fields of a catalog row and the columns a CSV may have: the donor's bio_templates CSV
+    // (data/example_bios_format.csv at the pinned commit), with its relationships text replaced by sentiments.
     public const CSV_COLUMNS = [
-        'npc_name', 'core', 'oghma_knowledge_tags', 'npc_static_bio', 'personality', 'appearance', 'relationships', 'occupation',
+        'npc_name', 'core', 'oghma_knowledge_tags', 'npc_static_bio', 'personality', 'appearance', 'sentiments', 'occupation',
         'skills', 'speechstyle', 'goals', 'voiceid', 'gender', 'race', 'refid', 'tts_filter_preset',
     ];
+    // A donor CSV column that is accepted and ignored.
+    public const CSV_LEGACY_COLUMNS = ['relationships'];
     public const MAX_CSV_BYTES = 4194304;
     public const MAX_CSV_ROWS = 2000;
     public const MAX_CSV_VALUE_LENGTH = 20000;
@@ -173,8 +177,13 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
                 || !str_starts_with($row['skills'] ?? '', '* ')
                 || !str_starts_with($row['goals'] ?? '', '* ')
                 || NpcProfileValues::parseCatalogGoals($row['goals'] ?? '') === null
-                || !is_object(json_decode($row['relationships'] ?? ''))) {
+                || !is_string($row['sentiments'])) {
                 throw new RuntimeException("Invalid or duplicated bundled biography: {$name}");
+            }
+            try {
+                NpcProfileValues::validateSentimentSeed($row['sentiments']);
+            } catch (InvalidArgumentException $error) {
+                throw new RuntimeException("Invalid sentiments in bundled biography {$name}: {$error->getMessage()}", 0, $error);
             }
             $rows[$name] = $row;
         }
@@ -203,8 +212,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
      * Reads and checks a biography CSV in the original CHIM format; returns its rows by npc_name and the columns it ignores.
      *
      * The first line names the columns, in any order: npc_name and any of
-     * the other bio_templates columns (data/example_bios_format.csv of the
-     * donor), each once. The file is UTF-8 with an optional byte order mark,
+     * the other CSV_COLUMNS or the donor's relationships column, each once. The file is UTF-8 with an optional byte order mark,
      * comma separated, with RFC 4180 quoting ("" inside a quoted value, which
      * may span lines); every row needs exactly the header's fields and a
      * unique, non-empty npc_name. Anything else rejects the whole file. Empty
@@ -232,7 +240,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
         $records = self::parseCsv($csv);
         $header = array_shift($records) ?? [];
         foreach ($header as $index => $column) {
-            if (!in_array($column, self::CSV_COLUMNS, true) || array_search($column, $header, true) !== $index) {
+            if (!in_array($column, [...self::CSV_COLUMNS, ...self::CSV_LEGACY_COLUMNS], true) || array_search($column, $header, true) !== $index) {
                 throw new InvalidArgumentException("CSV column '{$column}' is unknown or repeated.");
             }
         }

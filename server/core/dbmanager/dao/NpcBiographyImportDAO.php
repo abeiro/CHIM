@@ -31,7 +31,7 @@ class NpcBiographyImportDAO
         'speechstyle' => 'speechstyle',
         'appearance' => 'appearance',
         'occupation' => 'occupation',
-        'relationships' => 'relationships',
+        'sentiments' => 'sentiments',
         'goals' => 'goals',
         'voiceid' => 'voiceid',
         'oghma_knowledge_tags' => 'oghma_knowledge_tags',
@@ -150,9 +150,10 @@ class NpcBiographyImportDAO
         $space = "U&' \\0009\\000A\\000B\\000C\\000D\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005"
             . "\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'";
         $filled = [];
-        foreach (['npc_static_bio', 'personality', 'appearance', 'relationships', 'occupation', 'skills', 'speechstyle', 'goals'] as $column) {
-            $present = $column === 'relationships'
-                ? "translate({$column}, {$space}, '') NOT IN ('', '{}')"
+        foreach (['npc_static_bio', 'personality', 'appearance', 'sentiments', 'occupation', 'skills', 'speechstyle', 'goals'] as $column) {
+            // A seed counts when it names at least one target.
+            $present = $column === 'sentiments'
+                ? "coalesce(CAST({$column} AS jsonb) -> 'targets', '{}') <> '{}'"
                 : "btrim({$column}, {$space}) <> ''";
             $filled[] = "(CASE WHEN {$present} THEN 1 ELSE 0 END)";
         }
@@ -160,7 +161,7 @@ class NpcBiographyImportDAO
             "SELECT npc_name, left(coalesce(core, ''), 400) AS preview, oghma_knowledge_tags, "
             . '(' . implode(' + ', $filled) . ')::integer AS profile_field_count FROM core_npc_biography_name
                CROSS JOIN LATERAL jsonb_to_record(fields) AS b(core text, oghma_knowledge_tags text, npc_static_bio text,
-                   personality text, appearance text, relationships text, occupation text, skills text, speechstyle text, goals text)
+                   personality text, appearance text, sentiments text, occupation text, skills text, speechstyle text, goals text)
                WHERE npc_name IN (:names)',
             ['names' => $names],
             ['names' => ArrayParameterType::STRING]
@@ -454,7 +455,7 @@ class NpcBiographyImportDAO
         $fill = [];
         $kept = [];
         foreach (self::FIELDS as $column => $source) {
-            if ($column === 'relationships' && $fromCsv) {
+            if ($column === 'sentiments' && $fromCsv) {
                 continue;
             }
             $value = self::sourceValue($catalogRow, $source);

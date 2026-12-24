@@ -198,18 +198,21 @@ final class NpcProfileEvolutionReportTest extends TestCase
      */
     private function npc(): int
     {
-        return (int) $this->editor->create('npc', [
+        $id = (int) $this->editor->create('npc', [
             'canonical_name' => 'Lydia',
             'npc_static_bio' => 'Born in Whiterun',
             'personality' => 'Loyal',
             'occupation' => 'Guard OCCUPATION-SENTINEL',
             'appearance' => 'APPEARANCE-SENTINEL',
             'prompt_head' => 'PROMPT-HEAD-SENTINEL',
-            'relationships' => 'RELATIONSHIP-SENTINEL',
             'custom' => 'CUSTOM-SENTINEL',
             'metadata' => ['note' => 'PRIVATE-NOTE-SENTINEL', 'settings' => ['bgl.enabled' => true]],
             'extended_data' => ['note' => 'EXTENDED-SENTINEL'],
         ])['character_id'];
+        // Sentiment seeds are set by the server, never through the editor.
+        $this->connection->update('core_npc', ['sentiments' => '{"format":"chim-sentiment-seed-1","targets":{"Whiterun Guards":{"kind":"group","vector":{"Love":0,"Affection":0,"Desire":0,"Trust":0,"Respect":0,"Gratitude":0,"Loyalty":0,"Protectiveness":0,"Admiration":0,"Submission":0,"Rivalry":0,"Fear":0,"Distrust":0,"Resentment":0,"Hate":0,"Contempt":0,"Jealousy":0},"evidence":[],"note":"RELATIONSHIP-SENTINEL"}}}'], ['character_id' => $id]);
+
+        return $id;
     }
 
     /**
