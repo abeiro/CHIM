@@ -243,10 +243,8 @@ final class RelationshipBuildPreview
         }
         $request = self::readRequest($body);
         $before = $this->evidence($playthroughId, $sourceCharacterId, $request['event_limit']);
-        $connectorId = $this->config->get(ConfigManager::SINGLE_MODEL_MODE) === true
-            ? ConfigManager::resolveTaskConnector(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
-                ConfigManager::LLM_CHARACTER, [ConfigManager::LLM_DEFAULT, ConfigManager::LLM_BACKGROUND_LARGE])['connector_id']
-            : ConfigManager::connectorIdOf($this->config->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
+        $connectorId = ConfigManager::resolveTaskConnector(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
+            ConfigManager::LLM_BACKGROUND_LARGE, [ConfigManager::LLM_CHARACTER, ConfigManager::LLM_DEFAULT])['connector_id'];
         if ($connectorId === null) {
             throw new RelationshipBuildRefused(RelationshipBuildRefused::NO_CONNECTOR);
         }

@@ -80,16 +80,15 @@ final class NpcProfileEvolutionReport
     /**
      * Returns the completion to use: the one given to the constructor, or else the middle-term connector.
      *
-     * An explicit Off stays off. Outside Single Model Mode the assignment is required.
+     * An explicit Off stays off. An unset value uses the large tasks model, like the Recollections worker.
      */
     private function completion(): TextCompletion
     {
         if ($this->completion !== null) {
             return $this->completion;
         }
-        $connectorId = $this->config->get(ConfigManager::SINGLE_MODEL_MODE) === true
-            ? ConfigManager::resolveTaskConnector(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID, ConfigManager::LLM_BACKGROUND_LARGE)['connector_id']
-            : ConfigManager::connectorIdOf($this->config->get(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID));
+        $connectorId = ConfigManager::resolveTaskConnector(ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID,
+            ConfigManager::LLM_BACKGROUND_LARGE)['connector_id'];
         if ($connectorId === null) {
             throw new NpcProfileEvolutionRefused(NpcProfileEvolutionRefused::NO_CONNECTOR);
         }

@@ -17,7 +17,7 @@ final class NpcProfileEvolutionRefused extends RuntimeException
     public const INSUFFICIENT_VERSIONS = 'insufficient_versions';
 
     private const MESSAGES = [
-        self::NO_CONNECTOR => 'The Recollections connector is not set, or it cannot be used. No other connector is asked.',
+        self::NO_CONNECTOR => 'The Recollections connector is off, or neither it nor the large tasks model can be used.',
         self::INSUFFICIENT_VERSIONS => 'At least two saved biography and personality versions are required.',
     ];
 

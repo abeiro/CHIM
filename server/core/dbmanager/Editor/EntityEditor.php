@@ -2422,8 +2422,8 @@ final class EntityEditor
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background',
-                    ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
+                [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters',
+                    ConfigManager::LLM_DEFAULT => 'default_background']],
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID => [null,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,

@@ -304,14 +304,15 @@ final class RelationshipBuildPreviewTest extends TestCase
         }
         self::assertSame([], $unused->calls);
 
-        $db->executeStatement('DELETE FROM core_config_setting WHERE config_key = :key', [
-            'key' => ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
-        ]);
+        $db->executeStatement('DELETE FROM core_config_setting WHERE config_key IN (:keys)', [
+            'keys' => [ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID, ConfigManager::LLM_BACKGROUND_LARGE,
+                ConfigManager::LLM_CHARACTER, ConfigManager::LLM_DEFAULT],
+        ], ['keys' => \Doctrine\DBAL\ArrayParameterType::STRING]);
         Database::getEntityManager()->clear();
         $blocked = FakeTextCompletion::always($answer);
         try {
             (new RelationshipBuildPreview(new ConfigManager(), $blocked))->preview(self::ACTIVE, $source, ['event_limit' => 25]);
-            self::fail('A missing relationship connector must not fall back to another model.');
+            self::fail('No relationship, large, Characters & World or default model must refuse the preview.');
         } catch (RelationshipBuildRefused $refusal) {
             self::assertSame(RelationshipBuildRefused::NO_CONNECTOR, $refusal->reason);
         }
