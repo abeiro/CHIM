@@ -33,7 +33,7 @@
     };
     // The web History's names for each kind of entry.
     // The inception entry is shown as Start; the kind itself stays inception.
-    var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', inception: 'Start'};
+    var KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation', encounter: 'Encounter', inception: 'Start'};
     var HISTORY_MESSAGES = {
         error: "History couldn't be read.",
         stale: 'The server follows another game. Load the save again, then press Refresh.',

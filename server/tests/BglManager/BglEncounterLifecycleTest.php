@@ -228,10 +228,10 @@ final class BglEncounterLifecycleTest extends TestCase
         $config = new \Chim\Managers\ConfigManager\ConfigManager();
         $effective = $config->effectiveValuesForCharacter(self::AGGRESSOR, ...\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES);
         foreach (\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES as $key) {
-            $this->assertFalse($effective[$key], $key);
+            $this->assertSame(in_array($key, ['bgl.encounter.participate', 'bgl.encounter.initiate'], true), $effective[$key], $key);
         }
-        $this->assertFalse($config->getForCharacter(\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_INITIATE, self::AGGRESSOR));
-        $this->assertSame([], $manager->encounterCandidates(self::PLAYTHROUGH, self::AGGRESSOR));
+        $this->assertTrue($config->getForCharacter(\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_INITIATE, self::AGGRESSOR));
+        $this->assertSame([self::AGGRESSOR, self::DEFENDER], $manager->encounterCandidates(self::PLAYTHROUGH, self::AGGRESSOR));
         $this->assertSame([], $manager->encounterCandidates(self::PLAYTHROUGH, self::DEFENDER));
         $this->assertSame([
             self::AGGRESSOR => ['plugin' => 'skyrim.esm', 'refid' => '0001A67E', 'rid' => '0001A67E'],
@@ -260,7 +260,8 @@ final class BglEncounterLifecycleTest extends TestCase
                     throw new \Chim\Managers\GameRpc\GameTimeoutException('Missing fixture receipt');
                 }
 
-                return array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'actor'])) + [
+                return array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'actor', 'other', 'observation_id'])) + [
+                    'gamets' => 1100,
                     'intended_outcome' => $params['outcome'], 'applied_outcome' => $params['outcome'],
                     'status' => 'applied', 'reason' => null, 'dead' => false,
                     'downgraded' => false, 'repeat' => count($calls) === 3, 'mutated' => false,

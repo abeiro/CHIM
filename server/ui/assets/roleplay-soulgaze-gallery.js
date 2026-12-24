@@ -460,7 +460,7 @@
         var info = tools[tool];
         var readTraits = info.makes === 'image' && traitsBox.checked && !traitsBox.disabled;
         var notice = info.provider === 'comfyui'
-            ? ' sends this picture to ComfyUI on the server at localhost:7188.'
+            ? ' sends this picture to ComfyUI on the server at localhost:8188.'
             : ' sends this picture to ' + info.provider.replace('+', ' and ') + ' and is billed to your key.';
         if (!window.confirm(info.label + notice
             + (readTraits ? ' Its distinctive traits are read first with your vision connector (one more call).' : '')

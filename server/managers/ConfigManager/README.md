@@ -692,7 +692,7 @@ The memory workers read these settings (see `workers/README.md`):
 | --- | --- | --- | --- | --- |
 | `memory.summary.enabled` | boolean | `true` | global | Allows new memory summaries when a legacy connector is assigned. `false` pauses generation and keeps the assignment. |
 | `memory.middle_term.enabled` | boolean | `true` | global, profile, npc | Keeps a running summary of the NPC's recent memories. Missing means on. An explicit false at that level turns it off. |
-| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the recollections; `0` leaves the worker idle and keeps the assignment. |
+| `memory.middle_term.llm_connector_id` | integer | empty | global | Connector that writes the recollections. Empty uses the large tasks model; `0` leaves the worker idle. |
 | `memory.middle_term.min_memories` | integer | `10` | global | New memories needed before a summary is updated. |
 | `memory.middle_term.keep` | integer | `5` | global | Summaries kept per NPC. |
 
@@ -836,10 +836,10 @@ These settings drive `BglManager` (see `managers/BglManager/README.md`).
 A `choice` setting takes one of a fixed list of strings.
 
 `bgl.encounter.participate`, `bgl.encounter.initiate`, `bgl.encounter.lethal` and
-`bgl.encounter.loot` are NPC-only booleans and default to off. They are
-unpublished: `definitions()` and `all()` omit them, so Settings and the NPC
-editor do not list them. `BglEncounterAdmission` is their reader. Storing one
-does not start an encounter.
+`bgl.encounter.loot` are NPC-only booleans and default to off. Edit each
+participant separately. Initiation also needs Auto Actions. Lethal permission
+belongs to the victim and loot permission belongs to the winner. See
+[encounters](../BglManager/README.md#encounter-consent).
 
 | Key | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
@@ -853,7 +853,7 @@ does not start an encounter.
 | `bgl.courier.timeout_seconds` | integer 30 to 3600 | `180` | global | Real seconds the game's courier may take to reach the player; after that the letters are sent without a courier and without the fee. |
 | `bgl.courier.daily_limit` | integer 0 to 100 | `0` | global | Most letters the player may send in one game day. 0 is no limit. |
 | `bgl.llm_enabled` | boolean | `true` | global | Master switch of Background Life's model requests. Off, `bgl-life` reports nothing pending and stays idle; the connector, the roster (`bgl.enabled`), every other BGL setting and queued Run now tasks are kept and resume when it is on again. |
-| `bgl.llm_connector_id` | integer | `0` | global | Background Life's own connector; `0` leaves its LLM worker idle. |
+| `bgl.llm_connector_id` | integer | empty | global | Background Life's own connector. Empty uses the large tasks model; `0` leaves its LLM worker idle. |
 | `bgl.track.max_age_hours` | integer 1 to 168 | `24` | global | Game hours before an observed NPC's position is read again. |
 | `bgl.track.drive_max_age_hours` | integer 1 to 24 | `1` | global | Game hours before a driven NPC's position is read again. |
 | `bgl.track.hourly` | boolean | `false` | npc | Hourly tracking for this NPC. On caps its refresh age at one game hour and never lengthens a shorter one. Off uses the observed or driven age. |
@@ -881,10 +881,10 @@ and player-only quest advancement in Memory & Others, "Quests".
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `quest.engine.enabled` | boolean | `false` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
+| `quest.engine.enabled` | boolean | `true` | Turns on the Quest Engine for CHIM quests the player activated. Turning it off keeps the chosen connector. |
 | `quest.engine.connector_id` | integer | unset | decision connector for the Quest Engine. Empty inherits the Decisions connector. `0` (Off) asks no model. A saved chat connector is left as stored and is not asked. |
-| `quest.dialogue_intent.enabled` | boolean | `false` | Reads supported dialogue for quest intent with the Quest Engine connector. |
-| `quest.ai_progression.enabled` | boolean | `false` | Moves an activated CHIM quest to its next step from supported dialogue. |
+| `quest.dialogue_intent.enabled` | boolean | `true` | Reads supported dialogue for quest intent with the Quest Engine connector. |
+| `quest.ai_progression.enabled` | boolean | `true` | Moves an activated CHIM quest to its next step from supported dialogue. |
 | `quest.player_only_advancement` | boolean | `true` | On by default: only dialogue from the player can move a quest forward. Turn it off to let an NPC deliver an eligible quest step. |
 | `quest.vanilla.enabled` | boolean | `true` | On by default: lets the game ask, through `POST /api/v1/quests/vanilla-decide`, which offered vanilla or modded quest line the player meant. Uses the Quest Engine connector; the other Quest Engine switches do not gate it. |
 | `quest.vanilla.shadow` | boolean | `true` | On by default: a vanilla decision is logged in `core_vanilla_quest_decision` and the game is never told to run the line. |

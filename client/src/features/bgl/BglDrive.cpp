@@ -401,9 +401,19 @@ namespace chim {
             slot.local = false;
             slot.followerHeld = false;
             slot.assignment.reset();
-            if (slot.usable()) {
-                ensureRunning(slot);
+            if (!slot.usable()) {
+                continue;
             }
+            // A go_through saved midway kept its follower waiting (startLocal). The save holds that value but not
+            // followerHeld, so a following teammate still waiting in a travel slot is taken as held, and the
+            // release of the slot gives the follow back.
+            const auto reference = binding(slot, ACTOR_ALIAS).get();
+            auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
+            auto* values = actor ? actor->AsActorValueOwner() : nullptr;
+            slot.followerHeld = values && slot.mode->value == static_cast<float>(Mode::TRAVEL) &&
+                                PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE &&
+                                values->GetActorValue(RE::ActorValue::kWaitingForPlayer) == 1.0f;
+            ensureRunning(slot);
         }
     }
 
@@ -709,6 +719,10 @@ namespace chim {
         }
         if (automatic && (actor->IsInCombat() || actor->GetCurrentScene() || hasPackageConflict(*actor, self))) {
             return RpcOutcome::failure("package_conflict", "Automatic movement yielded to another package or scene.");
+        }
+        // A quest scene keeps its actor even when the NPC agreed to travel in conversation.
+        if (dialogue && actor->GetCurrentScene()) {
+            return RpcOutcome::failure("package_conflict", "The actor is in a scene.");
         }
         auto* slot = self.slotOf(*actor);
         if (!dialogue && (holdsOrderAlias(*actor, self) || (slot && slot->local))) {

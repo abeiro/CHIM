@@ -91,6 +91,8 @@ namespace chim {
             float mode = OFF;
             if (PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE) {
                 mode = config.npcFollowers;
+            } else if (argActor.IsChild()) {
+                mode = config.npcChildren;
             } else if (argActor.HasKeywordString("ActorTypeDragon")) {
                 mode = config.npcDragons;
             } else if (argActor.HasKeywordString("ActorTypeDwarven")) {
@@ -113,9 +115,6 @@ namespace chim {
                 mode = config.npcHumanoids;
             }
 
-            if (config.npcChildren > mode && argActor.IsChild()) {
-                mode = config.npcChildren;
-            }
             if (config.npcGuards > mode && argActor.IsGuard()) {
                 mode = config.npcGuards;
             }

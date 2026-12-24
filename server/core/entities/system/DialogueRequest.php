@@ -209,6 +209,16 @@ class DialogueRequest extends AbstractDialogueRequest
         return DialogueRequestDAO::unpromptedSince($playthroughId, $since);
     }
 
+    /**
+     * The texts of the newest unprompted lines the NPC spoke up to game time $gamets, newest first.
+     *
+     * @return list<string>
+     */
+    public static function spokenUnpromptedLines(string $playthroughId, int $characterId, int $gamets, int $limit): array
+    {
+        return DialogueRequestDAO::spokenUnpromptedLines($playthroughId, $characterId, $gamets, $limit);
+    }
+
     /** Includes consumed claims even when generation failed. */
     public static function rechatChildren(string $chainId, string $rootId): array
     {

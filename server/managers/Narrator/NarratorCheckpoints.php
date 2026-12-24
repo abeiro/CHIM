@@ -159,6 +159,7 @@ use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\Book;
 use Chim\Core\Entities\System\CombatBark;
 use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\NarratorDiary;
 use Chim\Core\Entities\System\NarratorWelcome;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Profile;
@@ -249,10 +250,14 @@ final class NarratorCheckpoints
         $playthrough = self::id($input['playthrough_id'] ?? null);
         $session = self::id($input['session_id'] ?? null);
         $action = $input['action'] ?? null;
-        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route'], true)) {
+        if ($action === 'confirm_diary') {
+            return NarratorDiary::confirm($playthrough, $session, self::id($input['operation_id'] ?? null));
+        }
+        if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route', 'update_profile'], true)) {
             throw new InvalidArgumentException();
         }
         $exact = ['cancel' => ['action', 'operation_id', 'playthrough_id', 'session_id'],
+            'update_profile' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id'],
             'retire' => ['action', 'narrator_id', 'operation_id', 'parent', 'playthrough_id', 'session_id'],
             'route' => ['action', 'parent', 'playthrough_id', 'session_id', 'text']][$action] ?? null;
         if ($exact !== null && (array_diff(array_keys($input), $exact) !== [] || array_diff($exact, array_keys($input)) !== [])) {
@@ -300,6 +305,12 @@ final class NarratorCheckpoints
             throw new InvalidArgumentException();
         }
         $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+        if ($action === 'update_profile') {
+            return [
+                'playthrough_id' => $playthrough, 'session_id' => $session, 'operation_id' => $operation,
+                'parent' => $parent, 'narrator_id' => self::id($input['narrator_id']),
+            ] + NarratorDynamicProfile::update($playthrough, $session, self::id($parent), $operation, $input['narrator_id'], $digest);
+        }
         if ($action === 'generate') {
             if ($parent === null) {
                 throw new DomainException();
@@ -363,7 +374,12 @@ final class NarratorCheckpoints
                 return self::describe($dao, $parent, $manifest, true, $addressed) + self::bookSummary($manifest);
             }
             if ($action === 'sync_authored') {
-                return self::syncAuthored($dao, $playthrough, $session, $parent, $operation, $digest, $manifest);
+                $view = self::syncAuthored($dao, $playthrough, $session, $parent, $operation, $digest, $manifest);
+                // A new child still awaits native application. The next sync witnesses it as the parent.
+                if (isset($view['token'])) {
+                    NarratorDiary::target($playthrough, $session, $view['token'], $view['token'] === $parent);
+                }
+                return $view;
             }
 
             $narrator = self::id($input['narrator_id'] ?? null);
@@ -414,6 +430,9 @@ final class NarratorCheckpoints
 
             $token = self::newId();
             $dao->appendManifest($token, $parent, $operation, $session, $action, $digest, $manifest);
+            if ($action !== 'input' && Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+                NarratorDiary::target($playthrough, $session, $token, false);
+            }
             // A retired narrator is no longer on the child, so its answer names no addressed narrator.
             if ($action === 'retire') {
                 NarratorAuthoring::markRetiredInGame($playthrough, $narrator);
@@ -428,6 +447,9 @@ final class NarratorCheckpoints
         // The members of the answer's chorus, read from the playthrough's current preferences, so the game knows when to
         // offer it, and with two or more their shared dialogue up to this checkpoint, each line labelled with its speaker.
         $answer = $result['result'];
+        if (in_array($action, ['edit', 'select', 'retire'], true)) {
+            $answer['confirm_diary'] = true;
+        }
         $narrators = isset($answer['narrators']) ? (array) $answer['narrators'] : [];
         $answer['chorus'] = $narrators === [] ? [] : self::chorus(['selected' => $answer['selected'], 'narrators' => $narrators],
             NarratorConversation::read($playthrough));
@@ -640,6 +662,7 @@ final class NarratorCheckpoints
                     $history = $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']);
                 }
             }
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $speaking, $settings, $prefs);
             // Decided before the claim, so a refused reading or summary leaves the operation free.
             $reading = $book === null ? null : self::admitBook($playthrough, $session, $manifest, $speaking, $entry['definition'], $settings, $book);
             $summary = $summaryRid === null ? null : self::admitBookSummary($playthrough, $session, $summaryRid);
@@ -897,6 +920,9 @@ final class NarratorCheckpoints
             return null;
         }
 
+        if (isset($entry['dynamic'])) {
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $narrator, $settings, NarratorConversation::read($playthrough));
+        }
         return ['manifest' => $manifest, 'definition' => $entry['definition'], 'settings' => $settings];
     }
 
@@ -1147,6 +1173,9 @@ final class NarratorCheckpoints
             'read_all_history_supported' => true,
             'narrator_history_access' => self::historyAccess($manifest),
         ];
+        if (isset($entries[$selected]['dynamic'])) {
+            $described['dynamic_profile'] = (object) NarratorDynamicProfile::values($dao, $entries[$selected], $selected);
+        }
         if ($token !== null && ($manifest['selection_token'] ?? null) === $token) {
             $described['authored_selection'] = $selected;
         }
@@ -1411,6 +1440,7 @@ final class NarratorCheckpoints
                 return null;
             }
 
+            $settings = NarratorDynamicProfile::apply($dao, $entry, $speaker, $settings, NarratorConversation::read($playthrough));
             return ['speaker' => $speaker, 'speaker_definition' => $entry['definition'], 'settings' => $settings,
                 'history' => $entry['head'] === null ? [] : $dao->history($speaker, $entry['head']),
                 'background' => self::background($playthrough, $settings)] + $prepared;

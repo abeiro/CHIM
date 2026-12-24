@@ -445,6 +445,32 @@ final class DialogueRequestDAO
         ], $rows);
     }
 
+    /**
+     * Returns the texts of the newest unprompted lines (post-combat, event and quest comments, bored lines) the NPC
+     * spoke in the playthrough up to game time $gamets, newest first. A line from a save that was loaded over is later
+     * than $gamets and is left out. Only the newest $scan unprompted requests of the server are read, as in unpromptedSince().
+     *
+     * @return list<string>
+     */
+    public static function spokenUnpromptedLines(string $playthroughId, int $characterId, int $gamets, int $limit, int $scan = 500): array
+    {
+        $texts = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT e.payload->>'text'
+             FROM (SELECT request_id, status, speaker_character_id
+                   FROM core_dialogue_request
+                   WHERE input_mode IN ('companion_comment', 'event_comment', 'npc_bored', 'quest_comment')
+                   ORDER BY id DESC LIMIT ?) recent
+             JOIN core_context_event e ON e.request_id = recent.request_id
+             WHERE recent.status = 'completed' AND recent.speaker_character_id = ?
+                 AND e.playthrough_id = ? AND e.event_type = 'dialogue' AND e.dialogue_status = 'spoken' AND e.gamets <= ?
+                 AND COALESCE(e.payload->>'text', '') <> ''
+             ORDER BY e.id DESC LIMIT ?",
+            [$scan, $characterId, $playthroughId, $gamets, $limit]
+        );
+
+        return array_values(array_map('strval', $texts));
+    }
+
     /** Returns when the newest request of a dialogue chain (a Rechat root or any of its follow-ups) was created, or null. */
     public static function latestInChain(string $chainId): ?DateTimeImmutable
     {

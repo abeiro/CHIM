@@ -314,7 +314,7 @@ final class BglEncounterBrokerTest extends TestCase
                 return $reply;
             }, BglEncounterBroker::STALE_CLOCK],
             'future clock' => [function (array $reply): array {
-                $reply['gamets'] = self::GAMETS + 1;
+                $reply['gamets'] = self::GAMETS + 2_500_001;
 
                 return $reply;
             }, BglEncounterBroker::FUTURE_CLOCK],

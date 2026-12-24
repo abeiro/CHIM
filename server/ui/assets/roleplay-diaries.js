@@ -4,7 +4,7 @@
  * Background Life History. The diary shows as a book (the shared journal book, journal-book.js: oldest entry first,
  * opened where the newest entry begins) or as a list (newest first). Export PDF prints the open diary as A5 journal
  * pages through the browser's print dialog.
- * The page only reads (api/v1/diary book and diarists); entry text is always set as text, never as HTML.
+ * The page requests speech only on Play; entry text is always set as text, never as HTML.
  */
 (() => {
     'use strict';
@@ -103,11 +103,27 @@
         && typeof item.latest_date === 'string';
     // A load that is no longer current stops the page; the player reloads it for the game now loaded.
     const stop = message => {
+        playback.stop();
         state.stale = true;
         showAlert(message);
         entriesBody.replaceChildren(el('a', {href: window.location.href, class: 'button'}, 'Reload the page'));
         setControls();
     };
+
+    // The book clones its measured pages. Delegate clicks to the stable container.
+    const playback = window.ChimDiaryAudio.create(apiRoot, (message, code) => {
+        if (code === 'no_loaded_game') stop(message);
+        else showAlert(message);
+    });
+    const playButton = id => el('button', {type: 'button', class: 'rd-play', 'data-rd-play': id,
+        title: 'Read this entry aloud using the author’s voice service'}, 'Play');
+    entriesBody.addEventListener('click', event => {
+        const button = event.target.closest('[data-rd-play]');
+        if (!button || state.stale || !state.entriesLoaded || button.closest('.rd-leaf')) return;
+        showAlert('');
+        playback.toggle(button, {author_kind: 'npc', character_id: state.character, entry_id: button.dataset.rdPlay,
+            playthrough_id: playthroughId, session_id: sessionId});
+    });
 
     // ---- The head: the diarist, its count and the toolbar ----
     const shownEntries = () => state.book.entries.filter(entry => state.book.filter === 'all' || SOURCES[entry.provenance].filter === state.book.filter);
@@ -197,7 +213,7 @@
                 list.append(day.node);
             }
             const meta = entryMeta(entry);
-            meta.append(el('span', {}, 'Written ', localTime(entry.written_at)));
+            meta.append(el('span', {}, 'Written ', localTime(entry.written_at)), playButton(entry.id));
             day.node.append(el('div', {class: 'rd-entry', 'data-source': entry.provenance}, meta,
                 el('div', {class: 'rd-text'}, paragraphs(entry.text).map(part => el('p', {text: part})))));
         }
@@ -221,10 +237,12 @@
         if (keepPlace && journal && state.bookKey === key && entriesBody.querySelector('.rd-bookview')) return;
         closeBook();
         state.bookKey = key;
-        journal = window.ChimJournalBook.mount(entriesBody, {...journalOptions(shown), open: shown[0].id});
+        journal = window.ChimJournalBook.mount(entriesBody, {...journalOptions(shown), open: shown[0].id,
+            entryAction: playButton, onLeavePage: playback.stop});
     };
 
     const renderEntries = ({keepPlace = false} = {}) => {
+        playback.stop();
         const {entries, more, filter} = state.book;
         const present = new Set(entries.map(entry => SOURCES[entry.provenance].filter));
         // The source filter keeps its place in the toolbar; it lists only the sources this diary has.
@@ -255,6 +273,7 @@
     // Reads the chosen NPC's entries, newest first: one page for the list, the whole diary for the book or the export.
     const loadEntries = async ({older = false, all = state.view === 'book'} = {}) => {
         if (state.character === null || state.stale) return false;
+        playback.stop();
         const read = ++state.entriesRead;
         const character = state.character;
         book.setAttribute('aria-busy', 'true');

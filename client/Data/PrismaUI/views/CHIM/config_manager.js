@@ -232,6 +232,10 @@
 
     // "context.max_events" -> "Max Events"; the full key stays in the tooltip.
     function labelOf(key) {
+        if (key === 'bgl.encounter.participate') return 'Combat Participation';
+        if (key === 'bgl.encounter.initiate') return 'Initiate Combat';
+        if (key === 'bgl.encounter.lethal') return 'Lethal Outcomes';
+        if (key === 'bgl.encounter.loot') return 'Loot Encounters';
         if (key === 'memory.middle_term.enabled') return 'Recollections';
         if (key === 'memory.middle_term.llm_connector_id') return 'Recollections Model';
         if (key === 'memory.middle_term.min_memories') return 'New Memories Per Recollections Update';
@@ -588,7 +592,7 @@
         if (setting.present && !setting.mode) {
             options.push({value: RESET, label: 'Use Default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
         }
-        if (setting.value === null) { options.push({value: null, label: 'Not Selected'}); }
+        if (setting.value === null) { options.push({value: null, label: ['bgl.llm_connector_id', 'memory.middle_term.llm_connector_id'].indexOf(setting.key) >= 0 ? 'Use Large Tasks Model' : 'Not Selected'}); }
         if (setting.allowsNone) {
             options.push({value: 0, label: setting.mode ? (setting.standard ? 'Not Selected' : 'Use Standard') : 'Off'});
         }
@@ -708,20 +712,24 @@
         var caption = el('span', 'toggle-label', labelOf(setting.key));
         caption.title = setting.key;
         if (setting.description) { card.dataset.help = setting.description; }
-        var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? 'Inherit' : 'Inherited');
+        // Encounter permissions belong only to this NPC. Removing a value always turns it off.
+        var encounter = setting.key.indexOf('bgl.encounter.') === 0;
+        var resetLabel = encounter ? 'Reset' : 'Inherit';
+        var defaultLabel = encounter ? 'Default' : 'Inherited';
+        var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? resetLabel : defaultLabel);
         inherit.type = 'button';
         inherit.disabled = !canEdit || !current.present;
-        inherit.setAttribute('aria-label', 'Inherit ' + labelOf(setting.key) + ' from the profile');
+        inherit.setAttribute('aria-label', encounter ? 'Reset ' + labelOf(setting.key) + ' to Off' : 'Inherit ' + labelOf(setting.key) + ' from the profile');
         inherit.setAttribute('data-fid', scope + '|' + field + '|inherit');
         function update(value) {
             edit(scope, field, stored, {ok: true, value: value});
-            inherit.textContent = value.present ? 'Inherit' : 'Inherited';
+            inherit.textContent = value.present ? resetLabel : defaultLabel;
             inherit.classList.toggle('inherited', !value.present);
             inherit.disabled = !value.present;
         }
         toggle.addEventListener('change', function () { update({present: true, value: toggle.checked}); });
         inherit.addEventListener('click', function () {
-            toggle.checked = setting.effective === true;
+            toggle.checked = !encounter && setting.effective === true;
             update({present: false, value: null});
         });
         card.appendChild(toggle);
@@ -2653,6 +2661,8 @@
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice.'},
                 {kind: 'number', label: 'Narrator & Player Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Narrator and your lines, added to Main Volume.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Plays each voice from the speaker. Off plays it centred.'},
+                {kind: 'number', label: 'Interior Playback Dropoff', setting: 'Audio.InteriorPlaybackDropoff', optional: true, min: 25, max: 200, step: 1, decimals: 0, unit: '%', zero: '', help: 'How quickly NPC voices fade with distance indoors. Higher fades faster. Requires Directional Audio.'},
+                {kind: 'number', label: 'Exterior Playback Dropoff', setting: 'Audio.ExteriorPlaybackDropoff', optional: true, min: 25, max: 200, step: 1, decimals: 0, unit: '%', zero: '', help: 'How quickly NPC voices fade with distance outdoors. Higher fades faster. Requires Directional Audio.'},
                 {kind: 'flag', label: 'Lower Music During Speech', setting: 'Audio.DuckMusic', help: 'Lowers music while NPCs speak or bards sing.'},
                 {kind: 'flag', label: 'Muffle Obstructed Voices', setting: 'Audio.Muffle', help: 'Softens NPC voices out of sight or underwater.'},
                 {kind: 'flag', label: 'Pause In Menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
@@ -2685,9 +2695,9 @@
                 {kind: 'number', label: 'Other Creatures', setting: 'Npcs.Creatures', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Animals & Wildlife', setting: 'Npcs.Wildlife', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Pets & Mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
             ]},
             {title: 'Restrictions', rows: [
-                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'flag', label: 'Named NPCs Only', setting: 'Npcs.NamedOnly', optional: true, help: 'Skips generic unnamed NPCs.'}

@@ -41,6 +41,9 @@ namespace chim {
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
         static constexpr std::size_t EXTRA_VOICE = 3;
         static constexpr std::size_t MAX_CHANNELS = EXTRA_VOICE + 1;
+        // The diary has its own centered output. It never occupies a dialogue queue.
+        static constexpr std::size_t DIARY = MAX_CHANNELS;
+        static constexpr std::size_t OUTPUT_COUNT = DIARY + 1;
         static AudioManager& get(std::size_t argChannel = 0);
         // Microphone gating must see all sources on the device.
         static bool anyPlaying();

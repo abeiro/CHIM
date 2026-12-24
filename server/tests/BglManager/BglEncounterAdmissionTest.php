@@ -31,7 +31,7 @@ final class BglEncounterAdmissionTest extends TestCase
         $this->admission = new BglEncounterAdmission();
     }
 
-    public function testPreferencesAreNpcOnlyDefaultOffAndUnpublished(): void
+    public function testPreferencesAreNpcOnlyDefaultOffAndPublished(): void
     {
         SettingsDatabase::boot();
         $manager = new ConfigManager();
@@ -44,15 +44,15 @@ final class BglEncounterAdmissionTest extends TestCase
         ], $keys);
         $defined = array_column($manager->definitions(), 'key');
         foreach ($keys as $key) {
-            self::assertFalse(ConfigManager::isPublished($key), $key);
+            self::assertTrue(ConfigManager::isPublished($key), $key);
             self::assertFalse($manager->get($key), $key);
-            self::assertNotContains($key, $defined, $key);
+            self::assertContains($key, $defined, $key);
             foreach ([ConfigManager::SCOPE_GLOBAL, ConfigManager::SCOPE_PROFILE] as $scope) {
                 try {
                     $manager->validateMetadata($scope, ['settings' => [$key => true]], null);
                     self::fail($key . ' was accepted at ' . $scope . ' scope.');
                 } catch (InvalidArgumentException) {
-                    self::assertNotContains($key, $defined, $key);
+                    self::assertContains($key, $defined, $key);
                 }
             }
             $stored = $manager->validateMetadata(ConfigManager::SCOPE_NPC, ['settings' => [$key => true]], null);

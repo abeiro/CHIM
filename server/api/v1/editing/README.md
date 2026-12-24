@@ -760,12 +760,12 @@ profile field, setting, private note, relationship or history row is sent.
 
 Fewer than two remaining pairs answers `409` with `reason`
 `insufficient_versions` and does not call a provider. The report uses
-`memory.middle_term.llm_connector_id`. In Single Model Mode an unset value inherits
-Large, then Standard. Zero, a missing connector row, or a
-connector that cannot be built answers `409` with `reason` `no_connector`
-and the message `The Recollections connector is not set, or it cannot be used.
-No other connector is asked.` Characters & World and the default background
-model are not substitutes. A known NPC with fewer than two pairs is
+`memory.middle_term.llm_connector_id`. An unset value inherits Large, like the
+Recollections worker, then Standard in Single Model Mode. Zero, a missing
+connector row, or a connector that cannot be built answers `409` with `reason`
+`no_connector` and the message `The Recollections connector is off, or neither
+it nor the large tasks model can be used.` Characters & World and the default
+background model are not substitutes. A known NPC with fewer than two pairs is
 `insufficient_versions` even when the connector is unset.
 
 One non-streamed request is then sent, with `max_tokens` 4096, a 60 second
@@ -1012,7 +1012,8 @@ relationships in that playthrough.
   requires same-origin JSON with `X-Chim-Request: npc-relationship-build` and
   takes optional `event_limit` (integer 25–400, default 200) and `direction`
   (plain text, up to 400 characters). It accepts no query parameters.
-  The configured relationship connector proposes changes from visible recent
+  The relationship connector (else the large tasks model, then Characters &
+  World, then the default background model) proposes changes from visible recent
   history in the exact active playthrough. The response includes
   `playthrough_id`, `source_character_id`, `event_limit`, `event_count` and
   `proposals`. Each proposal has `target_character_id`, `target_name`,
@@ -2529,8 +2530,9 @@ the current step's assets, places the next step's when a step advances, and
 deletes a quest's world objects when it completes or is stopped. Given items
 and letters stay with the player.
 Authoring leaves Skyrim's quest journal and private objective observations
-alone. In Global Connectors, Quest Creation is off by default and requires
-an explicit model. Manual drafting, saving and activation remain available.
+alone. In Global Connectors, Quest Creation is on by default and uses the
+large tasks model unless it has its own. Manual drafting, saving and activation
+remain available.
 A playthrough can hold up to 64 quests and 32 active revisions, with up to
 50 revisions saved per quest.
 

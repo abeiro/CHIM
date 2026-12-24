@@ -359,7 +359,7 @@ A failed upload leaves the previous portrait in place. Gallery space limits stil
   `wan-video/wan-2.2-i2v-fast`). Keys: a local API badge labelled `openai`, `openrouter` or `replicate`, else
   the one global OpenAI or OpenRouter key the vision rule selects. One tool runs at a time, at most 280 s, and
   the result is a new gallery row whose parent is the source. These are paid calls; the page asks first.
-- **Local ComfyUI**: the ComfyUI Skyrim Character tool uses `http://localhost:7188` on the CHIM server without an
+- **Local ComfyUI**: the ComfyUI Skyrim Character tool uses `http://localhost:8188` on the CHIM server without an
   API key. It uploads the image to ComfyUI, submits `tools/comfyui-workflow/SkyrimCharacterConversionKlein9B.json`
   and retrieves the saved output. Node `76` is the input image, node `75:74` is the positive prompt and node `9`
   saves the result. The workflow prompt is retained; optional player notes and ITT traits are appended. ComfyUI

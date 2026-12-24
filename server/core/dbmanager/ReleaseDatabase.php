@@ -21,6 +21,10 @@ use RuntimeException;
 
 final class ReleaseDatabase
 {
+    // Databases that ran 6 before 4 and 5 were merged may still run them: neither touches what 6 changes.
+    private const LATE = ['Chim\\Migrations\\Version00000000000004', 'Chim\\Migrations\\Version00000000000005'];
+    private const LATE_AFTER = 'Chim\\Migrations\\Version00000000000006';
+
     /** The same ordered migration names identify releases in backups and running databases. */
     public static function versions(): array
     {
@@ -49,13 +53,30 @@ final class ReleaseDatabase
             to_regclass(format('%I.core_npc_biography_catalog_state', current_schema())) AS biographies");
         $applied = $tables['history'] === null
             ? [] : $connection->fetchFirstColumn('SELECT version FROM doctrine_migration_versions ORDER BY version COLLATE "C"');
+        $late = in_array(self::LATE_AFTER, $applied, true) ? array_diff(self::LATE, $applied) : [];
+        $expected = array_values(array_diff(array_slice($versions, 0, count($applied) + count($late)), $late));
         // The pre-release schema used the same first version before the biography package was finalized.
-        if ($applied !== array_slice($versions, 0, count($applied)) || ($applied !== [] && $tables['biographies'] === null)) {
+        if ($applied !== $expected || ($applied !== [] && $tables['biographies'] === null)) {
             throw new RuntimeException('Unsupported CHIM database history. Use the matching release or a new empty database. Development databases cannot be upgraded.');
         }
         if ($complete && $applied !== $versions) {
             throw new RuntimeException('CHIM database setup is pending. Stop writers and run php bin/migrate.php.');
         }
+    }
+
+    /**
+     * Whether a backup that applied $count migrations, the last being $last, comes from a supported history: an
+     * uninterrupted prefix, or one still missing the late migrations (see checkHistory()).
+     */
+    public static function supportsBackup(int $count, string $last): bool
+    {
+        $position = array_search($last, self::versions(), true);
+        if ($position === false) {
+            return false;
+        }
+        $missing = $position + 1 - $count;
+
+        return $missing === 0 || ($missing > 0 && $missing <= count(self::LATE) && strcmp($last, self::LATE_AFTER) >= 0);
     }
 
     /** Status checks and installations must discover the same migrations on the same connection. */

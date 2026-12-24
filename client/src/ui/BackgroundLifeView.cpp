@@ -250,7 +250,7 @@ namespace chim {
 
         // The History entry kinds the page shows, as the server names them.
         bool isEntryKind(const std::string& argKind) {
-            for (const auto* kind : {"thought", "diary", "letter", "deal", "move", "conversation", "inception"}) {
+            for (const auto* kind : {"thought", "diary", "letter", "deal", "move", "conversation", "encounter", "inception"}) {
                 if (argKind == kind) {
                     return true;
                 }

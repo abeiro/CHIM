@@ -189,7 +189,7 @@ actor only, so it does not run beside this worker. See `managers/BglManager/READ
 ## `bgl-life`
 
 Writes the inner life of Background Life NPCs with the `bgl.llm_connector_id`
-connector (idle while it is 0, or while `bgl.llm_enabled` is off, which keeps
+connector, else the large tasks model (idle while it is 0, or while `bgl.llm_enabled` is off, which keeps
 due NPCs and queued Run now tasks for later). A unit is (NPC, slot), where the slot is
 `floor(newest gamets / period)`: `bgl.standard.period_hours` (8) for standard
 NPCs, 24 game hours for daily ones. A slot runs once; a paused game has no new
@@ -415,7 +415,7 @@ recalled for a conversation, and summarizing them would copy them again.
 | Key | Default | Purpose |
 |---|---|---|
 | `memory.summary.enabled` | true | Turns `memory-context` summaries on; only a stored `false` turns them off. |
-| `memory.middle_term.llm_connector_id` | 0 (off) | Connector of `middle-term` (old `CORE_CONNECTOR_MEDIUMTERM`). |
+| `memory.middle_term.llm_connector_id` | empty (large tasks model) | Connector of `middle-term` (old `CORE_CONNECTOR_MEDIUMTERM`). `0` is off. |
 | `memory.middle_term.min_memories` | 10 | New memories needed for the next summary. |
 | `memory.middle_term.keep` | 5 | Summaries kept per NPC. |
 | `memory.middle_term.enabled` | true | Recollections. Missing means on. An explicit false at global, NPC defaults, profile or NPC turns that level off. |

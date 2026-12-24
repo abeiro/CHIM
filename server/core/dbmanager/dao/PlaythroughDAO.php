@@ -112,6 +112,7 @@ final class PlaythroughDAO
         'core_bgl_conversation', 'core_bgl_encounter', 'core_bgl_encounter_receipt', 'core_bgl_encounter_transition', 'core_bgl_merchant',
         'core_narrator_checkpoint', 'core_narrator_transcript', 'core_narrator_quest_comment', 'core_narrator_quest_occurrence',
         'core_narrator_observed', 'core_location_visited', 'core_location_state', 'core_character_creation',
+        'core_narrator_diary',
         'core_plugin_save_store', 'core_plugin_actor_state', 'core_plugin_actor_fact',
     ];
 
@@ -1584,6 +1585,12 @@ final class PlaythroughDAO
      */
     private function discardRequestedDiariesAfterSave(string $playthroughId, int $gamets): void
     {
+        // A narrator can write about older events after the save, even at the same game time.
+        $this->connection()->executeStatement(
+            'DELETE FROM core_narrator_diary WHERE playthrough_id = :playthrough AND (gamets > :gamets OR written_at > '
+            . '(SELECT MAX(created_at) FROM core_save_point WHERE playthrough_id = :playthrough AND gamets = :gamets))',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets]
+        );
         $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets, 'requested' => 'requested', 'memory' => 'npc_diary'];
         $this->connection()->executeStatement(
             'WITH saved AS (SELECT MAX(created_at) AS at FROM core_save_point WHERE playthrough_id = :playthrough AND gamets = :gamets), '

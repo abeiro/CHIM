@@ -10,8 +10,8 @@
  * as they change and are not part of Save All; the Active chat mode choices follow them in place.
  *
  * Background shows the Small, Large and Decisions defaults, each followed by its own collapsed Overrides (Small: player
- * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation, event summaries;
- * Decisions: its switches, the decision subroutes and relationship evaluation). The legacy fallback connectors (Default
+ * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation, relationship evaluation,
+ * event summaries; Decisions: its switches and the decision subroutes). The legacy fallback connectors (Default
  * background, Characters & World) have no row anywhere; their stored values are left alone. Nothing is a shared catch-all.
  * Every model route is placed here. A route a server places in another category keeps its row there, and this view
  * shows a mirror whose Choose button stages a draft in the owner's row. The Player voice is only summarised here.
@@ -62,10 +62,10 @@ window.ChimSettingsConnectors = (() => {
         [LARGE]:route('llm','Large tasks model',[],'Not selected'),
         [RESPEECH]:route('llm','Player respeech',[SMALL],'Not selected'),
         [AUTO_CHAT]:route('llm','Auto Chat',[SMALL],'Not selected'),
-        [MIDDLE]:route('llm','Recollections',[LARGE],'Off (built-in default)'),
+        [MIDDLE]:route('llm','Recollections',[LARGE],'Not selected: no recollections are written'),
         [BIO]:route('llm','Biography generation',[LARGE],'Not selected'),
         [DYNAMIC]:route('llm','Dynamic biography',[LARGE],'Not selected: no dynamic biography updates',{virtual:true}),
-        [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
+        [BGL]:route('llm','Background Life',[LARGE],'Not selected: Background Life writes nothing'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
         // `decision`: only decision connectors are listed (settings.js supplies them per route).
         [DECISIONS]:route('llm','Decision model',[SMALL],'Choose a decision model or Small background',{decision:true}),
@@ -73,7 +73,7 @@ window.ChimSettingsConnectors = (() => {
         [SCENE]:route('llm','Scene classification',[DECISIONS,SMALL],'Not selected: no scene cue',{decision:true}),
         [TARGET]:route('llm','Voice targeting',[DECISIONS,SMALL],'Not selected: the nearest NPC you face',{decision:true}),
         [LORE]:route('llm','Lore topic routing',[DECISIONS,SMALL],'Not selected: built-in matching only',{decision:true}),
-        [RELATIONSHIP]:route('llm','Relationship updates',[],'Not selected'),
+        [RELATIONSHIP]:route('llm','Relationship updates',[LARGE],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS,SMALL],'Off',{decision:true}),
         [TURN]:route('llm','Who answers',[DECISIONS,SMALL],'Not selected',{decision:true}),
         [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),

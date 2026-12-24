@@ -183,7 +183,7 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
     // Same lists as OpenRouterJsonDriver::REASONING_EFFORTS and REASONING_MODES.
     const reasoningEfforts = ['none','minimal','low','medium','high','xhigh'];
     const reasoningTips = {enabled:'On turns reasoning on with the model defaults (medium effort). Off turns it off.',
-        effort:'How hard the model thinks. Not every model offers every level. Ignored when Reasoning max tokens is set.',
+        effort:'How hard the model thinks. Not every model offers every level. Ignored when Reasoning Max Tokens is set.',
         max_tokens:'Caps the reasoning tokens directly. Best on Anthropic, Gemini and Qwen thinking models; on effort-only models OpenRouter turns it into an effort level. Wins over Effort.',
         exclude:'Hide runs and bills the reasoning but leaves its text out of the reply. CHIM never uses that text, so hiding only saves traffic. Default follows Reasoning Model Fix.',
         mode:'pro sends supported models to their deeper multi-pass -pro variant. Slower and dearer.'};
@@ -617,9 +617,9 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
                     <div class="kv-grid">
                         ${choice('enabled','Reasoning',[['true','On'],['false','Off']])}
                         ${choice('effort','Effort',reasoningEfforts.map((effort) => [effort,effort]))}
-                        <div><label for="reasoning-max_tokens"><span class="tip-label" data-tip="${escape(reasoningTips.max_tokens)}">Reasoning max tokens</span></label></div>
+                        <div><label for="reasoning-max_tokens"><span class="tip-label" data-tip="${escape(reasoningTips.max_tokens)}">Reasoning Max Tokens</span></label></div>
                         <div><input type="number" class="inline-num" id="reasoning-max_tokens" data-reasoning="max_tokens" min="1" step="1" placeholder="Default"></div>
-                        ${choice('exclude','Reasoning text',[['true','Hide from the reply'],['false','Keep in the reply']])}
+                        ${choice('exclude','Reasoning Text',[['true','Hide from the Reply'],['false','Keep in the Reply']])}
                         ${choice('mode','Mode',[['standard','standard'],['pro','pro']])}
                     </div></div></details>`;
             };
@@ -1015,7 +1015,7 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
                 if (control.value === '') delete reasoning[name];
                 else if (name === 'max_tokens') {
                     const tokens = Number(control.value);
-                    if (!Number.isInteger(tokens) || tokens < 1) throw new Error('Reasoning max tokens must be a whole number of at least 1.');
+                    if (!Number.isInteger(tokens) || tokens < 1) throw new Error('Reasoning Max Tokens must be a whole number of at least 1.');
                     reasoning[name] = tokens;
                 } else if (name === 'enabled' || name === 'exclude') reasoning[name] = control.value === 'true';
                 else reasoning[name] = control.value;

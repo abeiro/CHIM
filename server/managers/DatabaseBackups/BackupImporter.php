@@ -85,8 +85,7 @@ final class BackupImporter
                 throw new InvalidArgumentException('The dump inside the file cannot be read by pg_restore.');
             }
             self::checkContents($contents);
-            $versions = ReleaseDatabase::versions();
-            if (($versions[$source['migration_count'] - 1] ?? null) !== $source['schema_version']) {
+            if (!ReleaseDatabase::supportsBackup($source['migration_count'], $source['schema_version'])) {
                 throw new InvalidArgumentException('This backup does not match a supported CHIM release. Check the server version.');
             }
             unlink($temporary . '/' . BackupStore::MANIFEST_FILE);
