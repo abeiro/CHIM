@@ -92,7 +92,6 @@ namespace chim {
             {"Npcs.Pets", "Npcs", "Pets", 0.0f, 2.0f, 1.0f},
             {"Npcs.Children", "Npcs", "Children", 0.0f, 2.0f, 1.0f},
             {"Npcs.Guards", "Npcs", "Guards", 0.0f, 2.0f, 1.0f},
-            {"Npcs.Merchants", "Npcs", "Merchants", 0.0f, 2.0f, 1.0f},
             {"Npcs.AddDistance", "Npcs", "AddDistance", 0.0f, 100000.0f, 1.0f},
             {"Context.ListenDistance", "Context", "ListenDistance", 1.0f, 100000.0f, 1.0f},
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
@@ -504,8 +503,6 @@ namespace chim {
                 readMode(key, value, config.npcChildren);
             } else if (section == "npcs" && key == "guards") {
                 readMode(key, value, config.npcGuards);
-            } else if (section == "npcs" && key == "merchants") {
-                readMode(key, value, config.npcMerchants);
             } else if (section == "npcs" && key == "namedonly") {
                 config.npcNamedOnly = flag(value);
             } else if (section == "npcs" && key == "always") {

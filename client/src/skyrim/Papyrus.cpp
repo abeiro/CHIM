@@ -396,7 +396,6 @@ namespace {
         {"Npcs.Pets", [](const chim::Config& argConfig) { return argConfig.npcPets; }},
         {"Npcs.Children", [](const chim::Config& argConfig) { return argConfig.npcChildren; }},
         {"Npcs.Guards", [](const chim::Config& argConfig) { return argConfig.npcGuards; }},
-        {"Npcs.Merchants", [](const chim::Config& argConfig) { return argConfig.npcMerchants; }},
         {"Npcs.AddDistance", [](const chim::Config& argConfig) { return argConfig.npcAddDistance; }},
         {"Context.ListenDistance", [](const chim::Config& argConfig) { return argConfig.listenDistance; }},
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
