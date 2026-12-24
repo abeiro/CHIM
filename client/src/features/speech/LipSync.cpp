@@ -17,7 +17,8 @@ namespace chim {
             {"IH", 8}, {"IY", 5}, {"JH", 3}, {"NG", 4}, {"OW", 11}, {"OY", 11}, {"SH", 3}, {"TH", 14}, {"UH", 11}, {"UW", 11}, {"ZH", 3}};
         const std::unordered_map<char, int> ONE_LETTER_VISEMES = {
             {'A', 1}, {'B', 2}, {'D', 4}, {'E', 6}, {'F', 7}, {'G', 3}, {'I', 5}, {'K', 3}, {'L', 14}, {'M', 2}, {'N', 10}, {'O', 11}, {'P', 2},
-            {'R', 13}, {'S', 4}, {'T', 4}, {'U', 11}, {'V', 7}, {'W', 15}, {'Y', 5}, {'Z', 15}, {' ', -1}, {',', -1}, {'.', -1}};
+            {'R', 13}, {'S', 4}, {'T', 4}, {'U', 11}, {'V', 7}, {'W', 15}, {'Y', 5}, {'Z', 15}, {' ', -1}, {',', -1}, {'.', -1},
+            {'!', -1}, {'?', -1}, {';', -1}, {':', -1}};
 
         // Speech rate the old plugin tuned the ramp for: 92 characters in 5.45 seconds.
         constexpr double REFERENCE_CHARACTERS_PER_SECOND = 92.0 / 5.45;
@@ -110,14 +111,17 @@ namespace chim {
     }
 
     void LipSync::reset(RE::BSFaceGenAnimationData& argFace) {
-        // Sets every viseme to 0.
+        // Sets every viseme to 0: the input written by apply, and also the dialogue and final values the engine
+        // merged it into. Once the actor stops talking nothing recomputes the finals, so a viseme still open at
+        // the last frame (a line ending in "!" closes no earlier) would otherwise stay on the face.
         RE::BSSpinLockGuard lock(argFace.lock);
-        auto&               keys = argFace.phenomeKeyFrame;
-        if (!keys.values) {
-            return;
-        }
-        for (std::uint32_t index = 0; index < std::min<std::uint32_t>(keys.count, VISEME_COUNT); ++index) {
-            keys.SetValue(index, 0.0f);
+        for (auto* keys : {&argFace.phenomeKeyFrame, &argFace.phoneme1, &argFace.phoneme3}) {
+            if (!keys->values) {
+                continue;
+            }
+            for (std::uint32_t index = 0; index < std::min<std::uint32_t>(keys->count, VISEME_COUNT); ++index) {
+                keys->SetValue(index, 0.0f);
+            }
         }
     }
 
