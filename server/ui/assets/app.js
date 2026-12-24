@@ -1128,27 +1128,17 @@
         background.phase === 'saving' || background.phase === 'unknown'
         || (background.saved !== null && background.differs())));
 
-    // How one NPC sees another in one playthrough, edited by its exact key with a revision check (see api/v1/editing/README.md).
-    // Only one panel and one open pair exist at a time; answers for a pair that was replaced or left are ignored.
-    let relationship = null;
-    let relationshipToken = 0;
+    // The authored texts of how one NPC sees another, edited on the NPC's Relationships tab (see api/v1/editing/README.md).
     const RELATIONSHIP_TEXT_FIELDS = ['relation_detail', 'custom_info', 'private_notes'];
-
-    // Unsaved means a draft that differs from the pair as loaded, a save in progress, or a save whose outcome is unknown.
-    const relationshipDirty = () => Boolean(relationship && relationship.view.editor.isConnected && (
-        relationship.phase === 'saving' || relationship.phase === 'unknown'
-        || (relationship.saved !== null && relationship.differs())));
 
     // Guard unsaved drafts before replacing the current editor.
     const leaveBackground = () => {
-        const unsaved = [backgroundDirty() && 'the player background', relationshipDirty() && 'the relationship', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
+        const unsaved = [backgroundDirty() && 'the player background', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
             npcMemoryDirty() && (npcMemoryHeld() ? 'a pending save for Recollections' : 'the edit to Recollections'),
             window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
         background = null;
         backgroundToken += 1;
-        relationship = null;
-        relationshipToken += 1;
         settingsDirty = () => false;
         profileRecordDirty = () => false;
         npcRecordDirty = () => false;
@@ -1168,7 +1158,7 @@
     };
 
     window.addEventListener('beforeunload', (event) => {
-        if (backgroundDirty() || relationshipDirty() || settingsDirty() || profileRecordDirty() || npcRecordDirty() || npcRelationshipsPending() || npcMemoryDirty()
+        if (backgroundDirty() || settingsDirty() || profileRecordDirty() || npcRecordDirty() || npcRelationshipsPending() || npcMemoryDirty()
             || window.ChimPlayerDiary?.dirty() || window.ChimNpcPlans?.dirty()) event.preventDefault();
     });
 
@@ -1812,453 +1802,6 @@
         return /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= max ? Number(value) : null;
     };
 
-    const pickerHtml = (side, legend) => `
-        <fieldset class="npc-picker">
-            <legend>${legend}</legend>
-            <div class="toolbar">
-                <label>Search NPCs <input type="search" id="relationship-${side}-q"></label>
-                <button type="button" class="secondary" id="relationship-${side}-find">Find</button>
-            </div>
-            <label for="relationship-${side}-list">Registered NPCs</label>
-            <select id="relationship-${side}-list" size="6"></select>
-            <div class="pagination">
-                <button type="button" class="secondary" id="relationship-${side}-previous" disabled>Previous</button>
-                <span id="relationship-${side}-range" class="muted"></span>
-                <button type="button" class="secondary" id="relationship-${side}-next" disabled>Next</button>
-            </div>
-            <label>Character ID <input id="relationship-${side}-id" inputmode="numeric" autocomplete="off" aria-describedby="relationship-id-help"></label>
-        </fieldset>`;
-
-    const relationshipFieldHtml = (field, label, rows) => `
-        <label for="relationship-${field}">${label}</label>
-        <textarea id="relationship-${field}" class="prose" rows="${rows}" readonly aria-describedby="relationship-${field}-count"></textarea>
-        <p id="relationship-${field}-count" class="muted"></p>`;
-
-    // hooks.onSaved runs after a confirmed save of the open pair. The returned open(source, target, targetName) opens a
-    // pair through the same draft guard as Open relationship; it answers false when the pair was not opened.
-    const renderRelationshipPanel = (entity, item, container, initialSource = null, hooks = {}) => {
-        const playthroughId = String(item.playthrough_id);
-        const limits = entity.relationships;
-        const token = ++relationshipToken;
-        container.innerHTML = `
-            <section class="panel background-panel relationship-panel" aria-labelledby="relationship-heading">
-                <div class="background-heading"><h2 id="relationship-heading">NPC relationships</h2>
-                    <span class="badge">${item.active ? 'Active' : 'Not active'}</span></div>
-                <p class="muted">How one NPC sees another in this playthrough. Each direction is separate: how Lydia sees
-                    Faendal says nothing about how Faendal sees Lydia. While this playthrough is the active one, an NPC's
-                    replies can use its own view of other NPCs the game reports placed nearby or in the party, when both
-                    are active: up to 4 of them, 500 characters each. Spawned NPCs and names only mentioned in a line are
-                    not used, and private notes never reach dialogue.</p>
-                <div class="relationship-pickers">
-                    ${pickerHtml('source', 'Who has the view (source)')}
-                    ${pickerHtml('target', 'Who it is about (target)')}
-                </div>
-                <p class="muted" id="relationship-id-help">Choose an NPC in the list or type its character ID. Search matches any of
-                    an NPC's text, such as its biography, so check the ID. A character that no longer exists can still be opened by ID.</p>
-                <p id="relationship-pick-error" class="error" role="alert" tabindex="-1" hidden></p>
-                <div class="form-actions">
-                    <button type="button" id="relationship-open">Open relationship</button>
-                    <button type="button" class="secondary" id="relationship-switch">Switch direction</button>
-                </div>
-                <div id="relationship-editor" hidden>
-                    <h3 id="relationship-pair-heading" tabindex="-1"></h3>
-                    <p id="relationship-orphan" class="warning" hidden></p>
-                    <p class="muted" id="relationship-meta"></p>
-                    ${relationshipFieldHtml('relation_detail', 'Relation detail', 3)}
-                    ${relationshipFieldHtml('custom_info', 'More about how they see them', 6)}
-                    <label for="relationship-type">Relationship type</label>
-                    <input id="relationship-type" list="relationship-types" autocomplete="off" readonly aria-describedby="relationship-type-help">
-                    <datalist id="relationship-types">${limits.types.map((type) => `<option value="${escapeHtml(type)}"></option>`).join('')}</datalist>
-                    <p class="muted" id="relationship-type-help">A known type or your own: lower case letters, digits, _ and -.
-                        Some words are saved as the type they name, such as lovers as romantic.</p>
-                    <label for="relationship-affinity">Affinity (${limits.affinity.min} to ${limits.affinity.max})</label>
-                    <input id="relationship-affinity" type="number" min="${limits.affinity.min}" max="${limits.affinity.max}" step="1" readonly aria-describedby="relationship-affinity-error">
-                    <p id="relationship-affinity-error" class="error-text" hidden></p>
-                    <fieldset class="relationship-private">
-                        <legend>Private, never sent to dialogue</legend>
-                        ${relationshipFieldHtml('private_notes', 'Private notes', 4)}
-                        <label class="checkbox"><input id="relationship-locked" type="checkbox" disabled> Lock automatic updates
-                            <span class="muted">(stored only; nothing changes relationships automatically)</span></label>
-                    </fieldset>
-                    <p id="relationship-error" class="error" role="alert" tabindex="-1" hidden></p>
-                    <p id="relationship-status" class="muted" role="status" aria-live="polite"></p>
-                    <div id="relationship-current" hidden>
-                        <label for="relationship-current-text">Saved now</label>
-                        <textarea id="relationship-current-text" class="prose" rows="8" readonly></textarea>
-                    </div>
-                    <div class="form-actions">
-                        <button type="button" id="relationship-save" disabled>Save relationship</button>
-                        <button type="button" class="secondary" id="relationship-revert" disabled>Revert</button>
-                        <button type="button" class="secondary" id="relationship-check" hidden>Check saved values</button>
-                        <button type="button" class="secondary" id="relationship-load" hidden>Discard mine and load saved values</button>
-                        <button type="button" class="danger" id="relationship-overwrite" hidden>Save mine over it</button>
-                    </div>
-                </div>
-            </section>`;
-        const find = (id) => container.querySelector(`#relationship-${id}`);
-        const view = {
-            editor: find('editor'), heading: find('pair-heading'), orphan: find('orphan'), meta: find('meta'),
-            pickError: find('pick-error'), open: find('open'), switchDirection: find('switch'),
-            text: Object.fromEntries(RELATIONSHIP_TEXT_FIELDS.map((field) => [field, find(field)])),
-            counts: Object.fromEntries(RELATIONSHIP_TEXT_FIELDS.map((field) => [field, find(`${field}-count`)])),
-            type: find('type'), affinity: find('affinity'), affinityError: find('affinity-error'), locked: find('locked'),
-            error: find('error'), status: find('status'), current: find('current'), currentText: find('current-text'),
-            save: find('save'), revert: find('revert'), check: find('check'), load: find('load'), overwrite: find('overwrite'),
-        };
-        // Names seen in the NPC lists, by ID; a pair opened by ID alone shows the ID only, never a guessed name.
-        const names = new Map();
-        if (initialSource) names.set(initialSource.id, initialSource.name);
-        // phase: closed, loading, ready, saving, conflict (another edit is saved), unknown (a save may or may not be stored),
-        // missing (the pair cannot be created), failed. saved: the pair as loaded, which the draft and the next save are
-        // checked against; latest: what is saved now, read after a conflict or an unknown outcome; sent: an unknown save's body.
-        relationship = {
-            view, pair: null, phase: 'closed', saved: null, latest: null, sent: null, exists: null, checking: false,
-            differs: () => relationship.saved !== null && changedFields(relationship.saved),
-        };
-        let operation = 0;
-        const panelCurrent = () => token === relationshipToken && view.editor.isConnected;
-        const current = (sequence = operation) => panelCurrent() && sequence === operation;
-        const label = (id) => (names.has(id) ? `${names.get(id)} (#${id})` : `NPC #${id}`);
-
-        const changedFields = (saved) => RELATIONSHIP_TEXT_FIELDS.some((field) => view.text[field].value !== asTyped(saved[field]))
-            || view.locked.checked !== saved.automatic_updates_locked
-            || view.affinity.value.trim() !== String(saved.baseline_affinity)
-            || view.type.value !== saved.baseline_type;
-
-        // The six fields to send. Text left as loaded is sent exactly as stored, never as the browser's LF copy of it.
-        const draftBody = () => {
-            const { saved } = relationship;
-            const values = {};
-            RELATIONSHIP_TEXT_FIELDS.forEach((field) => {
-                const typed = view.text[field].value;
-                values[field] = typed === asTyped(saved[field]) ? saved[field] : typed;
-            });
-            values.automatic_updates_locked = view.locked.checked;
-            values.baseline_affinity = Number(view.affinity.value.trim());
-            values.baseline_type = view.type.value;
-            return values;
-        };
-
-        const affinityProblem = () => {
-            const text = view.affinity.value.trim();
-            if (!/^-?(0|[1-9][0-9]{0,2})$/.test(text)) return `Enter a whole number from ${limits.affinity.min} to ${limits.affinity.max}.`;
-            const value = Number(text);
-            return value < limits.affinity.min || value > limits.affinity.max ? `Enter a whole number from ${limits.affinity.min} to ${limits.affinity.max}.` : '';
-        };
-
-        const describeSaved = (saved) => [
-            `Revision ${saved.revision}${saved.stored ? '' : ' (never saved)'}`,
-            `Relation detail: ${saved.relation_detail}`,
-            `More about how they see them: ${saved.custom_info}`,
-            `Type: ${saved.baseline_type}`,
-            `Affinity: ${saved.baseline_affinity}`,
-            `Private notes: ${saved.private_notes}`,
-            `Lock automatic updates: ${saved.automatic_updates_locked ? 'yes' : 'no'}`,
-        ].join('\n');
-
-        const showError = (element, message) => {
-            element.textContent = message;
-            element.hidden = message === '';
-            if (message !== '') element.focus();
-        };
-
-        const refresh = () => {
-            const { phase, saved, latest, checking, exists, pair } = relationship;
-            // As for the background, a draft whose save outcome is unknown stays as it was sent.
-            const editable = !checking && (phase === 'ready' || phase === 'conflict');
-            let tooLong = false;
-            RELATIONSHIP_TEXT_FIELDS.forEach((field) => {
-                const length = characterCount(view.text[field].value);
-                const max = limits.max_length[field];
-                const over = length > max;
-                tooLong = tooLong || over;
-                view.counts[field].textContent = `${length} / ${max} characters${over ? ` (${length - max} too many)` : ''}`;
-                view.counts[field].className = over ? 'error-text' : 'muted';
-                view.text[field].readOnly = !editable;
-                view.text[field].setAttribute('aria-invalid', over ? 'true' : 'false');
-            });
-            const affinityError = saved === null ? '' : affinityProblem();
-            view.affinityError.textContent = affinityError;
-            view.affinityError.hidden = affinityError === '';
-            view.affinity.setAttribute('aria-invalid', affinityError === '' ? 'false' : 'true');
-            view.affinity.readOnly = !editable;
-            view.type.readOnly = !editable;
-            view.locked.disabled = !editable;
-            const invalid = tooLong || affinityError !== '' || view.type.value === '';
-            const changed = saved !== null && changedFields(saved);
-            view.editor.setAttribute('aria-busy', checking || phase === 'saving' || phase === 'loading' ? 'true' : 'false');
-            view.save.disabled = phase !== 'ready' || !changed || invalid;
-            view.revert.disabled = phase !== 'ready' || !changed;
-            view.check.hidden = phase !== 'unknown' && phase !== 'conflict';
-            view.check.disabled = checking;
-            view.load.hidden = latest === null || (phase !== 'conflict' && phase !== 'unknown');
-            view.load.disabled = checking;
-            view.overwrite.hidden = view.load.hidden;
-            view.overwrite.disabled = checking || invalid;
-            view.current.hidden = view.load.hidden;
-            if (latest !== null) {
-                view.overwrite.textContent = `Save mine over revision ${latest.revision}`;
-                view.currentText.value = describeSaved(latest);
-            }
-            if (saved !== null) view.meta.textContent = `Revision ${saved.revision}${saved.stored ? `, last changed ${saved.updated_at ?? 'never'}` : ', never saved'}.`;
-            const gone = exists === null ? [] : [
-                !exists.playthrough && 'this save', !exists.source_character && `the source ${label(pair.source)}`,
-                !exists.target_character && `the target ${label(pair.target)}`,
-            ].filter(Boolean);
-            view.orphan.hidden = gone.length === 0;
-            view.orphan.textContent = gone.length ? `Kept, but ${gone.join(' and ')} no longer exist${gone.length === 1 ? 's' : ''}. `
-                + 'The relationship can still be edited by its exact IDs; it never moves to another character, '
-                + 'and dialogue does not use it while a character or the save is missing.' : '';
-        };
-
-        // Takes a pair just saved or loaded as the one the draft and the next save are checked against.
-        const adopt = (saved, exists) => {
-            operation += 1;
-            Object.assign(relationship, { saved, exists, latest: null, sent: null, phase: 'ready', checking: false });
-            RELATIONSHIP_TEXT_FIELDS.forEach((field) => { view.text[field].value = saved[field]; });
-            view.type.value = saved.baseline_type;
-            view.affinity.value = String(saved.baseline_affinity);
-            view.locked.checked = saved.automatic_updates_locked;
-            showError(view.error, '');
-            refresh();
-        };
-
-        const fetchSaved = async (pair) => {
-            const answer = await request(relationshipPath(entity, pair), { cache: 'no-store' });
-            if (!isRelationshipItem(answer.item, pair) || !isExistence(answer.exists)) {
-                throw new Error('The API returned another pair, invalid values or a revision this browser cannot safely edit.');
-            }
-            return answer;
-        };
-
-        const markMissing = (message) => {
-            Object.assign(relationship, { phase: 'missing', latest: null, sent: null });
-            refresh();
-            showError(view.error, `${message} Nothing can be saved for this pair.${relationship.saved ? ' Your draft stays in the boxes so you can copy it.' : ''}`);
-        };
-
-        // Reads what is saved now without touching the draft. It cannot tell which request stored it, so a save of
-        // unknown outcome is never called failed or retried.
-        const checkSaved = async () => {
-            if (!current() || relationship.checking || !['unknown', 'conflict'].includes(relationship.phase)) return;
-            const sequence = ++operation;
-            const { pair } = relationship;
-            relationship.checking = true;
-            refresh();
-            try {
-                const answer = await fetchSaved(pair);
-                if (!current(sequence)) return;
-                const latest = answer.item;
-                const { sent } = relationship;
-                // The server stores an alias as the type it names, so the sent type is compared in that form.
-                const sentType = sent === null ? null : (limits.type_aliases[sent.baseline_type] ?? sent.baseline_type);
-                const same = sent !== null && Object.keys(sent).every((field) => (field === 'baseline_type' ? sentType : sent[field]) === latest[field]);
-                const message = sent !== null
-                    ? `The saved values are revision ${latest.revision} and ${same ? 'match' : 'differ from'} what you sent. The original save outcome is still unknown; it may still finish later. Nothing is retried. Choose whether to load the saved values or save yours over them.`
-                    : `Another change was saved first (revision ${latest.revision}). Your draft is kept. Load the saved values, or save yours over them.`;
-                Object.assign(relationship, { latest, exists: answer.exists, checking: false });
-                refresh();
-                showError(view.error, message);
-            } catch (error) {
-                if (!current(sequence)) return;
-                Object.assign(relationship, { checking: false, latest: null });
-                if (error.status === 404) {
-                    markMissing(error.message);
-                    return;
-                }
-                refresh();
-                showError(view.error, `The saved values could not be read (${error.message}). Your draft is kept; check again later.`);
-            }
-        };
-
-        const save = async (expectedRevision) => {
-            if (!current() || relationship.checking || !['ready', 'conflict', 'unknown'].includes(relationship.phase)
-                || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) return;
-            const sequence = ++operation;
-            const { pair } = relationship;
-            const body = draftBody();
-            Object.assign(relationship, { phase: 'saving', latest: null, sent: body });
-            refresh();
-            view.status.textContent = 'Saving…';
-            try {
-                const answer = await request(relationshipPath(entity, pair), {
-                    method: 'PUT',
-                    body: JSON.stringify({ ...body, expected_revision: expectedRevision }),
-                });
-                if (!current(sequence)) return;
-                if (!isRelationshipItem(answer.item, pair) || !isExistence(answer.exists) || typeof answer.changed !== 'boolean') {
-                    throw new Error('The API answered without the saved relationship.');
-                }
-                adopt(answer.item, answer.exists);
-                view.status.textContent = answer.changed ? `Saved (revision ${answer.item.revision}).` : 'No change: these values were already saved.';
-                hooks.onSaved?.(pair);
-            } catch (error) {
-                if (!current(sequence)) return;
-                view.status.textContent = '';
-                if (error.status === 404) {
-                    markMissing(error.message);
-                } else if (error.status === 409 && error.message.startsWith('stale_revision')) {
-                    Object.assign(relationship, { phase: 'conflict', sent: null });
-                    await checkSaved();
-                } else if (error.status >= 400 && error.status < 500) {
-                    // Refused before anything was stored (busy included): the draft stays to correct or send again.
-                    Object.assign(relationship, { phase: 'ready', sent: null });
-                    refresh();
-                    showError(view.error, error.message);
-                } else {
-                    // No answer, a server failure or an unreadable answer: the save may or may not be stored, now or later.
-                    relationship.phase = 'unknown';
-                    refresh();
-                    showError(view.error, `It is not known whether the relationship was saved (${error.message}). Your draft is kept and nothing is retried. Check the saved values before saving again.`);
-                }
-            }
-        };
-
-        // Opens exactly this directed pair; whatever was open before is left and its late answers are ignored.
-        const openPair = (source, target) => {
-            const sequence = ++operation;
-            const pair = { playthroughId, source, target };
-            Object.assign(relationship, { pair, phase: 'loading', saved: null, latest: null, sent: null, exists: null, checking: false });
-            view.editor.hidden = false;
-            view.heading.textContent = `How ${label(source)} sees ${label(target)}`;
-            view.meta.textContent = 'Loading…';
-            view.status.textContent = '';
-            RELATIONSHIP_TEXT_FIELDS.forEach((field) => { view.text[field].value = ''; });
-            view.type.value = '';
-            view.affinity.value = '';
-            view.locked.checked = false;
-            showError(view.error, '');
-            refresh();
-            fetchSaved(pair).then((answer) => {
-                if (!current(sequence)) return;
-                adopt(answer.item, answer.exists);
-                view.status.textContent = `Loaded how ${label(source)} sees ${label(target)}.`;
-            }).catch((error) => {
-                if (!current(sequence)) return;
-                view.meta.textContent = 'Not loaded.';
-                if (error.status === 404) {
-                    markMissing(error.message);
-                    return;
-                }
-                relationship.phase = 'failed';
-                refresh();
-                showError(view.error, `The relationship could not be read (${error.message}). Open it again.`);
-            });
-            view.heading.focus();
-        };
-
-        const openFromInputs = (source, target) => {
-            if (source === null || target === null) {
-                showError(view.pickError, `Choose two NPCs or type their character IDs: whole numbers from 1 to ${limits.character_id_max}.`);
-                return false;
-            }
-            if (source === target) {
-                showError(view.pickError, 'Choose two different NPCs.');
-                return false;
-            }
-            showError(view.pickError, '');
-            if (relationshipDirty() && !window.confirm('Open another pair? Your unsaved changes to this one, or a save whose outcome is not known, will be lost.')) return false;
-            pickers.source.id.value = String(source);
-            pickers.target.id.value = String(target);
-            openPair(source, target);
-            return true;
-        };
-
-        // Each side lists registered NPCs page by page from the edit API; the ID box holds the chosen character.
-        const pickers = {};
-        ['source', 'target'].forEach((side) => {
-            const picker = {
-                query: find(`${side}-q`), find: find(`${side}-find`), list: find(`${side}-list`), previous: find(`${side}-previous`),
-                next: find(`${side}-next`), range: find(`${side}-range`), id: find(`${side}-id`), offset: 0, total: 0, sequence: 0,
-            };
-            pickers[side] = picker;
-            const pageSize = 20;
-            const load = async () => {
-                const sequence = ++picker.sequence;
-                const params = new URLSearchParams({ limit: String(pageSize), offset: String(picker.offset) });
-                const query = picker.query.value.trim();
-                if (query) params.set('q', query);
-                picker.range.textContent = 'Loading…';
-                try {
-                    const result = await request(`/npc?${params}`);
-                    if (!panelCurrent() || sequence !== picker.sequence) return;
-                    const npcs = (result.items || []).filter((npc) => Number.isSafeInteger(npc.character_id) && npc.character_id > 0);
-                    npcs.forEach((npc) => names.set(npc.character_id, String(npc.canonical_name ?? '')));
-                    picker.list.innerHTML = npcs.map((npc) => `<option value="${npc.character_id}">${escapeHtml(npc.canonical_name)} (#${npc.character_id})${npc.metadata?.active === true ? '' : ' – not active'}</option>`).join('');
-                    picker.total = Number.isSafeInteger(result.total) ? result.total : 0;
-                    picker.range.textContent = npcs.length ? `${picker.offset + 1}–${picker.offset + npcs.length} of ${picker.total}` : 'No NPCs found.';
-                    picker.previous.disabled = picker.offset === 0;
-                    picker.next.disabled = picker.offset + npcs.length >= picker.total;
-                } catch (error) {
-                    if (!panelCurrent() || sequence !== picker.sequence) return;
-                    picker.range.textContent = `NPCs could not be listed (${error.message}).`;
-                }
-            };
-            const search = () => { picker.offset = 0; load(); };
-            picker.find.addEventListener('click', search);
-            picker.query.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter') { event.preventDefault(); search(); }
-            });
-            picker.previous.addEventListener('click', () => { picker.offset = Math.max(0, picker.offset - pageSize); load(); });
-            picker.next.addEventListener('click', () => { picker.offset += pageSize; load(); });
-            picker.list.addEventListener('change', () => { picker.id.value = picker.list.value; });
-            load();
-        });
-
-        if (initialSource) pickers.source.id.value = String(initialSource.id);
-        view.open.addEventListener('click', () => openFromInputs(
-            parseCharacterId(pickers.source.id.value, limits.character_id_max),
-            parseCharacterId(pickers.target.id.value, limits.character_id_max)
-        ));
-        // Opens the reverse of the open pair, or of the IDs typed when none is open.
-        view.switchDirection.addEventListener('click', () => {
-            const { pair } = relationship;
-            if (pair !== null) {
-                openFromInputs(pair.target, pair.source);
-                return;
-            }
-            openFromInputs(
-                parseCharacterId(pickers.target.id.value, limits.character_id_max),
-                parseCharacterId(pickers.source.id.value, limits.character_id_max)
-            );
-        });
-        [...Object.values(view.text), view.type, view.affinity].forEach((input) => input.addEventListener('input', refresh));
-        view.locked.addEventListener('change', refresh);
-        view.save.addEventListener('click', () => {
-            if (current() && !view.save.disabled) save(relationship.saved.revision);
-        });
-        view.revert.addEventListener('click', () => {
-            if (!current() || view.revert.disabled) return;
-            adopt(relationship.saved, relationship.exists);
-            view.status.textContent = 'Your changes were discarded; nothing was saved or deleted.';
-            view.text.relation_detail.focus();
-        });
-        view.check.addEventListener('click', checkSaved);
-        view.load.addEventListener('click', () => {
-            if (!current() || view.load.hidden || view.load.disabled) return;
-            const uncertain = relationship.phase === 'unknown';
-            if (!window.confirm(`Discard your draft and load the saved values?${uncertain ? ' The original save outcome remains unknown and it may still finish later.' : ''}`)) return;
-            adopt(relationship.latest, relationship.exists);
-            view.status.textContent = uncertain ? 'Loaded the observed saved values by your choice. The original save outcome remains unknown.' : 'Loaded the saved values.';
-            view.text.relation_detail.focus();
-        });
-        view.overwrite.addEventListener('click', () => {
-            if (!current() || view.overwrite.hidden || view.overwrite.disabled) return;
-            const { latest } = relationship;
-            if (!window.confirm(`Replace the saved values (revision ${latest.revision}) with yours?${relationship.phase === 'unknown' ? ' The original save outcome remains unknown; this is a new revision-checked save.' : ''}`)) return;
-            save(latest.revision);
-        });
-        refresh();
-        return {
-            open: (source, target, targetName = null) => {
-                if (!panelCurrent()) return false;
-                if (typeof targetName === 'string' && targetName !== '' && !names.has(target)) names.set(target, targetName);
-                return openFromInputs(source, target);
-            },
-            focusTarget: () => pickers.target.query.focus(),
-        };
-    };
-
     // HerikaServer's relationship-affinity bands (RelationshipManager::getTierLabel) and their tier colours.
     const RELATIONSHIP_TIERS = [[91, 'Bonded', '#22c55e'], [76, 'Devoted', '#4ade80'], [56, 'Fond', '#86efac'], [31, 'Friendly', '#a7f3d0'],
         [6, 'Acquaintance', '#d9f99d'], [-5, 'Neutral', '#e5e7eb'], [-30, 'Wary', '#fde68a'], [-55, 'Cold', '#fed7aa'],
@@ -2283,13 +1826,13 @@
         'liege', 'vassal'];
 
     // Edit NPC > Relationships: HerikaServer's relationship table for how this NPC sees others in one playthrough (the
-    // active one when there is one). Affinity and Type save on change, one directed pair at a time, through the existing
-    // revision-checked pair PUT; ✏️ edits the pair's texts and lock in a dialog; × removes the pair through the pair
-    // DELETE when the schema announces it. Every write first reads the pair, so the fields the table does not show
-    // (texts, private notes, lock) are sent back exactly as stored. Nothing is read until the tab is shown. Controls
-    // whose server function does not exist here (clear all, AI build, × without the announced DELETE, and signals or
-    // retargeting without their announcements) are shown in the donor's place but say so instead of acting. The
-    // per-NPC 🔒 lock reads its own route for the playthrough shown and says so when this server has none.
+    // active one when there is one), and the sentiment Feelings Toward The Player. Affinity and Type save on change, one
+    // directed pair at a time, through the existing revision-checked pair PUT; ✏️ edits the pair's texts and lock in a
+    // dialog; × removes the pair through the pair DELETE when the schema announces it. Every write first reads the pair,
+    // so the fields the table does not show (texts, private notes, lock) are sent back exactly as stored. Nothing is read
+    // until the tab is shown. Controls whose server function does not exist here (clear all, × without the announced
+    // DELETE, and signals or retargeting without their announcements) are shown in the donor's place but say so instead
+    // of acting.
     const renderNpcRelationships = (npc, container, token) => {
         const entity = state.entities.find(entry => entry.name === 'playthrough' && entry.relationships);
         const limits = entity?.relationships;
@@ -2319,23 +1862,6 @@
         // takes effect at once, like the other inline relationship saves, and never waits for the NPC form's Save.
         const canClear = limits.bulk_removal?.method === 'DELETE' && typeof limits.bulk_removal.marker === 'string' && limits.bulk_removal.marker !== '';
         const clearHeaders = canClear ? { ...markedHeaders, 'X-Chim-Request': limits.bulk_removal.marker } : null;
-        // 🤖 Build with AI asks POST .../relationships/{source}/build-preview for proposals, only when the schema announces
-        // that preview (its path, POST, its own marker, and that it writes nothing). The preview stores nothing; a chosen
-        // proposal is stored only by the existing revision-checked pair PUT.
-        const buildAnnounced = limits.build_preview;
-        const buildCap = buildAnnounced?.method === 'POST' && buildAnnounced.writes === false
-            && typeof buildAnnounced.path === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(buildAnnounced.path)
-            && typeof buildAnnounced.marker === 'string' && buildAnnounced.marker !== ''
-            ? {
-                path: buildAnnounced.path,
-                marker: buildAnnounced.marker,
-                events: Number.isSafeInteger(buildAnnounced.event_limit?.min) && Number.isSafeInteger(buildAnnounced.event_limit?.max)
-                    && Number.isSafeInteger(buildAnnounced.event_limit?.default) && buildAnnounced.event_limit.min >= 1
-                    && buildAnnounced.event_limit.min <= buildAnnounced.event_limit.default && buildAnnounced.event_limit.default <= buildAnnounced.event_limit.max
-                    ? buildAnnounced.event_limit : { min: 25, max: 400, default: 200 },
-                directionMax: Number.isSafeInteger(buildAnnounced.direction_max_length) && buildAnnounced.direction_max_length > 0
-                    ? buildAnnounced.direction_max_length : 400,
-            } : null;
         // Authored signals (last, best, worst and the two deltas) only when the schema announces them; older servers
         // neither list nor accept them, so nothing about signals is sent to them.
         const SIGNAL_TEXTS = ['last', 'best', 'worst'], SIGNAL_DELTAS = ['best_delta', 'worst_delta'];
@@ -2346,21 +1872,10 @@
             && SIGNAL_DELTAS.every(key => value[key] === null || Number.isSafeInteger(value[key]));
         const EMPTY_SIGNALS = { last: '', best: '', worst: '', best_delta: null, worst_delta: null };
         const sameSignals = (a, b) => [...SIGNAL_TEXTS, ...SIGNAL_DELTAS].every(key => a[key] === b[key]);
-        // The three donor lines (label, text key, delta key). A slot is written by the author when its text is set, or
-        // for Best and Worst when their change is set; a written slot replaces the automatic one (effective_signals).
+        // The three donor lines (label, text key, delta key). A slot is set when its text is set, or for Best and Worst
+        // when their change is set.
         const SIGNAL_SLOTS = [['Last', 'last', null], ['Best', 'best', 'best_delta'], ['Worst', 'worst', 'worst_delta']];
         const slotSet = (signals, text, delta) => signals[text] !== '' || (delta !== null && signals[delta] !== null);
-        // The server's effective rule, used only to show a PUT answer (stored row only) until the pair is read again.
-        const mergeSignals = (authored, automatic) => {
-            const merged = { ...automatic };
-            for (const [, text, delta] of SIGNAL_SLOTS) if (slotSet(authored, text, delta)) { merged[text] = authored[text]; if (delta) merged[delta] = authored[delta]; }
-            return merged;
-        };
-        const readOnlySignals = value => isSignals(value) ? value : null;
-        // Toward the Player: how this NPC currently sees the player in the loaded save, only when the schema announces
-        // the read-only GET .../relationships/{source}/player-attitude. Older servers show nothing in its place.
-        const attitudeCap = limits.player_attitude?.method === 'GET' && limits.player_attitude.writes === false
-            && limits.player_attitude.path === 'player-attitude';
         // Feelings Toward The Player (sentiment relationships, trial): only when the schema announces the read-only
         // GET .../relationships/{source}/player-sentiments.
         const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
@@ -2384,24 +1899,6 @@
                     <label>Save ID<input data-playthrough-id autocomplete="off" spellcheck="false"></label>
                     <button type="button" data-open-playthrough>Show relationships</button>
                 </details></div>
-            <div class="npc-rel-lock-row"><label class="npc-rel-lock" data-lock-label><input type="checkbox" data-source-lock aria-disabled="true" aria-describedby="${uid}-lock-note ${uid}-lock-status"> Lock Relationships</label>
-                <button type="button" class="npc-rel-lock-check" data-lock-check hidden>Check saved lock</button></div>
-            <p class="npc-rel-lock-note"><span id="${uid}-lock-note" data-lock-scope>Choose a save to use this lock.</span> <span class="npc-rel-lock-status" id="${uid}-lock-status" data-lock-status role="status" aria-live="polite"></span></p>
-            ${attitudeCap ? `<section class="npc-rel-player" data-player-attitude aria-labelledby="${uid}-player-title" aria-describedby="${uid}-player-note">
-                <div class="npc-rel-player-head"><div>
-                    <h3 id="${uid}-player-title">Toward The Player</h3>
-                    <p class="npc-rel-player-note" id="${uid}-player-note">How ${escapeHtml(sourceName)} sees the player now, as learned in the loaded save. Read-only: it changes in play, not here.</p></div>
-                    <button type="button" class="npc-rel-player-refresh" data-player-refresh hidden>Refresh</button></div>
-                <dl class="npc-rel-player-state" data-player-state hidden>
-                    <div><dt>Affinity</dt><dd data-player-affinity></dd></div>
-                    <div><dt>Tier</dt><dd data-player-tier></dd></div>
-                    <div><dt>Type</dt><dd data-player-type></dd></div>
-                    <div><dt>Source</dt><dd data-player-source></dd></div>
-                </dl>
-                <p class="npc-rel-player-status" data-player-status role="status" aria-live="polite">Choose a save to see how ${escapeHtml(sourceName)} sees the player.</p>
-                <p class="npc-rel-sent-settings" data-player-sentiments-note hidden>Sentiment Relationships is on for ${escapeHtml(sourceName)}: conversations no longer change this relationship toward the player. Feelings Toward The Player below learns from them instead. Relationships with other NPCs keep changing here.</p>
-                <button type="button" class="npc-rel-player-retry" data-player-retry hidden>Try again</button>
-            </section>` : ''}
             ${sentimentCap ? `<section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
                 <div class="npc-rel-player-head"><div>
                     <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
@@ -2438,27 +1935,14 @@
                 <button type="button" class="npc-rel-add-button" data-add>+ Add</button>
             </div>
             <div class="npc-rel-quick">
-                ${buildCap
-                    ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">Build with AI</button>`
-                    : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">Build with AI</button>'}
                 <button type="button" class="npc-rel-quick-type" data-custom-type>Add Custom Type</button>
                 ${canClear
                     ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">Clear All</button>
                 <button type="button" class="npc-rel-quick-check" data-clear-check hidden>Check saved relationships</button>`
                     : '<button type="button" class="npc-rel-quick-clear" data-unsupported="clear" aria-disabled="true">Clear All</button>'}
             </div>
-            ${buildCap ? `<p class="visually-hidden" id="${uid}-build-note">Proposes relationships from recent history in the save shown. Nothing is saved until you review the proposals and apply the ones you choose.</p>` : ''}
             ${canClear ? `<p class="visually-hidden" id="${uid}-clear-note">Removes every relationship of ${escapeHtml(sourceName)} in the save shown, on all pages, after you confirm. It is saved at once, not with Save.</p>` : ''}
             <p class="npc-rel-status" data-rel-status role="status" aria-live="polite"></p>
-            <section class="npc-rel-history" data-rel-history aria-labelledby="${uid}-history-title" aria-describedby="${uid}-history-note">
-                <div class="npc-rel-history-head"><div>
-                    <h3 id="${uid}-history-title">Recent Relationship Changes</h3>
-                    <p class="npc-rel-history-note" id="${uid}-history-note">Read-only history for this NPC in the save shown. The current relationships above remain editable.</p></div>
-                    <button type="button" class="npc-rel-history-refresh" data-history-refresh hidden>Refresh</button></div>
-                <p class="npc-rel-history-status" data-history-status role="status" aria-live="polite">Choose a save to see its relationship changes.</p>
-                <button type="button" class="npc-rel-history-retry" data-history-retry hidden>Try again</button>
-                <ol class="npc-rel-history-list" data-history-list aria-labelledby="${uid}-history-title" hidden></ol>
-            </section>
             <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
                 <div class="chim-dialog-head"><h3 id="${uid}-details-title">Details: <span data-details-name></span></h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
                 <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
@@ -2505,36 +1989,7 @@
                     <button type="button" class="npc-rel-cancel" data-type-cancel>Cancel</button>
                     <button type="button" class="npc-rel-type-add" data-type-add>Add type</button>
                 </div>
-            </dialog>
-            ${buildCap ? `<dialog class="npc-rel-dialog npc-rel-build" data-build-dialog aria-labelledby="${uid}-build-title" aria-describedby="${uid}-build-intro">
-                <div class="chim-dialog-head"><h3 id="${uid}-build-title" tabindex="-1">Build Relationships With AI</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
-                <div data-build-step="ask">
-                    <p class="npc-rel-dialog-note npc-rel-build-intro" id="${uid}-build-intro">Uses recent event history involving ${escapeHtml(sourceName)} in the save shown to infer affinity scores and relationship types toward the NPCs it met.</p>
-                    <div class="npc-rel-build-warning" role="note"><strong>Merge warning:</strong> Nothing is saved until you review the proposals and apply the ones you choose. Applying one replaces that relationship's affinity and type; its details, notes, signals and locks stay as they are.</div>
-                    <label for="${uid}-build-direction">Direction (optional):</label>
-                    <textarea id="${uid}-build-direction" data-build-direction maxlength="${buildCap.directionMax}" aria-describedby="${uid}-build-direction-count" placeholder="e.g., 'Focus on military hierarchy', 'Assume hostility toward Stormcloaks', 'This NPC is suspicious of strangers'"></textarea>
-                    <div class="npc-rel-build-options">
-                        <label for="${uid}-build-events">Recent events to read</label>
-                        <input id="${uid}-build-events" data-build-events type="number" inputmode="numeric" step="1" min="${buildCap.events.min}" max="${buildCap.events.max}" value="${buildCap.events.default}" aria-describedby="${uid}-build-events-help">
-                        <span class="npc-rel-build-count" id="${uid}-build-direction-count" data-build-count aria-live="off">0/${buildCap.directionMax}</span>
-                    </div>
-                    <p class="npc-rel-dialog-note" id="${uid}-build-events-help">${buildCap.events.min} to ${buildCap.events.max}; the newest visible events are read.</p>
-                </div>
-                <div data-build-step="review" hidden>
-                    <p class="npc-rel-dialog-note" data-build-summary></p>
-                    <p class="npc-rel-build-lock-note" data-build-source-lock hidden></p>
-                    <label class="npc-rel-dialog-check npc-rel-build-all" data-build-all-label hidden><input type="checkbox" data-build-all><span>Select all that can be applied</span></label>
-                    <ul class="npc-rel-build-list" data-build-list aria-label="Proposed relationships"></ul>
-                </div>
-                <p class="npc-rel-build-status" data-build-status role="status" aria-live="polite"></p>
-                <p class="npc-rel-dialog-error" data-build-error role="alert" tabindex="-1" hidden></p>
-                <div class="npc-rel-dialog-actions">
-                    <button type="button" class="npc-rel-cancel" data-build-cancel>Cancel</button>
-                    <button type="button" class="npc-rel-secondary" data-build-back hidden>Back</button>
-                    <button type="button" class="npc-rel-save" data-build-go>Build</button>
-                    <button type="button" class="npc-rel-save" data-build-apply hidden>Apply selected</button>
-                </div>
-            </dialog>` : ''}</section>`;
+            </dialog></section>`;
         const find = selector => container.querySelector(selector);
         // Each relationship dialog's × does exactly what its own footer Cancel does, including its busy guards.
         container.querySelectorAll('dialog.npc-rel-dialog [data-dialog-close]').forEach(button => button.addEventListener('click', () => {
@@ -2571,32 +2026,6 @@
         const anyBusy = () => adding || clearing || [...rowState.values()].some(entry => entry.phase === 'saving');
         const say = (message, kind = '') => { relStatus.textContent = message; relStatus.dataset.kind = kind; };
         const label = entry => entry.name;
-        // Recent Relationship Changes, the donor's read-only panel under the table controls. GET (no-store)
-        // /playthrough/{uuid}/relationships/{source}/history answers {playthrough_id, source_character_id, items}, and
-        // its items are trusted only when that answer names exactly the playthrough shown and this NPC. Up to
-        // HISTORY_ROWS checked entries are shown in the server's order (newest first). An entry with a value this page
-        // cannot read is left out and counted, and all text is drawn with textContent. Each read gets a sequence number
-        // and remembers its playthrough, so an answer from an older read, from another playthrough or from a page that
-        // was left is dropped. The panel is read when the playthrough shown changes, after a relationship write is
-        // confirmed saved, and on Refresh or Try again. It never writes.
-        // Entries follow the server's contract: kind add, remove, affinity or type; target_character_id null for the
-        // Player or the exact positive numeric ID of an NPC; an affinity entry has before/after affinity and a type
-        // entry before/after type. Each row is drawn as the donor draws it: a signed affinity badge (or a neutral
-        // Type, Added or Removed badge), the stored reason as its own line (else "Now <type>" or "Now <tier>", else
-        // "No reason recorded"), a compact "-> target" line, then the time. Game time is shown as stored, because the
-        // Skyrim calendar's start date is a server setting no page helper can read.
-        const HISTORY_ROWS = 10, HISTORY_REASON_MAX = 300;
-        const HISTORY_KINDS = { add: 'Added', remove: 'Removed', affinity: 'Affinity', type: 'Type' };
-        const historyBox = find('[data-rel-history]'), historyList = find('[data-history-list]'), historyStatus = find('[data-history-status]');
-        const historyRefresh = find('[data-history-refresh]'), historyRetry = find('[data-history-retry]');
-        let historySequence = 0, historyReading = false, historyFor = null;
-        const historySay = (message, kind = '') => { historyStatus.textContent = message; historyStatus.dataset.kind = kind; };
-        const historyEl = (tag, className, text) => {
-            const element = document.createElement(tag);
-            if (className) element.className = className;
-            if (text !== undefined) element.textContent = text;
-            return element;
-        };
         // Plain text of at most max characters. Control and bidirectional-override characters are dropped, and line
         // breaks become spaces. A blank text counts as none.
         const historyText = (value, max) => {
@@ -2607,226 +2036,6 @@
             const chars = [...text];
             return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
         };
-        const historyAffinity = value => value === null || (Number.isSafeInteger(value) && value >= min && value <= max);
-        const historyType = value => value === null || (typeof value === 'string' && /^[a-z][a-z0-9_-]{0,49}$/.test(value));
-        const historyGameTime = value => (Number.isSafeInteger(value) && value >= 0) || (typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(value));
-        const historyStamp = value => typeof value === 'string' && value.length <= 64 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value));
-        // One entry as the page can show it, or null. Optional fields may be null or missing; an affinity entry needs
-        // both affinities and a type entry both types.
-        const historyEntry = item => {
-            if (!item || typeof item !== 'object' || Array.isArray(item) || !Object.prototype.hasOwnProperty.call(HISTORY_KINDS, item.kind)) return null;
-            const id = item.id;
-            if (!((Number.isSafeInteger(id) && id > 0) || (typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id)))) return null;
-            const target = item.target_character_id;
-            if (target !== null && (!Number.isSafeInteger(target) || target <= 0 || target > limits.character_id_max || target === sourceId)) return null;
-            const values = {};
-            for (const key of ['before_affinity', 'after_affinity', 'before_type', 'after_type']) {
-                const value = item[key] ?? null;
-                if (!(key.endsWith('affinity') ? historyAffinity(value) : historyType(value))) return null;
-                values[key] = value;
-            }
-            if (item.kind === 'affinity' && (values.before_affinity === null || values.after_affinity === null)) return null;
-            if (item.kind === 'type' && (values.before_type === null || values.after_type === null)) return null;
-            const nameValue = item.target_name ?? null, reasonValue = item.reason ?? null, game = item.game_time ?? null, created = item.created_at ?? null;
-            if (nameValue !== null && typeof nameValue !== 'string') return null;
-            if (reasonValue !== null && typeof reasonValue !== 'string') return null;
-            if (game !== null && !historyGameTime(game)) return null;
-            if (created !== null && !historyStamp(created)) return null;
-            return { id: String(id), kind: item.kind, target, name: target === null ? 'Player' : historyText(nameValue, 200), ...values,
-                reason: historyText(reasonValue, HISTORY_REASON_MAX), gameTime: game === null ? null : String(game), createdAt: created };
-        };
-        const historyHidden = text => historyEl('span', 'visually-hidden', text);
-        const historyPlainType = type => `${type.charAt(0).toUpperCase()}${type.slice(1)}`;
-        // The badge: the signed affinity change, or the neutral kind. Screen readers also hear the values it stands for.
-        const historyBadge = entry => {
-            const badge = historyEl('span', 'npc-rel-history-badge');
-            if (entry.kind === 'affinity') {
-                const delta = entry.after_affinity - entry.before_affinity;
-                badge.dataset.sign = delta > 0 ? 'up' : delta < 0 ? 'down' : 'same';
-                badge.append(historyHidden('Affinity '), delta > 0 ? `+${delta}` : String(delta), historyHidden(` (${entry.before_affinity} to ${entry.after_affinity})`));
-            } else {
-                badge.dataset.sign = entry.kind === 'type' ? 'same' : entry.kind;
-                badge.append(HISTORY_KINDS[entry.kind]);
-                if (entry.kind === 'type') badge.append(historyHidden(` (${historyPlainType(entry.before_type)} to ${historyPlainType(entry.after_type)})`));
-            }
-            return badge;
-        };
-        // The stored reason, else what the change made of the relationship, else that nothing was recorded.
-        const historyReason = entry => {
-            const reason = historyEl('span', 'npc-rel-history-reason');
-            if (entry.reason !== null) { reason.textContent = entry.reason; return reason; }
-            let now = null;
-            if (entry.kind === 'type') now = typeLabel(entry.after_type);
-            else if (entry.kind === 'affinity' && relationshipTier(entry.before_affinity)[1] !== relationshipTier(entry.after_affinity)[1]) now = relationshipTier(entry.after_affinity)[1];
-            else if (entry.kind === 'add' && entry.after_type !== null) now = typeLabel(entry.after_type);
-            reason.dataset.none = '';
-            reason.textContent = now === null ? 'No reason recorded' : `Now ${now}`;
-            return reason;
-        };
-        const historyItem = entry => {
-            const item = historyEl('li', 'npc-rel-history-item');
-            item.dataset.historyItem = entry.id; item.dataset.kind = entry.kind;
-            const head = historyEl('div', 'npc-rel-history-line');
-            head.append(historyBadge(entry), historyReason(entry));
-            const who = historyEl('div', 'npc-rel-history-target');
-            const arrow = historyEl('span', 'npc-rel-history-arrow', '→ ');
-            arrow.setAttribute('aria-hidden', 'true');
-            who.append(arrow, historyHidden('With '));
-            // Without a stored name the ID alone names the NPC.
-            if (entry.target === null) { who.dataset.player = ''; who.append(historyEl('bdi', '', 'Player')); }
-            else who.append(historyEl('bdi', '', entry.name ?? `NPC #${entry.target}`));
-            item.append(head, who);
-            // The raw game time is an internal counter: the row shows the local time, the tooltip keeps both values.
-            if (entry.createdAt !== null) {
-                const when = historyEl('div', 'npc-rel-history-when');
-                const time = historyEl('time', '', shownDateTime(entry.createdAt));
-                time.dateTime = entry.createdAt;
-                time.title = entry.gameTime !== null ? `${entry.createdAt} · game time ${entry.gameTime}` : entry.createdAt;
-                when.append(time);
-                item.append(when);
-            }
-            return item;
-        };
-        const historyIdle = () => {
-            historyList.replaceChildren(); historyList.hidden = true;
-            if (historyRetry.contains(document.activeElement) && !historyRefresh.hidden) historyRefresh.focus();
-            historyRetry.hidden = true;
-        };
-        const loadHistory = async () => {
-            if (!current()) return;
-            const sequence = ++historySequence;
-            if (shown === null) {
-                historyFor = null; historyReading = false; historyIdle(); historyRefresh.hidden = true;
-                historyBox.removeAttribute('aria-busy'); historySay('Choose a save to see its relationship changes.');
-                return;
-            }
-            const playthroughId = shown.playthrough_id;
-            // Another playthrough: its changes never stand under the old ones, even for a moment.
-            if (historyFor !== playthroughId) historyIdle();
-            historyFor = playthroughId;
-            historyReading = true; historyRefresh.hidden = false; historyRefresh.setAttribute('aria-disabled', 'true');
-            if (historyRetry.contains(document.activeElement)) historyRefresh.focus();
-            historyRetry.hidden = true;
-            historyBox.setAttribute('aria-busy', 'true');
-            historySay(historyList.hidden ? 'Loading relationship changes…' : 'Updating relationship changes…');
-            const still = () => current() && sequence === historySequence && shown?.playthrough_id === playthroughId;
-            try {
-                const answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/history`,
-                    { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-                if (!still()) return;
-                if (!answer || answer.playthrough_id !== playthroughId || answer.source_character_id !== sourceId || !Array.isArray(answer.items)) {
-                    throw new Error('the answer was for another save or NPC, or could not be read');
-                }
-                const seen = new Set(), entries = [];
-                let skipped = 0;
-                for (const raw of answer.items) {
-                    if (entries.length === HISTORY_ROWS) break;
-                    const entry = historyEntry(raw);
-                    if (!entry || seen.has(entry.id)) { skipped++; continue; }
-                    seen.add(entry.id); entries.push(entry);
-                }
-                historyList.replaceChildren(...entries.map(historyItem));
-                historyList.hidden = entries.length === 0;
-                const more = answer.items.length > entries.length + skipped ? `Showing the ${entries.length} most recent changes.` : '';
-                const left = skipped ? `${skipped} ${skipped === 1 ? 'change' : 'changes'} could not be shown: the server sent values this page cannot read.` : '';
-                if (entries.length === 0 && !skipped) historySay(`No relationship changes recorded for ${sourceName} yet.`, 'empty');
-                else historySay([more, left].filter(Boolean).join(' '), skipped ? 'error' : '');
-            } catch (error) {
-                if (!still()) return;
-                historyList.replaceChildren(); historyList.hidden = true;
-                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
-                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
-                historySay(`Relationship changes could not be loaded (${why}). Nothing was changed.`, 'error');
-                historyRetry.hidden = false;
-            } finally {
-                if (sequence === historySequence) { historyReading = false; historyRefresh.removeAttribute('aria-disabled'); historyBox.removeAttribute('aria-busy'); }
-            }
-        };
-        // Refresh stays focusable while reading (aria-disabled) and ignores clicks until the read is answered.
-        historyRefresh.addEventListener('click', () => { if (!historyReading) loadHistory(); });
-        historyRetry.addEventListener('click', () => { if (!historyReading) loadHistory(); });
-        // Toward the Player. GET (no-store) .../relationships/{source}/player-attitude answers {playthrough_id,
-        // source_character_id, status, affinity, type}, trusted only when it names exactly the playthrough shown and this
-        // NPC. Status applied is a learned state of the loaded save's applied checkpoint, neutral means nothing learned
-        // there (0, Neutral), and not_loaded means the playthrough shown is not the loaded save, so nothing is claimed.
-        // The answer carries no reasons, evidence or tokens. Read when the playthrough shown changes and on Refresh or
-        // Try again; authored edits never change it, because a player pair has no authored row. It never writes.
-        const attitudeBox = attitudeCap ? find('[data-player-attitude]') : null;
-        let attitudeSequence = 0, attitudeReading = false;
-        const loadAttitude = async () => {
-            if (!attitudeBox || !current()) return;
-            const stateList = attitudeBox.querySelector('[data-player-state]'), statusLine = attitudeBox.querySelector('[data-player-status]');
-            const refreshButton = attitudeBox.querySelector('[data-player-refresh]'), retryButton = attitudeBox.querySelector('[data-player-retry]');
-            const attitudeSay = (message, kind = '') => {
-                statusLine.classList.toggle('visually-hidden', kind === 'announcement');
-                statusLine.textContent = message;
-                statusLine.dataset.kind = kind;
-            };
-            const sequence = ++attitudeSequence;
-            attitudeBox.dataset.status = '';
-            if (shown === null) {
-                attitudeReading = false; stateList.hidden = true; refreshButton.hidden = true; retryButton.hidden = true;
-                attitudeBox.removeAttribute('aria-busy');
-                attitudeSay(`Choose a save to see how ${sourceName} sees the player.`);
-                return;
-            }
-            const playthroughId = shown.playthrough_id;
-            // Another playthrough's attitude never stands, even for a moment, under the one now shown.
-            if (attitudeBox.dataset.for !== playthroughId) stateList.hidden = true;
-            attitudeBox.dataset.for = playthroughId;
-            attitudeReading = true; refreshButton.hidden = false; refreshButton.setAttribute('aria-disabled', 'true');
-            if (retryButton.contains(document.activeElement)) refreshButton.focus();
-            retryButton.hidden = true;
-            attitudeBox.setAttribute('aria-busy', 'true');
-            attitudeSay(stateList.hidden ? 'Reading the current attitude…' : 'Updating the current attitude…');
-            const still = () => current() && sequence === attitudeSequence && shown?.playthrough_id === playthroughId;
-            try {
-                const answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/player-attitude`,
-                    { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-                if (!still()) return;
-                const status = answer?.status;
-                const valid = answer && answer.playthrough_id === playthroughId && answer.source_character_id === sourceId
-                    && ((status === 'applied' && Number.isSafeInteger(answer.affinity) && answer.affinity >= min && answer.affinity <= max
-                        && typeof answer.type === 'string' && /^[a-z][a-z0-9_-]{0,49}$/.test(answer.type))
-                        || (status === 'neutral' && answer.affinity === 0 && answer.type === 'neutral')
-                        || (status === 'not_loaded' && answer.affinity === null && answer.type === null));
-                if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
-                attitudeBox.dataset.status = status;
-                if (status === 'not_loaded') {
-                    stateList.hidden = true;
-                    attitudeSay(`This is not the loaded save. Load it in the game to see how ${sourceName} sees the player now.`, 'empty');
-                    return;
-                }
-                const [, tier, colour] = relationshipTier(answer.affinity);
-                const affinityCell = attitudeBox.querySelector('[data-player-affinity]'), tierCell = attitudeBox.querySelector('[data-player-tier]');
-                affinityCell.textContent = answer.affinity > 0 ? `+${answer.affinity}` : String(answer.affinity);
-                affinityCell.dataset.sign = answer.affinity > 0 ? 'up' : answer.affinity < 0 ? 'down' : 'same';
-                tierCell.textContent = tier; tierCell.style.color = colour;
-                attitudeBox.querySelector('[data-player-type]').textContent = typeLabel(answer.type);
-                attitudeBox.querySelector('[data-player-source]').textContent = status === 'applied' ? 'Learned in play' : 'Default';
-                stateList.hidden = false;
-                if (status === 'applied') {
-                    attitudeSay('Current attitude updated.', 'announcement');
-                } else {
-                    attitudeSay('Showing the default attitude for this save.');
-                }
-            } catch (error) {
-                if (!still()) return;
-                stateList.hidden = true;
-                const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
-                    : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
-                attitudeSay(`The current attitude toward the player could not be read (${why}). Nothing was changed.`, 'error');
-                retryButton.hidden = false;
-            } finally {
-                if (sequence === attitudeSequence) { attitudeReading = false; refreshButton.removeAttribute('aria-disabled'); attitudeBox.removeAttribute('aria-busy'); }
-            }
-        };
-        if (attitudeBox) {
-            // Refresh stays focusable while reading (aria-disabled) and ignores clicks until the read is answered.
-            for (const selector of ['[data-player-refresh]', '[data-player-retry]']) {
-                attitudeBox.querySelector(selector).addEventListener('click', () => { if (!attitudeReading) loadAttitude(); });
-            }
-        }
         // Feelings Toward The Player. GET (no-store) .../relationships/{source}/player-sentiments answers {playthrough_id,
         // source_character_id, enabled, status (learned or none), vector (17 feelings 0-100), labels (type, category,
         // strength, displayName), evaluations, updated_gamets, history, fade (last interaction and now)}, trusted only for the playthrough shown and this NPC.
@@ -2947,9 +2156,6 @@
             } else {
                 line.hidden = true;
             }
-            // The old system no longer learns this NPC's relationship toward the player while the new one is on.
-            const oldNote = container.querySelector('[data-player-sentiments-note]');
-            if (oldNote) oldNote.hidden = answer?.enabled !== true;
             const reportRow = reportCap ? sentimentBox.querySelector('[data-sent-report-row]') : null;
             if (reportRow) reportRow.hidden = answer?.status !== 'learned';
             if (!recalcCap) return;
@@ -3053,30 +2259,6 @@
             await request(recalcPath(), { method: 'DELETE', headers: recalcHeaders, signal: AbortSignal.timeout(15000) });
             status.textContent = 'Recalculation cancelled.';
         }));
-        // 🔒 Source-wide automatic-update lock: one setting for this NPC (all its targets) in the playthrough shown,
-        // read with GET and changed with a revision-checked PUT of .../relationships/{source}/automatic-lock. phase:
-        // none (no playthrough shown), loading, ready, saving, checking, unknown (a change whose outcome is not known),
-        // failed (not read) or unavailable (this server has no such lock). Pair locks, manual edits and signals work
-        // the same in either state. The box is aria-disabled (not disabled) while busy, so focus stays on it.
-        const lockBox = find('[data-source-lock]'), lockLabel = find('[data-lock-label]'), lockCheck = find('[data-lock-check]');
-        const lockStatus = find('[data-lock-status]'), lockScope = find('[data-lock-scope]');
-        let lock = { phase: 'none', locked: false, revision: null, sent: null, sequence: 0 };
-        const lockSay = (message, kind = '') => { lockStatus.textContent = message; lockStatus.dataset.kind = kind; };
-        const drawLock = () => {
-            const { phase } = lock, off = phase !== 'ready' || opening || clearing;
-            lockBox.indeterminate = phase === 'unknown';
-            lockBox.checked = phase === 'saving' || phase === 'unknown' ? lock.sent === true : (phase === 'ready' || phase === 'checking') && lock.locked;
-            if (off) lockBox.setAttribute('aria-disabled', 'true'); else lockBox.removeAttribute('aria-disabled');
-            if (phase === 'loading' || phase === 'saving' || phase === 'checking') lockBox.setAttribute('aria-busy', 'true'); else lockBox.removeAttribute('aria-busy');
-            lockLabel.classList.toggle('is-off', off);
-            lockCheck.hidden = !(phase === 'unknown' || phase === 'failed' || (phase === 'checking' && lock.sent !== null));
-            lockCheck.textContent = phase === 'failed' ? 'Try again' : 'Check saved lock';
-            if (phase === 'checking') lockCheck.setAttribute('aria-disabled', 'true'); else lockCheck.removeAttribute('aria-disabled');
-            lockScope.textContent = phase === 'none' ? 'Choose a save to use this lock.'
-                : phase === 'unavailable' ? 'Not available on this server. Each relationship keeps its own lock under ✏️.'
-                : phase === 'missing' ? `Not available: ${sourceName} or this save is not stored on the server. Each relationship keeps its own lock under ✏️.`
-                : `Applies to every relationship of ${sourceName} in the save shown. Stops automatic updates from changing them; your manual edits stay. Each relationship's own lock also applies.`;
-        };
         const controls = () => {
             list.disabled = reading || opening; id.disabled = opening || clearing; open.disabled = opening || clearing;
             previous.disabled = reading || opening || offset === 0;
@@ -3094,13 +2276,6 @@
                 clearCheck.hidden = !clearUnknown;
                 if (rowsReading) clearCheck.setAttribute('aria-disabled', 'true'); else clearCheck.removeAttribute('aria-disabled');
             }
-            // Build with AI needs a playthrough shown and no table read or Clear All in flight; aria-disabled keeps focus.
-            const buildOpen = container.querySelector('[data-build-ai]');
-            if (buildOpen) {
-                if (opening || shown === null || clearing || rowsReading) buildOpen.setAttribute('aria-disabled', 'true');
-                else buildOpen.removeAttribute('aria-disabled');
-            }
-            drawLock();
         };
         const isRow = row => Boolean(row) && Number.isSafeInteger(row.target_character_id) && row.target_character_id > 0
             && row.target_character_id !== sourceId && Number.isSafeInteger(row.affinity)
@@ -3127,23 +2302,20 @@
             return answer;
         };
         const rowFor = target => rows.querySelector(`tr[data-target="${target}"]`);
-        // The donor's Signals column: Last, Best and Worst, each escaped and only when set; otherwise No signals. It shows
-        // effective_signals (automatic, with any slot you wrote replacing it) and falls back to the authored signals on a
-        // server that sends no effective object. The tooltip is the full text, as in the donor, plus where the line
-        // comes from when the server records signals automatically (also announced to screen readers and kept in
-        // data-signal-origin). Like the donor, each line wraps in its cell and only a very long message is shortened
-        // (Last to 56 characters, Best and Worst to 48, ending in ...); the full text stays in the tooltip and is read out.
+        // The donor's Signals column: Last, Best and Worst, each escaped and only when set; otherwise No signals. The
+        // tooltip is the full text, as in the donor. Like the donor, each line wraps in its cell and only a very long
+        // message is shortened (Last to 56 characters, Best and Worst to 48, ending in ...); the full text stays in the
+        // tooltip and is read out.
         const shortSignal = (text, width) => {
             const chars = Array.from(String(text ?? ''));
             return chars.length > width ? `${chars.slice(0, width - 3).join('')}...` : chars.join('');
         };
         const signalsHtml = entry => {
             const delta = value => value === null ? '' : ` ${value > 0 ? '+' : ''}${value}`;
-            const automatic = entry.effective !== null && entry.effective !== undefined, shownSignals = automatic ? entry.effective : entry.signals;
+            const shownSignals = entry.signals;
             const lines = shownSignals ? SIGNAL_SLOTS.filter(([, text, change]) => slotSet(shownSignals, text, change)) : [];
             if (lines.length === 0) {
                 const why = !signalsCap ? 'This server records no relationship signals (recent, best or worst interactions).'
-                    : automatic ? 'No recent, best or worst interaction is recorded for this relationship yet. Settled interactions fill these in; you can also write your own under ✏️.'
                     : 'No recent, best or worst interaction is written for this relationship. Add them under ✏️.';
                 return `<span class="npc-rel-no-signals" title="${why}">No signals</span>`;
             }
@@ -3152,10 +2324,7 @@
                 const short = shortSignal(shownSignals[text], name === 'Last' ? 56 : 48), shown = escapeHtml(short);
                 const visible = short === String(shownSignals[text] ?? '') ? value
                     : `<span aria-hidden="true">${shown}</span><span class="visually-hidden">${value}</span>`;
-                const own = automatic && Boolean(entry.signals) && slotSet(entry.signals, text, change);
-                const origin = !automatic ? '' : own ? 'Written by you; replaces the automatic signal. Clear it under ✏️ to use the automatic one.' : 'Recorded automatically.';
-                return `<span class="npc-rel-signal npc-rel-signal-${name.toLowerCase()}" data-signal-origin="${automatic ? (own ? 'authored' : 'automatic') : 'authored'}" title="${value || prefix}${origin ? `&#10;${origin}` : ''}">`
-                    + `${prefix} ${visible}${origin ? `<span class="visually-hidden"> (${own ? 'written by you' : 'automatic'})</span>` : ''}</span>`;
+                return `<span class="npc-rel-signal npc-rel-signal-${name.toLowerCase()}" data-signal-origin="authored" title="${value || prefix}">${prefix} ${visible}</span>`;
             }).join('');
         };
         // Draws one row from its state: the stored values when ready, the sent values while saving or unknown.
@@ -3217,35 +2386,10 @@
                 return;
             }
             Object.assign(entry, { affinity: item.baseline_affinity, type: item.baseline_type, detail: item.relation_detail, phase: 'ready', sent: null });
-            const authoredBefore = entry.signals;
             if (isSignals(item.signals)) entry.signals = item.signals;
-            // Any newer answer makes an earlier signals refresh for this row stale.
-            entry.signalsSequence = (entry.signalsSequence ?? 0) + 1;
-            const effective = readOnlySignals(item.effective_signals);
-            if (effective) {
-                entry.effective = effective; entry.automatic = readOnlySignals(item.automatic_signals);
-            } else if (entry.effective) {
-                // A PUT answer is the stored row only (no automatic or effective object). Show the authored slots over the
-                // automatic ones already known, and read the pair again when the authored signals changed or the
-                // automatic ones are not known, so the row ends on what the server itself resolves.
-                entry.effective = mergeSignals(entry.signals ?? EMPTY_SIGNALS, entry.automatic ?? EMPTY_SIGNALS);
-                if (!entry.automatic || !authoredBefore || !entry.signals || !sameSignals(authoredBefore, entry.signals)) refreshSignals(target, entry, item.revision);
-            }
             if (!limits.types.includes(item.baseline_type) && !customTypes.has(item.baseline_type)) customTypes.set(item.baseline_type, RELATIONSHIP_CUSTOM_ICON);
             drawRow(target);
         };
-        // Reads the pair once more for its effective signals after a write answered with the stored row only. The answer
-        // is used only for the same playthrough, the same row (not reloaded), no newer answer meanwhile, the row not
-        // busy, and a revision no older than the write's; otherwise it is dropped. A failed read keeps the shown row.
-        function refreshSignals(target, entry, revision) {
-            const sequence = entry.signalsSequence, playthroughId = shown?.playthrough_id;
-            if (!playthroughId) return;
-            readPair(target).then(item => {
-                if (!current() || shown?.playthrough_id !== playthroughId || rowState.get(target) !== entry || entry.signalsSequence !== sequence
-                    || entry.phase !== 'ready' || clearing || item.revision < revision || !readOnlySignals(item.effective_signals)) return;
-                adopt(target, item);
-            }, () => {});
-        }
         // Saves one changed table value (affinity or type). The pair is read first so the other five fields go back as
         // stored; if the changed value was already changed by someone else, nothing is written and the row shows theirs.
         const commit = async (target, changes) => {
@@ -3271,7 +2415,6 @@
                 if (!still()) return;
                 adopt(target, answer.item);
                 say(answer.changed ? `Saved ${name} (revision ${answer.item.revision}).` : `No change: ${name} already had these values.`, answer.changed ? 'ok' : '');
-                if (answer.changed) loadHistory();
             } catch (error) {
                 if (!still()) return;
                 if (!sent || (error.status >= 400 && error.status < 500)) {
@@ -3331,7 +2474,6 @@
                 entry.phase = 'ready';
                 say(answer.changed ? `Removed ${name}.` : `${name} was already removed.`, 'ok');
                 loadRows(rowsOffset);
-                if (answer.changed) loadHistory();
             } catch (error) {
                 if (!still()) return;
                 if (!sent || (error.status >= 400 && error.status < 500)) {
@@ -3385,7 +2527,6 @@
                 if (!still()) return;
                 entry.phase = 'ready';
                 say(`Moved the relationship with ${name} to ${to.name} (revision ${answer.item.revision}).`, 'ok');
-                if (answer.changed) loadHistory();
                 await loadRows(rowsOffset);
                 rowFor(to.target)?.querySelector('[data-target-input]')?.focus();
             } catch (error) {
@@ -3477,7 +2618,7 @@
             const read = await loadRows(0);
             if (!current()) return;
             if (read) {
-                clearUnknown = false; controls(); loadHistory();
+                clearUnknown = false; controls();
                 say(`${lead} The table now shows what is saved: ${rowsTotal} relationship${rowsTotal === 1 ? '' : 's'}.`, rowsTotal === 0 ? 'ok' : 'error');
                 if (document.activeElement === clearCheck || document.activeElement === document.body) clearButton.focus();
             } else say(`${lead} The table could not be read again. Use Check saved relationships.`, 'error');
@@ -3520,7 +2661,6 @@
                 say(removed === 0 ? `Nothing to clear: ${sourceName} had no stored relationships here.${drift}`
                     : `Cleared ${removed} relationship${removed === 1 ? '' : 's'} of ${sourceName}.${drift}`, 'ok');
                 const cleared = relStatus.textContent;
-                if (removed > 0) loadHistory();
                 if (await loadRows(0) && current()) say(`${cleared} ${rowsTotal === 0 ? 'The table is empty.' : `${rowsTotal} remain (added since).`}`, 'ok');
             } catch (error) {
                 if (!still()) return;
@@ -3539,136 +2679,6 @@
             recoverAfterClear('Clear All had an unknown outcome.');
         });
 
-        // 🔒 The lock's reads and writes. Every answer must name this playthrough and this NPC; an answer for another
-        // playthrough, or one that arrives after the playthrough shown changed, is ignored. A change is sent once:
-        // an answer that does not say what was saved is followed by one read of the saved setting, never a resend.
-        // Server error texts stay out of this line; it says what happened and what to do next.
-        // The lock is used only when the schema announces it: GET and PUT at its path, a body of exactly locked and
-        // expected_revision, and its same-origin marker. Without that nothing is requested and the box says so.
-        const lockCap = limits.automatic_lock;
-        const lockUsable = Boolean(lockCap) && typeof lockCap === 'object' && typeof lockCap.path === 'string' && /^[a-z][a-z0-9-]*$/.test(lockCap.path)
-            && Array.isArray(lockCap.methods) && lockCap.methods.includes('GET') && lockCap.methods.includes('PUT')
-            && Array.isArray(lockCap.body) && lockCap.body.length === 2 && lockCap.body.includes('locked') && lockCap.body.includes('expected_revision')
-            && typeof lockCap.marker === 'string' && lockCap.marker !== '';
-        const lockHeaders = lockUsable ? { ...markedHeaders, 'X-Chim-Request': lockCap.marker } : null;
-        const lockPath = playthroughId => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/${lockCap.path}`;
-        const lockItem = (answer, playthroughId) => {
-            const item = answer?.item && typeof answer.item === 'object' ? answer.item : answer;
-            return item && item.playthrough_id === playthroughId && item.source_character_id === sourceId && typeof item.locked === 'boolean'
-                && Number.isSafeInteger(item.revision) && item.revision >= 0 ? item : null;
-        };
-        const lockCurrent = (sequence, playthroughId) => current() && lock.sequence === sequence && shown?.playthrough_id === playthroughId;
-        const lockWord = locked => locked ? 'Locked' : 'Unlocked';
-        // mode: load (first read for a playthrough), reload (after a refusal; nothing pending) or readback (after a
-        // change whose outcome is not known; a failed read leaves the outcome unknown).
-        const readLock = async mode => {
-            if (!current() || shown === null) return null;
-            const playthroughId = shown.playthrough_id, sequence = ++lock.sequence;
-            lock.phase = mode === 'load' ? 'loading' : 'checking';
-            if (mode === 'load') Object.assign(lock, { locked: false, revision: null, sent: null });
-            drawLock();
-            try {
-                const item = lockItem(await request(lockPath(playthroughId), { cache: 'no-store' }), playthroughId);
-                if (!lockCurrent(sequence, playthroughId)) return null;
-                if (!item) throw Object.assign(new Error('invalid lock answer'), { invalid: true });
-                Object.assign(lock, { phase: 'ready', locked: item.locked, revision: item.revision, sent: null });
-                drawLock();
-                return item;
-            } catch (error) {
-                if (!lockCurrent(sequence, playthroughId)) return null;
-                if (mode === 'readback') lock.phase = 'unknown';
-                else if (!error.invalid && error.status === 404) lock.phase = 'missing';
-                else if (!error.invalid && (error.status === 405 || error.status === 501)) lock.phase = 'unavailable';
-                else lock.phase = 'failed';
-                drawLock();
-                return null;
-            }
-        };
-        const startLock = async () => {
-            lockSay('');
-            if (!lockUsable) { lock.sequence++; Object.assign(lock, { phase: 'unavailable', locked: false, revision: null, sent: null }); drawLock(); return; }
-            if (await readLock('load') === null && current()) {
-                if (lock.phase === 'failed') lockSay('The lock could not be read. Use Try again.', 'error');
-            }
-        };
-        const saveLock = async locked => {
-            if (!current() || shown === null || lock.phase !== 'ready') return;
-            const playthroughId = shown.playthrough_id, sequence = ++lock.sequence, revision = lock.revision;
-            Object.assign(lock, { phase: 'saving', sent: locked });
-            drawLock();
-            lockSay(locked ? 'Locking…' : 'Unlocking…');
-            let answer;
-            try {
-                answer = await request(lockPath(playthroughId), { method: 'PUT', headers: lockHeaders, body: JSON.stringify({ locked, expected_revision: revision }) });
-            } catch (error) {
-                if (!lockCurrent(sequence, playthroughId)) return;
-                if (error.status === 409 && String(error.message).startsWith('revision_exhausted')) {
-                    Object.assign(lock, { phase: 'ready', sent: null });
-                    drawLock();
-                    lockSay(`The lock was not changed; it stays ${lockWord(lock.locked)}. This lock can no longer be changed here.`, 'error');
-                    return;
-                }
-                if (error.status === 409) {
-                    lockSay('The lock was changed elsewhere first; nothing of yours was saved. Reading the saved setting…', 'error');
-                    const item = await readLock('reload');
-                    if (!lockCurrent(lock.sequence, playthroughId)) return;
-                    lockSay(item ? `The lock was changed elsewhere first; it is saved as ${lockWord(item.locked)}. Nothing of yours was saved. Change it again if you still want to.`
-                        : 'The lock was changed elsewhere first, and the saved setting could not be read. Use Try again.', 'error');
-                    return;
-                }
-                if (error.status >= 400 && error.status < 500) {
-                    Object.assign(lock, { phase: 'ready', sent: null });
-                    drawLock();
-                    lockSay(`The lock was not changed; it stays ${lockWord(lock.locked)}. Reload the page and try again if this keeps happening.`, 'error');
-                    return;
-                }
-                // No answer or a server failure: the change may or may not be stored.
-            }
-            if (!lockCurrent(sequence, playthroughId)) return;
-            const item = answer === undefined ? null : lockItem(answer, playthroughId);
-            if (item) {
-                Object.assign(lock, { phase: 'ready', locked: item.locked, revision: item.revision, sent: null });
-                drawLock();
-                if (answer.changed === false) { lockSay(`No change: the lock was already ${lockWord(item.locked)}.`); return; }
-                lockSay(item.locked ? `Locked: automatic updates will not change ${sourceName}'s relationships in this save.`
-                    : `Unlocked: automatic updates may change ${sourceName}'s relationships here, except those locked under ✏️.`, 'ok');
-                return;
-            }
-            lock.phase = 'unknown';
-            lockSay('It is not known whether the lock change was saved. Nothing is retried; reading the saved setting…', 'error');
-            const saved = await readLock('readback');
-            if (!lockCurrent(lock.sequence, playthroughId)) return;
-            if (saved) lockSay(saved.locked === locked ? `The lock is saved as ${lockWord(saved.locked)}, as you chose.`
-                : `The lock is saved as ${lockWord(saved.locked)}; your change does not show as saved and was not retried. Change it again if you still want to.`, saved.locked === locked ? 'ok' : 'error');
-            else lockSay('It is not known whether the lock change was saved, and the saved setting could not be read. Nothing is retried. Use Check saved lock.', 'error');
-        };
-        const lockRefusal = () => {
-            if (clearing) return 'Wait for Clear All to finish.';
-            if (opening) return 'Wait for the save to open.';
-            return { none: 'Choose a save first; the lock applies to the save shown.', loading: 'Reading the lock…', checking: 'Reading the saved setting…',
-                saving: 'Wait for the lock change to finish.', unknown: 'It is not known whether the last lock change was saved. Use Check saved lock first.',
-                failed: 'The lock could not be read. Use Try again.', unavailable: 'Locking all relationships is not available on this server. Each relationship keeps its own lock under ✏️.',
-                missing: `Locking all relationships is not available: ${sourceName} or this save is not stored. Each relationship keeps its own lock under ✏️.` }[lock.phase] ?? '';
-        };
-        // A click while the box is not usable is cancelled, so the box keeps showing the saved setting.
-        lockBox.addEventListener('click', event => {
-            if (current() && lock.phase === 'ready' && !opening && !clearing) return;
-            event.preventDefault();
-            if (current()) lockSay(lockRefusal(), lock.phase === 'loading' || lock.phase === 'checking' || lock.phase === 'saving' ? '' : 'error');
-        });
-        lockBox.addEventListener('change', () => { if (lock.phase === 'ready') saveLock(lockBox.checked); else drawLock(); });
-        lockCheck.addEventListener('click', async () => {
-            if (!current() || shown === null || !(lock.phase === 'unknown' || lock.phase === 'failed')) return;
-            const playthroughId = shown.playthrough_id, after = lock.phase;
-            lockSay(after === 'failed' ? 'Reading the lock…' : 'Reading the saved setting…');
-            const item = await readLock(after === 'failed' ? 'load' : 'readback');
-            if (!current() || shown?.playthrough_id !== playthroughId || lock.phase === 'checking' || lock.phase === 'loading') return;
-            if (item) lockSay(`The lock is saved as ${lockWord(item.locked)}.${after === 'unknown' ? ' The earlier change was not retried.' : ''}`, 'ok');
-            else if (lock.phase === 'unavailable' || lock.phase === 'missing') lockSay('');
-            else lockSay(after === 'failed' ? 'The lock could not be read. Try again later.' : 'The saved setting could not be read. Check again later.', 'error');
-            if (document.activeElement === lockCheck && lockCheck.hidden || document.activeElement === document.body) lockBox.focus();
-        });
-
         // ✏️ Details: the pair's texts and lock, read when opened and saved at once with that read's revision.
         const detailsDialog = find('[data-details-dialog]'), detailsError = find('[data-details-error]'), detailsMeta = find('[data-details-meta]');
         const detailsSave = find('[data-details-save]'), detailsLoad = find('[data-details-load]'), detailsCheck = find('[data-details-check]');
@@ -3680,23 +2690,9 @@
         const signalFields = Object.fromEntries([...detailsDialog.querySelectorAll('[data-signal]')].map(control => [control.dataset.signal, control]));
         // Signals as read; an item from a server that sends none reads as empty, and its signals are never sent.
         const itemSignals = item => isSignals(item?.signals) ? item.signals : EMPTY_SIGNALS;
-        // The boxes only ever hold the authored signals. The automatic values are shown as each empty box's placeholder
-        // (never as its value), so an unchanged dialog sends nothing and a save never copies them into your signals.
+        // Example placeholders for the empty signal boxes.
         const SIGNAL_PLACEHOLDERS = { last: 'shared a drink, had argument', best: 'opened gate for Ulfric, saved life', worst: 'killed his brother, betrayed trust', best_delta: '', worst_delta: '' };
-        const signalsOrigin = detailsDialog.querySelector('[data-signals-origin]');
-        const fillSignalHints = item => {
-            if (!signalsCap) return;
-            const automatic = item && readOnlySignals(item.effective_signals) ? readOnlySignals(item.automatic_signals) : null, authored = itemSignals(item);
-            for (const [, text, delta] of SIGNAL_SLOTS) {
-                const auto = automatic && !slotSet(authored, text, delta) && slotSet(automatic, text, delta);
-                // With automatic signals the only hints are automatic values, so an example is never mistaken for one.
-                signalFields[text].placeholder = auto && automatic[text] !== '' ? `Automatic: ${automatic[text]}` : automatic ? '' : SIGNAL_PLACEHOLDERS[text];
-                if (delta) signalFields[delta].placeholder = auto && automatic[delta] !== null ? `Auto ${automatic[delta] > 0 ? '+' : ''}${automatic[delta]}` : '';
-            }
-            signalsOrigin.textContent = automatic
-                ? 'Settled interactions fill these in (grey hints). What you write replaces that line; empty it, and its change, to go back to automatic.'
-                : 'Written by you; nothing records them automatically.';
-        };
+        if (signalsCap) for (const [key, hint] of Object.entries(SIGNAL_PLACEHOLDERS)) signalFields[key].placeholder = hint;
         const fill = item => {
             for (const field of RELATIONSHIP_TEXT_FIELDS) fields[field].value = item[field];
             fields.automatic_updates_locked.checked = item.automatic_updates_locked;
@@ -3704,7 +2700,6 @@
                 const signals = itemSignals(item);
                 for (const key of SIGNAL_TEXTS) signalFields[key].value = signals[key];
                 for (const key of SIGNAL_DELTAS) signalFields[key].value = signals[key] === null ? '' : String(signals[key]);
-                fillSignalHints(item);
             }
         };
         // The signals typed in the dialog, or an error message for a change that is not a whole number in range.
@@ -3767,7 +2762,6 @@
             for (const field of RELATIONSHIP_TEXT_FIELDS) fields[field].value = '';
             fields.automatic_updates_locked.checked = false;
             for (const control of Object.values(signalFields)) control.value = '';
-            fillSignalHints(null);
             detailsMeta.textContent = 'Loading…';
             detailsProblem('');
             detailsRefresh();
@@ -3810,7 +2804,6 @@
                 if (!current() || edit.sequence !== sequence) return;
                 if (entry && rowState.get(target) === entry) adopt(target, answer.item);
                 say(answer.changed ? `Details saved for ${name} (revision ${answer.item.revision}).` : `No change: ${name} already had these details.`, answer.changed ? 'ok' : '');
-                if (answer.changed) loadHistory();
                 closeDetails();
             } catch (error) {
                 if (!current() || edit.sequence !== sequence) return;
@@ -3914,318 +2907,6 @@
         typeDialog.addEventListener('cancel', event => { event.preventDefault(); closeType(); });
         typeDialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeType(); } });
 
-        // 🤖 Build with AI: the donor's modal (direction, Cancel, Build), then a review of the proposals in the same dialog.
-        // The preview is a POST that stores nothing; leaving while it runs aborts it. Each proposal is read again as a
-        // pair: one whose revision is no longer the preview's is shown as changed and cannot be chosen. Nothing is chosen
-        // at first. Apply writes the chosen ones one at a time through writePair: the pair is read, its revision must
-        // still be the proposal's, and only affinity and type change, so texts, private notes, signals and the pair lock
-        // go back as stored (the per-NPC lock is not touched either). A write whose outcome is not known stops the batch;
-        // nothing is retried and the table is read again.
-        const buildButton = container.querySelector('[data-build-ai]');
-        let build = { phase: 'closed', sequence: 0, abort: null, playthroughId: null, items: [], eventCount: 0, eventLimit: 0 };
-        if (buildCap && buildButton) {
-            const buildDialog = find('[data-build-dialog]'), buildTitle = find(`#${uid}-build-title`);
-            const askStep = buildDialog.querySelector('[data-build-step="ask"]'), reviewStep = buildDialog.querySelector('[data-build-step="review"]');
-            const direction = find('[data-build-direction]'), events = find('[data-build-events]'), directionCount = find('[data-build-count]');
-            const buildStatus = find('[data-build-status]'), buildError = find('[data-build-error]'), buildSummary = find('[data-build-summary]');
-            const buildList = find('[data-build-list]'), buildAll = find('[data-build-all]'), buildAllLabel = find('[data-build-all-label]');
-            const sourceLockNote = find('[data-build-source-lock]');
-            const buildCancel = find('[data-build-cancel]'), buildBack = find('[data-build-back]'), buildGo = find('[data-build-go]'), buildApply = find('[data-build-apply]');
-            const defaultAffinity = Number.isSafeInteger(limits.affinity.default) ? limits.affinity.default : 0;
-            const defaultType = typeof limits.default_type === 'string' ? limits.default_type : 'neutral';
-            const characters = text => [...text].length;
-            const buildSay = (message, kind = '') => { buildStatus.textContent = message; buildStatus.dataset.kind = kind; };
-            const buildProblem = (message, focus = true) => {
-                buildError.textContent = message; buildError.hidden = message === '';
-                if (message && focus) buildError.focus();
-            };
-            const offOn = (control, off) => { if (off) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled'); };
-            const selectable = entry => entry.state === 'ready' || entry.state === 'refused';
-            const chosen = () => build.items.filter(entry => entry.selected && selectable(entry));
-            const valuesText = (affinity, type) => `${affinity > 0 ? '+' : ''}${affinity} ${relationshipTier(affinity)[1]} · ${typeLabel(type)}`;
-            // One proposal from the answer, or null. Targets are other saved NPCs; values are within this page's limits.
-            const proposalOf = item => {
-                if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-                const target = item.target_character_id;
-                if (!Number.isSafeInteger(target) || target <= 0 || target > limits.character_id_max || target === sourceId) return null;
-                if (typeof item.target_name !== 'string' || !Number.isSafeInteger(item.affinity) || item.affinity < min || item.affinity > max) return null;
-                if (typeof item.relation_type !== 'string' || !/^[a-z][a-z0-9_-]{0,49}$/.test(item.relation_type)) return null;
-                if (typeof item.reason !== 'string' || !Number.isSafeInteger(item.revision) || item.revision < 0) return null;
-                return { target, name: historyText(item.target_name, 120) ?? `NPC #${target}`, affinity: item.affinity, type: item.relation_type,
-                    reason: historyText(item.reason, 300) ?? '', revision: item.revision };
-            };
-            const STATE_TEXT = { applied: 'ok', unchanged: '', same: '', stale: 'error', conflict: 'error', refused: 'error', unknown: 'error', skipped: 'error', applying: '' };
-            const drawItem = entry => {
-                const li = entry.element;
-                li.dataset.state = entry.state;
-                const box = li.querySelector('[data-build-pick]');
-                box.checked = entry.selected && selectable(entry);
-                box.disabled = !selectable(entry) || build.phase === 'applying';
-                const now = li.querySelector('[data-build-now]');
-                const stored = entry.current && entry.current.stored !== false && entry.current.removed !== true;
-                now.textContent = entry.current === null ? 'Now: reading…' : entry.current === 'failed' ? 'Now: not read'
-                    : stored ? `Now: ${valuesText(entry.current.baseline_affinity, entry.current.baseline_type)}` : 'Now: not tracked';
-                const lockBadge = li.querySelector('[data-build-pair-lock]');
-                lockBadge.hidden = !(entry.current && typeof entry.current === 'object' && entry.current.automatic_updates_locked === true);
-                const note = li.querySelector('[data-build-item-status]');
-                note.textContent = entry.message; note.dataset.kind = STATE_TEXT[entry.state] ?? ''; note.hidden = entry.message === '';
-                if (entry.state === 'applying') li.setAttribute('aria-busy', 'true'); else li.removeAttribute('aria-busy');
-            };
-            const itemElement = entry => {
-                const li = historyEl('li', 'npc-rel-build-item');
-                const idBase = `${uid}-build-${entry.target}`;
-                const pick = historyEl('label', 'npc-rel-build-pick');
-                const box = document.createElement('input');
-                box.type = 'checkbox'; box.dataset.buildPick = String(entry.target); box.setAttribute('aria-describedby', `${idBase}-values ${idBase}-reason ${idBase}-status`);
-                const [, tier, colour] = relationshipTier(entry.affinity);
-                pick.append(box, historyEl('span', 'npc-rel-build-name', entry.name), historyEl('span', 'npc-rel-build-id', `#${entry.target}`));
-                const values = historyEl('p', 'npc-rel-build-values');
-                values.id = `${idBase}-values`;
-                const proposed = historyEl('span', 'npc-rel-build-new');
-                const number = historyEl('strong', 'npc-rel-build-affinity', `${entry.affinity > 0 ? '+' : ''}${entry.affinity}`);
-                number.style.color = colour;
-                proposed.append('Proposed: ', number, ` ${tier} · ${typeLabel(entry.type)}`);
-                const now = historyEl('span', 'npc-rel-build-now'); now.dataset.buildNow = '';
-                values.append(now, proposed);
-                const lockBadge = historyEl('span', 'npc-rel-build-pair-lock', '\u{1F512} Locked against automatic updates; stays locked');
-                lockBadge.dataset.buildPairLock = ''; lockBadge.hidden = true;
-                values.append(lockBadge);
-                const reason = historyEl('p', 'npc-rel-build-reason', entry.reason || 'No reason given.');
-                reason.id = `${idBase}-reason`;
-                const note = historyEl('p', 'npc-rel-build-item-status'); note.id = `${idBase}-status`; note.dataset.buildItemStatus = '';
-                note.setAttribute('aria-live', 'polite');
-                li.append(pick, values, reason, note);
-                entry.element = li;
-                return li;
-            };
-            const drawBuild = () => {
-                const { phase } = build;
-                const reviewing = phase === 'review' || phase === 'applying';
-                askStep.hidden = reviewing; reviewStep.hidden = !reviewing;
-                direction.readOnly = phase === 'building'; events.readOnly = phase === 'building';
-                buildGo.hidden = reviewing;
-                buildGo.textContent = phase === 'building' ? 'Building…' : 'Build';
-                offOn(buildGo, phase === 'building');
-                buildApply.hidden = !reviewing;
-                const count = chosen().length;
-                buildApply.textContent = phase === 'applying' ? '⏳ Applying…' : `Apply selected (${count})`;
-                offOn(buildApply, phase === 'applying' || count === 0);
-                buildBack.hidden = !reviewing; offOn(buildBack, phase === 'applying');
-                buildCancel.textContent = reviewing ? 'Close' : 'Cancel'; offOn(buildCancel, phase === 'applying');
-                const open = build.items.filter(selectable);
-                buildAllLabel.hidden = !reviewing || build.items.length < 2;
-                buildAll.disabled = phase === 'applying' || open.length === 0;
-                buildAll.checked = open.length > 0 && open.every(entry => entry.selected);
-                buildAll.indeterminate = !buildAll.checked && open.some(entry => entry.selected);
-                buildDialog.setAttribute('aria-busy', phase === 'building' || phase === 'applying' ? 'true' : 'false');
-                for (const entry of build.items) drawItem(entry);
-            };
-            const updateCount = () => { directionCount.textContent = `${characters(direction.value)}/${buildCap.directionMax}`; };
-            direction.addEventListener('input', updateCount);
-            const openBuild = () => {
-                if (!current()) return;
-                if (shown === null) { say('Choose a save first; Build with AI reads that save\'s recent history.', 'error'); return; }
-                if (opening || rowsReading) { say('Wait for the relationships to finish loading.', 'error'); return; }
-                if (clearing) { say('Wait for Clear All to finish; nothing else is changed meanwhile.', 'error'); return; }
-                if (build.phase !== 'closed') return;
-                build = { phase: 'ask', sequence: build.sequence + 1, abort: null, playthroughId: shown.playthrough_id, items: [], eventCount: 0, eventLimit: 0 };
-                buildList.replaceChildren(); buildSay(''); buildProblem('', false); updateCount();
-                drawBuild();
-                buildDialog.showModal();
-                direction.focus();
-            };
-            const closeBuild = () => {
-                build.abort?.abort();
-                build = { ...build, phase: 'closed', abort: null, items: [], sequence: build.sequence + 1 };
-                buildList.replaceChildren();
-                if (buildDialog.open) buildDialog.close();
-                if (buildButton.isConnected) buildButton.focus();
-            };
-            const cancelBuild = () => {
-                if (build.phase === 'closed') return;
-                if (build.phase === 'applying') { buildProblem('Wait for the chosen proposals to finish applying.'); return; }
-                if (build.phase === 'building') say('Build with AI was cancelled. Nothing was stored.');
-                if (build.phase === 'review' && chosen().length > 0 && !window.confirm('Close and discard the chosen proposals? Nothing of them has been saved.')) return;
-                closeBuild();
-            };
-            const backToAsk = () => {
-                if (build.phase !== 'review') return;
-                if (chosen().length > 0 && !window.confirm('Go back and discard these proposals? Nothing of them has been saved.')) return;
-                build = { ...build, phase: 'ask', items: [], sequence: build.sequence + 1 };
-                buildList.replaceChildren(); buildSay(''); buildProblem('', false);
-                drawBuild(); direction.focus();
-            };
-            // Reads each proposed pair to show what is saved now; a changed revision cannot be chosen.
-            const readCurrent = async sequence => {
-                const queue = [...build.items];
-                const worker = async () => {
-                    for (let entry = queue.shift(); entry; entry = queue.shift()) {
-                        let item = 'failed';
-                        try { item = await readPair(entry.target); } catch { /* Shown as not read; Apply reads again. */ }
-                        if (build.sequence !== sequence || !current()) return;
-                        // Apply reads the pair itself; a read from before it never replaces what Apply saw.
-                        if (entry.state !== 'ready' && entry.current !== null) continue;
-                        entry.current = item;
-                        if (item !== 'failed' && entry.state === 'ready') {
-                            const stored = item.stored !== false && item.removed !== true;
-                            if (item.revision !== entry.revision) {
-                                Object.assign(entry, { state: 'stale', selected: false, message: `Changed since the preview (now revision ${item.revision}). Build again for a fresh proposal.` });
-                            } else if (stored ? item.baseline_affinity === entry.affinity && item.baseline_type === entry.type
-                                : entry.affinity === defaultAffinity && entry.type === defaultType) {
-                                Object.assign(entry, { state: 'same', selected: false, message: stored ? 'Already saved with these values.' : 'Matches an untracked relationship; there is nothing to add.' });
-                            }
-                        }
-                        drawBuild();
-                    }
-                };
-                await Promise.all([worker(), worker(), worker(), worker()]);
-            };
-            const runBuild = async () => {
-                if (build.phase !== 'ask' || !current()) return;
-                buildProblem('', false);
-                const limitText = events.value.trim();
-                const eventLimit = /^[1-9][0-9]{0,5}$/.test(limitText) ? Number(limitText) : NaN;
-                if (!(eventLimit >= buildCap.events.min && eventLimit <= buildCap.events.max)) {
-                    buildProblem(`Recent events must be a whole number from ${buildCap.events.min} to ${buildCap.events.max}.`, false); events.focus(); return;
-                }
-                // Line breaks and tabs become spaces; the server refuses any other control or invisible character.
-                const wanted = direction.value.replace(/[\r\n\t\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim();
-                if (/\p{C}/u.test(wanted)) { buildProblem('Direction has an invisible or control character the server refuses. Remove it and try again.', false); direction.focus(); return; }
-                if (characters(wanted) > buildCap.directionMax) { buildProblem(`Direction has ${characters(wanted)} characters; the limit is ${buildCap.directionMax}.`, false); direction.focus(); return; }
-                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The save shown changed. Close and open Build with AI again.'); return; }
-                const sequence = ++build.sequence, abort = new AbortController();
-                Object.assign(build, { phase: 'building', abort });
-                drawBuild();
-                buildSay(`Reading up to ${eventLimit} recent events and asking the relationship model… Nothing is stored.`);
-                const body = { event_limit: eventLimit, ...(wanted !== '' ? { direction: wanted } : {}) };
-                const path = `/${encodeURIComponent(entity.name)}/${encodeURIComponent(build.playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/${encodeURIComponent(buildCap.path)}`;
-                try {
-                    const answer = await request(path, { method: 'POST', cache: 'no-store', signal: abort.signal,
-                        headers: { ...markedHeaders, 'X-Chim-Request': buildCap.marker }, body: JSON.stringify(body) });
-                    if (build.sequence !== sequence || !current()) return;
-                    if (!answer || answer.playthrough_id !== build.playthroughId || answer.source_character_id !== sourceId || !Array.isArray(answer.proposals)
-                        || !Number.isSafeInteger(answer.event_count) || answer.event_count < 0) throw new Error('The API answered with another NPC, another save or no proposal list.');
-                    const proposals = answer.proposals.map(proposalOf);
-                    if (proposals.some(item => item === null) || new Set(proposals.map(item => item.target)).size !== proposals.length) {
-                        throw new Error('The API returned a proposal this page cannot use.');
-                    }
-                    build.items = proposals.map(item => ({ ...item, current: null, state: 'ready', selected: false, message: '' }));
-                    build.eventCount = answer.event_count; build.eventLimit = Number.isSafeInteger(answer.event_limit) ? answer.event_limit : eventLimit;
-                    build.phase = 'review'; build.abort = null;
-                    buildList.replaceChildren(...build.items.map(itemElement));
-                    const eventsText = `${build.eventCount} recent event${build.eventCount === 1 ? '' : 's'}`;
-                    buildSummary.textContent = build.items.length
-                        ? `${build.items.length} proposal${build.items.length === 1 ? '' : 's'} from ${eventsText} in ${shownLabel || 'the save shown'}. Choose the ones to apply; each is saved only when you apply it.`
-                        : `No relationship was proposed from ${eventsText}. Nothing was stored. Go back to try another direction.`;
-                    const sourceLocked = (lock.phase === 'ready' || lock.phase === 'checking') && lock.locked;
-                    sourceLockNote.hidden = !sourceLocked;
-                    sourceLockNote.textContent = sourceLocked ? `\u{1F512} Automatic updates are locked for ${sourceName}'s relationships. Applying a proposal is your own edit; the lock stays on.` : '';
-                    buildSay('');
-                    drawBuild();
-                    buildTitle.focus();
-                    if (build.items.length) readCurrent(sequence);
-                } catch (error) {
-                    if (build.sequence !== sequence || !current()) return;
-                    Object.assign(build, { phase: 'ask', abort: null });
-                    drawBuild(); buildSay('');
-                    if (error.name === 'AbortError') return;
-                    const why = error.status === 403 ? 'this server refused the request as not coming from this page'
-                        : error.status === undefined ? `the server could not be reached: ${error.message}` : error.message;
-                    // The server's own messages may already end with "Nothing was stored."; it is said once.
-                    const reason = String(why).replace(/\s*Nothing was stored\.?\s*$/, '').replace(/[.\s]+$/, '');
-                    buildProblem(`No proposals: ${reason}. Nothing was stored. Your direction is kept; you can Build again.`);
-                }
-            };
-            const applyChosen = async () => {
-                if (build.phase !== 'review' || !current()) return;
-                const batch = chosen();
-                if (batch.length === 0) { buildProblem('Choose at least one proposal to apply.'); return; }
-                if (shown === null || shown.playthrough_id !== build.playthroughId) { buildProblem('The save shown changed. Nothing was applied; close and build again.'); return; }
-                if (anyBusy() || edit.phase === 'saving' || clearUnknown) { buildProblem('Wait for the other relationship change to finish, or check it, before applying.'); return; }
-                const sequence = build.sequence, playthroughId = build.playthroughId;
-                const still = () => build.sequence === sequence && current() && shown?.playthrough_id === playthroughId;
-                build.phase = 'applying'; buildProblem('', false);
-                for (const entry of batch) Object.assign(entry, { state: 'queued', message: 'Waiting…' });
-                drawBuild();
-                let applied = 0, unchanged = 0, failed = 0, unknown = false;
-                for (const [index, entry] of batch.entries()) {
-                    if (!still()) return;
-                    Object.assign(entry, { state: 'applying', message: 'Applying…' }); drawBuild();
-                    buildSay(`Applying ${index + 1} of ${batch.length}: ${entry.name}…`);
-                    let sent = false;
-                    try {
-                        const row = rowState.get(entry.target);
-                        if (row && row.phase !== 'ready') throw Object.assign(new Error('Its row has a save in progress or an unknown outcome. Check the row first.'), { status: 409 });
-                        const item = await readPair(entry.target);
-                        if (!still()) return;
-                        entry.current = item;
-                        if (item.revision !== entry.revision) {
-                            Object.assign(entry, { state: 'conflict', selected: false, message: `Not applied: changed since the preview (now revision ${item.revision}). Build again for a fresh proposal.` });
-                            failed++; continue;
-                        }
-                        sent = true;
-                        const answer = await writePair(entry.target, { ...item, revision: entry.revision }, { baseline_affinity: entry.affinity, baseline_type: entry.type });
-                        if (!still()) return;
-                        entry.current = answer.item; entry.selected = false;
-                        if (answer.changed && answer.item.removed !== true) {
-                            Object.assign(entry, { state: 'applied', message: `Applied (revision ${answer.item.revision}).` }); applied++;
-                        } else {
-                            Object.assign(entry, { state: 'unchanged', message: 'No change: already saved with these values.' }); unchanged++;
-                        }
-                    } catch (error) {
-                        if (!still()) return;
-                        if (sent && error.status === 409 && error.message.startsWith('stale_revision')) {
-                            Object.assign(entry, { state: 'conflict', selected: false, message: 'Not applied: another change was saved first. Build again for a fresh proposal.' }); failed++;
-                        } else if (!sent || (error.status >= 400 && error.status < 500)) {
-                            Object.assign(entry, { state: 'refused', selected: false, message: `Not applied (${error.message}). You can choose it again.` }); failed++;
-                        } else {
-                            Object.assign(entry, { state: 'unknown', selected: false, message: `It is not known whether this was applied (${error.message}). Nothing is retried; check its row in the table.` });
-                            unknown = true;
-                            for (const rest of batch.slice(index + 1)) Object.assign(rest, { state: 'ready', message: 'Not sent: an earlier apply has an unknown outcome.' });
-                            break;
-                        }
-                    } finally { if (still()) drawBuild(); }
-                }
-                if (!still()) return;
-                build.phase = 'review'; buildProblem('', false);
-                for (const entry of batch) if (entry.state === 'queued') Object.assign(entry, { state: 'ready', message: '' });
-                const parts = [applied && `${applied} applied`, unchanged && `${unchanged} already saved`, failed && `${failed} not applied`, unknown && '1 with an unknown outcome'].filter(Boolean);
-                const summary = `Build with AI: ${parts.join(', ')}.`;
-                buildSay(summary, failed || unknown ? 'error' : 'ok');
-                say(summary, failed || unknown ? 'error' : 'ok');
-                drawBuild();
-                if (applied || unknown) { loadRows(rowsOffset); loadHistory(); }
-                if (unknown || failed) buildProblem(unknown ? 'One apply has an unknown outcome; the rest were not sent. The table is read again.' : 'Some proposals were not applied; each says why.');
-                else buildCancel.focus();
-            };
-            buildButton.addEventListener('click', openBuild);
-            buildGo.addEventListener('click', () => { if (buildGo.getAttribute('aria-disabled') !== 'true') runBuild(); });
-            buildApply.addEventListener('click', () => {
-                if (build.phase === 'review' && chosen().length === 0) { buildProblem('Choose at least one proposal to apply.'); return; }
-                if (buildApply.getAttribute('aria-disabled') !== 'true') applyChosen();
-            });
-            buildBack.addEventListener('click', () => { if (buildBack.getAttribute('aria-disabled') !== 'true') backToAsk(); });
-            buildCancel.addEventListener('click', cancelBuild);
-            buildDialog.addEventListener('cancel', event => { event.preventDefault(); cancelBuild(); });
-            buildDialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cancelBuild(); } });
-            events.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); runBuild(); } });
-            // Ctrl+Enter in the direction builds, as Enter does in the event count.
-            direction.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); runBuild(); } });
-            buildList.addEventListener('change', event => {
-                const box = event.target.closest('[data-build-pick]');
-                const entry = box && build.items.find(item => String(item.target) === box.dataset.buildPick);
-                if (!entry || build.phase !== 'review') return;
-                entry.selected = box.checked && selectable(entry);
-                if (entry.selected && entry.message.startsWith('Not ')) entry.message = '';
-                buildProblem('', false); drawBuild();
-            });
-            buildAll.addEventListener('change', () => {
-                if (build.phase !== 'review') return;
-                for (const entry of build.items) if (selectable(entry)) entry.selected = buildAll.checked;
-                buildProblem('', false); drawBuild();
-            });
-        }
-
         // + Add: the target is a registered NPC, chosen by exact name (or #ID). The pair must not be stored yet; it is
         // then created with the chosen affinity and type, and empty texts.
         // A new relationship starts as Neutral, the same type the box returns to after each add.
@@ -4293,14 +2974,12 @@
                 newTarget.value = ''; newAffinity.value = '0'; newType.value = limits.types.includes('neutral') ? 'neutral' : newType.value;
                 say(`Added ${name}.`, 'ok');
                 loadRows(rowsOffset);
-                loadHistory();
             } catch (error) {
                 if (!current()) return;
                 if (!sent || (error.status >= 400 && error.status < 500)) say(`${error.message}${sent ? ' Nothing was saved.' : ''}`, 'error');
                 else {
                     say(`It is not known whether ${name} was added (${error.message}). Nothing is retried; the table is read again.`, 'error');
                     loadRows(rowsOffset);
-                    loadHistory();
                 }
             } finally { adding = false; if (current()) controls(); }
         };
@@ -4334,8 +3013,7 @@
                     for (const row of result.items) {
                         const fallback = `NPC #${row.target_character_id}`;
                         rowState.set(row.target_character_id, { name: row.target_name || fallback, affinity: row.affinity, type: row.relation_type,
-                            detail: row.relation_detail ?? '', signals: row.signals ?? null, automatic: readOnlySignals(row.automatic_signals),
-                            effective: readOnlySignals(row.effective_signals), signalsSequence: 0, phase: 'ready', sent: null });
+                            detail: row.relation_detail ?? '', signals: row.signals ?? null, phase: 'ready', sent: null });
                         if (!limits.types.includes(row.relation_type) && !customTypes.has(row.relation_type)) customTypes.set(row.relation_type, RELATIONSHIP_CUSTOM_ICON);
                     }
                     rows.innerHTML = [...rowState].map(([target, entry]) => rowHtml(target, entry)).join('');
@@ -4358,8 +3036,6 @@
         const mayLeaveRows = () => {
             if (clearing) { say('Wait for Clear All to finish.', 'error'); return false; }
             if (anyBusy() || edit.phase === 'saving') { say('Wait for the relationship save to finish.', 'error'); return false; }
-            if (lock.phase === 'saving' || (lock.phase === 'checking' && lock.sent !== null)) { say('Wait for the lock change to finish.', 'error'); lockBox.focus(); return false; }
-            if (lock.phase === 'unknown' && !window.confirm('Leave this save? It is not known whether your lock change was saved; it may still finish.')) return false;
             if (clearUnknown && !window.confirm('Leave this table? It is not known whether Clear All removed these relationships; it may still finish.')) return false;
             if ([...rowState.values()].some(entry => entry.phase === 'unknown')
                 && !window.confirm('Leave this table? A relationship save has an unknown outcome; it may still finish.')) return false;
@@ -4374,19 +3050,14 @@
             id.value = item.playthrough_id;
             rowsOffset = 0; rowsTotal = 0;
             loadRows(0);
-            loadAttitude();
             loadSentiments();
-            loadHistory();
-            startLock();
         };
         rowsPrevious.addEventListener('click', () => { if (mayLeaveRows()) loadRows(Math.max(0, rowsOffset - pageSize)); });
         rowsNext.addEventListener('click', () => { if (mayLeaveRows()) loadRows(rowsOffset + pageSize); });
         // Pending work the NPC editor's leave guard asks about.
         npcRelationshipsPending = () => current() && (anyBusy() || edit.phase === 'saving' || edit.phase === 'unknown'
             || ((edit.phase === 'ready' || edit.phase === 'conflict') && detailsChanged())
-            || clearing || clearUnknown || [...rowState.values()].some(entry => entry.phase === 'unknown')
-            || lock.phase === 'saving' || lock.phase === 'unknown' || (lock.phase === 'checking' && lock.sent !== null)
-            || build.phase === 'applying');
+            || clearing || clearUnknown || [...rowState.values()].some(entry => entry.phase === 'unknown'));
         const load = async requested => {
             if (!current() || reading || opening) return;
             reading = true; controls(); range.textContent = 'Loading saves…';
@@ -5310,7 +3981,6 @@ ${escapeHtml(value)}</textarea>`;
         const hideRecord = playerView && mode === 'view';
         page.classList.toggle('player-page',playerView);
         // Relationships of the playthrough are edited in their own panel, next to the background.
-        const withRelationships = withBackground && Boolean(entity.relationships) && !playerView;
         // Edit NPC shows no NPC settings panel; its Info details read their existing GETs directly. Its voice preview is a
         // collapsed row in General (below), not a panel under the record.
         const withSettings = editing && ['profile', 'npc'].includes(entity.name);
@@ -5368,7 +4038,7 @@ ${escapeHtml(value)}</textarea>`;
         page.innerHTML = `
             ${heading}
             ${playerView ? playerScopeBar(item, hideRecord ? { link: '<button type="button" class="player-link-button" id="cancel-form">Saves</button>' } : {}) : ''}
-            ${withBackground ? `<div id="background-container"></div>${withRelationships ? '<div id="relationship-container"></div>' : ''}${playerView ? '<div id="player-quests-container"></div><div id="player-diary-container"></div><div id="player-books-container"></div>' + playerVoiceSection + playerGameSection : '<details><summary>Save details (read-only)</summary>'}` : ''}
+            ${withBackground ? `<div id="background-container"></div>${playerView ? '<div id="player-quests-container"></div><div id="player-diary-container"></div><div id="player-books-container"></div>' + playerVoiceSection + playerGameSection : '<details><summary>Save details (read-only)</summary>'}` : ''}
             ${withSettingsPanel ? '<section class="panel" id="settings-container"></section>' : ''}
             ${isConnector ? `<section class="panel"><h2>Shared API key and readiness</h2><p>Select an existing key record below. Keys are stored once in <a href="#entity/api-badge">API badges</a> and reused by connectors. No key is copied or selected automatically.</p>${connectorSetup.connector ? `<ul>${connectorSummaryHtml({ 'Saved connector': connectorSetup.connector })}</ul>` : ''}<p class="muted">Status applies to saved values. Save and reopen to check changes. This check makes no provider calls.</p></section>` : ''}
             ${hideRecord ? '<form id="record-form" hidden></form>' : `<form id="record-form" class="panel">
@@ -5414,7 +4084,6 @@ ${escapeHtml(value)}</textarea>`;
         if (playerView && !embeddedPlayer) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
         // player-diary.js shows the full panel only for the active playthrough's current load.
         if (playerView && withBackground) window.ChimPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
-        if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
         // In the dialog, a successful Generate biography or profile restore reads this NPC again in place instead of reloading the page.
         // The schema's voice filter catalogue gives Voice Filter the donor's preset select.
         const npcEditor = entity.name === 'npc' ? window.ChimNpcEditor?.mount(page, { item, mode, catalogTags, reload: inNpcDialog ? (notice) => reloadNpc(notice) : null, voiceFilters: entity.voice_filter?.options ?? null,

@@ -152,13 +152,6 @@ namespace chim {
         // Remaining audible time for a dynamic reply, updated from actual device progress.
         std::shared_ptr<std::atomic<int>> remainingMs;
         std::shared_ptr<std::atomic_bool> interruptedByReply;
-        // Opt-in NPC proof of observed full output. It does not change the legacy outcome. It stays
-        // RELATIONSHIP_OUTPUT_NONE, or becomes AUDIO when the audio played to its end, or SUBTITLE when the
-        // line had no playable audio and its whole subtitle was shown.
-        static constexpr int RELATIONSHIP_OUTPUT_NONE = 0;
-        static constexpr int RELATIONSHIP_OUTPUT_AUDIO = 1;
-        static constexpr int RELATIONSHIP_OUTPUT_SUBTITLE = 2;
-        std::shared_ptr<std::atomic<int>> relationshipOutputCompleted;
         // A text-only player echo has no playback slot or voice start time.
         bool silentPlayerEcho = false;
         // Speak my lines is on (result.speak_player_lines): the silent echo stays for its reading time and NPC lines wait for it.
@@ -191,7 +184,7 @@ namespace chim {
     // Ordinary lines of one reply that are queued together and spoken in order, such as a narrator part
     // followed by the NPC's own words. Each part is an ordinary SpeechLine whose speaker is NARRATOR_ID, for
     // the centered narrator voice, or the reply's one NPC. The group owns the single report. Books, comments,
-    // combat barks, relationships, the player and the private narrator are refused. Rechat callbacks
+    // combat barks, the player and the private narrator are refused. Rechat callbacks
     // stay off the parts; sayGroup copies the group's own check onto them after they are accepted.
     struct SpeechGroup {
         std::vector<SpeechLine> parts;

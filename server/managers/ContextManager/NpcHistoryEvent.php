@@ -411,7 +411,6 @@ final class NpcHistoryEvent
     public static function referenced(int $eventId): bool
     {
         $checks = [
-            'core_relationship_output_proof' => 'event_id = :id',
             'core_memory' => 'source_id_from = :id OR source_id_to = :id',
             'core_npc_diary' => 'wait_event_id = :id OR last_event_id = :id OR first_event_id = :id OR source_event_ids @> CAST(:ids AS jsonb)',
             'core_player_diary' => 'last_event_id = :id OR trigger_event_id = :id OR source_event_ids @> CAST(:ids AS jsonb)',

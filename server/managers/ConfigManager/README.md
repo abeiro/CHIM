@@ -24,10 +24,9 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `tts` | `tts.pronunciation.rules`, `tts.pronunciation.defaults` |
 | `decisions` | `decisions.enabled`, `decisions.confidence_floor`. The time limit is fixed at 1500 ms. |
 | `bgl` | `bgl.enabled`, `bgl.schedule`, `bgl.control`, `bgl.relation`, `bgl.letters`, `bgl.llm_enabled`, `bgl.llm_connector_id`, `bgl.courier.*`, `bgl.track.*`, `bgl.standard.period_hours`, `bgl.budget.calls_per_hour`, `bgl.economy`, `bgl.job`, `bgl.trade.*`, `bgl.anomaly.gold_delta` |
-| `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
 | `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
-| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
+| `relationships` | `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still
@@ -1122,29 +1121,6 @@ from the draft. The NPC settings read exposes the inherited value under
 Current can also use a different named profile selected in the draft. Save
 first if you clear the profile assignment, so the server can resolve the
 unassigned NPC's fallback.
-
-## Relationship update chance
-
-`relationships.update_chance` (global, 0–100, default 100) is the percent of
-acknowledged direct exchanges that `RelationshipSession::acceptDialogue()`
-queues for the relationship worker. Every exchange is still proven and
-acknowledged as before; one left out is acknowledged like an ineligible one
-and never queued, so no evaluation, connector call or checkpoint follows.
-The choice is a hash of the grant and exchange IDs, so a repeated
-acknowledgement gives the same answer. 100 queues every eligible exchange,
-as without the setting; 0 queues none, and stored relationships still reach
-prompts. See [`workers/Relationships`](../../workers/Relationships/README.md).
-
-## Never clear relationship data
-
-`relationships.never_clear_data` (global, default off) keeps the
-relationships NPCs learned in a playthrough when an older save of the same
-playthrough is loaded, so NPCs may remember relationships from later saves.
-It applies only when the game's relationship component sends the
-`relationship_retention` marker; otherwise every load uses the loaded save's
-checkpoint. Only the learned checkpoint is kept: authored relationships, their
-revisions and locks always apply as edited, and other playthroughs are never
-used. See [`SaveState`](../SaveState/README.md#relationship-checkpoint-and-retention-2026-11-25).
 
 ## NPC auto greeting
 

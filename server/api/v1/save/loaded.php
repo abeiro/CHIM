@@ -9,9 +9,7 @@
  * The body is {type, playthrough_id, gamets} with an optional session_id
  * (the UUID of the load the game is playing) and an optional player object
  * (name, race, level, location, save_file) that is stored on the playthrough;
- * a malformed player is logged and ignored, never refused. An optional relationship checkpoint
- * requests feature qualification inside the same transaction; a matched client adds
- * relationship_retention: true so the answer may name a retained checkpoint.
+ * a malformed player is logged and ignored, never refused.
  *
  *   200  outcome "accepted": applied now
  *   400  malformed request, or a field of the retired guarded protocol (operation_id,

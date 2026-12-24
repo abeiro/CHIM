@@ -62,8 +62,6 @@ final class EntityCatalog
      * - relationships: true when each record keeps directed NPC relationships, read and replaced
      *   at /{entity}/{key}/relationships/{source}/{target} with a revision check. Stored outgoing
      *   rows are paged at /{entity}/{key}/relationships/{source}; that page omits private notes.
-     *   The ten newest committed visible changes are read at
-     *   /{entity}/{key}/relationships/{source}/history.
      *
      * @var array<string, array{
      *     class: class-string,

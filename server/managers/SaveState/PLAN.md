@@ -61,8 +61,6 @@ One row per playthrough seen: `playthrough_id` (UUID, key), `active`
 (boolean, exactly one active), `last_saved_gamets`, `last_loaded_gamets`,
 `created_at`, `updated_at`, and the player background: `player_background`,
 `background_revision`, `background_updated_at` (see "Player background").
-`relationship_retained_token` (nullable) points at the playthrough's latest
-learned relationship checkpoint (see "Retained relationship checkpoint").
 
 ### `gamets` on NPC data
 
@@ -431,20 +429,6 @@ save of a playthrough is again logged as older than every kept save; nothing
 else reads `known_point`.
 
 The release schema omits those retired tables and columns.
-
-## Retained relationship checkpoint (2026-11-25)
-
-`relationships.never_clear_data` (global, off by default) follows the donor's
-"Never Clear Relationship Data" for the learned relationship checkpoint only;
-NPC restore, deletion, context events and memories keep their load rules.
-`core_playthrough.relationship_retained_token` points to the retained checkpoint. The grant records
-`retention_requested` and `retained_token` on `core_relationship_session`.
-
-The pointer is written in the load transaction (under the control and
-playthrough row locks) and in offer promotion (under the dialogue lock of the
-active playthrough row and the grant lock). The grant's result is fixed when
-it is created, so a repeated session answers as first decided. The wire
-contract is in `README.md`, "Relationship checkpoint and retention".
 
 ## NPC task progress (2026-11-26)
 

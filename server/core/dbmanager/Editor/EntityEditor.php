@@ -75,9 +75,7 @@ use Chim\Core\Entities\System\OghmaCustom;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\SaveLabel;
-use Chim\Core\Entities\Relationships\RelationshipProposal;
 use Chim\Core\Entities\System\RelationshipConfig;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
@@ -90,7 +88,6 @@ use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
 use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Drivers\Llm\LLMWrapper;
@@ -228,12 +225,6 @@ final class EntityEditor
     public const PROFILE_RESTORE_MARKER = NpcProfileRevision::RESTORE_MARKER;
     // X-Chim-Request value for DELETE and PATCH. PUT stays without it so existing clients keep working.
     public const RELATIONSHIP_ORIGIN_MARKER = 'npc-relationships';
-    // The last segment of the source-wide automatic-update lock. It is not a character ID.
-    public const RELATIONSHIP_AUTOMATIC_LOCK_PATH = 'automatic-lock';
-    // The last segment of one source's recent committed relationship changes. It is not a character ID.
-    public const RELATIONSHIP_HISTORY_PATH = 'history';
-    // The last segment of how one source NPC currently sees the player in the loaded save. It is not a character ID.
-    public const RELATIONSHIP_PLAYER_ATTITUDE_PATH = 'player-attitude';
     // The last segment of the sentiment relationship (trial) of one source NPC toward the player. Read-only.
     public const RELATIONSHIP_PLAYER_SENTIMENTS_PATH = 'player-sentiments';
     // The last segment of the recalculation of that sentiment relationship: GET estimates, POST queues, DELETE cancels.
@@ -246,10 +237,6 @@ final class EntityEditor
     public const RELATIONSHIP_SENTIMENTS_REPORT_MARKER = 'relationship-sentiments-report';
     // Model requests one report may make at most, so the page answers within minutes.
     public const REPORT_MAX_REQUESTS = 60;
-    // The last segment of a user-invoked relationship preview. It is not a character ID and it writes nothing.
-    public const RELATIONSHIP_BUILD_PREVIEW_PATH = RelationshipBuildPreview::PATH;
-    // X-Chim-Request value for changing that lock from a page of this server.
-    public const RELATIONSHIP_AUTOMATIC_LOCK_MARKER = 'relationship-automatic-lock';
     // The six authored fields a relationship change replaces, in the order a client shows them.
     private const RELATIONSHIP_FIELDS = [
         'relation_detail',
@@ -388,26 +375,12 @@ final class EntityEditor
                 'delta' => ['min' => RelationshipConfig::AFFINITY_MIN, 'max' => RelationshipConfig::AFFINITY_MAX],
                 'empty' => RelationshipConfig::EMPTY_SIGNALS,
             ],
-            'automatic_signals' => [
-                'read_fields' => ['automatic_signals', 'effective_signals'],
-                'keys' => ['last', 'best', 'worst', 'best_delta', 'worst_delta'],
-                'last_absent_or_magnitude' => RelationshipProposal::LAST_SEED_SIGNIFICANCE,
-                'extreme_magnitude' => RelationshipProposal::EXTREME_SIGNIFICANCE,
-                'tie' => 'replace',
-                'exposure' => 'settled_applied_lineage',
-            ],
             'removal' => ['method' => 'DELETE', 'body' => ['expected_revision'], 'marker' => self::RELATIONSHIP_ORIGIN_MARKER],
             'bulk_removal' => ['method' => 'DELETE', 'marker' => self::RELATIONSHIP_ORIGIN_MARKER],
             'retarget' => [
                 'method' => 'PATCH',
                 'body' => ['target_character_id', 'expected_revision'],
                 'marker' => self::RELATIONSHIP_ORIGIN_MARKER,
-            ],
-            'player_attitude' => [
-                'path' => self::RELATIONSHIP_PLAYER_ATTITUDE_PATH,
-                'method' => 'GET',
-                'statuses' => ['applied', 'neutral', 'not_loaded'],
-                'writes' => false,
             ],
             'player_sentiments' => [
                 'path' => self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH,
@@ -427,24 +400,6 @@ final class EntityEditor
                 'methods' => ['GET', 'POST', 'DELETE'],
                 'body' => ['confirm'],
                 'marker' => self::RELATIONSHIP_SENTIMENTS_RECALCULATION_MARKER,
-            ],
-            'automatic_lock' => [
-                'path' => self::RELATIONSHIP_AUTOMATIC_LOCK_PATH,
-                'methods' => ['GET', 'PUT'],
-                'body' => ['locked', 'expected_revision'],
-                'marker' => self::RELATIONSHIP_AUTOMATIC_LOCK_MARKER,
-            ],
-            'build_preview' => [
-                'path' => self::RELATIONSHIP_BUILD_PREVIEW_PATH,
-                'method' => 'POST',
-                'marker' => RelationshipBuildPreview::MARKER,
-                'event_limit' => [
-                    'min' => RelationshipBuildPreview::MIN_EVENTS,
-                    'max' => RelationshipBuildPreview::MAX_EVENTS,
-                    'default' => RelationshipBuildPreview::DEFAULT_EVENTS,
-                ],
-                'direction_max_length' => RelationshipBuildPreview::MAX_DIRECTION,
-                'writes' => false,
             ],
         ]] : []) + ($name === self::NPC ? ['voice_filter' => [
             'field' => self::VOICE_FILTER_FIELD,
@@ -617,76 +572,6 @@ final class EntityEditor
             'limit' => $limit,
             'offset' => $offset,
         ];
-    }
-
-    /**
-     * Returns the ten newest committed visible changes for one verified playthrough and source.
-     *
-     * The key is the playthrough, the relationships segment, the source character and history.
-     * Query parameters are refused. The answer holds no private notes, authored detail or dialogue.
-     * Fields that were not part of the committed change are null. A missing playthrough or source
-     * is 404 not_found. An empty history is an empty items list.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $query
-     * @return array{playthrough_id: string, source_character_id: int, items: list<array<string, mixed>>}
-     */
-    public function listRelationshipHistory(string $name, array $key, array $query): array
-    {
-        [$playthroughId, $source] = $this->relationshipHistoryKeyOf($name, $key);
-        if ($query !== []) {
-            throw EditError::invalid('Relationship history does not accept query parameters.');
-        }
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::listHistory($playthroughId, $source));
-        if ($result['outcome'] !== RelationshipConfig::ACCEPTED) {
-            throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists']));
-        }
-
-        return [
-            'playthrough_id' => $playthroughId,
-            'source_character_id' => $source,
-            'items' => $result['items'],
-        ];
-    }
-
-    /**
-     * Reads how one source NPC currently sees the player in the loaded save. It writes nothing.
-     *
-     * The key is the playthrough, the relationships segment, the source character and player-attitude.
-     * Query parameters are refused. Only the applied checkpoint of the active playthrough counts:
-     * status applied gives the learned affinity and type, neutral means nothing was learned
-     * (affinity 0, type neutral), and not_loaded (null values) means this playthrough is not the loaded
-     * one. No token, evidence, reason or prompt text is returned. A missing playthrough or source is
-     * 404 not_found.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $query
-     * @return array{playthrough_id: string, source_character_id: int, status: string, affinity: ?int, type: ?string}
-     */
-    public function readRelationshipPlayerAttitude(string $name, array $key, array $query): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_PLAYER_ATTITUDE_PATH) {
-            throw EditError::invalid('The player attitude is addressed as /' . $name . '/{playthrough_id}/'
-                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_PLAYER_ATTITUDE_PATH . '.');
-        }
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
-        }
-        if ($query !== []) {
-            throw EditError::invalid('The player attitude does not accept query parameters.');
-        }
-        [$playthroughId, $source] = [$key[0], (int) $sourceText];
-        $result = $this->runRelationship(static fn (): array => RelationshipSession::currentPlayerAttitude($playthroughId, $source));
-        if ($result['outcome'] !== 'accepted') {
-            throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists']));
-        }
-
-        return ['playthrough_id' => $playthroughId, 'source_character_id' => $source] + $result['attitude'];
     }
 
     /**
@@ -1145,81 +1030,6 @@ final class EntityEditor
         }
 
         return SameOriginRequest::check($server, self::RELATIONSHIP_ORIGIN_MARKER) ? null : 'invalid_origin';
-    }
-
-    /**
-     * Tells whether a source automatic-update lock change must be refused before any database work.
-     *
-     * GET is not checked. PUT must come from a page of this server with
-     * X-Chim-Request relationship-automatic-lock. A directed pair PUT keeps its own rules.
-     *
-     * @param array<string, mixed> $server The request's $_SERVER values.
-     */
-    public static function relationshipAutomaticLockRefusal(array $server, string $method): ?string
-    {
-        if ($method !== 'PUT') {
-            return null;
-        }
-
-        return SameOriginRequest::check($server, self::RELATIONSHIP_AUTOMATIC_LOCK_MARKER) ? null : 'invalid_origin';
-    }
-
-    /**
-     * Reads the outgoing automatic-update lock for one source NPC in one playthrough.
-     *
-     * The key is the playthrough, the relationships segment, the source character
-     * and automatic-lock. No row is unlocked at revision 0. Pair rows are not read.
-     *
-     * @param list<string> $key
-     * @return array{playthrough_id: string, source_character_id: int, locked: bool, revision: int, stored: bool, exists: array{playthrough: bool, source_character: bool}}
-     */
-    public function readRelationshipAutomaticLock(string $name, array $key): array
-    {
-        [$playthroughId, $source] = $this->automaticLockKeyOf($name, $key);
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::readSourceLock($playthroughId, $source));
-        if ($result['outcome'] !== RelationshipConfig::ACCEPTED) {
-            throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists']));
-        }
-
-        return $result['lock'] + ['exists' => $result['exists']];
-    }
-
-    /**
-     * Sets the outgoing automatic-update lock when expected_revision is still current.
-     *
-     * The body holds exactly locked and expected_revision. Pair fields, baselines
-     * and history are not written. Refusals are 404 not_found or 409 stale_revision
-     * or revision_exhausted.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $values
-     * @return array{playthrough_id: string, source_character_id: int, locked: bool, revision: int, stored: bool, exists: array{playthrough: bool, source_character: bool}, changed: bool}
-     */
-    public function updateRelationshipAutomaticLock(string $name, array $key, array $values): array
-    {
-        [$playthroughId, $source] = $this->automaticLockKeyOf($name, $key);
-        $given = array_map('strval', array_keys($values));
-        sort($given);
-        if ($given !== ['expected_revision', 'locked']) {
-            throw EditError::invalid('The automatic-update lock is changed with a JSON object holding exactly locked and expected_revision.');
-        }
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::updateSourceLock(
-            $playthroughId,
-            $source,
-            $values['locked'],
-            $values['expected_revision']
-        ));
-        if ($result['outcome'] === RelationshipConfig::ACCEPTED) {
-            return $result['lock'] + ['exists' => $result['exists'], 'changed' => $result['changed']];
-        }
-
-        return match ($result['reason']) {
-            'not_found' => throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists'])),
-            'stale_revision' => throw EditError::conflict('stale_revision: the automatic-update lock is no longer at revision '
-                . $values['expected_revision'] . '; its current revision is ' . $result['lock']['revision'] . '.'),
-            'revision_exhausted' => throw EditError::conflict('revision_exhausted: the automatic-update lock cannot be changed any more.'),
-            default => throw new RuntimeException('Unexpected relationship refusal.'),
-        };
     }
 
     /**
@@ -2442,9 +2252,6 @@ final class EntityEditor
         $manager = new ConfigManager();
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
-            ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-                [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters',
-                    ConfigManager::LLM_DEFAULT => 'default_background']],
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID => [null,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
@@ -4425,58 +4232,6 @@ final class EntityEditor
         }
 
         return [$key[0], $characters[0], $characters[1]];
-    }
-
-    /**
-     * Returns the playthrough and source addressed by the automatic-update lock path.
-     *
-     * The last segment must be the literal automatic-lock, so it cannot be read as a target character.
-     *
-     * @param list<string> $key
-     * @return array{0: string, 1: int}
-     */
-    private function automaticLockKeyOf(string $name, array $key): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_AUTOMATIC_LOCK_PATH) {
-            throw EditError::invalid('The automatic-update lock is addressed as /' . $name . '/{playthrough_id}/'
-                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_AUTOMATIC_LOCK_PATH . '.');
-        }
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
-        }
-
-        return [$key[0], (int) $sourceText];
-    }
-
-    /**
-     * Returns the playthrough and source addressed by the relationship history path.
-     *
-     * The last segment must be the literal history, so it cannot be read as a target character.
-     *
-     * @param list<string> $key
-     * @return array{0: string, 1: int}
-     */
-    private function relationshipHistoryKeyOf(string $name, array $key): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH || $key[3] !== self::RELATIONSHIP_HISTORY_PATH) {
-            throw EditError::invalid('Relationship history is addressed as /' . $name . '/{playthrough_id}/'
-                . self::RELATIONSHIPS_PATH . '/{source_character_id}/' . self::RELATIONSHIP_HISTORY_PATH . '.');
-        }
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
-        }
-
-        return [$key[0], (int) $sourceText];
     }
 
     /**

@@ -404,17 +404,6 @@
 .npc-rel-scope > details > summary:hover { color:#f27c11; }
 .npc-rel-scope > details[open] { padding:8px 10px; border:1px solid #3a3a3a; border-radius:8px; background:#232323; font-size:13px; }
 .npc-rel-scope .pagination { flex-wrap:wrap; gap:6px; margin:6px 0; }
-.npc-rel-lock-row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:12px 0 2px; }
-.npc-rel-panel label.npc-rel-lock { display:flex; align-items:center; gap:8px; margin:0; color:#e6e6e6; font-size:.9rem; font-weight:600; cursor:pointer; }
-.npc-rel-panel label.npc-rel-lock.is-off { cursor:not-allowed; }
-.npc-rel-lock > input { width:16px; height:16px; margin:0; flex:0 0 auto; accent-color:#f27c11; cursor:inherit; }
-.npc-rel-lock > input[aria-disabled="true"] { opacity:.6; }
-.npc-rel-lock > input:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-panel .npc-rel-lock-check { margin:0 !important; padding:2px 8px !important; color:#fca5a5 !important; font-size:12px !important; }
-.npc-rel-panel .npc-rel-lock-check[aria-disabled="true"] { opacity:.6; cursor:progress; }
-.npc-rel-lock-note { margin:0 0 10px; color:#b9b9b9; font-size:12px; overflow-wrap:anywhere; }
-.npc-rel-lock-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-lock-status[data-kind="ok"] { color:#86efac; }
 .npc-rel-table-wrap { position:relative; max-width:100%; overflow-x:auto; margin:0; }
 .npc-rel-table { width:100%; min-width:620px; border-collapse:collapse; font-size:.9rem; background:transparent; }
 .npc-rel-table :is(th, td) { padding:8px; border:1px solid #333; background:#1e1e1e; color:#e9efff; text-align:center; vertical-align:middle; }
@@ -464,23 +453,12 @@
 .npc-rel-status { min-height:1.2em; margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-status[data-kind="error"] { color:#fca5a5; }
 .npc-rel-status[data-kind="ok"] { color:#86efac; }
-/* Read-only player attitude for the loaded save. */
+/* The read-only card of the feelings toward the player. */
 .npc-rel-panel .npc-rel-player { box-sizing:border-box; min-width:0; margin:0 0 12px; padding:12px 14px; border:1px solid #4a4a4a; border-left:3px solid #f27c11; border-radius:8px; background:#2a2a2a; color:#e9efff; }
 .npc-rel-player-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
 .npc-rel-player-head > div { min-width:0; flex:1 1 16rem; }
 .npc-rel-panel .npc-rel-player h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
 .npc-rel-player-note { margin:4px 0 0; color:#b9b9b9; font-size:.8rem; line-height:1.35; }
-.npc-rel-player-state { display:grid; grid-template-columns:repeat(4, minmax(0, auto)); justify-content:start; gap:6px 28px; margin:10px 0 0; }
-.npc-rel-player-state[hidden] { display:none; }
-.npc-rel-player-state > div { min-width:0; }
-.npc-rel-player-state dt { margin:0; color:#9aa3b5; font-size:.7rem; letter-spacing:.04em; text-transform:uppercase; }
-.npc-rel-player-state dd { margin:2px 0 0; color:#fff; font-size:1rem; font-weight:600; white-space:nowrap; }
-.npc-rel-player-state dd[data-player-affinity] { font-variant-numeric:tabular-nums; }
-.npc-rel-player-state dd[data-sign="up"] { color:#86efac; }
-.npc-rel-player-state dd[data-sign="down"] { color:#fca5a5; }
-.npc-rel-player-state dd[data-player-source] { color:#d4d4d4; font-size:.85rem; font-weight:500; }
-.npc-rel-player[data-status="neutral"] { border-left-color:#6b7280; }
-.npc-rel-player[data-status="not_loaded"] { border-left-color:#4a4a4a; }
 /* Read-only sentiment relationships (trial): labels and the 17 feelings toward the player. */
 .npc-rel-sent-labels { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
 .npc-rel-sent-labels[hidden], .npc-rel-sent-bars[hidden] { display:none; }
@@ -506,7 +484,6 @@
 .npc-rel-sent-settings { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
 .npc-rel-sent-settings[hidden], .npc-rel-sent-recalc[hidden] { display:none; }
 .npc-rel-sent-recalc { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; font-size:.8rem; color:#d4d4d4; }
-.npc-rel-player[aria-busy="true"] .npc-rel-player-state { opacity:.6; }
 .npc-rel-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-player-status:empty { display:none; }
 .npc-rel-player-status[data-kind="error"] { color:#fca5a5; }
@@ -516,53 +493,11 @@
 .npc-rel-panel .npc-rel-player button[aria-disabled="true"] { opacity:.6; cursor:progress; }
 .npc-rel-panel .npc-rel-player button:not([aria-disabled="true"]):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
 .npc-rel-panel .npc-rel-player button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-.npc-rel-panel .npc-rel-player .npc-rel-player-retry { margin-top:6px !important; color:#fca5a5 !important; }
 @media (max-width: 560px) {
     .npc-rel-panel .npc-rel-player { padding:10px; }
-    .npc-rel-player-state { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px 16px; }
-    .npc-rel-player-state dd { white-space:normal; overflow-wrap:anywhere; }
 }
 @media (forced-colors: active) {
     .npc-rel-player { border-color:CanvasText !important; border-left-color:Highlight !important; }
-}
-/* Recent Relationship Changes: the donor's bordered read-only card under the table controls, with a white title, a grey
-   note and a centred empty line. Each change is one bordered row. */
-.npc-rel-panel .npc-rel-history { box-sizing:border-box; min-width:0; margin:12px 0 0; padding:12px 14px 14px; border:1px solid #3a3a3a; border-radius:8px; background:#252525; color:#e9efff; }
-.npc-rel-history-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
-.npc-rel-history-head > div { min-width:0; flex:1 1 16rem; }
-.npc-rel-panel .npc-rel-history h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
-.npc-rel-history-note { margin:4px 0 0; color:#b9b9b9; font-size:.8rem; line-height:1.35; }
-.npc-rel-panel .npc-rel-history button, [data-npc-mtm] .npc-tab-section-head > .npc-mtm-refresh, [data-npc-editor-panel] :is(.npc-history-pages, .npc-history-buttons) > button, [data-npc-editor-panel] .oghma-map-tools > button { width:auto !important; min-width:0 !important; margin:0 !important; padding:4px 10px !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#262626 !important; box-shadow:none !important; color:#e9efff !important; font-size:.8rem !important; font-weight:500 !important; line-height:1.3 !important; cursor:pointer; }
-.npc-rel-panel .npc-rel-history button[hidden] { display:none !important; }
-.npc-rel-panel .npc-rel-history button[aria-disabled="true"] { opacity:.6; cursor:progress; }
-.npc-rel-panel .npc-rel-history button:not([aria-disabled="true"]):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
-.npc-rel-panel .npc-rel-history button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-.npc-rel-panel .npc-rel-history .npc-rel-history-retry { margin-top:6px !important; color:#fca5a5 !important; }
-.npc-rel-history-status { margin:10px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-history-status:empty { display:none; }
-.npc-rel-history-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-history-status[data-kind="empty"] { margin:8px 0 0; color:#9a9a9a; font-size:.85rem; }
-.npc-rel-history[aria-busy="true"] .npc-rel-history-list { opacity:.6; }
-.npc-rel-history-list { display:grid; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
-.npc-rel-history-list[hidden] { display:none; }
-/* One change, as the donor draws it: a dark row with an orange rule at the left; the badge and the reason on the first
-   line, then a small "-> target" line and the time. */
-.npc-rel-history-item { min-width:0; margin:0; padding:8px 12px; border-left:3px solid #f27c11; border-radius:0 4px 4px 0; background:#1e1e1e; font-size:.85rem; line-height:1.35; overflow-wrap:anywhere; }
-.npc-rel-history-line { display:flex; align-items:baseline; gap:8px; min-width:0; }
-.npc-rel-history-badge { flex:none; box-sizing:border-box; min-width:3.2em; padding:0 8px; border:1px solid #6b7280; border-radius:3px; background:#2a2a2a; color:#e5e7eb; font-size:.75rem; font-weight:600; line-height:1.45; text-align:center; white-space:nowrap; }
-.npc-rel-history-badge[data-sign="up"], .npc-rel-history-badge[data-sign="add"] { border-color:#22c55e; background:#14301d; color:#86efac; }
-.npc-rel-history-badge[data-sign="down"], .npc-rel-history-badge[data-sign="remove"] { border-color:#ef4444; background:#3a1717; color:#fca5a5; }
-.npc-rel-history-reason { min-width:0; color:#fff; font-weight:700; }
-.npc-rel-history-target { margin:2px 0 0; color:#d4d4d4; font-size:.72rem; font-weight:600; }
-.npc-rel-history-arrow { color:#9a9a9a; font-weight:400; }
-.npc-rel-history-when { margin:3px 0 0; color:#9aa3b5; font-size:.7rem; }
-@media (max-width: 560px) {
-    .npc-rel-panel .npc-rel-history { padding:10px; }
-    .npc-rel-history-item { padding:8px 10px; }
-}
-@media (forced-colors: active) {
-    .npc-rel-history, .npc-rel-history-badge { border-color:CanvasText !important; }
-    .npc-rel-history-item { border-left-color:Highlight !important; }
 }
 /* Donor modals: #1a1a1a card, 12px radius (the shared dialog radius), orange title, labelled #262626 fields, right-aligned flat buttons. */
 .npc-rel-dialog { box-sizing:border-box; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; padding:20px; border:1px solid #4a4a4a; border-radius:12px; background:#1a1a1a; color:#e9efff; }
@@ -648,64 +583,10 @@
 .npc-rel-emoji-picker > button { padding:8px !important; background:#262626 !important; font-size:1.2em !important; line-height:1 !important; }
 .npc-rel-emoji-picker > button[aria-pressed="true"] { border:2px solid #fde68a !important; }
 .npc-rel-emoji > p { margin:8px 0 0; color:#888; font-size:.85rem; }
-/* Build with AI: the donor's modal (grey intro, amber merge warning, 80px direction, grey Cancel, green Build), then a
-   review list in the same card styled like the relationship table (tier-coloured affinity, type icon labels). */
-.npc-rel-build h3:focus { outline:none; }
-.npc-rel-build h3:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-build .npc-rel-build-intro { color:#888; font-size:.9rem; }
-.npc-rel-build-warning { margin:0 0 12px; padding:10px 12px; border:1px solid #b8860b; border-radius:6px; background:#3a2a0a; color:#fde68a; font-size:.88rem; line-height:1.35; }
-.npc-rel-build [data-build-step="ask"] > label { display:block; margin:10px 0 4px; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog.npc-rel-build textarea { height:80px; min-height:80px !important; margin-top:0; }
-.npc-rel-build-options { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px; }
-.npc-rel-build-options > label { margin:0; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog .npc-rel-build-options > input[type="number"] { width:6.5em; padding:4px 8px; }
-.npc-rel-build-count { margin-left:auto; color:#888; font-size:.8rem; font-variant-numeric:tabular-nums; }
-.npc-rel-build-options + .npc-rel-dialog-note { margin:4px 0 0; }
 .npc-rel-build-status { min-height:1.2em; margin:10px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
 .npc-rel-build-status:empty { min-height:0; margin:0; }
 .npc-rel-build-status[data-kind="ok"] { color:#86efac; }
 .npc-rel-build-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-build-lock-note { margin:0 0 10px; padding:8px 10px; border:1px solid #4a4a4a; border-radius:6px; background:#222; color:#ccc; font-size:.82rem; }
-.npc-rel-dialog label.npc-rel-build-all { margin:0 0 8px; }
-.npc-rel-build-list { display:grid; gap:8px; max-height:min(52vh, 460px); margin:0; padding:0; overflow-y:auto; list-style:none; }
-.npc-rel-build-item { padding:10px 12px; border:1px solid #3a3a3a; border-left:3px solid #4a4a4a; border-radius:6px; background:#222; }
-.npc-rel-build-item:has(input:checked) { border-color:rgba(242, 124, 17, .55); border-left-color:#f27c11; background:#262420; }
-.npc-rel-build-item[data-state="applied"] { border-left-color:#22c55e; }
-.npc-rel-build-item:is([data-state="stale"], [data-state="conflict"], [data-state="refused"], [data-state="unknown"]) { border-left-color:#ef4444; }
-.npc-rel-build-item:is([data-state="same"], [data-state="unchanged"]) { opacity:.75; }
-.npc-rel-build-item[aria-busy="true"] { cursor:progress; }
-.npc-rel-build-pick { display:flex; align-items:baseline; gap:8px; margin:0; color:#e9efff; font-size:.92rem; cursor:pointer; }
-.npc-rel-build-pick > input { width:16px; height:16px; margin:0; flex:0 0 auto; align-self:center; accent-color:#f27c11; }
-.npc-rel-build-pick > input:disabled { cursor:not-allowed; }
-.npc-rel-build-pick > input:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-build-name { font-weight:600; overflow-wrap:anywhere; }
-.npc-rel-build-id { color:#888; font-size:.8rem; }
-.npc-rel-build-values { display:grid; gap:2px; margin:6px 0 0 24px; color:#b9b9b9; font-size:.82rem; }
-.npc-rel-build-now { color:#9a9a9a; }
-.npc-rel-build-new { color:#e9efff; }
-.npc-rel-build-affinity { font-variant-numeric:tabular-nums; }
-.npc-rel-build-pair-lock { color:#fde68a; font-size:.78rem; }
-.npc-rel-build-pair-lock[hidden] { display:none; }
-.npc-rel-build-reason { margin:4px 0 0 24px; color:#ccc; font-size:.82rem; font-style:italic; overflow-wrap:anywhere; }
-.npc-rel-build-item-status { margin:4px 0 0 24px; color:#9a9a9a; font-size:.8rem; overflow-wrap:anywhere; }
-.npc-rel-build-item-status[hidden] { display:none; }
-.npc-rel-build-item-status[data-kind="ok"] { color:#86efac; }
-.npc-rel-build-item-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-dialog.npc-rel-build .npc-rel-cancel { color:#888 !important; }
-.npc-rel-dialog.npc-rel-build button[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.npc-rel-dialog.npc-rel-build button[hidden] { display:none !important; }
-@media (max-width: 560px) {
-    .npc-rel-build-values, .npc-rel-build-reason, .npc-rel-build-item-status { margin-left:0; }
-    .npc-rel-build-count { margin-left:0; flex-basis:100%; }
-}
-@media (forced-colors: active) {
-    .npc-rel-build-warning, .npc-rel-build-item, .npc-rel-build-lock-note { border-color:CanvasText !important; }
-    .npc-rel-build-item:has(input:checked) { border-left-color:Highlight !important; }
-}
-@media (max-width: 760px) {
-    .npc-rel-panel label.npc-rel-lock { align-items:flex-start; font-size:.9rem; }
-    .npc-rel-lock > input { margin-top:3px; }
-}
 @media (forced-colors: active) {
     .npc-rel-panel :is(.npc-rel-icon, .npc-rel-add-button, .npc-rel-quick > button) { border:1px solid ButtonText !important; }
 }
@@ -1534,13 +1415,12 @@ button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-sec .npc-llm-title { color:#ddd8cf; font-size:13px; font-weight:600; white-space:normal; }
 .npc-sec .npc-llm-item + .npc-llm-item::before { content:none; }
 .npc-sec .npc-llm-item { padding:4px 9px !important; }
-.npc-actor-chips, .npc-chips, .npc-sec .npc-saved, .npc-sec .npc-rel-player-state, .npc-sec .npc-llm-list { display:flex !important; flex-wrap:wrap; gap:6px; min-width:0; margin:0; padding:0; list-style:none; }
-.npc-sec .npc-rel-player-state[hidden] { display:none !important; }
+.npc-actor-chips, .npc-chips, .npc-sec .npc-saved, .npc-sec .npc-llm-list { display:flex !important; flex-wrap:wrap; gap:6px; min-width:0; margin:0; padding:0; list-style:none; }
 .npc-actor-chips > .npc-actor-cell { min-width:0; }
-.npc-actor-chips .npc-actor-fact, .npc-chip, .npc-sec .npc-saved > div, .npc-sec .npc-rel-player-state > div, .npc-sec .npc-llm-item { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; min-width:0; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
-.npc-actor-chips .npc-actor-fact > dt, .npc-chip > dt, .npc-sec .npc-saved dt, .npc-sec .npc-rel-player-state dt { margin:0; color:#aaa69e; font-size:10.5px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; }
+.npc-actor-chips .npc-actor-fact, .npc-chip, .npc-sec .npc-saved > div, .npc-sec .npc-llm-item { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; min-width:0; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
+.npc-actor-chips .npc-actor-fact > dt, .npc-chip > dt, .npc-sec .npc-saved dt { margin:0; color:#aaa69e; font-size:10.5px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; }
 .npc-sec .npc-saved dt::after { content:none; }
-.npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd, .npc-sec .npc-rel-player-state dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
+.npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
 .npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
 .npc-sec .npc-llm-item { font-size:12px; }
 /* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */

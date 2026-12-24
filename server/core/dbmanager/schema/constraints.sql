@@ -740,40 +740,8 @@ ALTER TABLE ONLY core_prompt_template_override
     ADD CONSTRAINT core_prompt_template_override_pkey PRIMARY KEY (template_id);
 
 -- next
-ALTER TABLE ONLY core_relationship_batch
-    ADD CONSTRAINT core_relationship_batch_pkey PRIMARY KEY (grant_id, exchange_id);
-
--- next
-ALTER TABLE ONLY core_relationship_change
-    ADD CONSTRAINT core_relationship_change_pkey PRIMARY KEY (id);
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint_change
-    ADD CONSTRAINT core_relationship_checkpoint_change_pkey PRIMARY KEY (token);
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint
-    ADD CONSTRAINT core_relationship_checkpoint_pkey PRIMARY KEY (token);
-
--- next
 ALTER TABLE ONLY core_relationship_config
     ADD CONSTRAINT core_relationship_config_pkey PRIMARY KEY (playthrough_id, source_character_id, target_character_id);
-
--- next
-ALTER TABLE ONLY core_relationship_output_proof
-    ADD CONSTRAINT core_relationship_output_proof_pkey PRIMARY KEY (grant_id, message_id);
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_grant_id_key UNIQUE (grant_id);
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_pkey PRIMARY KEY (singleton);
-
--- next
-ALTER TABLE ONLY core_relationship_source_lock
-    ADD CONSTRAINT core_relationship_source_lock_pkey PRIMARY KEY (playthrough_id, source_character_id);
 
 -- next
 ALTER TABLE ONLY core_reply_rating

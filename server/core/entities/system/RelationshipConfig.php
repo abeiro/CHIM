@@ -106,18 +106,6 @@ class RelationshipConfig extends AbstractRelationshipConfig
     }
 
     /**
-     * Returns the ten newest committed visible changes for this source, without private text.
-     *
-     * Existing rows are not turned into history. A scope that does not exist is not_found.
-     *
-     * @return array<string, mixed>
-     */
-    public static function listHistory(mixed $playthroughId, mixed $sourceCharacterId): array
-    {
-        return RelationshipConfigDAO::listHistory($playthroughId, $sourceCharacterId);
-    }
-
-    /**
      * Replaces all six authored fields of the pair if $expectedRevision is still its revision.
      *
      * Values are checked as given, without conversion: invalid ones throw
@@ -180,31 +168,5 @@ class RelationshipConfig extends AbstractRelationshipConfig
             $destinationCharacterId,
             $expectedRevision
         );
-    }
-
-    /**
-     * Returns the outgoing automatic-update lock for one source NPC in one playthrough.
-     *
-     * This is not a directed pair's automatic_updates_locked flag. No row reads
-     * as unlocked at revision 0 when the playthrough and the source exist.
-     *
-     * @return array<string, mixed>
-     */
-    public static function readSourceLock(mixed $playthroughId, mixed $sourceCharacterId): array
-    {
-        return RelationshipConfigDAO::readSourceLock($playthroughId, $sourceCharacterId);
-    }
-
-    /**
-     * Sets that lock when $expectedRevision is still current.
-     *
-     * Pair rows and their revisions are left as they are. Unlocking advances
-     * this lock's own revision.
-     *
-     * @return array<string, mixed>
-     */
-    public static function updateSourceLock(mixed $playthroughId, mixed $sourceCharacterId, mixed $locked, mixed $expectedRevision): array
-    {
-        return RelationshipConfigDAO::updateSourceLock($playthroughId, $sourceCharacterId, $locked, $expectedRevision);
     }
 }

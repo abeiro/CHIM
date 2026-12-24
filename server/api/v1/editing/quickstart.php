@@ -111,7 +111,6 @@ final class Quickstart
     private const LOCAL_BUNDLE = [
         'conversations.generations' => 1,
         ConfigManager::BGL_LLM_ENABLED => false, ConfigManager::BGL_AUTO_ENROLL_ENABLED => false,
-        ConfigManager::RELATIONSHIP_EVALUATION_ENABLED => false,
         ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED => false,
         ConfigManager::MIDDLE_TERM_MIN_MEMORIES => 20,
         ConfigManager::EVENT_COMMENTS_CHANCE => 25, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES => 2, ConfigManager::INTERJECTIONS_CHANCE => 5,
@@ -126,7 +125,6 @@ final class Quickstart
         'sections' => ['Scene details', [ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS]],
         'events' => ['Small gameplay events', self::EVENT_KEYS],
         'bgl' => ['Background Life', [ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED]],
-        'relationships' => ['Relationship updates', [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED]],
         'rumors' => ['Rumors', [ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]],
         'recollections' => ['Recollections wait for more memories', [ConfigManager::MIDDLE_TERM_MIN_MEMORIES]],
         'chatter' => ['Fewer unprompted NPC remarks', [ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE]],
@@ -463,7 +461,6 @@ final class Quickstart
         if ($single) {
             // Keep existing switches, including automatic enrolment. The model queue handles contention.
             unset($bundle[ConfigManager::BGL_LLM_ENABLED], $bundle[ConfigManager::BGL_AUTO_ENROLL_ENABLED],
-                $bundle[ConfigManager::RELATIONSHIP_EVALUATION_ENABLED],
                 $bundle[ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED]);
         }
         return $values + $bundle;

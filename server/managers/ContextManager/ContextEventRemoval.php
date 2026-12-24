@@ -11,7 +11,6 @@
  *
  * Web rules, for any event of one playthrough, at any game time:
  * - an event the game is still answering (dialogue_status pending) is kept (in_progress);
- * - an event a relationship change cites as proof is kept (relationship_proof);
  * - an event a diary entry was written from is kept (diary) unless the caller
  *   names those entries with include_diaries; they are then deleted with it and
  *   come back together on Undo;
@@ -42,7 +41,6 @@ final class ContextEventRemoval
     public const LATEST_COUNTS = [5, 10, 20, 50, 100];
 
     public const KEPT_IN_PROGRESS = 'in_progress';
-    public const KEPT_RELATIONSHIP_PROOF = 'relationship_proof';
     public const KEPT_DIARY = 'diary';
 
     // Longest excerpt of an event, memory or diary shown in a preview.
@@ -248,9 +246,6 @@ final class ContextEventRemoval
         if ($row['dialogue_status'] === 'pending') {
             return self::KEPT_IN_PROGRESS;
         }
-        if (isset($dependents['proof'][$id])) {
-            return self::KEPT_RELATIONSHIP_PROOF;
-        }
         if (!$includeDiaries && ($dependents['diary_events'][$id] ?? []) !== []) {
             return self::KEPT_DIARY;
         }
@@ -262,11 +257,11 @@ final class ContextEventRemoval
      * Finds every saved row that depends on these events.
      *
      * @param list<int> $eventIds
-     * @return array{memories: list<array<string, mixed>>, diaries: list<array<string, mixed>>, diary_events: array<int, list<array{kind: string, id: int}>>, private_thoughts: int, observations: int, proof: array<int, true>}
+     * @return array{memories: list<array<string, mixed>>, diaries: list<array<string, mixed>>, diary_events: array<int, list<array{kind: string, id: int}>>, private_thoughts: int, observations: int}
      */
     private static function dependents(Connection $connection, string $playthroughId, array $eventIds): array
     {
-        $result = ['memories' => [], 'diaries' => [], 'diary_events' => [], 'private_thoughts' => 0, 'observations' => 0, 'proof' => []];
+        $result = ['memories' => [], 'diaries' => [], 'diary_events' => [], 'private_thoughts' => 0, 'observations' => 0];
         if ($eventIds === []) {
             return $result;
         }
@@ -336,14 +331,6 @@ final class ContextEventRemoval
                 'SELECT COUNT(*) FROM core_physical_observation WHERE context_event_id = ANY(CAST(:ids AS bigint[]))',
                 ['ids' => $ids]
             );
-        }
-        if (self::tableExists($connection, 'core_relationship_output_proof')) {
-            foreach ($connection->fetchFirstColumn(
-                'SELECT DISTINCT event_id FROM core_relationship_output_proof WHERE event_id = ANY(CAST(:ids AS bigint[]))',
-                ['ids' => $ids]
-            ) as $eventId) {
-                $result['proof'][(int) $eventId] = true;
-            }
         }
 
         return $result;

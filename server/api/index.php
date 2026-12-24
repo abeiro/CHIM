@@ -882,7 +882,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             $decoded = (object) array_intersect_key((array) $decoded, array_flip([
                 'type', 'playthrough_id', 'session_id', 'chain_id', 'parent_request_id', 'members',
                 'responder_rid', 'responder_character_id', 'gamets', 'gametm', 'load_generation', 'client_load_id',
-                'relationship_context', ActorVoiceState::RESPONDER_FIELD,
+                ActorVoiceState::RESPONDER_FIELD,
                 CompanionOrders::SLEEP_CAPABILITY, ToastAction::CAPABILITY, ActionReceipt::CAPABILITY,
             ]));
             $body = json_encode($decoded, JSON_THROW_ON_ERROR);

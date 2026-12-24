@@ -23,7 +23,7 @@
  * before locking those rows in target_character_id order. An insert into that
  * same outgoing scope takes the same advisory lock before it writes, and a
  * move takes it before locking the old row. Those locks do not include the
- * playthrough or the NPCs, and a clear does not delete checkpoint rows.
+ * playthrough or the NPCs.
  * Stored configuration is author data, not proof that the characters are in
  * the playthrough or know each other; dialogue must check that separately.
  */
@@ -409,45 +409,8 @@ final class RelationshipConfigDAO
                 'signals' => $dao->decodeSignals($row['signals']),
             ];
         }
-        $projected = (new RelationshipChangeDAO($dao->connection()))->automaticSignals(
-            $playthroughId,
-            $sourceCharacterId,
-            array_column($items, 'target_character_id')
-        );
-        foreach ($items as $index => $item) {
-            $automatic = $projected[$item['target_character_id']] ?? self::EMPTY_SIGNALS;
-            $items[$index]['automatic_signals'] = $automatic;
-            $items[$index]['effective_signals'] = $dao->effectiveSignals($item['signals'], $automatic);
-        }
 
         return ['outcome' => self::ACCEPTED, 'items' => $items, 'total' => (int) $rows[0]['total'], 'exists' => $exists];
-    }
-
-    /**
-     * Returns the ten newest committed visible changes for this exact playthrough and source.
-     *
-     * Nothing is written. Automatic rows from a checkpoint that is not on the applied lineage are omitted.
-     * Private notes, authored detail and dialogue are not selected.
-     * not_found means the playthrough or the source character does not exist; rows for
-     * a missing scope are left unread by the caller. An empty history is accepted.
-     *
-     * @return array{outcome: string, reason?: string, exists?: array{playthrough: bool, source_character: bool}, items?: list<array<string, mixed>>}
-     * @throws InvalidArgumentException When the playthrough or the source character ID is invalid.
-     */
-    public static function listHistory(mixed $playthroughId, mixed $sourceCharacterId): array
-    {
-        $dao = self::getInstance();
-        $dao->checkScope($playthroughId, $sourceCharacterId);
-        $exists = $dao->scopeExists($playthroughId, $sourceCharacterId);
-        if (in_array(false, $exists, true)) {
-            return ['outcome' => self::REJECTED, 'reason' => 'not_found', 'exists' => $exists];
-        }
-
-        return [
-            'outcome' => self::ACCEPTED,
-            'items' => (new RelationshipChangeDAO($dao->connection()))->listRecent($playthroughId, $sourceCharacterId),
-            'exists' => $exists,
-        ];
     }
 
     /**
@@ -790,16 +753,7 @@ final class RelationshipConfigDAO
         if ($tombstone === false) {
             throw new RuntimeException('A locked relationship row could not be retargeted.');
         }
-        $this->recordAuthored($key, 'remove', $current['baseline_affinity'], null, $current['baseline_type'], null);
         $moved = $this->view($destinationKey, $inserted);
-        $this->recordAuthored(
-            $destinationKey,
-            'add',
-            null,
-            $moved['baseline_affinity'],
-            null,
-            $moved['baseline_type']
-        );
 
         return [
             'outcome' => self::ACCEPTED,
@@ -879,7 +833,6 @@ final class RelationshipConfigDAO
             $this->writeTypes()
         );
         $saved = $this->view($key, $row);
-        $this->recordVisibleEdit($key, $current, $saved);
 
         return ['outcome' => self::ACCEPTED, 'changed' => true, 'config' => $saved, 'exists' => $exists];
     }
@@ -920,7 +873,6 @@ final class RelationshipConfigDAO
         if ($row === false) {
             throw new RuntimeException('A locked relationship row could not be removed.');
         }
-        $this->recordAuthored($key, 'remove', $current['baseline_affinity'], null, $current['baseline_type'], null);
 
         return ['outcome' => self::ACCEPTED, 'changed' => true, 'config' => $this->view($key, $row), 'exists' => $exists];
     }
@@ -973,7 +925,6 @@ final class RelationshipConfigDAO
         );
         if ($row !== false) {
             $saved = $this->view($key, $row);
-            $this->recordAuthored($key, 'add', null, $saved['baseline_affinity'], null, $saved['baseline_type']);
 
             return ['outcome' => self::ACCEPTED, 'changed' => true, 'config' => $saved, 'exists' => $exists];
         }
@@ -1083,194 +1034,12 @@ final class RelationshipConfigDAO
         } else {
             return ['outcome' => self::REJECTED, 'reason' => 'not_found', 'exists' => $exists];
         }
-        if (in_array('signals', $columns, true)) {
-            $config = $this->withAutomaticSignals($config);
-        }
 
         // The default view holds every field; keep only the ones that were asked for.
         $identity = ['playthrough_id', 'source_character_id', 'target_character_id', 'stored', 'removed'];
-        if (in_array('signals', $columns, true)) {
-            $identity[] = 'automatic_signals';
-            $identity[] = 'effective_signals';
-        }
         $kept = array_flip(array_merge($identity, $columns));
 
         return ['outcome' => self::ACCEPTED, 'config' => array_intersect_key($config, $kept), 'exists' => $exists];
-    }
-
-    /**
-     * Takes the outgoing-scope advisory lock used by a clear, an insert and the source automatic-update lock.
-     *
-     * Take any timeline, session and NPC endpoint locks first, then take this
-     * lock before any pair-row locks. This lock does not include
-     * the playthrough, the NPCs or the pair rows.
-     */
-    public static function serializeOutgoing(string $playthroughId, int $sourceCharacterId): void
-    {
-        $dao = self::getInstance();
-        $dao->checkScope($playthroughId, $sourceCharacterId);
-        $dao->lockOutgoingScope($playthroughId, $sourceCharacterId);
-    }
-
-    /**
-     * Reads the outgoing automatic-update lock for one source NPC in one playthrough.
-     *
-     * No row is unlocked at revision 0 when the playthrough and the source exist.
-     * A stored row is returned even when one of them is gone. Nothing is locked.
-     *
-     * @return array{outcome: string, reason?: string, lock?: array<string, mixed>, exists?: array{playthrough: bool, source_character: bool}}
-     * @throws InvalidArgumentException When the playthrough or the source character ID is invalid.
-     */
-    public static function readSourceLock(mixed $playthroughId, mixed $sourceCharacterId): array
-    {
-        $dao = self::getInstance();
-        $dao->checkScope($playthroughId, $sourceCharacterId);
-        $exists = $dao->scopeExists($playthroughId, $sourceCharacterId);
-        $row = $dao->connection()->fetchAssociative(
-            'SELECT locked, revision FROM core_relationship_source_lock '
-            . 'WHERE playthrough_id = :playthrough AND source_character_id = :source',
-            ['playthrough' => $playthroughId, 'source' => $sourceCharacterId],
-            ['source' => ParameterType::INTEGER]
-        );
-        if ($row === false) {
-            if (in_array(false, $exists, true)) {
-                return ['outcome' => self::REJECTED, 'reason' => 'not_found', 'exists' => $exists];
-            }
-
-            return ['outcome' => self::ACCEPTED, 'lock' => $dao->sourceLockView($playthroughId, $sourceCharacterId, false, 0, false), 'exists' => $exists];
-        }
-
-        return [
-            'outcome' => self::ACCEPTED,
-            'lock' => $dao->sourceLockView($playthroughId, $sourceCharacterId, $dao->storedBoolean($row['locked']), (int) $row['revision'], true),
-            'exists' => $exists,
-        ];
-    }
-
-    /**
-     * Sets the outgoing automatic-update lock when $expectedRevision is still current.
-     *
-     * The outgoing advisory lock is taken before the lock row. Pair rows are not
-     * locked or written, and the timeline control is not locked. The same value
-     * is accepted without a new revision. Unlocking advances the revision, so a
-     * witness from before the lock no longer matches. A missing scope with no
-     * row is not_found and creates nothing.
-     *
-     * @return array{outcome: string, changed?: bool, reason?: string, lock?: array<string, mixed>, exists?: array{playthrough: bool, source_character: bool}}
-     * @throws InvalidArgumentException When the scope, the flag or the revision is invalid.
-     */
-    public static function updateSourceLock(mixed $playthroughId, mixed $sourceCharacterId, mixed $locked, mixed $expectedRevision): array
-    {
-        $dao = self::getInstance();
-        $dao->checkScope($playthroughId, $sourceCharacterId);
-        if (!is_bool($locked)) {
-            throw new InvalidArgumentException('The locked field must be true or false.');
-        }
-        if (!is_int($expectedRevision) || $expectedRevision < 0) {
-            throw new InvalidArgumentException('The expected lock revision must be a non-negative integer.');
-        }
-
-        return $dao->connection()->transactional(
-            static function () use ($dao, $playthroughId, $sourceCharacterId, $locked, $expectedRevision): array {
-                $exists = $dao->scopeExists($playthroughId, $sourceCharacterId);
-                $dao->lockOutgoingScope($playthroughId, $sourceCharacterId);
-                $row = $dao->connection()->fetchAssociative(
-                    'SELECT locked, revision FROM core_relationship_source_lock '
-                    . 'WHERE playthrough_id = :playthrough AND source_character_id = :source FOR NO KEY UPDATE',
-                    ['playthrough' => $playthroughId, 'source' => $sourceCharacterId],
-                    ['source' => ParameterType::INTEGER]
-                );
-                if ($row === false) {
-                    if (in_array(false, $exists, true)) {
-                        return ['outcome' => self::REJECTED, 'reason' => 'not_found', 'exists' => $exists];
-                    }
-                    $current = $dao->sourceLockView($playthroughId, $sourceCharacterId, false, 0, false);
-                    if ($expectedRevision !== 0) {
-                        return ['outcome' => self::REJECTED, 'reason' => 'stale_revision', 'lock' => $current, 'exists' => $exists];
-                    }
-                    if ($locked === false) {
-                        return ['outcome' => self::ACCEPTED, 'changed' => false, 'lock' => $current, 'exists' => $exists];
-                    }
-                    $dao->connection()->executeStatement(
-                        'INSERT INTO core_relationship_source_lock (playthrough_id, source_character_id, locked, revision) '
-                        . 'VALUES (:playthrough, :source, :locked, 1)',
-                        ['playthrough' => $playthroughId, 'source' => $sourceCharacterId, 'locked' => true],
-                        ['source' => ParameterType::INTEGER, 'locked' => ParameterType::BOOLEAN]
-                    );
-
-                    return [
-                        'outcome' => self::ACCEPTED,
-                        'changed' => true,
-                        'lock' => $dao->sourceLockView($playthroughId, $sourceCharacterId, true, 1, true),
-                        'exists' => $exists,
-                    ];
-                }
-
-                $revision = (int) $row['revision'];
-                $currentLocked = $dao->storedBoolean($row['locked']);
-                $current = $dao->sourceLockView($playthroughId, $sourceCharacterId, $currentLocked, $revision, true);
-                if ($revision !== $expectedRevision) {
-                    return ['outcome' => self::REJECTED, 'reason' => 'stale_revision', 'lock' => $current, 'exists' => $exists];
-                }
-                if ($currentLocked === $locked) {
-                    return ['outcome' => self::ACCEPTED, 'changed' => false, 'lock' => $current, 'exists' => $exists];
-                }
-                if ($revision === PHP_INT_MAX) {
-                    return ['outcome' => self::REJECTED, 'reason' => 'revision_exhausted', 'lock' => $current, 'exists' => $exists];
-                }
-                $next = $revision + 1;
-                $updated = $dao->connection()->fetchAssociative(
-                    'UPDATE core_relationship_source_lock SET locked = :locked, revision = :revision '
-                    . 'WHERE playthrough_id = :playthrough AND source_character_id = :source AND revision = :expected '
-                    . 'RETURNING locked, revision',
-                    [
-                        'playthrough' => $playthroughId,
-                        'source' => $sourceCharacterId,
-                        'locked' => $locked,
-                        'revision' => $next,
-                        'expected' => $expectedRevision,
-                    ],
-                    [
-                        'source' => ParameterType::INTEGER,
-                        'locked' => ParameterType::BOOLEAN,
-                        'revision' => ParameterType::INTEGER,
-                        'expected' => ParameterType::INTEGER,
-                    ]
-                );
-                if ($updated === false) {
-                    throw new RuntimeException('A locked relationship source row could not be updated.');
-                }
-
-                return [
-                    'outcome' => self::ACCEPTED,
-                    'changed' => true,
-                    'lock' => $dao->sourceLockView($playthroughId, $sourceCharacterId, $dao->storedBoolean($updated['locked']), (int) $updated['revision'], true),
-                    'exists' => $exists,
-                ];
-            }
-        );
-    }
-
-    /**
-     * Builds the lock answer. stored is false only for the absent unlocked revision 0.
-     *
-     * @return array{playthrough_id: string, source_character_id: int, locked: bool, revision: int, stored: bool}
-     */
-    private function sourceLockView(string $playthroughId, int $sourceCharacterId, bool $locked, int $revision, bool $stored): array
-    {
-        return [
-            'playthrough_id' => $playthroughId,
-            'source_character_id' => $sourceCharacterId,
-            'locked' => $locked,
-            'revision' => $revision,
-            'stored' => $stored,
-        ];
-    }
-
-    /** Reads a PostgreSQL boolean without treating the text "f" as true. */
-    private function storedBoolean(mixed $value): bool
-    {
-        return $value === true || $value === 1 || $value === '1' || $value === 't' || $value === 'true';
     }
 
     /**
@@ -1580,55 +1349,6 @@ final class RelationshipConfigDAO
     }
 
     /**
-     * Adds the settled automatic projection beside the authored object.
-     *
-     * A removed pair exposes neither. The authored object is not rewritten.
-     * Prompt reads never ask for signals, so they do not receive either projection.
-     *
-     * @param array<string, mixed> $config
-     * @return array<string, mixed>
-     */
-    private function withAutomaticSignals(array $config): array
-    {
-        $automatic = ($config['removed'] ?? false) === true
-            ? self::EMPTY_SIGNALS
-            : ((new RelationshipChangeDAO($this->connection()))->automaticSignals(
-                $config['playthrough_id'],
-                $config['source_character_id'],
-                [$config['target_character_id']]
-            )[$config['target_character_id']] ?? self::EMPTY_SIGNALS);
-        $config['automatic_signals'] = $automatic;
-        $config['effective_signals'] = $this->effectiveSignals($config['signals'], $automatic);
-
-        return $config;
-    }
-
-    /**
-     * Lets a non-empty authored slot replace the automatic one.
-     *
-     * Last is authored when its text is not empty. Best and Worst are authored when
-     * their text is not empty or their delta is set. An empty authored slot shows
-     * the automatic sentence.
-     *
-     * @param array{last: string, best: string, worst: string, best_delta: int|null, worst_delta: int|null} $authored
-     * @param array{last: string, best: string, worst: string, best_delta: int|null, worst_delta: int|null} $automatic
-     * @return array{last: string, best: string, worst: string, best_delta: int|null, worst_delta: int|null}
-     */
-    private function effectiveSignals(array $authored, array $automatic): array
-    {
-        $bestAuthored = $authored['best'] !== '' || $authored['best_delta'] !== null;
-        $worstAuthored = $authored['worst'] !== '' || $authored['worst_delta'] !== null;
-
-        return [
-            'last' => $authored['last'] !== '' ? $authored['last'] : $automatic['last'],
-            'best' => $bestAuthored ? $authored['best'] : $automatic['best'],
-            'worst' => $worstAuthored ? $authored['worst'] : $automatic['worst'],
-            'best_delta' => $bestAuthored ? $authored['best_delta'] : $automatic['best_delta'],
-            'worst_delta' => $worstAuthored ? $authored['worst_delta'] : $automatic['worst_delta'],
-        ];
-    }
-
-    /**
      * Describes a pair from the stored columns that were read; columns that were not read are left out.
      *
      * @param array{playthrough: string, source: int, target: int} $key
@@ -1689,78 +1409,6 @@ final class RelationshipConfigDAO
             'created_at' => null,
             'updated_at' => null,
         ];
-    }
-
-    /**
-     * Records an add, or the affinity and type deltas, after a committed edit of a stored row.
-     *
-     * A tombstone was not in the outgoing list, so bringing it back is an add.
-     * A visible row records affinity and type only when those values change.
-     * Notes, signals and the lock flag alone write nothing here. Stale and
-     * unchanged edits never reach this method. A manual edit that changes both
-     * writes a type row and an affinity row, each carrying both pairs. An
-     * automatic checkpoint that changes both stays one affinity row; settlement
-     * does not split or merge these authored rows.
-     *
-     * @param array{playthrough: string, source: int, target: int} $key
-     * @param array<string, mixed> $before
-     * @param array<string, mixed> $after
-     */
-    private function recordVisibleEdit(array $key, array $before, array $after): void
-    {
-        if (($before['removed'] ?? false) === true) {
-            $this->recordAuthored($key, 'add', null, $after['baseline_affinity'], null, $after['baseline_type']);
-
-            return;
-        }
-        if ($before['baseline_affinity'] !== $after['baseline_affinity']) {
-            $this->recordAuthored(
-                $key,
-                'affinity',
-                $before['baseline_affinity'],
-                $after['baseline_affinity'],
-                $before['baseline_type'],
-                $after['baseline_type']
-            );
-        }
-        if ($before['baseline_type'] !== $after['baseline_type']) {
-            $this->recordAuthored(
-                $key,
-                'type',
-                $before['baseline_affinity'],
-                $after['baseline_affinity'],
-                $before['baseline_type'],
-                $after['baseline_type']
-            );
-        }
-    }
-
-    /**
-     * Inserts one authored delta on the connection that is already inside the edit transaction.
-     *
-     * @param array{playthrough: string, source: int, target: int} $key
-     */
-    private function recordAuthored(
-        array $key,
-        string $kind,
-        ?int $beforeAffinity,
-        ?int $afterAffinity,
-        ?string $beforeType,
-        ?string $afterType,
-    ): void {
-        (new RelationshipChangeDAO($this->connection()))->record(
-            $key['playthrough'],
-            $key['source'],
-            $key['target'],
-            $kind,
-            $beforeAffinity,
-            $afterAffinity,
-            $beforeType,
-            $afterType,
-            null,
-            null,
-            null
-        );
     }
 
     /**

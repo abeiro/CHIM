@@ -1,8 +1,6 @@
 # SentimentManager: sentiment relationships (trial)
 
-A second relationship system, ported from the sentiments proof of concept. Phase 1 covers **NPC → player** only:
-for an NPC with the trial on, the existing relationships (`workers/Relationships`) stop updating that NPC's
-relationship toward the player (`RelationshipSession::leftToSentiments`). Relationships between NPCs stay with them.
+Ported from the sentiments proof of concept. Phase 1 covers **NPC → player** only.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt
@@ -163,14 +161,6 @@ Interaction**: each feeling at the last interaction beside its value now (faded 
 the NPC's Fade Time), the difference, the time apart, how far the fade has gone and the labels then and now. A replay
 that stopped early does not show it. `tests/sentiments-recalculate.php` prints the same "Now, … after the last
 interaction" line.
-
-## Old relationships
-
-While `relationships.sentiments.enabled` is on for an NPC (inherited as usual), `RelationshipSession::acceptDialogue()`
-acknowledges its NPC → player exchanges without queueing them (`leftToSentiments()`), as it does for
-`relationships.update_chance`: the `relationships` worker no longer changes that pair. NPC → NPC pairs and everything
-else stay with the old system. Work queued before the switch can still be evaluated once. The Toward The Player
-card says so for that NPC.
 
 ## Recalculating from a shell
 

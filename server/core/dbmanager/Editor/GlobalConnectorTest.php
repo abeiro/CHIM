@@ -68,8 +68,8 @@ final class GlobalConnectorTest
         // Its consumers differ when it is empty, so only the explicit assignment is shown and tested.
         'background.characters' => ['label' => 'Characters & World (explicit assignment)', 'type' => 'llm',
             'setting' => ConfigManager::LLM_CHARACTER,
-            'note' => 'Tests only the saved Characters & World assignment. Biography generation, dynamic biographies and relationship '
-                . 'evaluation use it when they have no connector and no large tasks model; player respeech uses it when it has no '
+            'note' => 'Tests only the saved Characters & World assignment. Biography generation and dynamic biographies '
+                . 'use it when they have no connector and no large tasks model; player respeech uses it when it has no '
                 . 'assignment and no small tasks model; reply insights use the default background model when it is empty.',
             'off' => 'Characters & World has no assignment of its own. Test the large or small tasks model for the tasks that fall back '
                 . 'to it.'],
@@ -79,12 +79,7 @@ final class GlobalConnectorTest
             'note' => 'Runs only while Player respeech and Player voice are both on. Uses its own assignment, else the small tasks '
                 . 'model, else Characters & World, else the default background model.',
             'off' => 'Player respeech runs only while Player respeech and Player voice are both on, and needs a connector.'],
-        // Mirror RelationshipWorkState::connector() and BiographyGenerator: their own connector, then their fallbacks.
-        'background.relationships' => ['label' => 'Relationship evaluation', 'type' => 'llm',
-            'setting' => ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
-            'note' => 'Runs only while Relationship evaluation is on and the relationship worker is scheduled. Uses its own connector, '
-                . 'else the large tasks model, else Characters & World, else the default background model.',
-            'off' => 'Relationship evaluation is off or has no connector.'],
+        // Mirrors BiographyGenerator: its own connector, then its fallbacks.
         'background.biography' => ['label' => 'Biography generation', 'type' => 'llm',
             'setting' => ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
             'note' => 'Runs only when an author asks for a biography while Biography generation is on. Uses its own connector, '

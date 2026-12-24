@@ -1694,8 +1694,6 @@ namespace chim {
         if (!aborted && argLine.journalActorsCurrent) {
             aborted = !argLine.journalActorsCurrent();
         }
-        const bool trackRelationship = argLine.relationshipOutputCompleted && !argLine.readingPassage && !trackPresentation &&
-            argLine.speakerId != SpeechLine::PLAYER_ID && argLine.speakerId != SpeechLine::NARRATOR_ID;
         std::uint64_t lineId = 0;
         {
             std::lock_guard lock(mutex);
@@ -1711,7 +1709,7 @@ namespace chim {
                     fillerCooldowns[argLine.speakerId] = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 }
                 lineId = player.play(wav, volume, argLine.bardSong || trackRechat || trackScene ||
-                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof, argLine.backgroundConversation);
+                    trackPresentation || argLine.commentCurrent || argOutputProof, argLine.backgroundConversation);
                 speakerVoice = lineId;
                 aborted = (argLine.bardSong || argLine.backgroundConversation) && !lineId;
             }
@@ -1757,8 +1755,7 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.fillerTicket || argLine.bardSong || argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
-            (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
+        const bool fullPlayback = argLine.fillerTicket || argLine.bardSong || argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof;
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
         // Set once the audio thread has started this line's voice. The check is inside the loop the
@@ -1950,14 +1947,6 @@ namespace chim {
         }
         spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
         const bool outputCompleted = (trackRechat || trackScene) && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
-        if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput()) {
-            if (lineId && player.outputCompletedId() == lineId) {
-                argLine.relationshipOutputCompleted->store(SpeechLine::RELATIONSHIP_OUTPUT_AUDIO);
-            } else if (textFallback && *subtitleDispatched) {
-                // Without TTS, or when its audio failed, the player still read the whole line in the subtitle.
-                argLine.relationshipOutputCompleted->store(SpeechLine::RELATIONSHIP_OUTPUT_SUBTITLE);
-            }
-        }
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput() || (argLine.bardSong && (!lineId || player.outputCompletedId() != lineId))) {
             outcome = *subtitleDispatched || (lineId && player.outputStartedId() == lineId) ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SKIPPED;
@@ -2180,7 +2169,7 @@ namespace chim {
 
     const char* SpeakerManager::groupRefusal(const SpeechGroup& argGroup) {
         // Only plain ordinary lines may join a group. A feature callback would run that feature's own
-        // behavior (books, companion comments, combat barks, relationships, player lines, the private
+        // behavior (books, companion comments, combat barks, player lines, the private
         // narrator, Rechat) for a line whose single report belongs to the group. The part count is
         // decided before any part is inspected, so a huge group never runs a callback.
         if (argGroup.parts.empty() || argGroup.parts.size() > MAX_GROUP_PARTS) {
@@ -2200,9 +2189,6 @@ namespace chim {
             if (part.rechatChild || part.checkRechatOutput || part.rechatActorsCurrent || part.onRechatStarted ||
                 part.rechatOutputProof || part.rechatGrouped || part.rechatBetweenParts || part.rechatTurnCurrent) {
                 return "rechat";
-            }
-            if (part.relationshipOutputCompleted) {
-                return "relationship";
             }
             if (part.onPresentation || part.speakerId == SpeechLine::PLAYER_ID) {
                 return "player_line";

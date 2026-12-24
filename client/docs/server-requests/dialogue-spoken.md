@@ -55,7 +55,7 @@ Server behaviour:
 
 The plugin no longer measures or sends `timing` (`fetch_ms`, `download_ms`, `queue_wait_ms`,
 `audio_ms`). Those durations existed only for CHIM's retired Latency tab. Spoken, interrupted and
-skipped receipts are otherwise unchanged, including `gamets` and `gametm`, relationship evidence,
+skipped receipts are otherwise unchanged, including `gamets` and `gametm`,
 Rechat hearers and presentation-part proofs. Playback length, lip sync and subtitle time stay in
 the game and are not reported.
 
