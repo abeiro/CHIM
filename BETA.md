@@ -35,9 +35,18 @@
 - Manual for now. Follow [server/install.txt](server/install.txt).
 - DwemerDistro support comes later.
 
+## Settings File
+
+- The game ZIP has no `chim.ini`. CHIM writes it the first time the game starts.
+- After an update, CHIM adds new settings to it. It never changes your values.
+- MO2: the file appears in the **Overwrite** folder. You can move it into its own mod, such as
+  **CHIM 4 Settings** (keep the path `SKSE/Plugins/chim.ini`).
+- Vortex or manual install: `Data/SKSE/Plugins/chim.ini` in the game folder.
+- The CHIM MCM and CHIM Settings in game save their changes to this file.
+
 ## Game PC and Server on Different Machines
 
-Set the server address in `Data/SKSE/Plugins/chim.ini` on the game PC:
+Set the server address (`ApiUrl`) in CHIM Settings in game, or in `chim.ini` on the game PC:
 
 ```ini
 [Connection]
@@ -51,6 +60,8 @@ Open the server UI from any browser at `http://<server LAN IP>:8100/chim/ui/`.
 - There are no in-app updates during the beta.
 - Back up the database first.
 - Install the new game ZIP and the new server files by hand.
+- Coming from an earlier beta that installed `chim.ini` inside the CHIM 4 mod folder? Move that
+  file into its own mod (or MO2's Overwrite folder) first, so the update cannot replace it.
 - Run `php bin/migrate.php` from the server folder.
 
 ## Known Issues

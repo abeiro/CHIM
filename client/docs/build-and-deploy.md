@@ -64,7 +64,7 @@ To refresh the mod folder on every normal build instead, configure with `-DCHIM_
 
 To deploy somewhere else, for example straight into an MO2 mod folder, reconfigure with `-DCHIM_DEPLOY_DIR=<path>`. A folder outside the build folder is only overwritten, never cleared, so files removed from the repository must be deleted there by hand.
 
-A folder that is not cleared keeps its own `SKSE/Plugins/chim.ini`: when that file already exists, the repository's default is not copied over it and the deploy says so, so compare the two by hand for new settings. A folder without one gets the default, and the cleared default deploy folder always gets the default. Only that exact file in the deploy folder is checked. A `chim.ini` in another MO2 mod, in MO2's overwrite folder or in the game's own `Data` folder is not looked at, and installing the mod again through MO2 from an archive is not covered: its Replace choice replaces the whole mod folder, so back up `chim.ini` first.
+A folder that is not cleared keeps its own `SKSE/Plugins/chim.ini`: when that file already exists, the repository's default is not copied over it and the deploy says so. `chim.dll` adds the settings it lacks the next time the game starts (see "Settings file" below). A folder without one gets the default, and the cleared default deploy folder always gets the default. Only that exact file in the deploy folder is checked. A `chim.ini` in another MO2 mod, in MO2's overwrite folder or in the game's own `Data` folder is not looked at, and installing the mod again through MO2 from an archive is not covered: its Replace choice replaces the whole mod folder, so back up `chim.ini` first.
 
 ## Papyrus scripts
 
@@ -113,18 +113,39 @@ checks the staged mod before it writes the archive, and stops on a problem:
 
 Release packaging stops if the checker is missing. Debug builds can still create a local test installer without it.
 
-For a first install, choose **Install Default Settings** to include the documented
-`chim.ini`. This option also resets an existing file.
+The installer ships no `chim.ini`, so reinstalling or updating the mod never replaces the player's
+settings. See "Settings file" below.
 
-The built-in and packaged server address is `http://127.0.0.1:8100/chim`. For a separate server, set `[Connection] ApiUrl` to its published address.
+The built-in server address is `http://127.0.0.1:8100/chim`. For a separate server, set `[Connection] ApiUrl` to its published address in CHIM Settings in game or in `chim.ini`.
 
 CHIM 4 is a new mod. Disable or remove CHIM (Legacy) / AIAgent first, and never merge CHIM 4 into its folder.
-
-For updates of an existing CHIM 4 install or theme changes, back up `chim.ini`, select **Keep Existing Settings**
-and choose **Merge** when prompted. The installer skips the INI in this mode. **Replace** can
-delete the previous mod folder, including the INI. If your manager only replaces the folder,
-restore your backup after installing. CHIM uses built-in defaults when the file is absent.
 
 Choose one appearance. Classic is recommended.
 A separate mod that overrides `PrismaUI/views/CHIM/theme/override.css` can take precedence.
 The optional **VR Controls** step installs the Spell Wheel VR preset for Skyrim VR. It is off by default.
+
+## Settings file
+
+`Data/SKSE/Plugins/chim.ini` in the repository is the only copy of the default settings. The build
+embeds it in `chim.dll` (`src/core/DefaultIni`), and the installer leaves it out.
+
+When the game starts, before the settings are read:
+
+- No `chim.ini`: CHIM writes the complete default file, comments included, and logs `config_created`.
+- An existing `chim.ini`: CHIM adds each setting it lacks, with its comment, at the end of its
+  section (a missing section at the end of the file), and logs `config_updated` with the added
+  names. It never changes a line that is already there. A commented-out key counts as missing.
+- A file that exists but cannot be read is never written; CHIM logs `config_update_skipped` and
+  uses built-in defaults.
+
+Where the file lives:
+
+- MO2: a new file lands in MO2's **Overwrite** folder, outside the CHIM 4 mod, so reinstalling or
+  updating the mod keeps it. To keep it tidy, move it into its own mod, for example
+  **CHIM 4 Settings**, at `SKSE/Plugins/chim.ini`.
+- Vortex or manual installs: `Data/SKSE/Plugins/chim.ini` in the game folder.
+
+The CHIM MCM and CHIM Settings in game write their changes to the same file.
+
+`tools/default_ini_accept.cpp` (target `chim_default_ini_accept`) checks the create and add logic
+offline.

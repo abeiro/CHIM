@@ -3,6 +3,7 @@
 
 #include "core/Config.h"
 
+#include "core/DefaultIni.h"
 #include "core/Log.h"
 
 #include <spdlog/fmt/ranges.h>
@@ -405,6 +406,12 @@ namespace chim {
         // Reads "key=value" lines; ";" and "#" start comments and "[name]" opens a section.
         get().vr = argVr;
         iniPath = argPath;
+        {
+            // The installer ships no chim.ini: a missing file is written from the built-in default, and
+            // the settings a newer CHIM added are added to an existing one, before it is read.
+            std::lock_guard lock(iniLock);
+            DefaultIni::ensure(argPath);
+        }
         std::ifstream file(argPath);
         if (!file) {
             spdlog::warn("config_default reason=file_not_found path={}", argPath.string());
