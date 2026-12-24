@@ -260,9 +260,15 @@ final class GroupWillingness {
         }
         if (!$selection->excludes('relationships')) {
             // The feelings the companion learned toward the player, when sentiment relationships are on for it.
-            $context['attitude_to_player'] = SentimentManager::promptBlock(
-                new ConfigManager(), $input['playthrough_id'], $id, (int) $input['gamets'], $order['name'], PlayerName::forDisplay()
-            );
+            // A failed read leaves them out, as in the dialogue prompt.
+            try {
+                $context['attitude_to_player'] = SentimentManager::promptBlock(
+                    new ConfigManager(), $input['playthrough_id'], $id, (int) $input['gamets'], $order['name'], PlayerName::forDisplay()
+                );
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'GroupWillingness', "Sentiment feelings of NPC {$id} left out: {$exception->getMessage()}");
+                $context['attitude_to_player'] = null;
+            }
         }
         // Use the original line's memory intent and embedding. This read neither writes recall nor advances history.
         $recall = new MemoryRecallQuery(
