@@ -427,7 +427,7 @@ function ShowVrControls()
 	string[] targets = VoiceTargets()
 	int targetOption = AddMenuOption("Conversation Target", targets[CHIM_Functions.getConfigNumber("VR.TargetMode") as int])
 	AddRow(targetOption, ROW_MENU, "VR.TargetMode", "Conversation Target")
-	AddHelp(targetOption, "Who hears you. Automatic: the NPC you point at with your main hand, or else the one you look at. Headset: the NPC you look at. Right Hand or Left Hand: the NPC you point at. Conversation Focus: the last NPC you spoke to, even when you look away. Restart the game to apply.")
+	AddHelp(targetOption, "Who hears you. Automatic: the NPC you point at with your main hand, or else the one you look at. Headset: the NPC you look at. Right Hand or Left Hand: the NPC you point at. Conversation Focus: the last NPC you spoke to, even when you look away.")
 	AddFlag("Head Gestures", "VR.HeadGestures", "After an NPC answers, look at them and nod or shake your head twice to answer without speaking. Experimental.")
 	AddFlag("Wave To Greet", "VR.Wave", "Look at a nearby NPC and wave an empty hand twice to greet them. Needs HIGGS. Experimental.")
 	AddFlag("VRIK Gestures", "VR.Gestures", "Adds CHIM actions to VRIK, so you can bind them to VRIK gestures.")
@@ -676,7 +676,7 @@ endFunction
 
 ; A status row: read-only, since it is not a setting, and checked once, when the page opened.
 function AddStatus(string a_label, string a_value, string a_help)
-	AddHelp(AddTextOption(a_label, a_value, OPTION_FLAG_DISABLED), a_help + " Reopen this page to check again.")
+	AddHelp(AddTextOption(a_label, a_value, OPTION_FLAG_DISABLED), a_help)
 endFunction
 
 ; Records a setting row of the current page and returns its index, or -1 when the page is full.
@@ -716,12 +716,7 @@ function AddKey(string a_label, string a_setting, string a_help)
 	endif
 	int option = AddKeyMapOption(a_label, keyCode, OPTION_FLAG_WITH_UNMAP)
 	AddRow(option, ROW_KEY, a_setting, a_label)
-	; Unbinding Open Mic turns open mic off only after a restart, which its own help says.
-	if a_setting == "Voice.OpenMicKey"
-		AddHelp(option, a_help)
-	else
-		AddHelp(option, a_help + " Applies at once.")
-	endif
+	AddHelp(option, a_help)
 endFunction
 
 ; Label of the CHIM key that has a_keyCode, other than a_except (a chim.ini name), or "".
@@ -816,7 +811,7 @@ function AddNumber(string a_label, string a_setting, float a_min, float a_max, f
 		rowFormats[row] = a_format
 		rowZeroTexts[row] = a_zeroText
 	endif
-	AddHelp(option, a_help + NextStartHelp(a_setting))
+	AddHelp(option, a_help)
 endFunction
 
 ; The slider's display format for a_value: a_zeroText (no number) when a_value is 0 and 0 has a meaning.
@@ -844,7 +839,7 @@ endFunction
 function AddFlag(string a_label, string a_setting, string a_help)
 	int option = AddToggleOption(a_label, CHIM_Functions.getConfigFlag(a_setting))
 	AddRow(option, ROW_FLAG, a_setting, a_label)
-	AddHelp(option, a_help + NextStartHelp(a_setting))
+	AddHelp(option, a_help)
 endFunction
 
 function SaveFlag(int a_option, string a_setting, bool a_value)
@@ -878,7 +873,7 @@ function AddNpcMode(string a_label, string a_setting, string a_help)
 	string[] modes = NpcModes()
 	int option = AddMenuOption(a_label, modes[CHIM_Functions.getConfigNumber(a_setting) as int])
 	AddRow(option, ROW_MENU, a_setting, a_label)
-	AddHelp(option, a_help + NextStartHelp(a_setting))
+	AddHelp(option, a_help)
 endFunction
 
 ; Update the displayed choice only after the write succeeds.
@@ -914,14 +909,6 @@ function SaveTargetMode(int a_option, int a_index)
 			ShowMessage("Could not save the conversation target.", false)
 		endif
 	endif
-endFunction
-
-; Help ending for a setting saved for the next start.
-string function NextStartHelp(string a_setting)
-	if a_setting == "Menu.UiScale" || a_setting == "Vision.AutoPortraits"
-		return " Applies at once."
-	endif
-	return " Restart the game to apply."
 endFunction
 
 string function NotSavedText()
