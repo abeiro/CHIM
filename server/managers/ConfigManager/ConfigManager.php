@@ -2417,7 +2417,7 @@ final class ConfigManager
         ],
         // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
         self::QUEST_ENGINE_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Turns on the Quest Engine for CHIM quests you activated. Turning it off keeps the chosen connector.',
         ],
         self::QUEST_ENGINE_CONNECTOR_ID => [
@@ -2426,11 +2426,11 @@ final class ConfigManager
             'description' => 'Decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
         ],
         self::QUEST_DIALOGUE_INTENT_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Reads supported dialogue for quest intent with the Quest Engine connector.',
         ],
         self::QUEST_AI_PROGRESSION_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Moves an activated CHIM quest to its next step from supported dialogue. Works only when the Quest Engine and quest dialogue intent are also on.',
         ],
         self::QUEST_PLAYER_ONLY_ADVANCEMENT => [
@@ -2557,7 +2557,7 @@ final class ConfigManager
             'description' => 'Default connector for the Generate biography action. Leave empty to use the large background model, then the Characters & World model. Authors can pick another in the Generate Biography dialog.',
         ],
         self::QUEST_CREATION_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Allows Generate Draft in the AI Quest Manager.',
         ],
         self::QUEST_CREATION_CONNECTOR_ID => [
