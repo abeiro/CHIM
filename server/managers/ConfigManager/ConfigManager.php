@@ -849,7 +849,7 @@ final class ConfigManager
     public const BGL_TRADE_MAX_VALUE = 'bgl.trade.max_value';
     public const BGL_TRADE_MAX_PER_DAY = 'bgl.trade.max_per_day';
     public const BGL_ANOMALY_GOLD_DELTA = 'bgl.anomaly.gold_delta';
-    // Relationship evaluation: its switch and its own connector, which falls back to Characters & World, then the default.
+    // Relationship evaluation: its switch and its own connector, which falls back to Large, then Characters & World, then the default.
     public const RELATIONSHIP_EVALUATION_ENABLED = 'relationship.evaluation.enabled';
     public const RELATIONSHIP_EVALUATION_CONNECTOR_ID = 'relationship.evaluation.connector_id';
     // Quest Engine: its switch, its own connector (0 is none, with no fallback) and what may move its quests forward.
@@ -1099,12 +1099,12 @@ final class ConfigManager
         self::LLM_PLAYER_RESPEECH => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Model for player respeech. Inherit to use the Characters & World model.',
+            'description' => 'Model for player respeech. Inherit to use the small tasks model, then the Characters & World model.',
         ],
         self::LLM_PLAYER_AUTO_CHAT => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Model that writes Auto Chat player lines. Inherit to use the Characters & World model.',
+            'description' => 'Model that writes Auto Chat player lines. Inherit to use the small tasks model, then the Characters & World model.',
         ],
         self::PLAYER_AUTO_CHAT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -2413,7 +2413,7 @@ final class ConfigManager
         self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for relationship evaluation. Leave empty to use the Characters & World model, then the default background model.',
+            'description' => 'Connector for relationship evaluation and Build with AI. Leave empty to use the large tasks model, then the Characters & World model, then the default background model.',
         ],
         // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
         self::QUEST_ENGINE_ENABLED => [
@@ -2563,11 +2563,11 @@ final class ConfigManager
         self::QUEST_CREATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Dedicated model for Generate Draft. Choose a connector to allow generation.',
+            'description' => 'Model for Generate Draft. Leave empty to use the large tasks model.',
         ],
         self::BIOGRAPHY_AUTOFILL_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector or the Characters & World model; locked profiles are never filled.',
+            'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector, then the large tasks model, then the Characters & World model; locked profiles are never filled.',
         ],
         self::BIOGRAPHY_AUTOFILL_MIN_LINES => [
             'unit' => 'lines',

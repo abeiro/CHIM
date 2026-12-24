@@ -68,27 +68,27 @@ final class GlobalConnectorTest
         // Its consumers differ when it is empty, so only the explicit assignment is shown and tested.
         'background.characters' => ['label' => 'Characters & World (explicit assignment)', 'type' => 'llm',
             'setting' => ConfigManager::LLM_CHARACTER,
-            'note' => 'Tests only the saved Characters & World assignment. Dynamic biographies use nothing else, and biography '
-                . 'generation uses it when it has no connector of its own; reply insights use the default background model when it '
-                . 'is empty, and player respeech and relationship evaluation use it when they have no assignment of their own.',
-            'off' => 'Characters & World has no assignment of its own. Dynamic biographies do not run; test the default background model '
-                . 'for the tasks that fall back to it.'],
-        // Mirrors PlayerRespeech::capture(): its own assignment, then Characters & World, then the default background model.
+            'note' => 'Tests only the saved Characters & World assignment. Biography generation, dynamic biographies and relationship '
+                . 'evaluation use it when they have no connector and no large tasks model; player respeech uses it when it has no '
+                . 'assignment and no small tasks model; reply insights use the default background model when it is empty.',
+            'off' => 'Characters & World has no assignment of its own. Test the large or small tasks model for the tasks that fall back '
+                . 'to it.'],
+        // Mirrors ConfigManager::playerRespeechRoute(): its own assignment, then Small, then Characters & World, then the default.
         'background.player_respeech' => ['label' => 'Player respeech', 'type' => 'llm',
             'setting' => ConfigManager::LLM_PLAYER_RESPEECH,
-            'note' => 'Runs only while Player respeech and Player voice are both on. Uses its own assignment, else Characters & World, '
-                . 'else the default background model.',
+            'note' => 'Runs only while Player respeech and Player voice are both on. Uses its own assignment, else the small tasks '
+                . 'model, else Characters & World, else the default background model.',
             'off' => 'Player respeech runs only while Player respeech and Player voice are both on, and needs a connector.'],
         // Mirror RelationshipWorkState::connector() and BiographyGenerator: their own connector, then their fallbacks.
         'background.relationships' => ['label' => 'Relationship evaluation', 'type' => 'llm',
             'setting' => ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
             'note' => 'Runs only while Relationship evaluation is on and the relationship worker is scheduled. Uses its own connector, '
-                . 'else Characters & World, else the default background model.',
+                . 'else the large tasks model, else Characters & World, else the default background model.',
             'off' => 'Relationship evaluation is off or has no connector.'],
         'background.biography' => ['label' => 'Biography generation', 'type' => 'llm',
             'setting' => ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
             'note' => 'Runs only when an author asks for a biography while Biography generation is on. Uses its own connector, '
-                . 'else Characters & World; never the default background model.',
+                . 'else the large tasks model, else Characters & World; never the default background model.',
             'off' => 'Biography generation is off or has no connector.'],
         'background.decisions' => ['label' => 'Decisions', 'type' => 'llm', 'decision' => true, 'setting' => ConfigManager::LLM_DECISIONS,
             'ready' => 'Asks the selected model a two-option question.'],

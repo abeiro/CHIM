@@ -19,7 +19,7 @@ final class RelationshipBuildRefused extends RuntimeException
 
     private const MESSAGES = [
         self::NOT_FOUND => 'The playthrough or source NPC was not found.',
-        self::NO_CONNECTOR => 'No relationship evaluation connector is configured.',
+        self::NO_CONNECTOR => 'No relationship model is configured, and there is no large tasks model to use instead.',
         self::NO_EVIDENCE => 'No visible recent history with another saved NPC was found for this NPC.',
         self::INVALID_OUTPUT => 'The model answer could not be used. Nothing was stored.',
         self::SCOPE_CHANGED => 'The visible history changed while it was being read. Nothing was stored.',
