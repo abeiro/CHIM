@@ -9,7 +9,7 @@ speaks, so the plugin can tell which server it reached:
   "status": "ok",
   "server": {
     "version": "unknown",
-    "product_version": "0.1.0",
+    "product_version": "4.0.0",
     "protocol": 1,
     "min_client_protocol": 1,
     "capabilities": {
