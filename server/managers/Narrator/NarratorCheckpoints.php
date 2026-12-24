@@ -159,6 +159,7 @@ use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\Book;
 use Chim\Core\Entities\System\CombatBark;
 use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\NarratorDiary;
 use Chim\Core\Entities\System\NarratorWelcome;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Profile;
@@ -249,6 +250,9 @@ final class NarratorCheckpoints
         $playthrough = self::id($input['playthrough_id'] ?? null);
         $session = self::id($input['session_id'] ?? null);
         $action = $input['action'] ?? null;
+        if ($action === 'confirm_diary') {
+            return NarratorDiary::confirm($playthrough, $session, self::id($input['operation_id'] ?? null));
+        }
         if (!in_array($action, ['resolve', 'edit', 'select', 'input', 'generate', 'reply', 'sync_authored', 'cancel', 'retire', 'route', 'update_profile'], true)) {
             throw new InvalidArgumentException();
         }
@@ -370,7 +374,12 @@ final class NarratorCheckpoints
                 return self::describe($dao, $parent, $manifest, true, $addressed) + self::bookSummary($manifest);
             }
             if ($action === 'sync_authored') {
-                return self::syncAuthored($dao, $playthrough, $session, $parent, $operation, $digest, $manifest);
+                $view = self::syncAuthored($dao, $playthrough, $session, $parent, $operation, $digest, $manifest);
+                // A new child still awaits native application. The next sync witnesses it as the parent.
+                if (isset($view['token'])) {
+                    NarratorDiary::target($playthrough, $session, $view['token'], $view['token'] === $parent);
+                }
+                return $view;
             }
 
             $narrator = self::id($input['narrator_id'] ?? null);
@@ -421,6 +430,9 @@ final class NarratorCheckpoints
 
             $token = self::newId();
             $dao->appendManifest($token, $parent, $operation, $session, $action, $digest, $manifest);
+            if ($action !== 'input' && Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+                NarratorDiary::target($playthrough, $session, $token, false);
+            }
             // A retired narrator is no longer on the child, so its answer names no addressed narrator.
             if ($action === 'retire') {
                 NarratorAuthoring::markRetiredInGame($playthrough, $narrator);
@@ -435,6 +447,9 @@ final class NarratorCheckpoints
         // The members of the answer's chorus, read from the playthrough's current preferences, so the game knows when to
         // offer it, and with two or more their shared dialogue up to this checkpoint, each line labelled with its speaker.
         $answer = $result['result'];
+        if (in_array($action, ['edit', 'select', 'retire'], true)) {
+            $answer['confirm_diary'] = true;
+        }
         $narrators = isset($answer['narrators']) ? (array) $answer['narrators'] : [];
         $answer['chorus'] = $narrators === [] ? [] : self::chorus(['selected' => $answer['selected'], 'narrators' => $narrators],
             NarratorConversation::read($playthrough));

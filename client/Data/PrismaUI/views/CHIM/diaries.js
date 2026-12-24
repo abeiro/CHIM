@@ -316,6 +316,7 @@
         authorList.textContent = '';
     }
 
+    document.getElementById('narrator-diary').addEventListener('click', function () { command('narratorDiary'); });
     document.getElementById('player-diary').addEventListener('click', function () { command('playerDiary'); });
     document.getElementById('diaries-refresh').addEventListener('click', refresh);
     document.getElementById('diaries-retry').addEventListener('click', function () {

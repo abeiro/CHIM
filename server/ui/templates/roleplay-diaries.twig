@@ -3,7 +3,7 @@
    automatic after-wait/after-sleep entries when enabled, and, read-only, those the NPC wrote in Background Life.
    The diarist and the source filter are toolbar selects, as on Background Life History. The diary shows as a book
    with page turns (default) or as a list, and Export PDF prints the open diary through the browser's print dialog.
-   The page only reads entries; it no longer asks an NPC to write one.
+   The NPC book only reads entries. Narrator Diary has separate controls for manual requests.
    Included by roleplay.twig for tab=diaries in place of the gap panel.
 
    Inputs (front controller):
@@ -33,6 +33,26 @@
     data-author-source="{{ rd.author_source|default(api_base_path ~ '/npc')|e }}"
     data-playthrough-id="{{ rd.playthrough_id|e }}" data-session-id="{{ rd.session_id|e }}"{% if rd.include_automatic|default(false) is same as(true) %} data-include-automatic="1"{% endif %}>
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
+<details id="narrator-diary">
+<summary>Narrator Diary</summary>
+<div class="bgl-history-toolbar rd-toolbar">
+<select aria-label="Narrator" data-nd="author" disabled></select>
+<label hidden><input type="checkbox" data-nd="enabled"> Allow diary requests</label>
+<button class="secondary-button" type="button" data-nd="preview" hidden>Preview events</button>
+<button class="secondary-button" type="button" data-nd="refresh">Refresh</button>
+</div>
+<p role="status" data-nd="status"></p>
+<div data-nd="review" hidden>
+<details><summary>Review narrator and events</summary><p data-nd="sources"></p></details>
+<p data-nd="destination"></p>
+<button class="secondary-button" type="button" data-nd="write">Write diary entry</button>
+<button class="secondary-button" type="button" data-nd="cancel">Cancel</button>
+</div>
+<div data-nd="entries"></div>
+<button class="secondary-button" type="button" data-nd="newer" hidden>Newer entries</button>
+<button class="secondary-button" type="button" data-nd="older" hidden>Older entries</button>
+</details>
+<script defer src="{{ ui_base_path|e }}/assets/narrator-diary.js"></script>
 <p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
 <div role="alert" data-rd-alert></div>
 <div class="rd-book" data-rd-book>
