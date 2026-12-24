@@ -51,6 +51,10 @@ namespace chim {
         // Any thread: a load or a new game drops the offer and a drink that has not been proved.
         void clear();
 
+        // Game thread: the HUD line for a drink argActor took, also shown when a toast drinks.
+        // Empty when either name is missing, so a blank notice is not shown.
+        static std::string noticeFor(RE::Actor& argActor, const std::string& argItem);
+
     private:
         // Why the actor cannot be asked to drink, when the gate is not open.
         enum class Block : std::uint8_t {

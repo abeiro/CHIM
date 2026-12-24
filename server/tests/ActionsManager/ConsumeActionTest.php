@@ -240,6 +240,24 @@ final class ConsumeActionTest extends TestCase
     }
 
     /**
+     * Log 14862: "consume Wine" with only a Rabbit Haunch carried is a missing item. A carried look-alike,
+     * a FormID or unsafe text is not, and the stored intent reads back only in its own fixed form.
+     */
+    public function testAMissingItemIsOnlyAPlainNameNoOfferedFormResembles(): void
+    {
+        $forms = [['base_rid' => '00065C99', 'base_plugin' => 'Skyrim.esm', 'consume_kind' => 'food', 'name' => 'Rabbit Haunch'],
+            ['base_rid' => '0003133B', 'base_plugin' => 'Skyrim.esm', 'consume_kind' => 'drink', 'name' => 'Alto Wine']];
+
+        $this->assertSame('Wine', ConsumeAction::missingItem(' Wine ', array_slice($forms, 0, 1)));
+        $this->assertNull(ConsumeAction::missingItem('wine', $forms));
+        $this->assertNull(ConsumeAction::missingItem('0x0003133B', []));
+        $this->assertNull(ConsumeAction::missingItem('Wine <script>', []));
+        $this->assertNull(ConsumeAction::missingItem(str_repeat('a', ConsumeAction::MAX_MISSING_ITEM_BYTES + 1), []));
+        $this->assertSame('Black-Briar Mead', ConsumeAction::missingIntentItem(ConsumeAction::missingIntent('Black-Briar Mead')));
+        $this->assertNull(ConsumeAction::missingIntentItem('consume: drink wine'));
+    }
+
+    /**
      * @param array<string, mixed> $item
      * @return array<string, mixed>
      */
