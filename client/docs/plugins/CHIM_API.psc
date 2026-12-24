@@ -94,6 +94,16 @@ Bool Function IsPluginEnabled(String id, String minVersion) Global Native
 ; Returns the current value of a plugin setting as text, or "" when unknown.
 String Function GetPluginSetting(String id, String key) Global Native
 
+; Each returns the current value of a plugin setting, or default when it is unknown or of another type. Int takes a
+; whole number, Float any number, Bool only true or false. Secrets are never in the game and read as default.
+Int Function GetPluginSettingInt(String id, String key, Int default) Global Native
+Float Function GetPluginSettingFloat(String id, String key, Float default) Global Native
+Bool Function GetPluginSettingBool(String id, String key, Bool default) Global Native
+
+; Mod event CHIM_Plugin_<snake id>_SettingsChanged (the id with - as _) comes after a save changed the plugin's
+; settings, in game or on the web page, once the new values are readable: strArg = the changed names, comma-joined
+; (cut at a name within 4 KiB); numArg = how many changed. Only CHIM sends it.
+
 ; ----- Live actor state -----
 
 ; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600), or with

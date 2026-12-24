@@ -14,6 +14,10 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - `SetAnimationBusy` and `SetLocked` let a mod stop CHIM's animations on an NPC, or stop it talking,
   while the mod's own scene runs.
+- `GetPluginSettingInt`, `GetPluginSettingFloat` and `GetPluginSettingBool` (C++ `pluginSettingInt`,
+  `pluginSettingFloat` and `pluginSettingBool`) read a plugin setting as its type, with a default.
+- Mod event `CHIM_Plugin_<snake id>_SettingsChanged` (C++ push `SettingsChanged`) names the settings a
+  save changed. Only CHIM sends it.
 
 ### Manifest
 

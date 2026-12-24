@@ -5,8 +5,9 @@
 //
 // Mod events sent here: CHIM_Ready, CHIM_PluginsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
 // CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened, CHIM_MenuClosed, CHIM_RouteAnswered and CHIM_AskAnswered. SpeakerManager
-// sends CHIM_LineSpoken and CHIM_LineEmotion, PluginSync CHIM_PluginRemoved, PluginTurns CHIM_PluginTurnResult and
-// PluginRpc CHIM_MemoryAdded, CHIM_DiaryWritten and CHIM_PlanFinished, through sendModEvent.
+// sends CHIM_LineSpoken and CHIM_LineEmotion, PluginSync CHIM_PluginRemoved and CHIM_Plugin_<snake>_SettingsChanged,
+// PluginTurns CHIM_PluginTurnResult and PluginRpc CHIM_MemoryAdded, CHIM_DiaryWritten and CHIM_PlanFinished, through
+// sendModEvent.
 // CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
@@ -59,6 +60,11 @@ namespace chim {
         static constexpr auto ASK_ANSWERED_EVENT = "CHIM_AskAnswered";
         static constexpr std::size_t MAX_ANSWER_EVENT_BYTES = 4096;
         static constexpr std::size_t MAX_ANSWER_TOKEN_BYTES = 128;
+        // CHIM_Plugin_<snake>_SettingsChanged, which PluginSync sends after a save changed a plugin's settings; plugins
+        // cannot send it themselves (PluginRpc plugin.mod_event). Its strArg, the changed names, holds at most
+        // MAX_SETTINGS_CHANGED_BYTES.
+        static constexpr auto SETTINGS_CHANGED_NAME = "SettingsChanged";
+        static constexpr std::size_t MAX_SETTINGS_CHANGED_BYTES = 4096;
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
         // Largest radius FindNearbyActor accepts, in game units, and the longest name it looks for, in bytes.
@@ -174,6 +180,9 @@ namespace chim {
         static std::string getPluginVersion(RE::StaticFunctionTag*, std::string argId);
         static bool isPluginEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion);
         static std::string getPluginSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey);
+        static std::int32_t getPluginSettingInt(RE::StaticFunctionTag*, std::string argId, std::string argKey, std::int32_t argDefault);
+        static float getPluginSettingFloat(RE::StaticFunctionTag*, std::string argId, std::string argKey, float argDefault);
+        static bool getPluginSettingBool(RE::StaticFunctionTag*, std::string argId, std::string argKey, bool argDefault);
         static bool setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds);
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
         static bool clearActorStateForAll(RE::StaticFunctionTag*, std::string argKey);

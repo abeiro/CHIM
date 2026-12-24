@@ -6,6 +6,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/plugins/ChimCppApi.h"
 #include "features/plugins/PluginApi.h"
 #include "skyrim/GameTask.h"
 #include "ui/ConfirmationView.h"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <regex>
 #include <sstream>
 #include <utility>
 
@@ -141,6 +143,42 @@ namespace chim {
                 return std::format("{} could not be installed{}", argName, SEE_PAGE);
             }
             return {};
+        }
+
+        // Sends CHIM_Plugin_<snake>_SettingsChanged for each plugin a status push lists in "changed" ({id: [names]}),
+        // to Papyrus and, on the game thread, to the plugin's C++ listeners (name SettingsChanged). strArg (str_arg) is
+        // the changed names, comma-joined and cut at a name so it stays within MAX_SETTINGS_CHANGED_BYTES; numArg
+        // (num_arg) is how many changed, so a script can tell a cut list. Names only: values are read with
+        // GetPluginSetting*, and secrets never reach the game. A malformed entry is logged and skipped.
+        void announceSettingsChanged(const nlohmann::json& argChanged) {
+            static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+            static const std::regex SETTING_NAME(R"(^[a-z][a-z0-9_]{0,63}$)");
+            for (const auto& [id, names] : argChanged.items()) {
+                const bool valid = id.size() <= 64 && std::regex_match(id, PLUGIN_ID) && names.is_array() && !names.empty() &&
+                    std::all_of(names.begin(), names.end(), [](const nlohmann::json& argName) {
+                        return argName.is_string() && std::regex_match(argName.get_ref<const std::string&>(), SETTING_NAME);
+                    });
+                if (!valid) {
+                    spdlog::warn("plugin_settings_changed_ignored id={} reason=bad_entry", id.substr(0, 64));
+                    continue;
+                }
+                std::string text;
+                for (const auto& name : names) {
+                    const auto& key = name.get_ref<const std::string&>();
+                    if (text.size() + (text.empty() ? 0 : 1) + key.size() > PluginApi::MAX_SETTINGS_CHANGED_BYTES) {
+                        break;
+                    }
+                    text += (text.empty() ? "" : ",") + key;
+                }
+                auto snake = id;
+                std::replace(snake.begin(), snake.end(), '-', '_');
+                PluginApi::sendModEvent("CHIM_Plugin_" + snake + "_" + PluginApi::SETTINGS_CHANGED_NAME, text, static_cast<float>(names.size()));
+                auto json = nlohmann::json{{"str_arg", text}, {"num_arg", names.size()}}.dump();
+                GameTask::add(SKSE::GetTaskInterface(), [id, json = std::move(json)]() {
+                    ChimCppApi::get().deliver(id, ChimApi::PushKind::MOD_EVENT, PluginApi::SETTINGS_CHANGED_NAME, json);
+                });
+                spdlog::info("plugin_settings_changed id={} count={} bytes={}", id, names.size(), text.size());
+            }
         }
     }
 
@@ -313,6 +351,10 @@ namespace chim {
         }
         if (argData.contains("settings") && argData["settings"].is_object()) {
             mergeSettings(argData["settings"]);
+        }
+        // After the merge, so a listener reads the new values.
+        if (argData.contains("changed") && argData["changed"].is_object()) {
+            announceSettingsChanged(argData["changed"]);
         }
         if (!lines.empty()) {
             showLines(std::move(lines));

@@ -22,7 +22,8 @@ namespace ChimApi {
         // game()->sendModEvent() of the listener's plugin. name is the part after CHIM_Plugin_<snake>_; json is
         // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well. It can also
         // be one of chim's own happenings the plugin lists in plugin.json "game_events"; name is then the full event name,
-        // such as CHIM_MemoryAdded.
+        // such as CHIM_MemoryAdded. name SettingsChanged comes from chim after a save changed the plugin's settings:
+        // str_arg is the changed names, comma-joined (cut at a name within 4 KiB), num_arg how many changed.
         MOD_EVENT = 1,
         // A plugin action run in game. name is the action's wire name; json is {"request_id", "actor_form_id",
         // "target_form_id" (0 for none), "value", "args_json"}. Answer with completeRequest. While the plugin has a
@@ -210,5 +211,11 @@ namespace ChimApi {
         bool (*isAnimationBusyById)(std::uint32_t actorFormId);
         bool (*setLockedById)(std::uint32_t actorFormId, bool locked);
         bool (*isLockedById)(std::uint32_t actorFormId);
+
+        // Same as CHIM_API.GetPluginSettingInt, GetPluginSettingFloat and GetPluginSettingBool: setting key of plugin id
+        // as that type, or defaultValue when it is unknown or of another type. Any thread. Check size before reading them.
+        std::int32_t (*pluginSettingInt)(const char* id, const char* key, std::int32_t defaultValue);
+        float (*pluginSettingFloat)(const char* id, const char* key, float defaultValue);
+        bool (*pluginSettingBool)(const char* id, const char* key, bool defaultValue);
     };
 }

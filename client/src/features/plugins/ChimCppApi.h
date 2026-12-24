@@ -128,6 +128,9 @@ namespace chim {
         static float settingFloat(const char* argArgsJson, const char* argName, float argDefault);
         static bool settingBool(const char* argArgsJson, const char* argName, bool argDefault);
         static std::int32_t argInt(const char* argArgsJson, const char* argName, std::int32_t argDefault);
+        static std::int32_t pluginSettingInt(const char* argId, const char* argKey, std::int32_t argDefault);
+        static float pluginSettingFloat(const char* argId, const char* argKey, float argDefault);
+        static bool pluginSettingBool(const char* argId, const char* argKey, bool argDefault);
         static float argFloat(const char* argArgsJson, const char* argName, float argDefault);
         static bool argBool(const char* argArgsJson, const char* argName, bool argDefault);
         static bool ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext);
