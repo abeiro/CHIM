@@ -2695,9 +2695,9 @@
                 {kind: 'number', label: 'Other Creatures', setting: 'Npcs.Creatures', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Animals & Wildlife', setting: 'Npcs.Wildlife', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
                 {kind: 'number', label: 'Pets & Mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
             ]},
             {title: 'Restrictions', rows: [
-                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'flag', label: 'Named NPCs Only', setting: 'Npcs.NamedOnly', optional: true, help: 'Skips generic unnamed NPCs.'}

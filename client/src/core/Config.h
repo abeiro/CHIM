@@ -67,7 +67,7 @@ namespace chim {
         float npcCreatures = 2.0f;
         float npcWildlife = 2.0f;
         float npcPets = 1.0f;
-        float npcChildren = 0.0f;
+        float npcChildren = 1.0f;
         float npcGuards = 0.0f;
         float npcMerchants = 0.0f;
         bool npcNamedOnly = false;
