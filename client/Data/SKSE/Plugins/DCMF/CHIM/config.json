@@ -154,7 +154,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -450,7 +450,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -746,7 +746,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -1042,7 +1042,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -1338,7 +1338,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -1634,7 +1634,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -1930,7 +1930,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
@@ -2226,7 +2226,7 @@
 				{
 					"name": "Default",
 					"disabled": false,
-					"playOnce": true,
+					"playOnce": false,
 					"weight": 1.0,
 					"order": 0,
 					"keyframes": [
