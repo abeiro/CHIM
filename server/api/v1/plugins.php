@@ -12,7 +12,7 @@
  *                                         "game_problem" is null, or why the configured game is not served.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
  * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
- *                                         default) or chim-plugin (topic=chim, the old CHIM plugin browser source),
+ *                                         default) or chim-plugin (topic=chim, legacy CHIM plugins, not compatible with CHIM 4),
  *                                         each cached for six hours; nothing is downloaded or installed. Each entry
  *                                         has "latest": its newest GitHub release tag, or null.
  * - GET   /plugins/releases            {"releases": {"owner/repo": tag or null}}: the newest GitHub release tag of
@@ -405,7 +405,7 @@ function sendPluginImage(PluginManager $manager, string $id): void
 
 /**
  * Returns one plugin browser list: public, unarchived GitHub repositories with the topic of $topic
- * (PLUGINS_CATALOG_TOPICS), as old CHIM listed chim-plugin.
+ * (PLUGINS_CATALOG_TOPICS), as CHIM (Legacy) listed chim-plugin. Legacy chim-plugin repositories do not work with CHIM 4.
  *
  * Each entry has "image": the repository's own GitHub social preview picture, or null when it has none (GitHub's
  * generated cards are not used). Each list is cached in cache/plugin-catalog-<topic>.json for six hours. A failed

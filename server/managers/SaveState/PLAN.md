@@ -285,7 +285,7 @@ Deviations from the layout above:
 
 Contract for the DLL: `README.md`, "Session ID". This replaces the guarded
 saves and loads of 2026-11-05, which
-kept load fences and receipts on the server ([server issue #38](https://github.com/abeiro/chevo/issues/38)).
+kept load fences and receipts on the server (server issue #38).
 
 - `core_timeline_control` has exactly one row, seeded by the migration. Every
   save and load locks it first (`FOR UPDATE`), so they are ordered even before
@@ -383,7 +383,7 @@ and this cleanup does not implement that manager.
 (`core_npc_actor`) is runtime state that `npc.add` sets, and a refid, above
 all a runtime (`FF`) one, is not guaranteed to name the same actor after a
 load. So saves and loads no longer touch the actor map
-([server issue #36](https://github.com/abeiro/chevo/issues/36)):
+(server issue #36):
 
 - A save no longer copies `core_npc_actor` rows to `core_npc_actor_history`,
   and a load no longer puts them back, deletes links from that history or

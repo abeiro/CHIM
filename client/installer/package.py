@@ -10,14 +10,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 INSTALLER = Path(__file__).resolve().parent
 OVERRIDE = "PrismaUI/views/CHIM/theme/override.css"
 THEMES = {
-    "Classic": ("Classic", "Original CHIM styling with three columns, dark panels and gold accents."),
-    "Silver": ("SkyUI", "Two columns with compact rows, condensed lettering and silver highlights."),
-    "Frosthold": ("NORDIC UI", "Three columns with angular borders, cold steel and bold labels."),
-    "Parchment": ("Dear Diary Paper", "An open journal with two columns, red ink and a light chat panel. Other tools use dark leather."),
-    "Candlelight": ("Dear Diary Dark Mode", "Two columns of amber lettering on a dark journal page."),
-    "Glass": ("Untarnished UI", "Four columns of icons over labels on a translucent charcoal panel."),
-    "Gilded": ("Edge UI", "Three columns with diamond icons and fine gold rules."),
+    "Classic": "Original CHIM styling with three columns, dark panels and gold accents.",
+    "Silver": "Two columns with compact rows, condensed lettering and silver highlights.",
+    "Frosthold": "Three columns with angular borders, cold steel and bold labels.",
+    "Parchment": "An open journal with two columns, red ink and a light chat panel. Other tools use dark leather.",
+    "Candlelight": "Two columns of amber lettering on a dark journal page.",
+    "Glass": "Four columns of icons over labels on a translucent charcoal panel.",
+    "Gilded": "Three columns with diamond icons and fine gold rules.",
 }
+# The optional Spell Wheel VR preset ships from client/optional, outside the Core folder.
+SPELL_WHEEL_VR = INSTALLER.parent / "optional/Spell Wheel VR/SKSE/Plugins/SpellWheelVR_CustomKeypress_CHIM.ini"
+LEGACY_NOTE = "Disable or remove CHIM (Legacy) / AIAgent first. Install CHIM 4 as a new mod, never into a CHIM (Legacy) folder."
 
 
 def check_release(core: Path, skqe_w: Path, data: Path) -> None:
@@ -46,45 +49,66 @@ def check_release(core: Path, skqe_w: Path, data: Path) -> None:
 
 def package(core: Path, archive: Path, version: str) -> None:
     # The loose deploy can omit compiled scripts. The full installer cannot.
-    required = ["CHIM.esp", "SKSE/Plugins/chim.dll", "SKSE/Plugins/chim.ini", OVERRIDE]
+    required = ["CHIM.esp", "SKSE/Plugins/chim.dll", "SKSE/Plugins/chim.ini", OVERRIDE, "LICENSE", "CREDITS.md",
+                "THIRD_PARTY_NOTICES.md"]
     for script in (INSTALLER.parent / "papyrus/Source").glob("*.psc"):
         required.append(f"Scripts/{script.stem}.pex")
     for path in required:
         if not (core / path).is_file() or not (core / path).stat().st_size:
             raise FileNotFoundError(f"Missing required installer file: {path}")
+    if not SPELL_WHEEL_VR.is_file():
+        raise FileNotFoundError(f"Missing Spell Wheel VR preset: {SPELL_WHEEL_VR}")
 
     info = ET.Element("fomod")
-    ET.SubElement(info, "Name").text = "CHIM"
+    ET.SubElement(info, "Name").text = "CHIM 4"
+    ET.SubElement(info, "Author").text = "Dwemer Dynamics"
     ET.SubElement(info, "Version").text = version
+    ET.SubElement(info, "Description").text = (
+        f"CHIM 4 is a new mod, not an update of CHIM (Legacy). {LEGACY_NOTE} "
+        "Licensed under GPL-3.0. See LICENSE."
+    )
     config = ET.Element("config")
-    ET.SubElement(config, "moduleName").text = "CHIM"
+    ET.SubElement(config, "moduleName").text = "CHIM 4"
     files = ET.SubElement(config, "requiredInstallFiles")
     ET.SubElement(files, "folder", source="Core", destination="")
     steps = ET.SubElement(config, "installSteps", order="Explicit")
     # A merge preserves the player's file only when no selected folder supplies it.
-    step = ET.SubElement(steps, "installStep", name="CHIM settings")
+    step = ET.SubElement(steps, "installStep", name="CHIM Settings")
     groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
-    group = ET.SubElement(groups, "group", name="Connection and controls", type="SelectExactlyOne")
+    group = ET.SubElement(groups, "group", name="Connection And Controls", type="SelectExactlyOne")
     choices = ET.SubElement(group, "plugins", order="Explicit")
-    keep = ET.SubElement(choices, "plugin", name="Keep existing settings")
+    keep = ET.SubElement(choices, "plugin", name="Keep Existing Settings")
     ET.SubElement(keep, "description").text = (
-        "For updates, back up chim.ini and choose Merge when prompted. Replace can delete your settings. "
+        "For updating an existing CHIM 4 install only: back up chim.ini and choose Merge when prompted. "
+        "Disable CHIM (Legacy) / AIAgent first, and never merge into its folder. Replace can delete your settings. "
         "This option skips chim.ini. CHIM uses built-in defaults if the file is missing."
     )
     ET.SubElement(keep, "files")
     ET.SubElement(ET.SubElement(keep, "typeDescriptor"), "type", name="Recommended")
-    reset = ET.SubElement(choices, "plugin", name="Install default settings")
+    reset = ET.SubElement(choices, "plugin", name="Install Default Settings")
     ET.SubElement(reset, "description").text = (
         "Choose this for a first installation or an intentional reset. This overwrites chim.ini, "
-        "including custom server addresses and controls."
+        f"including custom server addresses and controls. {LEGACY_NOTE}"
     )
     ET.SubElement(ET.SubElement(reset, "files"), "folder", source="Defaults", destination="")
     ET.SubElement(ET.SubElement(reset, "typeDescriptor"), "type", name="Optional")
 
-    step = ET.SubElement(steps, "installStep", name="CHIM appearance")
+    step = ET.SubElement(steps, "installStep", name="CHIM Appearance")
     groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
-    group = ET.SubElement(groups, "group", name="Choose one interface theme", type="SelectExactlyOne")
+    group = ET.SubElement(groups, "group", name="Choose One Interface Theme", type="SelectExactlyOne")
+    theme_choices = ET.SubElement(group, "plugins", order="Explicit")
+
+    step = ET.SubElement(steps, "installStep", name="VR Controls")
+    groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
+    group = ET.SubElement(groups, "group", name="VR Controls", type="SelectAny")
     choices = ET.SubElement(group, "plugins", order="Explicit")
+    preset = ET.SubElement(choices, "plugin", name="Spell Wheel VR Preset (VR Only)")
+    ET.SubElement(preset, "description").text = (
+        "Only for Skyrim VR with Spell Wheel VR. Adds CHIM quick actions to the wheel and reserves F13 through F23. "
+        "VR is not tested in this beta."
+    )
+    ET.SubElement(ET.SubElement(preset, "files"), "folder", source="Optional/SpellWheelVR", destination="")
+    ET.SubElement(ET.SubElement(preset, "typeDescriptor"), "type", name="Optional")
 
     # Each option owns the same destination, including Classic on reinstalls.
     shared = (INSTALLER / "themes/shared.css").read_bytes()
@@ -100,7 +124,9 @@ def package(core: Path, archive: Path, version: str) -> None:
                     folder = "Defaults" if path.name.casefold() == "chim.ini" else "Core"
                     output.write(path, f"{folder}/{relative}")
 
-            for name, (label, description) in THEMES.items():
+            output.write(SPELL_WHEEL_VR, f"Optional/SpellWheelVR/SKSE/Plugins/{SPELL_WHEEL_VR.name}")
+
+            for name, description in THEMES.items():
                 preview = f"fomod/previews/{name}.jpg"
                 source = f"Themes/{name}/override.css"
                 output.write(INSTALLER / "previews" / f"{name}.jpg", preview)
@@ -110,9 +136,7 @@ def package(core: Path, archive: Path, version: str) -> None:
                     palette = (INSTALLER / "themes" / f"{name}.css").read_bytes()
                     output.writestr(source, shared + b"\n" + palette)
 
-                if name != "Classic":
-                    description = f"CHIM style inspired by {label}. {description} The original mod is not included or required."
-                choice = ET.SubElement(choices, "plugin", name=label)
+                choice = ET.SubElement(theme_choices, "plugin", name=name)
                 ET.SubElement(choice, "description").text = description
                 ET.SubElement(choice, "image", path=preview)
                 files = ET.SubElement(choice, "files")

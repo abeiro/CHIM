@@ -2,9 +2,9 @@
    book, plus the A5 print copy the export adds to the document body. Nothing here is scoped to one page. chim-theme.css
    sets fonts and colours with !important, so the book's type does too. */
 
-/* Skyrim's handwritten journal font (SkyrimBooks Handwritten Bold, from CHIM 3's diary, cut to Latin characters) and
-   its book title font (Magic Cards, already bundled). */
-@font-face { font-family: DiaryHand; src: url('diary-handwritten.ttf') format('truetype'); font-display: block; }
+/* Handwritten page font (Gloria Hallelujah, SIL OFL 1.1, see OFL-GloriaHallelujah.txt) and the book title font
+   (Magic Cards, already bundled). */
+@font-face { font-family: DiaryHand; src: url('GloriaHallelujah.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: DiaryTitle; src: url('MagicCardsNormal.ttf') format('truetype'); font-display: block; }
 
 /* ---- The book: a handwritten journal on parchment in a leather binding; two pages side by side when wide ---- */

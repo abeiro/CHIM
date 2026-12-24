@@ -113,15 +113,18 @@ checks the staged mod before it writes the archive, and stops on a problem:
 
 Release packaging stops if the checker is missing. Debug builds can still create a local test installer without it.
 
-For a first install, choose **Install default settings** to include the documented
+For a first install, choose **Install Default Settings** to include the documented
 `chim.ini`. This option also resets an existing file.
 
 The built-in and packaged server address is `http://127.0.0.1:8100/chim`. For a separate server, set `[Connection] ApiUrl` to its published address.
 
-For updates or theme changes, back up `chim.ini`, select **Keep existing settings**
+CHIM 4 is a new mod. Disable or remove CHIM (Legacy) / AIAgent first, and never merge CHIM 4 into its folder.
+
+For updates of an existing CHIM 4 install or theme changes, back up `chim.ini`, select **Keep Existing Settings**
 and choose **Merge** when prompted. The installer skips the INI in this mode. **Replace** can
 delete the previous mod folder, including the INI. If your manager only replaces the folder,
 restore your backup after installing. CHIM uses built-in defaults when the file is absent.
 
 Choose one appearance. Classic is recommended.
 A separate mod that overrides `PrismaUI/views/CHIM/theme/override.css` can take precedence.
+The optional **VR Controls** step installs the Spell Wheel VR preset for Skyrim VR. It is off by default.

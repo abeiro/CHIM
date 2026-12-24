@@ -295,7 +295,7 @@ ChimUi.page('plugins', ctx => {
             return;
         }
         catalogList.innerHTML = (catalog.error ? '<p class="plugins-lead">GitHub could not be reached; showing the last saved list.</p>' : '')
-            + (topic === 'chim' ? '<p class="plugins-lead">These are old CHIM (HerikaServer) plugins. They may not work on CHIM until their authors port them.</p>' : '')
+            + (topic === 'chim' ? '<p class="plugins-lead">These are plugins for CHIM (Legacy). They do not work with CHIM 4.</p>' : '')
             + grid('Plugins on GitHub',listed.map(plugin => {
                 const mine = installed.get(String(plugin.repo).toLowerCase());
                 const meta = escape(plugin.repo) + (plugin.latest ? ' · ' + latestText(plugin.latest) : '')

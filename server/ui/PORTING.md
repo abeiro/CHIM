@@ -163,7 +163,7 @@ Those are historical slice heads. Later scoped Profiles/Global Settings browser
 checks are recorded in `evidence/settings-browser.md`; they do not certify every
 settings action or the latest integrated head.
 
-Audit source snapshot: draft [#164](https://github.com/abeiro/chevo/pull/164)
+Audit source snapshot: draft server PR #164
 at `91ed774e254963368485ab64f6a3d7d72476fdb6`, dependent on #163 and the existing
 draft stack back to #109/#111. The stack still derives from the original
 baseline; target changes listed above need separate integration verification.

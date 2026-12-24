@@ -136,11 +136,11 @@ The microphone test stays local. Recognition shows the last known open mic confi
 
 ## Optional quick actions
 
-Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
-Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
+The installer offers the preset as **Spell Wheel VR Preset (VR Only)** in its VR Controls step.
+Install it alongside Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
 Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
 Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
-Remove the separate preset and restart to disable it. VRIK is independent.
+Reinstall without the preset and restart to disable it. VRIK is independent.
 
 ## Controller gestures
 
