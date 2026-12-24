@@ -1349,7 +1349,7 @@ window.ChimSettings = (() => {
             ['character.basic_summary','Basic summary','The NPC\'s short description and biography.'],
             ['character.group','Group','The group guidance of the NPC\'s profile.'],
             ['character.personality','Personality','The NPC\'s personality.'],
-            ['relationships','Relationships','The author\'s relationships of the NPC to the people present.'],
+            ['attitude_to_player','Feelings Toward The Player','The feelings toward the player the NPC learned (Sentiment Relationships), when it weighs a group order.'],
             ['character.occupation','Occupation','The NPC\'s occupation.'],
             ['character.home','Home','The NPC\'s home, as set in Background Life.'],
             ['character.groups','Factions','The factions the game says the NPC belongs to.'],

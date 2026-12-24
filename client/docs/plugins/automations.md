@@ -128,7 +128,6 @@ the ones above; ignore the `npc_script` tool names.
 | `event` | `{"type", "where"?, "actor"?}` | A context event of that type is recorded, such as `location` or `plugin.<id>.<name>`; each `where` field equals its value |
 | `memory` | `{"npc"?}` | An NPC stores a new memory |
 | `diary` | `{"npc"?, "source"?}` | A diary entry is written; `npc` may be `"player"` |
-| `relationship` | `{"npc"?, "direction"?}` | The game applies a change to how the NPC sees someone; `up` or `down` |
 | `script_finished` | `{"script"?, "status"?}` | A run of that script ends; a plugin names its own scripts by their own name |
 
 An argument may take a value of the event: `"{{npc}}"` passes it with its type, and text around a
@@ -141,7 +140,6 @@ placeholder is kept (`"Welcome back, {{npc}}"`). The values per event:
 | `event` | `type`, the payload's fields, and `actor.<role>` for each role your event type declares and `actor.present` for a witness |
 | `memory` | `npc`, `type`, `text`, `source` |
 | `diary` | `npc`, `source`, `text` |
-| `relationship` | `npc`, `target`, `direction`, `before`, `after`, `change`, `type` |
 | `script_finished` | `script`, `status`, `reason` |
 
 `{{actor.<role>}}` is the event's character with that role, as `SendContextEvent` sent it (`"camper"`

@@ -342,14 +342,13 @@ script's `.pex` in your mod's `Scripts/` folder.
 chim's own happenings your game half wants to hear about, as mod events:
 
 ```json
-"game_events": ["memory", "diary", "relationship", "plan"]
+"game_events": ["memory", "diary", "plan"]
 ```
 
 | Name | Mod event | When |
 |---|---|---|
 | `memory` | `CHIM_MemoryAdded` | NPC memories were stored |
 | `diary` | `CHIM_DiaryWritten` | A diary entry was written |
-| `relationship` | `CHIM_RelationshipSettled` | The game applied a learned relationship change |
 | `plan` | `CHIM_PlanFinished` | An NPC plan or NPC script ended |
 
 While at least one enabled plugin lists a name, chim sends its event to the game once per happening,
@@ -494,7 +493,7 @@ Answer yes only if the player has done the shrine a service.
       A core type or field that does not exist refuses the manifest. Another plugin's type and fields
       are checked when the trigger is added to a playthrough; one that is not enabled is skipped then.
     - `memory` (`{"npc"}`), `diary` (`{"npc", "source"}`, `npc` may be `"player"`, `source` is
-      `player`, `requested` or `wait`), `relationship` (`{"npc", "direction"}`, `up` or `down`) and
+      `player`, `requested` or `wait`) and
       `script_finished` (`{"script", "status"}`). Every filter field is optional. In
       `script_finished`, `script` names another script of your own file; a trigger that watches its
       own script refuses the manifest.
@@ -532,7 +531,7 @@ Automations** (filter **From plugins**), where they can switch a trigger on or o
 | Key | Rule |
 |---|---|
 | `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. With your plugin id it makes `plugin_<snake id>__<id>`, which must stay within 80 characters, so a long plugin id needs a short fragment id. |
-| `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
+| `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
 | `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
 | `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. No rule tests the type of place (`Inn`, `City`): `location_type` is only `interior` or `exterior`, and `allow_locations` matches place names. To act when the player arrives at any place of a type, use an `enter` trigger with `place_type` ([automations.md](automations.md#triggers)). |
 | `kinds` | Optional. The [turn kinds](server-api.md#turn-kinds) the fragment goes into, such as `["player", "bored"]` or `["profile_update"]`. Without it: the full prompts of `player`, `rechat` and `plugin_turn`; a short plugin turn gets it only when `kinds` names `plugin_turn`. |

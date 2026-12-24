@@ -104,7 +104,6 @@ final class PlaythroughDAO
     private const COPY_TABLES = [
         'core_context_event', 'core_memory', 'core_npc_diary', 'core_player_diary', 'core_player_diary_receipt',
         'core_player_diary_setting', 'core_npc_private_thought', 'core_physical_observation', 'core_npc_dynamic_profile_history',
-        'core_relationship_config',
         'core_npc_task_progress', 'core_npc_task_save_mark', 'core_npc_schedule_save_mark', 'core_npc_schedule_occurrence',
         'core_ai_quest', 'core_ai_quest_definition', 'core_ai_quest_activation', 'core_game_milestone', 'core_vanilla_quest_decision',
         'core_oghma_update', 'core_oghma_gameplay_state', 'core_oghma_gameplay_contact', 'core_oghma_rumor_scan',

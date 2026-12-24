@@ -89,7 +89,6 @@ use Chim\Core\DbManager\Dao\LoadOrderReadDAO;
 use Chim\Core\DbManager\Dao\ProfileDAO;
 use Chim\Core\DbManager\Dao\ProfileSettingsPresetDAO;
 use Chim\Core\DbManager\Dao\QueuedMessageDAO;
-use Chim\Core\DbManager\Dao\RelationshipConfigDAO;
 use Chim\Core\DbManager\Dao\ReplyRatingDAO;
 use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
 use Chim\Core\DbManager\Dao\ServerDAO;
@@ -201,7 +200,6 @@ final class Database
         ProfileDAO::class,
         ProfileSettingsPresetDAO::class,
         QueuedMessageDAO::class,
-        RelationshipConfigDAO::class,
         ReplyRatingDAO::class,
         RequestedDiaryDAO::class,
         ServerDAO::class,

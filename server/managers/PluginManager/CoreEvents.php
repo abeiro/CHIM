@@ -2,14 +2,14 @@
 
 /**
  * Tells plugins and game mods about core's own happenings: memories stored, diary entries written,
- * relationship changes the game applied, NPC plans that ended and NPC records saved (npc.saved, plugins only).
+ * NPC plans that ended and NPC records saved (npc.saved, plugins only).
  *
  * Each happening is one deferred hook for the plugins that declared it, and, when at least one enabled plugin
  * listed its name in the manifest's "game_events", one plugin.core_event push: the game sends a fixed mod event
  * (GAME_EVENTS) to Papyrus once, with a JSON object of at most 4 KiB as strArg and the NPC as sender. Callers
  * publish only after the happening is committed. Nothing here ever fails the caller.
  *
- * The same happenings feed NPC script triggers (memory, diary, relationship, script_finished): while a trigger of the
+ * The same happenings feed NPC script triggers (memory, diary, script_finished): while a trigger of the
  * kind is active (NpcScriptTriggers::listening(), a file check), each is queued for the npc-plan worker's trigger pass,
  * which starts the scripts. With no such trigger and no plugin listening, nothing is read or written.
  */
@@ -34,7 +34,6 @@ final class CoreEvents
     public const GAME_EVENTS = [
         'memory' => 'CHIM_MemoryAdded',
         'diary' => 'CHIM_DiaryWritten',
-        'relationship' => 'CHIM_RelationshipSettled',
         'plan' => 'CHIM_PlanFinished',
     ];
     // The game's limit on a mod event's strArg.

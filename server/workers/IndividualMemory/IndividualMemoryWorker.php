@@ -362,10 +362,6 @@ final class IndividualMemoryWorker implements WorkerInterface
             $lines[] = "- Goals: {$goals}";
         }
 
-        foreach ($work['relationships'] as $pair) {
-            $lines[] = "- {$pair['target_name']}: {$pair['baseline_type']} (affinity {$pair['baseline_affinity']}/100)";
-        }
-
         return implode("\n", $lines);
     }
 

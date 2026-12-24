@@ -197,9 +197,8 @@ results by `session_id`.
 
 The future playthrough manager, which would archive an inactive playthrough
 once the player confirms it, is not implemented. Until it exists the player
-background (`core_playthrough.player_background`) and
-`core_relationship_config.playthrough_id` stay authored data keyed by
-playthrough, kept as they are; see "Player background".
+background (`core_playthrough.player_background`) stays authored data keyed by
+playthrough, kept as it is; see "Player background".
 
 ## Changes to NpcRegistration
 
@@ -373,10 +372,9 @@ against the active playthrough there (`409 inactive_playthrough`
 otherwise). The context is built for that ID; the active playthrough is not
 looked up again later.
 
-Still to do, by the future playthrough manager: the background, and
-`core_relationship_config.playthrough_id`, are authored data kept per
-playthrough. Whether they stay keyed by playthrough once that manager can
-archive inactive playthroughs is not decided; they are kept as they are,
+Still to do, by the future playthrough manager: the background is
+authored data kept per playthrough. Whether it stays keyed by playthrough once
+that manager can archive inactive playthroughs is not decided; it is kept as it is,
 and this cleanup does not implement that manager.
 
 ## Actor links are not save state (2026-11-06)

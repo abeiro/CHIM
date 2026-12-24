@@ -133,7 +133,6 @@
           "playthrough.deleted",
           "memory.recorded",
           "diary.published",
-          "relationship.settled",
           "npc.plan.finished",
           "speech.transcript",
           "dialogue.reply.checked",
@@ -192,10 +191,10 @@
       "default": ["skyrim"]
     },
     "game_events": {
-      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled: memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), relationship (CHIM_RelationshipSettled), plan (CHIM_PlanFinished).",
+      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled: memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), plan (CHIM_PlanFinished).",
       "type": "array",
       "uniqueItems": true,
-      "items": {"enum": ["memory", "diary", "relationship", "plan"]}
+      "items": {"enum": ["memory", "diary", "plan"]}
     },
     "page": {
       "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder.",

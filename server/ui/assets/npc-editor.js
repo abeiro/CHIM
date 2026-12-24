@@ -1361,7 +1361,7 @@
                         ['character.basic_summary','Basic summary','The NPC\'s short description and biography.'],
                         ['character.group','Group','The group guidance of the NPC\'s profile.'],
                         ['character.personality','Personality','The NPC\'s personality.'],
-                        ['relationships','Relationships','The author\'s relationships of the NPC to the people present.'],
+                        ['attitude_to_player','Feelings Toward The Player','The feelings toward the player the NPC learned (Sentiment Relationships), when it weighs a group order.'],
                         ['character.occupation','Occupation','The NPC\'s occupation.'],
                         ['character.home','Home','The NPC\'s home, as set in Background Life.'],
                         ['character.groups','Factions','The factions the game says the NPC belongs to.'],
@@ -6852,8 +6852,8 @@
                 if (!state.body.children.length) state.section.hidden = true;
             }
 
-            // Relationships: drawn into its container after this editor mounts. Feelings toward the player and Other NPCs
-            // beside Recollections; the playthrough picker opens as a small panel under its line.
+            // Relationships: drawn into its container after this editor mounts. Feelings toward the player beside
+            // Recollections; the playthrough picker opens as a small panel under its line.
             {
                 const group = extras.get('relationships');
                 const memory = group?.querySelector(':scope > [data-npc-mtm]');
@@ -6865,12 +6865,8 @@
                     const choose = rel.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
                     const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
-                    const others = card('Other NPCs','now');
-                    const otherParts = [':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
-                        ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
-                    others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
                     const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([feelings,others.section].filter(Boolean),[recollections].filter(Boolean));
+                    const cols = columns([feelings].filter(Boolean),[recollections].filter(Boolean));
                     (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
                     return true;
                 };

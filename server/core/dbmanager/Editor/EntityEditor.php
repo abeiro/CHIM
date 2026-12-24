@@ -18,11 +18,7 @@
  * validates text and tags and never touches the supplied articles.
  * Likewise the player background of a playthrough is read and replaced only
  * through Playthrough, with its revision check, although playthroughs
- * themselves stay read-only. The relationship an author configured for one
- * directed NPC pair in a playthrough is read and replaced only through
- * RelationshipConfig, by its exact key; it is not an entity of its own, so
- * it cannot be listed, searched or deleted here. Clearing a source's outgoing
- * rows tombstones those stored rows and does not delete the playthrough.
+ * themselves stay read-only.
  * Retired columns
  * (EntityCatalog "retired") are treated as if they did not exist, and an
  * NPC's goals are checked by NpcProfileValues::validateGoals() before they
@@ -75,7 +71,6 @@ use Chim\Core\Entities\System\OghmaCustom;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\SaveLabel;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
@@ -217,14 +212,12 @@ final class EntityEditor
     // The background value telling whether eligible NPCs may know the background; false (private) until chosen.
     public const BACKGROUND_AUDIENCE_FIELD = 'bio_known_by_all';
 
-    // The path segment after a playthrough key that addresses one directed relationship: /{key}/relationships/{source}/{target}.
+    // The path segment after a playthrough key that addresses an NPC's sentiments toward the player: /{key}/relationships/{source}/....
     public const RELATIONSHIPS_PATH = 'relationships';
     // The path segment after an NPC key that lists and restores previous profile edits: /npc/{id}/profile-revisions.
     public const PROFILE_REVISIONS_PATH = 'profile-revisions';
     // X-Chim-Request value of a profile restore from a page of this server.
     public const PROFILE_RESTORE_MARKER = NpcProfileRevision::RESTORE_MARKER;
-    // X-Chim-Request value for DELETE and PATCH. PUT stays without it so existing clients keep working.
-    public const RELATIONSHIP_ORIGIN_MARKER = 'npc-relationships';
     // The last segment of the sentiment relationship (trial) of one source NPC toward the player. Read-only.
     public const RELATIONSHIP_PLAYER_SENTIMENTS_PATH = 'player-sentiments';
     // The last segment of the recalculation of that sentiment relationship: GET estimates, POST queues, DELETE cancels.
@@ -237,15 +230,6 @@ final class EntityEditor
     public const RELATIONSHIP_SENTIMENTS_REPORT_MARKER = 'relationship-sentiments-report';
     // Model requests one report may make at most, so the page answers within minutes.
     public const REPORT_MAX_REQUESTS = 60;
-    // The six authored fields a relationship change replaces, in the order a client shows them.
-    private const RELATIONSHIP_FIELDS = [
-        'relation_detail',
-        'custom_info',
-        'private_notes',
-        'automatic_updates_locked',
-        'baseline_affinity',
-        'baseline_type',
-    ];
     // A character ID in a path: digits without sign or leading zero, at most core_npc's INTEGER maximum.
     private const CHARACTER_ID_PATTERN = '/\A[1-9][0-9]{0,9}\z/';
     private const CHARACTER_ID_MAX = '2147483647';
@@ -353,35 +337,6 @@ final class EntityEditor
             ],
         ]] : []) + (($settings['relationships'] ?? false) ? ['relationships' => [
             'path' => self::RELATIONSHIPS_PATH,
-            'fields' => self::RELATIONSHIP_FIELDS,
-            'max_length' => [
-                'relation_detail' => RelationshipConfig::RELATION_DETAIL_MAX_LENGTH,
-                'custom_info' => RelationshipConfig::CUSTOM_INFO_MAX_LENGTH,
-                'private_notes' => RelationshipConfig::PRIVATE_NOTES_MAX_LENGTH,
-            ],
-            'affinity' => [
-                'min' => RelationshipConfig::AFFINITY_MIN,
-                'max' => RelationshipConfig::AFFINITY_MAX,
-                'default' => RelationshipConfig::DEFAULT_AFFINITY,
-            ],
-            'default_type' => RelationshipConfig::DEFAULT_TYPE,
-            'types' => RelationshipConfig::TYPES,
-            'type_aliases' => RelationshipConfig::TYPE_ALIASES,
-            'character_id_max' => (int) self::CHARACTER_ID_MAX,
-            'private_fields' => ['private_notes', 'automatic_updates_locked'],
-            'signals' => [
-                'keys' => ['last', 'best', 'worst', 'best_delta', 'worst_delta'],
-                'text_max_length' => RelationshipConfig::SIGNAL_TEXT_MAX_LENGTH,
-                'delta' => ['min' => RelationshipConfig::AFFINITY_MIN, 'max' => RelationshipConfig::AFFINITY_MAX],
-                'empty' => RelationshipConfig::EMPTY_SIGNALS,
-            ],
-            'removal' => ['method' => 'DELETE', 'body' => ['expected_revision'], 'marker' => self::RELATIONSHIP_ORIGIN_MARKER],
-            'bulk_removal' => ['method' => 'DELETE', 'marker' => self::RELATIONSHIP_ORIGIN_MARKER],
-            'retarget' => [
-                'method' => 'PATCH',
-                'body' => ['target_character_id', 'expected_revision'],
-                'marker' => self::RELATIONSHIP_ORIGIN_MARKER,
-            ],
             'player_sentiments' => [
                 'path' => self::RELATIONSHIP_PLAYER_SENTIMENTS_PATH,
                 'method' => 'GET',
@@ -494,84 +449,11 @@ final class EntityEditor
     }
 
     /**
-     * Tells whether records of this entity keep directed relationships at /{entity}/{key}/relationships/{source}/{target}.
+     * Tells whether records of this entity keep NPC sentiments toward the player at /{entity}/{key}/relationships/{source}/....
      */
     public function hasRelationships(string $name): bool
     {
         return EntityCatalog::get($name)['relationships'] ?? false;
-    }
-
-    /**
-     * Returns the relationship of exactly this directed pair in exactly this playthrough, private notes included.
-     *
-     * The key is the playthrough ID, the relationships path segment, then the
-     * source and target character IDs. A stored row is returned even when its
-     * characters or playthrough are gone; a pair never configured reads as
-     * the defaults at revision 0 when all three exist, and as a 404
-     * otherwise. 'exists' tells which of the three exist now.
-     *
-     * @param list<string> $key
-     * @return array{item: array<string, mixed>, exists: array{playthrough: bool, source_character: bool, target_character: bool}}
-     */
-    public function readRelationship(string $name, array $key): array
-    {
-        [$playthroughId, $source, $target] = $this->relationshipKeyOf($name, $key);
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::read($playthroughId, $source, $target));
-        if ($result['outcome'] !== RelationshipConfig::ACCEPTED) {
-            throw EditError::notFound('not_found: ' . $this->describeMissing($result['exists']) . '.');
-        }
-
-        return ['item' => $result['config'], 'exists' => $result['exists']];
-    }
-
-    /**
-     * Pages stored outgoing relationships for one verified playthrough and source.
-     *
-     * The key is the playthrough ID, the relationships path segment and the
-     * source character ID. Both must exist. Rows are only that source's stored
-     * view, ordered by target_character_id so the primary key serves the page.
-     * A missing target stays in the page as "NPC #{id}". Explicit removals
-     * are left out; an ordinary stored row whose affinity is 0, including a
-     * notes-only row, stays. The page never selects private notes. limit
-     * defaults to 50 (at most MAX_LIMIT) and offset to 0 (at most 1000000).
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $query
-     * @return array{playthrough_id: string, source_character_id: int, items: list<array{target_character_id: int, target_name: string, affinity: int, relation_type: string, relation_detail: string, signals: array{last: string, best: string, worst: string, best_delta: int|null, worst_delta: int|null}}>, total: int, limit: int, offset: int}
-     */
-    public function listRelationships(string $name, array $key, array $query): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 3 || $key[1] !== self::RELATIONSHIPS_PATH) {
-            throw EditError::invalid('Outgoing relationships are addressed as /' . $name . '/{playthrough_id}/'
-                . self::RELATIONSHIPS_PATH . '/{source_character_id}.');
-        }
-        if (array_diff(array_keys($query), ['limit', 'offset']) !== []) {
-            throw EditError::invalid('A relationship list accepts only limit and offset.');
-        }
-        $limit = $this->readBoundedPage($query, 'limit', self::DEFAULT_LIMIT, 1, self::MAX_LIMIT);
-        $offset = $this->readBoundedPage($query, 'offset', 0, 0, 1000000);
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
-        }
-        $source = (int) $sourceText;
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::listOutgoing($key[0], $source, $limit, $offset));
-        if ($result['outcome'] !== RelationshipConfig::ACCEPTED) {
-            throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists']));
-        }
-
-        return [
-            'playthrough_id' => $key[0],
-            'source_character_id' => $source,
-            'items' => $result['items'],
-            'total' => $result['total'],
-            'limit' => $limit,
-            'offset' => $offset,
-        ];
     }
 
     /**
@@ -811,225 +693,6 @@ final class EntityEditor
         }
 
         return [$playthroughId, $source];
-    }
-
-    /**
-     * Tombstones every current outgoing row of one playthrough and source.
-     *
-     * The body is exactly {"confirm": true}. Query parameters are refused, so
-     * a list page cannot choose the set. The playthrough and the source must
-     * exist. The answer is the scope and removed_count. A missing scope is
-     * 404 not_found and a revision that cannot advance is 409 revision_exhausted;
-     * neither writes. Same-origin is enforced by the route before this runs.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $values
-     * @param array<string, mixed> $query
-     * @return array{playthrough_id: string, source_character_id: int, removed_count: int}
-     */
-    public function clearOutgoingRelationships(string $name, array $key, array $values, array $query): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 3 || $key[1] !== self::RELATIONSHIPS_PATH) {
-            throw EditError::invalid('Outgoing relationships are addressed as /' . $name . '/{playthrough_id}/'
-                . self::RELATIONSHIPS_PATH . '/{source_character_id}.');
-        }
-        $given = array_map('strval', array_keys($values));
-        sort($given);
-        if ($given !== ['confirm'] || $values['confirm'] !== true) {
-            throw EditError::invalid('Outgoing relationships are cleared with a JSON object holding exactly {"confirm": true}.');
-        }
-        if ($query !== []) {
-            throw EditError::invalid('Clearing outgoing relationships does not accept query parameters.');
-        }
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
-        }
-        $source = (int) $sourceText;
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::clearOutgoing($key[0], $source));
-        if ($result['outcome'] === RelationshipConfig::ACCEPTED) {
-            return [
-                'playthrough_id' => $key[0],
-                'source_character_id' => $source,
-                'removed_count' => $result['removed_count'],
-            ];
-        }
-
-        return match ($result['reason']) {
-            'not_found' => throw EditError::notFound('not_found: ' . $this->describeOutgoingMissing($result['exists'])),
-            'revision_exhausted' => throw EditError::conflict('revision_exhausted: an outgoing relationship cannot be changed any more.'),
-            default => throw new RuntimeException('Unexpected relationship refusal.'),
-        };
-    }
-
-    /**
-     * Replaces the six authored fields of the pair when expected_revision is still its revision.
-     *
-     * The body holds exactly the six fields and expected_revision; values are
-     * checked by RelationshipConfig as given, without conversion. Refusals
-     * are a 404 (not_found, nothing created) or a 409 whose message starts
-     * with stale_revision, busy (nothing was written, the edit may be sent
-     * again) or revision_exhausted. Removal is DELETE with expected_revision
-     * only; it is not a field of this body.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $values
-     * @return array{item: array<string, mixed>, exists: array{playthrough: bool, source_character: bool, target_character: bool}, changed: bool}
-     */
-    public function updateRelationship(string $name, array $key, array $values): array
-    {
-        [$playthroughId, $source, $target] = $this->relationshipKeyOf($name, $key);
-        $given = array_map('strval', array_keys($values));
-        sort($given);
-        $required = [...self::RELATIONSHIP_FIELDS, 'expected_revision'];
-        $withSignals = [...$required, 'signals'];
-        sort($required);
-        sort($withSignals);
-        if ($given !== $required && $given !== $withSignals) {
-            throw EditError::invalid('A relationship is changed with a JSON object holding exactly '
-                . implode(', ', self::RELATIONSHIP_FIELDS) . ' and expected_revision. An optional signals object may be added.');
-        }
-        $fields = array_intersect_key($values, array_flip([...self::RELATIONSHIP_FIELDS, 'signals']));
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::update(
-            $playthroughId,
-            $source,
-            $target,
-            $fields,
-            $values['expected_revision']
-        ));
-
-        if ($result['outcome'] === RelationshipConfig::ACCEPTED) {
-            return ['item' => $result['config'], 'exists' => $result['exists'], 'changed' => $result['changed']];
-        }
-
-        return match ($result['reason']) {
-            'not_found' => throw EditError::notFound('not_found: ' . $this->describeMissing($result['exists']) . '; nothing was created.'),
-            'stale_revision' => throw EditError::conflict('stale_revision: the relationship is no longer at revision '
-                . $values['expected_revision'] . '; its current revision is ' . $result['config']['revision'] . '.'),
-            'busy' => throw EditError::conflict('busy: one of the characters is being changed by a load or a delete; '
-                . 'nothing was written and the same edit can be sent again.'),
-            'revision_exhausted' => throw EditError::conflict('revision_exhausted: the relationship cannot be changed any more.'),
-            default => throw new RuntimeException('Unexpected relationship refusal.'),
-        };
-    }
-
-    /**
-     * Removes one stored directed pair when expected_revision is still its revision.
-     *
-     * The body holds exactly expected_revision. A stored row is kept as a
-     * tombstone: the six fields return to their defaults, the revision and
-     * both baseline markers move to that new revision, and the outgoing list
-     * hides it. The same revision is not reused, and a gameplay override
-     * recorded against an older baseline marker no longer applies. Removing
-     * a pair that was never stored writes nothing. Refusals match a change:
-     * 404 not_found, or 409 stale_revision, busy or revision_exhausted.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $values
-     * @return array{item: array<string, mixed>, exists: array{playthrough: bool, source_character: bool, target_character: bool}, changed: bool}
-     */
-    public function removeRelationship(string $name, array $key, array $values): array
-    {
-        [$playthroughId, $source, $target] = $this->relationshipKeyOf($name, $key);
-        $given = array_map('strval', array_keys($values));
-        sort($given);
-        if ($given !== ['expected_revision']) {
-            throw EditError::invalid('A relationship is removed with a JSON object holding exactly expected_revision.');
-        }
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::remove(
-            $playthroughId,
-            $source,
-            $target,
-            $values['expected_revision']
-        ));
-
-        if ($result['outcome'] === RelationshipConfig::ACCEPTED) {
-            return ['item' => $result['config'], 'exists' => $result['exists'], 'changed' => $result['changed']];
-        }
-
-        return match ($result['reason']) {
-            'not_found' => throw EditError::notFound('not_found: ' . $this->describeMissing($result['exists']) . '; nothing was removed.'),
-            'stale_revision' => throw EditError::conflict('stale_revision: the relationship is no longer at revision '
-                . $values['expected_revision'] . '; its current revision is ' . $result['config']['revision'] . '.'),
-            'busy' => throw EditError::conflict('busy: one of the characters is being changed by a load or a delete; '
-                . 'nothing was written and the same removal can be sent again.'),
-            'revision_exhausted' => throw EditError::conflict('revision_exhausted: the relationship cannot be changed any more.'),
-            default => throw new RuntimeException('Unexpected relationship refusal.'),
-        };
-    }
-
-    /**
-     * Moves this directed pair onto target_character_id when expected_revision is still its revision.
-     *
-     * The body holds exactly those two keys. The source and playthrough stay
-     * the path. The destination must be an existing NPC, and that pair must
-     * not already be stored. Authored text and signals are kept on the new
-     * key at revision 1. The old key is tombstoned in the same
-     * transaction. Refusals match a change, plus removed, not_stored and
-     * target_exists.
-     *
-     * @param list<string> $key
-     * @param array<string, mixed> $values
-     * @return array{item: array<string, mixed>, previous_item: array<string, mixed>, exists: array{playthrough: bool, source_character: bool, target_character: bool}, changed: bool}
-     */
-    public function retargetRelationship(string $name, array $key, array $values): array
-    {
-        [$playthroughId, $source, $target] = $this->relationshipKeyOf($name, $key);
-        $given = array_map('strval', array_keys($values));
-        sort($given);
-        if ($given !== ['expected_revision', 'target_character_id']) {
-            throw EditError::invalid('A relationship is moved with a JSON object holding exactly target_character_id and expected_revision.');
-        }
-        $result = $this->runRelationship(static fn (): array => RelationshipConfig::retarget(
-            $playthroughId,
-            $source,
-            $target,
-            $values['target_character_id'],
-            $values['expected_revision']
-        ));
-        if ($result['outcome'] === RelationshipConfig::ACCEPTED) {
-            return [
-                'item' => $result['config'],
-                'previous_item' => $result['previous'],
-                'exists' => $result['exists'],
-                'changed' => $result['changed'],
-            ];
-        }
-
-        return match ($result['reason']) {
-            'not_found' => throw EditError::notFound('not_found: ' . $this->describeMissing($result['exists']) . '; nothing was moved.'),
-            'stale_revision' => throw EditError::conflict('stale_revision: the relationship is no longer at revision '
-                . $values['expected_revision'] . '; its current revision is ' . $result['config']['revision'] . '.'),
-            'removed' => throw EditError::conflict('removed: a removed relationship cannot be moved.'),
-            'not_stored' => throw EditError::conflict('not_stored: a relationship that was never saved cannot be moved.'),
-            'target_exists' => throw EditError::conflict('target_exists: the destination pair is already configured; nothing was written.'),
-            'busy' => throw EditError::conflict('busy: one of the characters is being changed by a load or a delete; '
-                . 'nothing was written and the same move can be sent again.'),
-            'revision_exhausted' => throw EditError::conflict('revision_exhausted: the relationship cannot be changed any more.'),
-            default => throw new RuntimeException('Unexpected relationship refusal.'),
-        };
-    }
-
-    /**
-     * Tells whether DELETE or PATCH must be refused before any relationship work.
-     *
-     * GET and PUT are unchanged, so an existing six-field PUT needs no marker.
-     * DELETE and PATCH, including DELETE of one source's outgoing rows, must
-     * come from a page of this server with X-Chim-Request npc-relationships.
-     *
-     * @param array<string, mixed> $server The request's $_SERVER values.
-     */
-    public static function relationshipOriginRefusal(array $server, string $method): ?string
-    {
-        if ($method !== 'DELETE' && $method !== 'PATCH') {
-            return null;
-        }
-
-        return SameOriginRequest::check($server, self::RELATIONSHIP_ORIGIN_MARKER) ? null : 'invalid_origin';
     }
 
     /**
@@ -4120,33 +3783,6 @@ final class EntityEditor
     }
 
     /**
-     * Reads one page number, rejecting values outside $min..$max before they are cast.
-     *
-     * @param array<string, mixed> $query
-     */
-    private function readBoundedPage(array $query, string $option, int $default, int $min, int $max): int
-    {
-        if (!array_key_exists($option, $query) || $query[$option] === '') {
-            return $default;
-        }
-        $value = $query[$option];
-        $text = is_int($value) ? (string) $value : $value;
-        $digits = is_string($text) ? ltrim($text, '0') : '';
-        if ($digits === '') {
-            $digits = '0';
-        }
-        $ceiling = (string) $max;
-        $inRange = (is_string($text) || is_int($value))
-            && preg_match('/\A[0-9]+\z/', (string) $text) === 1
-            && (strlen($digits) < strlen($ceiling) || (strlen($digits) === strlen($ceiling) && strcmp($digits, $ceiling) <= 0));
-        if (!$inRange || (int) $digits < $min) {
-            throw EditError::invalid("{$option} must be from {$min} to {$max}.");
-        }
-
-        return (int) $digits;
-    }
-
-    /**
      * Tells whether the editor sets this field itself (creation and update times).
      *
      */
@@ -4197,90 +3833,6 @@ final class EntityEditor
             return $operation();
         } catch (DatabaseException $exception) {
             throw new RuntimeException('The player background could not be read or stored: ' . $exception->getMessage(), 0, $exception);
-        } catch (InvalidArgumentException $exception) {
-            throw EditError::invalid($exception->getMessage());
-        }
-    }
-
-    /**
-     * Returns the playthrough ID and the two character IDs a relationship is addressed by.
-     *
-     * The playthrough ID is passed on exactly as given, for RelationshipConfig
-     * to require its canonical lowercase form. A character ID must be digits
-     * without sign or leading zero and at most the INTEGER maximum, checked on
-     * the text before it is converted, so nothing is cut or wrapped.
-     *
-     * @param list<string> $key
-     * @return array{0: string, 1: int, 2: int}
-     */
-    private function relationshipKeyOf(string $name, array $key): array
-    {
-        if (!$this->hasRelationships($name)) {
-            throw EditError::notFound("Entity '{$name}' has no relationships.");
-        }
-        if (count($key) !== 4 || $key[1] !== self::RELATIONSHIPS_PATH) {
-            throw EditError::invalid("A relationship is addressed as /{$name}/{playthrough_id}/" . self::RELATIONSHIPS_PATH
-                . '/{source_character_id}/{target_character_id}.');
-        }
-        $characters = [];
-        foreach (['source' => $key[2], 'target' => $key[3]] as $side => $text) {
-            $tooLarge = strlen($text) === strlen(self::CHARACTER_ID_MAX) && strcmp($text, self::CHARACTER_ID_MAX) > 0;
-            if (preg_match(self::CHARACTER_ID_PATTERN, $text) !== 1 || $tooLarge) {
-                throw EditError::invalid("The {$side} character ID must be a positive integer of at most " . self::CHARACTER_ID_MAX . '.');
-            }
-            $characters[] = (int) $text;
-        }
-
-        return [$key[0], $characters[0], $characters[1]];
-    }
-
-    /**
-     * Names a missing playthrough or source character for an outgoing collection.
-     *
-     * @param array{playthrough: bool, source_character: bool} $exists
-     */
-    private function describeOutgoingMissing(array $exists): string
-    {
-        $labels = ['playthrough' => 'the playthrough', 'source_character' => 'the source character'];
-        $missing = array_values(array_intersect_key($labels, array_filter(
-            $exists,
-            static fn (bool $found): bool => !$found
-        )));
-
-        return implode(' and ', $missing) . ' does not exist.';
-    }
-
-    /**
-     * Names what is missing for a relationship that cannot be read or created.
-     *
-     * @param array{playthrough: bool, source_character: bool, target_character: bool} $exists
-     */
-    private function describeMissing(array $exists): string
-    {
-        $labels = ['playthrough' => 'the playthrough', 'source_character' => 'the source character', 'target_character' => 'the target character'];
-        $missing = array_values(array_intersect_key($labels, array_filter($exists, static fn (bool $found): bool => !$found)));
-
-        return ($missing === [] ? 'the relationship' : implode(' and ', $missing)) . ' does not exist';
-    }
-
-    /**
-     * Runs one read or write of a relationship and turns invalid values into edit errors.
-     *
-     * A database failure becomes a RuntimeException with a fixed message and
-     * no previous exception: database messages can hold the values of the
-     * failing row, private notes included, so they must reach neither the
-     * client nor the server log.
-     *
-     * @template T
-     * @param callable(): T $operation
-     * @return T
-     */
-    private function runRelationship(callable $operation): mixed
-    {
-        try {
-            return $operation();
-        } catch (DatabaseException) {
-            throw new RuntimeException('relationship_storage_failed');
         } catch (InvalidArgumentException $exception) {
             throw EditError::invalid($exception->getMessage());
         }

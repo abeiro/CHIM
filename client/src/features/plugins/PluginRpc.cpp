@@ -183,7 +183,7 @@ namespace chim {
             const auto number = argParams.value("num_arg", nlohmann::json(0.0));
             const auto pluginIds = argParams.value("plugin_ids", nlohmann::json());
             const bool known = event.is_string() && (event == PluginApi::MEMORY_ADDED_EVENT || event == PluginApi::DIARY_WRITTEN_EVENT ||
-                                                     event == PluginApi::RELATIONSHIP_SETTLED_EVENT || event == PluginApi::PLAN_FINISHED_EVENT);
+                                                     event == PluginApi::PLAN_FINISHED_EVENT);
             const bool idsValid = pluginIds.is_array() && pluginIds.size() <= ChimCppApi::MAX_LISTENERS &&
                 std::all_of(pluginIds.begin(), pluginIds.end(), [](const nlohmann::json& argId) {
                     return argId.is_string() && argId.get_ref<const std::string&>().size() <= 64 && std::regex_match(argId.get_ref<const std::string&>(), PLUGIN_ID);

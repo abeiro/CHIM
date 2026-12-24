@@ -80,20 +80,15 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertTrue($completion->calls[0]['json']);
     }
 
-    /** One shared generation gives an observer less stake unless the conversation affects a close contact. */
-    public function testSharedImportanceUsesInvolvementAndAffinity(): void {
+    /** One shared generation gives an observer who did not talk less stake. */
+    public function testSharedImportanceUsesInvolvement(): void {
         $db = $this->database->connection;
-        $db->executeStatement(
-            'INSERT INTO core_relationship_config (playthrough_id, source_character_id, target_character_id, '
-            . 'baseline_affinity, revision, created_at, updated_at) VALUES (?, ?, ?, 60, 1, NOW(), NOW())',
-            [WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia]
-        );
         $completion = FakeTextCompletion::always('{"memories":[{"summary":"A promise","importance":0.8,"conversations":[1]}]}');
         (new MemoryContextWorker($completion))->run(new WorkerLimits(1));
         $this->assertCount(1, $completion->calls);
         $scores = $db->fetchAllKeyValue('SELECT owner_character_id, importance FROM core_memory');
         $this->assertEqualsWithDelta(0.8, (float) $scores[$this->lydia], 0.001);
-        $this->assertEqualsWithDelta(0.72, (float) $scores[$this->faendal], 0.001);
+        $this->assertEqualsWithDelta(0.6, (float) $scores[$this->faendal], 0.001);
     }
 
     /** Only a witnessed player follow-up strengthens the matching owner's earlier memory until rewind. */

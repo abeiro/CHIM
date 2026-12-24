@@ -183,7 +183,7 @@ final class AssistantTools
                     . ' a plugin\'s trigger is switched off in this save and its plugin keeps it.',
                 'args' => [
                     'action' => 'add, list, edit or remove',
-                    'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
+                    'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary or script_finished',
                     'filter' => 'add: the event\'s filter, such as {place}, {hour} or {type, where}; edit: optional new filter for the same event',
                     'script' => 'add: saved script name', 'args' => 'add, edit: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add, edit: optional true: fires one time only',
                     'cooldown_minutes' => 'add, edit: optional game minutes between firings',

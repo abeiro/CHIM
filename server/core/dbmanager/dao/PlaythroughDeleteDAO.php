@@ -130,7 +130,6 @@ final class PlaythroughDeleteDAO
         'core_player_diary_setting',
         'core_playthrough_copy',
         'core_playthrough_copy_recovery',
-        'core_relationship_config',
         'core_save_point',
         'core_scene_note',
         'core_skyrim_stat_snapshot',
