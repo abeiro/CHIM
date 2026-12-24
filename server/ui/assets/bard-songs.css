@@ -11,7 +11,9 @@
 .bard-columns, .bard-library .bard-player h3 { color:var(--muted); font:600 11px/1.5 system-ui,sans-serif!important; letter-spacing:1.4px; text-transform:uppercase; margin:0; }
 .bard-library .bard-row { width:100%; background:transparent; border:0; border-radius:0; border-top:1px solid #37383c; color:var(--muted); font-size:13px; }
 .bard-row strong { display:block; color:#f3f1eb; font-size:15px; margin-bottom:3px; }
-.bard-row[aria-current=true] strong,.bard-row b { color:var(--gold); }
+.bard-row[aria-current=true] strong { color:var(--gold); }
+/* Favourite stars use the shared favorite gold, not the page accent. */
+.bard-row b,.bard-library [data-star][aria-pressed=true],.bard-library [data-stars][aria-pressed=true] { color:#ffd700!important; }
 .bard-row span { overflow-wrap:anywhere; }
 .bard-row span:last-child,.bard-columns span:last-child { text-align:right; font-variant-numeric:tabular-nums; }
 .bard-pages,.bard-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
