@@ -16,6 +16,27 @@
 #include <utility>
 
 namespace chim {
+    namespace {
+        // The value of the plugins write routes' X-Chim-Request header (server/api/v1/plugins.php PLUGINS_MARKER).
+        constexpr auto PLUGINS_MARKER = "plugins";
+
+        // Whether argId is a plugin id as the server names them: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$, at most 64 bytes.
+        // A checked id is safe to put in a request path.
+        bool isPluginId(const std::string& argId) {
+            if (argId.empty() || argId.size() > 64 || argId.front() < 'a' || argId.front() > 'z' || argId.back() == '-') {
+                return false;
+            }
+            for (std::size_t index = 0; index < argId.size(); ++index) {
+                const char letter = argId[index];
+                const bool lowerOrDigit = (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9');
+                if (!lowerOrDigit && (letter != '-' || argId[index - 1] == '-')) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     ApiClient& ApiClient::get() {
         // Heap allocated and never deleted, so no destructor joins the worker at process exit.
         static auto* instance = new ApiClient();
@@ -75,6 +96,40 @@ namespace chim {
             {{"Origin", hostAndPort}, {"X-Chim-Request", "biography-refresh"}}});
     }
 
+    bool ApiClient::getPluginSummaries(Callback argCallback) {
+        return get("/api/v1/plugins?fields=summary", std::move(argCallback));
+    }
+
+    bool ApiClient::getPluginSettings(const std::string& argId, Callback argCallback) {
+        if (!isPluginId(argId)) {
+            spdlog::warn("api_request_refused reason=bad_plugin_id call=getPluginSettings");
+            return false;
+        }
+        return get("/api/v1/plugins/" + argId + "/settings?for=game", std::move(argCallback));
+    }
+
+    bool ApiClient::patchPluginSettings(const std::string& argId, nlohmann::json argChanges, Callback argCallback) {
+        // The changes may hold a typed secret, so the request is marked and its body never reaches a log line.
+        if (!isPluginId(argId) || !argChanges.is_object()) {
+            spdlog::warn("api_request_refused reason=bad_plugin_settings call=patchPluginSettings");
+            return false;
+        }
+        Request request{"/api/v1/plugins/" + argId + "/settings?for=game", std::move(argChanges), std::move(argCallback), Method::PATCH};
+        request.headers = {{"Origin", hostAndPort}, {"X-Chim-Request", PLUGINS_MARKER}};
+        request.secretBody = true;
+        return enqueue(std::move(request));
+    }
+
+    bool ApiClient::setPluginEnabled(const std::string& argId, bool argEnabled, Callback argCallback) {
+        if (!isPluginId(argId)) {
+            spdlog::warn("api_request_refused reason=bad_plugin_id call=setPluginEnabled");
+            return false;
+        }
+        const auto path = "/api/v1/plugins/" + argId + (argEnabled ? "/enable" : "/disable");
+        return enqueue({path, nlohmann::json::object(), std::move(argCallback), Method::POST, 0, {}, {}, {},
+            {{"Origin", hostAndPort}, {"X-Chim-Request", PLUGINS_MARKER}}});
+    }
+
     bool ApiClient::patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
         std::uint64_t argOriginEpoch, std::function<bool()> argCanSend) {
         // Use the same FIFO and immediate pre-send admission as the existing methods.
@@ -127,11 +182,11 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             if (!running) {
-                spdlog::warn("api_request_refused reason=not_running path={} {}", argRequest.path, Log::correlation(argRequest.body).format());
+                spdlog::warn("api_request_refused reason=not_running path={} {}", argRequest.path, logIds(argRequest));
                 return false;
             }
             if (queue.size() + withdrawnRequests.size() >= MAX_QUEUED_REQUESTS) {
-                spdlog::warn("api_request_refused reason=queue_full path={} {}", argRequest.path, Log::correlation(argRequest.body).format());
+                spdlog::warn("api_request_refused reason=queue_full path={} {}", argRequest.path, logIds(argRequest));
                 return false;
             }
             queue.push_back(std::move(argRequest));
@@ -181,7 +236,7 @@ namespace chim {
                 try {
                     request.prepareBody(request.body);
                 } catch (const std::exception& argError) {
-                    spdlog::error("api_prepare_body_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
+                    spdlog::error("api_prepare_body_failed path={} error={} {}", request.path, argError.what(), logIds(request));
                     withdrawn = true;
                 }
             }
@@ -189,12 +244,12 @@ namespace chim {
                 ApiResponse response;
                 response.withdrawn = true;
                 response.error = "withdrawn";
-                spdlog::info("api_request_withdrawn path={} epoch={} {}", request.path, request.originEpoch, Log::correlation(request.body).format());
+                spdlog::info("api_request_withdrawn path={} epoch={} {}", request.path, request.originEpoch, logIds(request));
                 if (request.callback) {
                     try {
                         request.callback(response);
                     } catch (const std::exception& argError) {
-                        spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
+                        spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), logIds(request));
                     }
                 }
                 continue;
@@ -218,10 +273,14 @@ namespace chim {
                 try {
                     request.callback(response);
                 } catch (const std::exception& argError) {
-                    spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), Log::correlation(request.body).format());
+                    spdlog::error("api_callback_failed path={} error={} {}", request.path, argError.what(), logIds(request));
                 }
             }
         }
+    }
+
+    std::string ApiClient::logIds(const Request& argRequest) {
+        return argRequest.secretBody ? Log::Correlation{}.format() : Log::correlation(argRequest.body).format();
     }
 
     ApiResponse ApiClient::send(const Request& argRequest, httplib::Client& argClient) const {
@@ -233,20 +292,21 @@ namespace chim {
         const auto  path = pathPrefix + argRequest.path;
         const auto  startedAt = std::chrono::steady_clock::now();
         const auto send = [&]() {
+            const httplib::Headers headers(argRequest.headers.begin(), argRequest.headers.end());
             if (argRequest.method == Method::GET) {
-                return argClient.Get(path, httplib::Headers(argRequest.headers.begin(), argRequest.headers.end()));
+                return argClient.Get(path, headers);
             }
             if (argRequest.method == Method::DELETE_) {
-                return argClient.Delete(path);
+                return argClient.Delete(path, headers);
             }
             const auto body = argRequest.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
             if (argRequest.method == Method::PATCH) {
-                return argClient.Patch(path, body, "application/json");
+                return argClient.Patch(path, headers, body, "application/json");
             }
             if (argRequest.method == Method::PUT) {
-                return argClient.Put(path, body, "application/json");
+                return argClient.Put(path, headers, body, "application/json");
             }
-            return argClient.Post(path, httplib::Headers(argRequest.headers.begin(), argRequest.headers.end()), body, "application/json");
+            return argClient.Post(path, headers, body, "application/json");
         };
         const auto result = send();
         if (!result) {
@@ -255,7 +315,7 @@ namespace chim {
             const auto error = result.error();
             const bool timedOut = std::chrono::steady_clock::now() - startedAt >= std::chrono::seconds(READ_TIMEOUT_SECONDS);
             response.connected = error != httplib::Error::Connection && error != httplib::Error::ConnectionTimeout && (error != httplib::Error::Read || timedOut);
-            spdlog::warn("api_request_failed path={} error={} {}", argRequest.path, response.error, Log::correlation(argRequest.body).format());
+            spdlog::warn("api_request_failed path={} error={} {}", argRequest.path, response.error, logIds(argRequest));
             return response;
         }
         // Apache answers these itself when the server behind it is not running.

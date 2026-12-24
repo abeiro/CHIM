@@ -102,9 +102,9 @@ namespace chim {
         // The value of setting argKey of argId from the last sync answer or status push, or nothing.
         std::optional<nlohmann::json> setting(const std::string& argId, const std::string& argKey) const;
 
-        // Socket thread: a status push ({"type": "plugins.status", "status": {...}, "settings": {...}}) from the
-        // server. Merges it into the caches, shows a HUD line for each plugin that turned failed and sends
-        // CHIM_PluginsReady.
+        // Socket thread: a status push ({"type": "plugins.status", "status": {...}, "settings": {...}, "changed":
+        // {id: [names]}}) from the server. Merges it into the caches, shows a HUD line for each plugin that turned
+        // failed, sends CHIM_Plugin_<snake>_SettingsChanged for each plugin a save changed and sends CHIM_PluginsReady.
         void onStatusPush(const nlohmann::json& argData);
 
         // Any thread: while a game is loaded, sends CHIM_PluginRemoved (strArg = plugin id) for each removal of the
