@@ -354,7 +354,7 @@ namespace chim {
         // CHIM_Functions.getConfigTextDefault(setting): the built-in value of an editable text setting.
         static std::string getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting);
 
-        // CHIM_Functions.getChimVersion(): "version (commit)" of the running chim.dll. Scripts read an
+        // CHIM_Functions.getChimVersion(): the plain version ("4.0.0") of the running chim.dll. Scripts read an
         // empty result as chim.dll not being loaded, because a missing native function returns "".
         static std::string getChimVersion(RE::StaticFunctionTag*);
 

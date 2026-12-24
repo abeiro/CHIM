@@ -7,7 +7,6 @@
 #include "features/npcs/CreatorPreviews.h"
 
 #include "core/AgentRegistry.h"
-#include "core/BuildInfo.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
@@ -544,7 +543,7 @@ namespace chim {
 
     // Send active diagnostics separately from the addresses saved for the next start.
     void MasterMenuView::sendConnection(std::string_view argNotice) {
-        // The header shows this as "Mod {version}", so send the mod version, not the commit.
+        // The header shows the mod version as plain "4.0.0", so send it without the commit.
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
             {"build", plugin ? std::format("{}.{}.{}", plugin->GetVersion().major(), plugin->GetVersion().minor(), plugin->GetVersion().patch()) : std::string()}, {"socket", !ServerSocket::get().clientId().empty()},
@@ -590,9 +589,8 @@ namespace chim {
 
     void MasterMenuView::sendState(bool argCornerSaveFailed) {
         // Plain values only; the page shows them as text and attributes, never as markup. The version is
-        // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
-        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
-        const auto version = std::format("{} ({})", plugin ? plugin->GetVersion().string(".") : std::string("unknown"), BuildInfo::BUILD_COMMIT);
+        // the one the CHIM MCM shows: the plugin version as plain "4.0.0". The startup log keeps the commit.
+        const auto version = Papyrus::getChimVersion(nullptr);
         // The NPC wheel's card: what the game shows of the NPC, and whether the server manages it in this
         // load (only then does it have a record to edit). null opens the full menu.
         nlohmann::json npc = nullptr;
@@ -687,8 +685,12 @@ namespace chim {
                 sendConnection(code == 1 ? "Saved. Restart the game to use this address." :
                     code == 0 ? "Could not write chim.ini." : "Invalid address. Use http for the API and ws or http for the socket.");
             }
-        } else if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
-            // A visible flag is not proof that this menu still owns input.
+        } else if (!(action == "wheelSettings" && readText("key").empty()) &&
+            (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking())) {
+            // A visible flag is not proof that this menu still owns input. The NPC wheel reads its settings the
+            // moment it shows, before the UI host may report the focus it was just given; closing then made a tap
+            // on an NPC flash the wheel shut. That read changes nothing in the game, so it skips this check.
+            spdlog::info("master_menu_command_refused reason=no_focus action={}", action);
             close();
         } else if (argOriginEpoch != openEpoch || LoadEpoch::current() != openEpoch) {
             // A menu opened in another game only closes: its buttons never act on the new one.
@@ -998,8 +1000,6 @@ namespace chim {
             }
         } else if (action == "player") {
             handOff("player", []() { BrowserView::openFromMenu(BrowserView::Page::PLAYER); });
-        } else if (action == "narrators") {
-            handOff("narrators", []() { ChatView::openFromMenu(true); });
         } else if (action == "chat") {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
