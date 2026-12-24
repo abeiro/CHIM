@@ -2275,8 +2275,8 @@ final class ConfigManager
         ],
         self::BGL_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
-            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector Background Life uses; 0 turns its LLM work off.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector Background Life uses. Leave empty to use the large tasks model; 0 turns its LLM work off.',
         ],
         self::BGL_TRACK_MAX_AGE_HOURS => [
             'unit' => 'hours',

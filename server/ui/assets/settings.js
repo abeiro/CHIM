@@ -1495,6 +1495,7 @@ window.ChimSettings = (() => {
         'profiles.follower_profile_id':'None',
         'vision.connector_id':'Off',
         'diary.connector_id':'Use large tasks model',
+        'bgl.llm_connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -2042,10 +2043,14 @@ window.ChimSettings = (() => {
                 if (body) { writes--; profilePageControls(); }
             }
         };
-        const options = (choices, value, empty = 'Inherit', emptyValue = '') => {
+        // `off` adds an explicit Off (0) after the empty choice.
+        const options = (choices, value, empty = 'Inherit', emptyValue = '', off = false) => {
             const isEmpty = value === null || value === undefined || String(value) === emptyValue;
-            const missing = !isEmpty && !choices.some((item) => Number(item.id) === Number(value));
-            return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
+            const isOff = off && !isEmpty && Number(value) === 0;
+            const missing = !isEmpty && !isOff && !choices.some((item) => Number(item.id) === Number(value));
+            return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>`
+                + (off ? `<option value="0"${isOff ? ' selected' : ''}>Off</option>` : '')
+                + `${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
         };
         const sourceLabel = source => ({
             profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',npc_defaults:'Kept NPC exception',
@@ -2082,9 +2087,9 @@ window.ChimSettings = (() => {
                 }
             }
         };
-        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
-        // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
-        const offAndInherit = (entry) => decisionKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
+        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, music).
+        // A route that also has no default (Background Life, Quest Engine) offers both: empty inherits its fallback and 0 is Off.
+        const offAndInherit = (entry) => zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {
             const item = choices?.find((choice) => Number(choice.id) === Number(value));
@@ -2125,8 +2130,8 @@ window.ChimSettings = (() => {
             const schema = entry.json_schema;
             const attributes = `name="value" id="${id}" aria-describedby="${describedBy}"`;
             if (choices && decisionKeys.has(entry.key)) return `<select ${attributes}>${decisionOptions(entry,choices,value)}</select>`;
-            if (choices) return `<select ${attributes}>${zeroOff.has(entry.key)
-                ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)))}</select>`;
+            if (choices) return `<select ${attributes}>${zeroOff.has(entry.key) && !offAndInherit(entry)
+                ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)),'',offAndInherit(entry))}</select>`;
             if (schema.enum) return `<select ${attributes}>${schema.enum.map((item,index) => `<option value="${escape(item)}"${item === value ? ' selected' : ''}>${escape(schema.enumNames?.[index] || item)}</option>`).join('')}</select>`;
             if (schema.type === 'boolean') return `<input type="checkbox" ${attributes} value="true"${value === true ? ' checked' : ''}>`;
             if (['integer','number'].includes(schema.type)) return `<input ${attributes} type="number"${blankNumbers[entry.key] ? ` placeholder="${escape(blankNumbers[entry.key])}"` : ''} step="${schema.type === 'integer' ? '1' : 'any'}"${schema.minimum !== undefined && schema.minimum !== null ? ` min="${schema.minimum}"` : ''}${schema.maximum !== undefined && schema.maximum !== null ? ` max="${schema.maximum}"` : ''} value="${escape(value)}">`;

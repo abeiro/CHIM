@@ -189,7 +189,7 @@ actor only, so it does not run beside this worker. See `managers/BglManager/READ
 ## `bgl-life`
 
 Writes the inner life of Background Life NPCs with the `bgl.llm_connector_id`
-connector (idle while it is 0, or while `bgl.llm_enabled` is off, which keeps
+connector, else the large tasks model (idle while it is 0, or while `bgl.llm_enabled` is off, which keeps
 due NPCs and queued Run now tasks for later). A unit is (NPC, slot), where the slot is
 `floor(newest gamets / period)`: `bgl.standard.period_hours` (8) for standard
 NPCs, 24 game hours for daily ones. A slot runs once; a paused game has no new

@@ -65,7 +65,7 @@ window.ChimSettingsConnectors = (() => {
         [MIDDLE]:route('llm','Recollections',[LARGE],'Off (built-in default)'),
         [BIO]:route('llm','Biography generation',[LARGE],'Not selected'),
         [DYNAMIC]:route('llm','Dynamic biography',[LARGE],'Not selected: no dynamic biography updates',{virtual:true}),
-        [BGL]:route('llm','Background Life',[LARGE],'Off (built-in default)'),
+        [BGL]:route('llm','Background Life',[LARGE],'Not selected: Background Life writes nothing'),
         [QUEST_CREATION]:route('llm','Quest creation',[LARGE],'Not selected: Generate Draft is unavailable'),
         // `decision`: only decision connectors are listed (settings.js supplies them per route).
         [DECISIONS]:route('llm','Decision model',[SMALL],'Choose a decision model or Small background',{decision:true}),

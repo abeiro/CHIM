@@ -592,7 +592,7 @@
         if (setting.present && !setting.mode) {
             options.push({value: RESET, label: 'Use Default' + (typeof setting.default === 'number' ? ': ' + nameOf(setting.default) : '')});
         }
-        if (setting.value === null) { options.push({value: null, label: 'Not Selected'}); }
+        if (setting.value === null) { options.push({value: null, label: setting.key === 'bgl.llm_connector_id' ? 'Use Large Tasks Model' : 'Not Selected'}); }
         if (setting.allowsNone) {
             options.push({value: 0, label: setting.mode ? (setting.standard ? 'Not Selected' : 'Use Standard') : 'Off'});
         }

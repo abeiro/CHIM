@@ -2481,10 +2481,11 @@ final class EntityEditor
                 ? $large['connector_id']
                 : null;
             $id = $inherited ?? $setting['value'];
-            $valid = is_int($id) && $id >= 0 && $id <= 2147483647;
+            // An empty default (Background Life) with no large tasks model is unset, not invalid.
+            $valid = $id === null || (is_int($id) && $id >= 0 && $id <= 2147483647);
             $memory[$label] = $this->connectorSummary('llm', [
                 'connector_id' => $valid && $id > 0 ? $id : null,
-                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : $largeSource),
+                'source' => $valid && $id === 0 ? 'disabled' : ($id === null ? 'unset' : ($inherited === null ? $setting['source'] : $largeSource)),
                 'profile_id' => null,
                 'invalid' => !$valid,
             ]);
