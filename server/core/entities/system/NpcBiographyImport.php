@@ -46,10 +46,10 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
 {
     public const CATALOG_FILE = __DIR__ . '/../../../data/npc_biographies.json';
     public const IDENTITY_FILE = __DIR__ . '/../../../data/npc_biography_identities.json';
-    public const CATALOG_VERSION = '2';
+    public const CATALOG_VERSION = '3';
     public const CATALOG_ROWS = 1293;
-    public const CATALOG_DIGEST = '3a6130f57c5daaccb626c6b30cee503734da0352844d4259628aed7d655e920e';
-    public const IDENTITY_DIGEST = '6fae2e89af2b04e2508351dc7110381d76114992b439816c28b1986ce50bef1a';
+    public const CATALOG_DIGEST = '663e4f4e39ea4a8bab81a151be2696d4ae39e9b9ce8460c93adf11290a9b1c5b';
+    public const IDENTITY_DIGEST = '986cbfd2cef00768ee91f49e8f79c3cbec42dd1ea18e48b1df1141eb222fbff5';
     public const FIELDS = NpcBiographyImportDAO::FIELDS;
     // The fields of a catalog row and the columns a CSV may have: the donor's bio_templates CSV
     // (data/example_bios_format.csv at the pinned commit), with its relationships text replaced by sentiments.

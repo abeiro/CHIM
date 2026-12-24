@@ -35,7 +35,7 @@
         npc_static_bio:['Background','Where they come from and what shaped them.','textarea',4],
         appearance:['Appearance','How they look: build, face, clothing, anything distinctive.','textarea',3],
         personality:['Personality','Their traits, habits and temper.','textarea',3],
-        sentiments:['Sentiments','Starting feelings toward people and groups, as <code>chim-sentiment-seed-1</code> JSON. Stored with the NPC; not used in dialogue yet.','textarea',3],
+        sentiments:['Sentiments','Starting feelings toward other NPCs, as <code>chim-sentiment-seed-1</code> JSON. Stored with the NPC; not used in dialogue yet.','textarea',3],
         occupation:['Occupation','Their job or role.','textarea',2],
         skills:['Skills','What they are good at. Added to their background as expertise.','textarea',2],
         speechstyle:['Speech style','How they talk: vocabulary, accent, mannerisms.','textarea',2],
@@ -161,7 +161,7 @@
         if (!data || data.format !== 'chim-sentiment-seed-1' || !data.targets || typeof data.targets !== 'object' || Array.isArray(data.targets)) return null;
         return Object.entries(data.targets).filter(([,target])=>target && typeof target === 'object' && !Array.isArray(target));
     };
-    // One row per target: name, kind, relation, its three strongest feelings and evidence labels, then the note.
+    // One row per target: name, relation, its three strongest feelings and evidence labels, then the note.
     const sentimentsBlock = targets => {
         const list = element('ul','bio-relations');
         const text = value => typeof value === 'string' ? value.trim() : '';
@@ -169,7 +169,6 @@
             const item = element('li','bio-relation');
             const head = element('div','bio-relation-head');
             head.append(element('strong','bio-relation-name',name));
-            if (target.kind === 'group') head.append(element('span','bio-chip bio-chip-muted','Group'));
             if (text(target.relation)) head.append(element('span','bio-chip',text(target.relation)));
             for (const record of Array.isArray(target.evidence) ? target.evidence : []) if (text(record?.type)) head.append(element('span','bio-chip bio-chip-muted',text(record.type)));
             const feelings = Object.entries(target.vector ?? {}).filter(([,score])=>Number.isInteger(score) && score > 0).sort((a,b)=>b[1]-a[1]).slice(0,3);
@@ -209,7 +208,7 @@
             if (!present.length) continue;
             const section = element('section','bio-profile-group');
             section.append(element('h3','',group));
-            if (group === 'Sentiments') section.append(element('small','bio-profile-hint','Starting feelings toward people and groups, with each target\'s strongest feelings. Stored with the NPC; not used in dialogue yet.'));
+            if (group === 'Sentiments') section.append(element('small','bio-profile-hint','Starting feelings toward other NPCs, with each target\'s strongest feelings. Stored with the NPC; not used in dialogue yet.'));
             for (const key of present) {
                 const field = element('div','profile-field');
                 if (keys.length > 1) field.append(element('h4','',profileLabels[key]));

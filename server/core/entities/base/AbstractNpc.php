@@ -46,7 +46,7 @@ class AbstractNpc
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $personality = null;
 
-    // Start feelings towards named people and groups (NpcProfileValues::validateSentimentSeed()); not read by the sentiment engine yet.
+    // Start feelings towards other named NPCs, never groups (NpcProfileValues::validateSentimentSeed()); not read by the sentiment engine yet.
     #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
     protected ?array $sentiments = null;
 
