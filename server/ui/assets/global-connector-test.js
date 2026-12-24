@@ -79,7 +79,7 @@ window.ChimGlobalConnectorTest = (() => {
     const labels = {
         'background.default': 'Background', 'background.characters': 'Characters & World',
         'dialogue.active': 'Dialogue', 'background.player_respeech': 'Player Respeech',
-        'background.relationships': 'Relationships', 'background.biography': 'Biographies',
+        'background.biography': 'Biographies',
         'speech.input': 'Speech Input', 'voice.player': 'Player Voice', 'voice.npc_default': 'NPC Voice',
         'vision.default': 'Vision',
     };

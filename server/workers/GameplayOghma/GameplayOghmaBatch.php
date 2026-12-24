@@ -3,8 +3,8 @@
 /**
  * Applies the Gameplay Dynamic Oghma rules to one batch of the active playthrough's game record.
  *
- * One batch reads the context events, death milestones and relationship
- * changes after the playthrough's cursors, writes the knows edges, facts and
+ * One batch reads the context events and death milestones after the
+ * playthrough's cursors, writes the knows edges, facts and
  * contact days they cause, adds the rumor spread steps that have come due,
  * and moves the cursors. The caller runs it inside one database-only
  * transaction that holds the active playthrough, so a load waits for it and a
@@ -20,8 +20,6 @@
  *   Background Life conversation gives each the other's name on the basic
  *   level; talking on talk_days game days makes it advanced;
  * - party: two NPCs in your party on party_days game days know each other well;
- * - relationship: a settled change between two NPCs with |affinity| at the
- *   setting, or a relationship type other than neutral, makes it advanced;
  * - death: killed or died of an NPC with an article writes facts on the
  *   victim's, the killer's and the place's (or hold's) article, read first by
  *   the killer and the NPCs there; a death the game reported only as a
@@ -151,12 +149,6 @@ final class GameplayOghmaBatch
                 $this->holdChange($milestone);
             }
             $state['last_milestone_id'] = $milestone['milestone_id'];
-        }
-        $changes = OghmaGameplayDAO::relationshipChangesAfter($this->playthroughId, $state['last_relationship_change_id'], $this->settings->batch);
-        $this->loadNpcs([...array_column($changes, 'source'), ...array_column($changes, 'target')]);
-        foreach ($changes as $change) {
-            $this->relationship($change);
-            $state['last_relationship_change_id'] = $change['id'];
         }
         $now = OghmaGameplayDAO::latestGamets($this->playthroughId) ?? 0;
         $fights = OghmaGameplayDAO::fightsAfter($this->playthroughId, $state['last_bgl_encounter_id'], $now, $this->settings->batch);
@@ -460,24 +452,6 @@ final class GameplayOghmaBatch
                         ['rule' => 'party', 'days' => $days]);
                 }
             }
-        }
-    }
-
-    /**
-     * Makes two NPCs know each other well when the relationship system gives them a strong tie.
-     *
-     * @param array{id: int, source: int, target: int, settled: bool, after_affinity: ?int, after_type: ?string, game_time: int} $change
-     */
-    private function relationship(array $change): void
-    {
-        if (!$this->settings->knows || !$change['settled']) {
-            return;
-        }
-        $strong = ($change['after_affinity'] !== null && abs($change['after_affinity']) >= $this->settings->relationshipAffinity)
-            || ($change['after_type'] !== null && $change['after_type'] !== 'neutral');
-        if ($strong && $this->hasArticle($change['source']) && $this->hasArticle($change['target'])) {
-            $this->knowEachOther($change['source'], $change['target'], OghmaValues::LEVEL_ADVANCED, $change['game_time'], 0, null,
-                ['rule' => 'relationship', 'change_id' => $change['id']]);
         }
     }
 

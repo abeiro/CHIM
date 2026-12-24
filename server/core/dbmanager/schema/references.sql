@@ -544,26 +544,6 @@ ALTER TABLE ONLY core_profiles
     ADD CONSTRAINT core_profiles_tts_fk FOREIGN KEY (tts_connector_id) REFERENCES core_tts_connector(id) ON DELETE SET NULL;
 
 -- next
-ALTER TABLE ONLY core_relationship_batch
-    ADD CONSTRAINT core_relationship_batch_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES core_relationship_session(grant_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint_change
-    ADD CONSTRAINT core_relationship_checkpoint_change_token_fkey FOREIGN KEY (token) REFERENCES core_relationship_checkpoint(token) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint
-    ADD CONSTRAINT core_relationship_checkpoint_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_output_proof
-    ADD CONSTRAINT core_relationship_output_proof_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES core_relationship_session(grant_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
-
--- next
 ALTER TABLE ONLY core_reply_rating
     ADD CONSTRAINT core_reply_rating_log_fk FOREIGN KEY (log_id) REFERENCES core_llm_request_log(id) ON DELETE CASCADE;
 

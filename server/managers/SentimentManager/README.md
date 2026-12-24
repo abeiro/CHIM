@@ -163,14 +163,6 @@ the NPC's Fade Time), the difference, the time apart, how far the fade has gone 
 that stopped early does not show it. `tests/sentiments-recalculate.php` prints the same "Now, … after the last
 interaction" line.
 
-## Old relationships
-
-While `relationships.sentiments.enabled` is on for an NPC (inherited as usual), `RelationshipSession::acceptDialogue()`
-acknowledges its NPC → player exchanges without queueing them (`leftToSentiments()`), as it does for
-`relationships.update_chance`: the `relationships` worker no longer changes that pair. NPC → NPC pairs and everything
-else stay with the old system. Work queued before the switch can still be evaluated once. The Toward The Player
-card says so for that NPC.
-
 ## Recalculating from a shell
 
 `php tests/sentiments-recalculate.php --from=<NPC> [--to=player]` replays a save from the start with the same

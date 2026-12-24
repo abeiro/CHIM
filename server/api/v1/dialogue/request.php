@@ -83,9 +83,6 @@ use Chim\Managers\QuestEngine\QuestDialogueOrigin;
 use Chim\Managers\QuestEngine\QuestProgression;
 use Chim\Managers\QuestEngine\QuestProgressRpc;
 use Chim\Core\Entities\System\ContextEvent;
-use Chim\Workers\Relationships\RelationshipDialogue;
-use Chim\Core\Entities\System\RelationshipSession;
-use Chim\Core\Entities\Relationships\RelationshipPair;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
@@ -726,8 +723,6 @@ try {
         throw new InvalidArgumentException('The condition_snapshot field must belong to the player, the NPC the player speaks to, '
             . 'and the session_id, gamets and gametm of the request.');
     }
-    // Keep the native echo out of plugin filters and require the original direct input to survive unchanged.
-    $relationshipEcho = $observation === null ? ($input['relationship_context'] ?? null) : null;
     $inlineNarrationParts = ($input['inline_narration_parts'] ?? null) === true;
     $inlineNarrationReceipts = $inlineNarrationParts && ($input['inline_narration_part_receipts'] ?? null) === true;
     $inlineNarrationCheckpoint = $input['inline_narration_checkpoint'] ?? null;
@@ -735,8 +730,6 @@ try {
     $supportsResolvedGesture = ($input[ResolvedGesture::REQUEST_FIELD] ?? null) === true;
     $customGestures = $input['custom_gestures'] ?? null;
     unset($input[ResolvedGesture::REQUEST_FIELD], $input['custom_gestures']);
-    unset($input['relationship_context']);
-    $relationshipBinding = $relationshipEcho === null ? null : relationshipRequestBinding($input);
     $plugins = PluginHost::shared();
     // The spoken-line filter expects dialogue.text and may rewrite its routing. A plugin turn's line was not
     // received from the player: the plugin already chose it, so the filter cannot skip or reroute it.
@@ -1026,10 +1019,6 @@ try {
     // drops the binding. A follower's view of the journal is the quest_journal prompt section instead.
     if ($journalOrigin !== null && !JournalObservation::isObjectiveQuestion($journalOrigin)) {
         $journalOrigin = null;
-    }
-    unset($input['relationship_context']);
-    if ($relationshipBinding !== null && $relationshipBinding !== relationshipRequestBinding($input)) {
-        $relationshipEcho = null;
     }
     // A diary reading follows only the line exactly as the game sent it, witnessed in api/index.php before any filter ran:
     // the same type, player, NPC, direct target, input mode, playthrough, session, chain and game times, or none.
@@ -1326,7 +1315,6 @@ try {
         factionOrigin: $factionOrigin,
         nearbyItemOrigin: $nearbyItemOrigin,
         journalOrigin: $journalOrigin,
-        relationshipEcho: $relationshipEcho,
         groupOffer: $dialogueActionsOrigin !== null && $dialogueActionsOrigin === $actionReceiptOrigin ? ($groupOffer ?? null) : null,
         companionOrderOrigin: $companionOrderOrigin,
         confirmedTradingOrigin: $confirmedTradingOrigin,
@@ -4087,7 +4075,7 @@ function acceptRechat(array $wire): void
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
+        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed], actorVoiceState: $voiceState);
 }
 
 /**
@@ -4294,7 +4282,6 @@ function processDialogue(
     ?array $factionOrigin = null,
     ?array $journalOrigin = null,
     ?array $nearbyItemOrigin = null,
-    mixed $relationshipEcho = null,
     ?array $companionOrderOrigin = null,
     ?array $groupOffer = null,
     ?array $confirmedTradingOrigin = null,
@@ -4427,9 +4414,6 @@ function processDialogue(
         // The side calls below poll the player's line while they wait only when it is still voicing.
         $playerSpeechPoll = $pendingPlayerSpeech === null ? null : $publishReadyPlayerSpeech;
 
-        $relationship = RelationshipDialogue::accept(
-            $playthroughId, $input['session_id'] ?? null, $relationshipEcho
-        );
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
         $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
@@ -5301,7 +5285,7 @@ function processDialogue(
             }
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
-                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive,
+                    $groupProposals, $groupRoster, $input, $intent, $groupCancelled, $groupLoadActive,
                     deadline: $groupDeadline
                 );
                 $groupAccepted = GroupWillingness::acceptedByActor($groupOrders, $groupRoster);
@@ -5330,8 +5314,7 @@ function processDialogue(
             $replyInstructions .= ' The other companions also agreed to the player\'s group order and are doing it now: '
                 . $rechat['others_agreed'] . '. Do not speak as if they were doing something else.';
         }
-        // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
-        $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;
+        $ordinaryReplyBlocked = $groupOrdersBlocked;
         $inlineNarration = inlineNarrationFor(
             $input, $config, $speaker, $listener, $npcId, $playerText, $ordinaryReplyBlocked
         );
@@ -5369,8 +5352,7 @@ function processDialogue(
             // Global switch, off by default; the request's own inventory stays as it is for actions and trade.
             $inventoryDescriptionsOnly = $observation === null && $config->isOn(ConfigManager::CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY);
             // Oghma may send only the player's own current line to its routing connector, and only for an ordinary
-            // typed or spoken line to the admitted, resolved NPC. Fail closed: any private reading, relationship
-            // attitude, offered order, sale, inspect, look around, inventory read, ending, sheathing, coming closer, equipping, toast, forgiving a bounty, adding a bounty, paying a bounty or two-step action keeps native retrieval.
+            // typed or spoken line to the admitted, resolved NPC. Fail closed: any private reading, offered order, sale, inspect, look around, inventory read, ending, sheathing, coming closer, equipping, toast, forgiving a bounty, adding a bounty, paying a bounty or two-step action keeps native retrieval.
             // Book, observation and Rechat turns also keep native retrieval.
             $oghmaRouting = $observation === null && $bookContext === null && $bookSummary === null && $actionObservation === null
                 && $playerText !== null && !isset($input['rechat_mode']) && !isset($input['rechat_child_mode'])
@@ -5380,7 +5362,7 @@ function processDialogue(
                 && !$privatePrompt && $spellObservation === null && $effectObservation === null
                 && $guardBountyObservation === null && $skillObservation === null && $actorPowerContext === null
                 && $formContext === null && $journalOrigin === null && $factionOrigin === null && $nearbyItemOrigin === null && $nearbyItems === null
-                && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
+                && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
                 && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersRemove && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
             if ($singleModel && $oghmaRouting && ModelSlot::sameModel(
@@ -5846,28 +5828,8 @@ function processDialogue(
             }
         }
         $prompt = withObservationsAfterHistory($prompt, $observationMessages, $rendered['messages'], ($rendered['historyMode'] ?? null) !== 'compact');
-        if ($relationship !== null && $listener !== null && $listener->isResolved() && $npcId !== null
-            && $bookContext === null && $observation === null && $prompt !== []
-        ) {
-            $player = $speaker->rid === RuntimeId::PLAYER;
-            $target = $player ? null : characterId($speaker);
-            if ($player || ($speaker->isResolved() && $target !== null && $target !== $npcId)) {
-                $effective = $relationship->effective(
-                    $playthroughId, $input['session_id'], new RelationshipPair($npcId, $player ? 'player' : 'npc', $target)
-                );
-                if ($effective !== null) {
-                    array_splice($prompt, count($prompt) - 1, 0, [[
-                        'role' => 'user',
-                        'content' => 'For the person you are directly answering, use this current attitude alongside your authored relationship details: '
-                            . json_encode($effective, JSON_THROW_ON_ERROR),
-                    ]]);
-                    $privatePrompt = true;
-                    $ephemeralFeaturePrompt = true;
-                }
-            }
-        }
         // Sentiment relationships (trial): the labels and strongest feelings an enabled NPC learned toward the player.
-        // Private and ephemeral like the attitude above; the old relationships stay as they are.
+        // Private and ephemeral: the block is never stored in the dialogue history.
         if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
             && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)
         ) {
@@ -6103,8 +6065,6 @@ function processDialogue(
         $actionMessageId = null;
         // The event of the reply's first line: the history joins a reply's lines under it, so a private thought goes there.
         $thoughtEventId = null;
-        $relationshipOrigin = null;
-        $relationshipMessages = [];
         $reader = listenerRid($input);
         $isBookAction = static fn (string $action): bool => $canRead && $reader !== null && $reader !== '00000014'
             && ActionRegistry::isDirect($action);
@@ -6265,7 +6225,7 @@ function processDialogue(
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields, $drunkHours,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
-            $relationship, $originalEventId, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
+            $journalGrounded, $journalOrigin, $npcId,
             $groupOrders, $groupRefusals, $groupAccepted, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
@@ -6575,36 +6535,6 @@ function processDialogue(
             if ($goldRequest !== null) {
                 $payload['result'][TakeGoldFromPlayerAction::RESULT_FIELD] = $goldRequest;
             }
-            // Each streamed receipt covers the direct lines so far. Only the validated final line seals the list.
-            // Stop extending it if any line changes listener or exceeds the existing evidence limit.
-            if ($relationship !== null && $chunker !== null && $npcId !== null) {
-                $relationshipMessages[] = $lineMessageId;
-                if ($index === 0) {
-                    $relationshipOrigin = relationshipOrigin(
-                        $relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, [$line], $relationshipMessages
-                    );
-                } elseif ($replyListener->rid !== $speaker->rid || $index >= ($speaker->rid === RuntimeId::PLAYER ? 7 : 8)) {
-                    $relationshipOrigin = null;
-                }
-                if ($relationshipOrigin !== null) {
-                    $relationshipOrigin['message_ids'] = $relationshipMessages;
-                    $relationshipOrigin['stream_final'] = $count === $index + 1;
-                }
-            }
-            // A line shown only as a subtitle is still heard by the player: without TTS it carries the origin too.
-            // A line split into inline narration parts carries it only with its own audio, as before.
-            if ($relationshipOrigin !== null && ($audio !== null || $presentation === null)) {
-                $payload['relationship_origin'] = $relationshipOrigin;
-                if ($relationship->seen !== []) {
-                    $payload['relationship_acknowledged'] = $relationship->seen;
-                }
-                if ($relationship->offer !== null) {
-                    $payload['relationship_offer'] = [
-                        'version' => 1, 'grant' => $relationship->grant, 'parent' => $relationship->parent,
-                        'token' => $relationship->offer, 'message_ids' => $relationshipMessages,
-                    ];
-                }
-            }
             // A follow-up line spoken to someone the route does not name still belongs to the exchange, addressed to the answered NPC.
             $rechatAddress = $rechatRoute === null ? null : (in_array($replyListener->rid, $rechatRoute['addresses'], true)
                 ? $replyListener->rid : ($rechat !== null ? $speaker->rid : null));
@@ -6654,7 +6584,7 @@ function processDialogue(
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
             $orderVerb = $payload['result'][CompanionOrders::RESULT_FIELD]['verb'] ?? null;
             $heldOrder = CompanionOrders::heldActionForVerb($orderVerb) !== null;
-            if (isset($payload['relationship_origin']) || $heldOrder || $batch) {
+            if ($heldOrder || $batch) {
                 $outcome = Playthrough::withActivePlaythrough($playthroughId, static function () use (
                     $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof, $batch
                 ) {
@@ -6665,9 +6595,6 @@ function processDialogue(
                     $npcEventId = recordNpcReply(
                         $playthroughId, $input, $request->requestId, $messageIds[0], $payload['result']['speech'], $contextText, $historyVisible, $narrationProof
                     );
-                    if (isset($payload['relationship_origin'])) {
-                        $payload = relationshipPublication($input, $payload, $npcEventId);
-                    }
 
                     return $messages->complete($messageIds[0], $payload, announceNow: false);
                 }, serializeDialogue: true);
@@ -6698,15 +6625,10 @@ function processDialogue(
         $singleStepDecision = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
         // Keep special turns and older Rechat clients on their validated batch path.
         $canStreamLines = !$offersSong && !$journalGrounded
-            && ($relationship === null || !$groupOrdersBlocked)
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
         $canStreamLines = $canStreamLines && $groupProposals === null && $timing === 'wait';
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
-        if ($relationship !== null) {
-            // A late language could otherwise require synthesizing the same words twice.
-            $fieldsBeforeSpeech[] = 'lang';
-        }
         if ($admittedActionOffers !== [] || $singleStepDecision || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersRemove || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
             || $offersRechatAction || $offersTakeHeldItem) {
@@ -7225,17 +7147,12 @@ function processDialogue(
         // The action the model named when the resolver ran. Kept only to note, at the end of the turn, that nothing was sent.
         $resolverIntent = '';
         $queueSegments = static function (array $segments, bool $special) use (
-            &$messageIds, $messages, $request, &$relationshipOrigin, &$relationshipMessages,
-            $relationship, $bookContext, $npcId, $playthroughId, $speaker, $originalEventId
+            &$messageIds, $messages, $request
         ): void {
             // Every segment is queued now, so a newer player line cancels the ones not yet sent.
             for ($index = 1; $index < count($segments); $index++) {
                 $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
             }
-            $relationshipOrigin = $special || $relationship === null || $bookContext !== null || $npcId === null
-                ? null
-                : relationshipOrigin($relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, $segments, $messageIds);
-            $relationshipMessages = $messageIds;
         };
         $sendRemainingLines = static function (array $lines, array $fields) use (
             &$sentLines, $voicesAhead, $deliverLine, $messages, &$messageIds
@@ -9106,7 +9023,7 @@ function publishRechatSegment(
             $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $input['playthrough_id']);
         }
         $payload = settlePublishedOrder($payload, $input, $messageId);
-        return $messages->complete($messageId, relationshipPublication($input, $payload, $eventId), announceNow: false);
+        return $messages->complete($messageId, $payload, announceNow: false);
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         throw new RuntimeException('Rechat exchange closed before publication.');
@@ -9763,7 +9680,7 @@ function nearbyActorSampleKept(array $input, array $sample): bool
  * @param array<string, mixed> $input
  * @return list<int> At most RelationshipConfig::PROMPT_MAX_TARGETS different IDs, never the answering NPC's.
  */
-function relationshipTargetIds(array $input, ReferenceResolution $speaker, ?ReferenceResolution $listener): array
+function sceneTargetIds(array $input, ReferenceResolution $speaker, ?ReferenceResolution $listener): array
 {
     // The player is never a placed NPC, even through a reused or abnormal resolution.
     $isPlacedNpc = static fn (ReferenceResolution $actor): bool => $actor->isResolved() && $actor->formId !== null
@@ -9993,7 +9910,7 @@ function rememberActionOffer(
  * Builds the LLM messages from the context of the NPC that answers.
  *
  * The context holds the NPC's profile, its authored relationships with placed
- * NPCs of the scene (see relationshipTargetIds()), the player background, the
+ * NPCs of the scene (see sceneTargetIds()), the player background, the
  * player's and the NPC's condition when the game read them (see
  * promptCondition()), the world, the scene and the lines the NPC was present for, all read for $playthroughId:
  * the request's validated playthrough, never the active one read later.
@@ -10251,7 +10168,7 @@ function buildPromptMessages(
         // Already checked and owned by this routing listener when the request was accepted.
         listenerInventory: is_array($input['listener_inventory'] ?? null) ? $input['listener_inventory'] : null,
         // A separate list: it shows the answering NPC's own authored views and selects no history.
-        relationshipTargetIds: relationshipTargetIds($input, $speaker, $listener),
+        relationshipTargetIds: sceneTargetIds($input, $speaker, $listener),
         // Only for a player line to a resolved placed or runtime NPC; otherwise both conditions are unknown.
         conditionSnapshot: promptCondition($input, $speaker, $listener),
         nearbyItemObservation: $nearbyItemObservation,
@@ -12846,74 +12763,6 @@ function buildLlmMessages(array $input, ReferenceResolution $speakerReference, a
                     $extraFields
                 ))
         ],
-    ];
-}
-
-/** Leaves ordinary queue content intact when optional proof loses its current origin. */
-function relationshipPublication(array $input, array $payload, ?int $eventId): array
-{
-    if (!isset($payload['relationship_origin'])) {
-        return $payload;
-    }
-    if ($eventId === null) {
-        unset($payload['relationship_origin'], $payload['relationship_offer'], $payload['relationship_acknowledged']);
-        return $payload;
-    }
-    try {
-        return Database::getEntityManager()->getConnection()->transactional(
-            static fn (): array => RelationshipSession::publication($input['playthrough_id'], $input['session_id'], $payload)
-        );
-    } catch (Throwable) {
-        Logger::log(Logger::ERROR, 'DialogueApi', 'relationship_publication_unavailable');
-        unset($payload['relationship_origin'], $payload['relationship_offer'], $payload['relationship_acknowledged']);
-        return $payload;
-    }
-}
-
-/** Uses the original native text and endpoints, even when plugins handle ordinary dialogue. */
-function relationshipRequestBinding(array $input): array
-{
-    return [
-        speakerRid($input), listenerRid($input), $input['chain_id'] ?? null,
-        $input['type'] ?? null, $input['playthrough_id'] ?? null, $input['session_id'] ?? null,
-        $input['gamets'] ?? null, $input['gametm'] ?? null,
-        $input['dialogue']['text'] ?? null, $input['dialogue']['input_mode'] ?? null,
-    ];
-}
-
-/** Binds one direct pair to the message IDs available at publication. */
-function relationshipOrigin(
-    RelationshipDialogue $relationship,
-    string $playthrough,
-    string $requestId,
-    ReferenceResolution $speaker,
-    int $answeringNpc,
-    ?int $originalEvent,
-    array $segments,
-    array $messageIds
-): ?array {
-    $isPlayer = $speaker->rid === RuntimeId::PLAYER;
-    $otherNpc = $isPlayer ? null : characterId($speaker);
-    $inputHash = $isPlayer ? RelationshipDialogue::inputHash($originalEvent) : null;
-    if (count($messageIds) > ($isPlayer ? 7 : 8)
-        || ($isPlayer && $inputHash === null)
-        || (!$isPlayer && (!$speaker->isResolved() || $otherNpc === null || $otherNpc === $answeringNpc))
-    ) {
-        return null;
-    }
-    foreach ($segments as $segment) {
-        if ($segment['listener']->rid !== $speaker->rid) {
-            return null;
-        }
-    }
-
-    return [
-        'version' => 1, 'grant' => $relationship->grant, 'playthrough_id' => $playthrough,
-        'exchange_id' => $requestId,
-        'source_character_id' => $isPlayer ? $answeringNpc : $otherNpc,
-        'target_kind' => $isPlayer ? 'player' : 'npc', 'target_character_id' => $isPlayer ? null : $answeringNpc,
-        'speaker_side' => $isPlayer ? 'source' : 'target', 'message_ids' => $messageIds,
-        'input_event_id' => $isPlayer ? $originalEvent : null, 'input_text_sha256' => $inputHash,
     ];
 }
 

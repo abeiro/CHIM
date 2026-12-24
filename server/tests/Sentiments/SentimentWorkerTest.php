@@ -20,8 +20,6 @@ use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
 use Chim\Managers\SentimentManager\SentimentReport;
-use Chim\Core\Entities\Relationships\RelationshipPair;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Sentiments\Support\SentimentTransport;
 use Chim\Tests\Workers\Support\WorkerDatabase;
@@ -332,23 +330,6 @@ final class SentimentWorkerTest extends TestCase
         self::assertStringContainsString('45 days later', $report['html']);
         self::assertStringContainsString('faded 50% of the way to zero', $report['html']);
         self::assertStringContainsString('<td class="n">Trust</td><td class="n">' . $fade['last']['vector']['Trust'] . '</td><td class="n">' . $fade['now']['vector']['Trust'] . '</td>', $report['html']);
-    }
-
-    /** With Sentiment Relationships on, the old worker leaves the NPC -> player pair alone; NPC -> NPC pairs stay. */
-    public function testOldRelationshipsLeavePlayerPair(): void
-    {
-        $config = new ConfigManager();
-        $toPlayer = new RelationshipPair($this->lydia, 'player', null);
-        $toNpc = new RelationshipPair($this->lydia, 'npc', $this->faendal);
-        self::assertTrue(RelationshipSession::leftToSentiments($toPlayer, $config), 'on by default');
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
-        self::assertTrue(RelationshipSession::leftToSentiments($toPlayer, $config));
-        self::assertFalse(RelationshipSession::leftToSentiments($toNpc, $config));
-        // Inherited from Global: Faendal has no own value.
-        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
-        self::assertTrue(RelationshipSession::leftToSentiments(new RelationshipPair($this->faendal, 'player', null), $config));
-        $this->database->setNpcSetting($this->faendal, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
-        self::assertFalse(RelationshipSession::leftToSentiments(new RelationshipPair($this->faendal, 'player', null), $config), 'the NPC\'s own No wins');
     }
 
     /** Without a configured name the player is the character name the game reported for this save. */

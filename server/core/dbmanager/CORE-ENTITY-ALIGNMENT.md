@@ -20,18 +20,17 @@ change generic editor permissions or expose internal records in its catalog.
 ## Exceptions at e4a3505
 
 43 mapped tables exist: 42 use `core_`; `AbstractServer` maps `server`.
-Eight active domain tables have no Abstract mapping:
+Four active domain tables have no Abstract mapping:
 
 | Tables | Existing persistence owner | Mapping concern |
 | --- | --- | --- |
-| `core_relationship_checkpoint` | RelationshipCheckpointDAO | UUID identity; immutable save-referenced state |
-| `core_relationship_session` | RelationshipSessionDAO | Boolean singleton primary key; unique grant identifier |
-| `core_relationship_output_proof` | RelationshipSessionDAO | Composite identity and cascading grant reference |
-| `core_relationship_batch` | RelationshipBatchDAO | Composite identity; atomic leases and attempts |
 | `core_narrator_definition`, `core_narrator_transcript`, `core_narrator_checkpoint`, `core_narrator_generation` | NarratorDAO | Composite identifiers, branch links, JSON state and generation claims |
 
-(Audit snapshot. Batches 1 and 2 below have since mapped all eight, and
-NarratorCheckpoints now reaches NarratorDAO only through `NarratorBranches`.)
+(Audit snapshot. Batch 2 below has since mapped all four, and
+NarratorCheckpoints now reaches NarratorDAO only through `NarratorBranches`.
+The four learned relationship tables this audit also listed, their mappings
+and their DAOs were removed with the learned relationship system on
+2026-12-24.)
 
 Narrator tables added later stay outside the mappings by design: the offline
 authoring tables `core_narrator_authored`, `core_narrator_observed` and
@@ -122,26 +121,23 @@ migration is applied. Documentation updates alone do not close those gaps.
 
 ## Implementation state
 
-**Batches 1 and 2 (no migration, no row change).** Eight read-only mappings in
-`core/entities/base`: `AbstractRelationship{Checkpoint,Session,OutputProof,Batch}`
-and `AbstractNarrator{Definition,Transcript,Checkpoint,Generation}`. Each uses
+**Batches 1 and 2 (no migration, no row change).** Four read-only mappings in
+`core/entities/base`: `AbstractNarrator{Definition,Transcript,Checkpoint,Generation}`
+(the batch 1 relationship mappings were removed on 2026-12-24). Each uses
 `#[ORM\Entity(readOnly: true)]`, scalar columns only (no associations, so the
 schema tool never owns the foreign keys) and the real constraint and index
-names. The session key is the Boolean `singleton` column, mapped as the
-identifier without change. Each other table keeps its existing key.
+names. Each table keeps its existing key.
 Database-owned timestamps are `insertable: false, updatable: false` and declare
 the real `now()` / `clock_timestamp()` expressions.
 
 The application-facing classes in `core/entities/system` are thin:
-`RelationshipCheckpointRecord` (named apart from the decoded value object),
-`RelationshipOutputProof`, `RelationshipBatch`, `NarratorDefinition`,
-`NarratorTranscript`, `NarratorCheckpoint` and `NarratorGeneration`.
-`RelationshipSession` now extends its mapping and keeps its static API.
+`NarratorDefinition`, `NarratorTranscript`, `NarratorCheckpoint` and
+`NarratorGeneration`.
 `NarratorBranches::open()` replaces the manager's direct `NarratorDAO`
 construction; it uses the shared connection, so every call stays inside the
-caller's `withActivePlaythrough` transaction. All four DAOs are unchanged: no
+caller's `withActivePlaythrough` transaction. NarratorDAO is unchanged: no
 new ORM write or flush path, no `clear()`, and nothing is added to the edit
-API catalog. `PostgresTestSchema` now creates these eight tables by running
+API catalog. `PostgresTestSchema` now creates these four tables by running
 their own migrations, so tests see the real CHECKs, cascades and defaults.
 
 **Batch 3.** `Version20261115090000` renames `public.server` to

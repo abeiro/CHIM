@@ -29,7 +29,6 @@ use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
 use Chim\Workers\MemorySources\MemorySourcesWorker;
 use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
 use Chim\Workers\QuestAssets\QuestAssetsWorker;
-use Chim\Workers\Relationships\RelationshipWorker;
 use Chim\Workers\RumorJudge\RumorJudgeWorker;
 use Chim\Workers\RumorScanner\RumorScannerWorker;
 use Chim\Workers\Sentiments\SentimentWorker;
@@ -58,7 +57,6 @@ final class WorkerRegistry
         MemorySourcesWorker::NAME => MemorySourcesWorker::class,
         MiddleTermMemoryWorker::NAME => MiddleTermMemoryWorker::class,
         QuestAssetsWorker::NAME => QuestAssetsWorker::class,
-        RelationshipWorker::NAME => RelationshipWorker::class,
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         RumorScannerWorker::NAME => RumorScannerWorker::class,
         SentimentWorker::NAME => SentimentWorker::class,

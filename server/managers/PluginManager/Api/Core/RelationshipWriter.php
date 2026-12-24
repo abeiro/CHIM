@@ -9,13 +9,8 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\Relationships\RelationshipPair;
-use Chim\Core\Entities\Relationships\RelationshipProposal;
-use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RelationshipConfig;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Lib\Logger;
 use InvalidArgumentException;
 
@@ -40,12 +35,11 @@ final class RelationshipWriter
      * Returns how $characterId sees $otherCharacterId (an NPC, or CoreService::PLAYER) now, or null when it cannot be read.
      *
      * - affinity: -100 to 100. type: a RelationshipConfig::TYPES value.
-     * - learned: whether the relationships worker has moved the pair since its authored values.
-     * - detail, customInfo: the authored texts; always '' for the player, who has no authored row.
-     * - loaded: false while no relationship checkpoint is applied for the active playthrough; affinity and type are then
-     *   the authored values only.
+     * - learned and loaded: always false; nothing learns affinity any more, so these are the authored values.
+     * - detail, customInfo: the authored texts.
      *
-     * Private notes are never read. Null when no playthrough is active or a character does not exist.
+     * Private notes are never read. Null toward the player, who has no authored row, when no playthrough is active or
+     * when a character does not exist.
      *
      * @return array{affinity: int, type: string, learned: bool, loaded: bool, detail: string, customInfo: string}|null
      * @throws InvalidArgumentException When the ids are the same or not characters.
@@ -60,39 +54,22 @@ final class RelationshipWriter
         if ($playthrough === null) {
             return null;
         }
-        Database::boot();
-        // The active checkpoint holds what the relationships worker learned for every pair of the playthrough.
-        $snapshot = (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))
-            ->playerAttitudeSnapshot($playthrough['id'], $characterId);
-        if (!$snapshot['source_character']) {
+        if ($otherCharacterId === CoreService::PLAYER) {
             return null;
         }
-        $checkpoint = $snapshot['active'] ? $snapshot['checkpoint'] : null;
-        if ($otherCharacterId === CoreService::PLAYER) {
-            // A player pair has no authored row: its baseline is neutral at revision 0, as in RelationshipSession.
-            $config = ['baseline_affinity' => RelationshipConfig::DEFAULT_AFFINITY, 'baseline_type' => RelationshipConfig::DEFAULT_TYPE,
-                'affinity_baseline_revision' => 0, 'type_baseline_revision' => 0, 'relation_detail' => '', 'custom_info' => ''];
-            $pair = new RelationshipPair($characterId, 'player', null);
-        } else {
-            // The full read gives the baseline revisions the learned state is checked against; private_notes is not returned.
-            $read = RelationshipConfig::read($playthrough['id'], $characterId, $otherCharacterId);
-            $config = $read['config'] ?? null;
-            if (($read['outcome'] ?? null) !== RelationshipConfig::ACCEPTED || !is_array($config)) {
-                return null;
-            }
-            $pair = new RelationshipPair($characterId, 'npc', $otherCharacterId);
+        Database::boot();
+        // The full read; private_notes is not returned.
+        $read = RelationshipConfig::read($playthrough['id'], $characterId, $otherCharacterId);
+        $config = $read['config'] ?? null;
+        if (($read['outcome'] ?? null) !== RelationshipConfig::ACCEPTED || !is_array($config)) {
+            return null;
         }
-        $affinity = (int) $config['baseline_affinity'];
-        $type = (string) $config['baseline_type'];
-        $effective = ($checkpoint?->pairs[$pair->key()] ?? null)?->effective(
-            $affinity, $type, (int) $config['affinity_baseline_revision'], (int) $config['type_baseline_revision']
-        );
 
         return [
-            'affinity' => (int) ($effective['affinity'] ?? $affinity),
-            'type' => (string) ($effective['type'] ?? $type),
-            'learned' => $effective !== null && $effective !== ['affinity' => $affinity, 'type' => $type],
-            'loaded' => $checkpoint !== null,
+            'affinity' => (int) $config['baseline_affinity'],
+            'type' => (string) $config['baseline_type'],
+            'learned' => false,
+            'loaded' => false,
             'detail' => (string) $config['relation_detail'],
             'customInfo' => (string) $config['custom_info'],
         ];
@@ -101,14 +78,11 @@ final class RelationshipWriter
     /**
      * Moves how $characterId sees $otherCharacterId (an NPC, or CoreService::PLAYER) by $delta, kept within -100 to 100.
      *
-     * Toward an NPC it moves the authored baseline affinity at once. Toward the player it offers the change through
-     * the save checkpoints dialogue evaluation uses: the game applies it after the next fully spoken reply and keeps it
-     * with the save, and get() shows it from then on.
+     * Toward an NPC it moves the authored baseline affinity at once. Toward the player nothing is stored, so it
+     * returns null.
      *
-     * Returns the new value (toward the player: the value once applied), or null when the pair cannot be changed now: a
-     * character or the playthrough is missing, a load holds it, or toward the player no relationship load is qualified,
-     * another change still waits for the game, or the NPC is locked against automatic changes. The reason is written
-     * to the plugin's log.
+     * Returns the new value, or null when the pair cannot be changed now: a character or the playthrough is missing
+     * or a load holds it. The reason is written to the plugin's log.
      *
      * @throws InvalidArgumentException When $delta is outside -20 to 20, the ids are the same, or the reason is empty or too long.
      */
@@ -118,13 +92,10 @@ final class RelationshipWriter
             throw new InvalidArgumentException('A relationship moves by -' . self::MAX_DELTA . ' to ' . self::MAX_DELTA . ' at a time.');
         }
         $reason = $this->checkedReason($characterId, $otherCharacterId, $reason);
-        if ($otherCharacterId === CoreService::PLAYER) {
-            $result = $this->offerTowardPlayer($characterId, $delta, null);
-        } else {
-            $result = $this->updateNpcPair($characterId, $otherCharacterId, static fn (array $config): array => [
+        $result = $otherCharacterId === CoreService::PLAYER ? null
+            : $this->updateNpcPair($characterId, $otherCharacterId, static fn (array $config): array => [
                 'baseline_affinity' => max(-self::MAX_AFFINITY, min(self::MAX_AFFINITY, (int) $config['baseline_affinity'] + $delta)),
             ]);
-        }
         if ($result === null) {
             return null;
         }
@@ -138,25 +109,18 @@ final class RelationshipWriter
      * Sets the relationship type $characterId has toward $otherCharacterId (an NPC, or CoreService::PLAYER).
      *
      * Toward an NPC any RelationshipConfig::TYPES value becomes the authored baseline type at once. Toward the player
-     * the type is neutral, grateful or suspicious, the types dialogue evaluation learns, and it is offered and applied
-     * like adjust(). Returns the type, or null when the pair cannot be changed now, as adjust().
+     * nothing is stored. Returns the type, or null when the pair cannot be changed now, as adjust().
      *
-     * @throws InvalidArgumentException When the type is not allowed for that pair, the ids are the same, or the reason is empty or too long.
+     * @throws InvalidArgumentException When the type is not a RelationshipConfig::TYPES value, the ids are the same, or the reason is empty or too long.
      */
     public function setType(int $characterId, int|string $otherCharacterId, string $type, string $reason): ?string
     {
         $reason = $this->checkedReason($characterId, $otherCharacterId, $reason);
-        if ($otherCharacterId === CoreService::PLAYER) {
-            if ($type !== RelationshipConfig::DEFAULT_TYPE && !in_array($type, RelationshipProposal::AUTOMATIC_TYPES, true)) {
-                throw new InvalidArgumentException('The type toward the player is neutral, grateful or suspicious.');
-            }
-            $result = $this->offerTowardPlayer($characterId, 0, $type);
-        } else {
-            if (!in_array($type, RelationshipConfig::TYPES, true)) {
-                throw new InvalidArgumentException('The type must be one of RelationshipConfig::TYPES.');
-            }
-            $result = $this->updateNpcPair($characterId, $otherCharacterId, static fn (): array => ['baseline_type' => $type]);
+        if (!in_array($type, RelationshipConfig::TYPES, true)) {
+            throw new InvalidArgumentException('The type must be one of RelationshipConfig::TYPES.');
         }
+        $result = $otherCharacterId === CoreService::PLAYER ? null
+            : $this->updateNpcPair($characterId, $otherCharacterId, static fn (): array => ['baseline_type' => $type]);
         if ($result === null) {
             return null;
         }
@@ -182,28 +146,6 @@ final class RelationshipWriter
         }
 
         return $reason;
-    }
-
-    /**
-     * Offers a change toward the player under the active playthrough's dialogue lock; null when none can be offered.
-     *
-     * @return array{affinity: int, type: string}|null
-     */
-    private function offerTowardPlayer(int $characterId, int $delta, ?string $type): ?array
-    {
-        $playthrough = $this->core->playthrough();
-        if ($playthrough === null) {
-            return null;
-        }
-        Database::boot();
-        // The same lock dialogue takes when it accepts or publishes an offer.
-        $saved = Playthrough::withActivePlaythrough(
-            $playthrough['id'],
-            static fn (): ?array => RelationshipSession::offerPluginChange($playthrough['id'], $characterId, $delta, $type),
-            serializeDialogue: true
-        );
-
-        return ($saved['outcome'] ?? null) === Playthrough::ACCEPTED && is_array($saved['result'] ?? null) ? $saved['result'] : null;
     }
 
     /**

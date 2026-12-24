@@ -34,10 +34,6 @@ class AbstractPlaythrough
     #[ORM\Column(name: 'companion_comment_session', type: 'guid', nullable: true)]
     protected ?string $companionCommentSession = null;
 
-    // The latest learned relationship checkpoint of this playthrough; written only by the relationship DAOs, kept across revocation and switching.
-    #[ORM\Column(name: 'relationship_retained_token', type: 'guid', nullable: true)]
-    protected ?string $relationshipRetainedToken = null;
-
     // Written only by PlaythroughDAO::updateBackground(), which checks the revision.
     #[ORM\Column(name: 'player_background', type: 'text', options: ['default' => ''])]
     protected string $playerBackground = '';

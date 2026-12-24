@@ -23,7 +23,6 @@
 #include "features/quests/QuestAssets.h"
 #include "features/npcs/CharacterCreator.h"
 #include "features/quests/QuestProgress.h"
-#include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
@@ -83,7 +82,6 @@ namespace chim {
         serialization->SetLoadCallback(onLoad);
         serialization->SetRevertCallback(onRevert);
         NarratorCheckpoint::enableSerialization();
-        RelationshipCheckpoint::enableSerialization();
         QuestProgress::enableSerialization();
         return true;
     }
@@ -99,7 +97,6 @@ namespace chim {
         // the new epoch and no reader pairs the new epoch with the old session. The last epoch is never
         // played: it still withdraws the old game's work, then latches, so the counter never wraps.
         NarratorCheckpoint::invalidate();
-        RelationshipCheckpoint::invalidate();
         QuestProgress::invalidate();
         LoadEpoch::readyEpoch = 0;
         {
@@ -143,7 +140,6 @@ namespace chim {
         // is the earliest point the game allows.
         invalidate("new_game");
         NarratorCheckpoint::reset();
-        RelationshipCheckpoint::reset();
         QuestProgress::reset();
         currentPlaythroughId = Uuid::random();
         spdlog::info("playthrough_created playthrough_id={}", currentPlaythroughId);
@@ -185,7 +181,6 @@ namespace chim {
         epochUnused = false;
         const auto epoch = LoadEpoch::current();
         const auto sessionId = Uuid::random();
-        RelationshipCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         QuestProgress::bind({epoch, sessionId, currentPlaythroughId});
         // Before save/loaded is queued, so its answer always finds this session: quest milestones forget
         // the old game and read their watch once the server answers it.
@@ -299,7 +294,6 @@ namespace chim {
 
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
         const auto narrator = NarratorCheckpoint::snapshot();
-        const auto relationships = RelationshipCheckpoint::snapshot();
         const auto quests = QuestProgress::snapshot();
         // The gamets written here is the exact value sent with save/created, because save/loaded
         // must send it back unchanged when this save is loaded. The save exists on disk whatever load
@@ -317,7 +311,6 @@ namespace chim {
             spdlog::error("save_state_write_failed playthrough_id={}", currentPlaythroughId);
         }
         NarratorCheckpoint::write(*argInterface, narrator);
-        RelationshipCheckpoint::write(*argInterface, relationships);
         QuestProgress::write(*argInterface, quests);
         QuestAssets::write(*argInterface);
         CharacterCreator::write(*argInterface);
@@ -362,10 +355,6 @@ namespace chim {
         while (argInterface->GetNextRecordInfo(type, version, length)) {
             if (type == NarratorCheckpoint::RECORD_TYPE) {
                 NarratorCheckpoint::read(*argInterface, version, length);
-                continue;
-            }
-            if (type == RelationshipCheckpoint::RECORD_TYPE) {
-                RelationshipCheckpoint::read(*argInterface, version, length);
                 continue;
             }
             if (type == QuestProgress::RECORD_TYPE) {
@@ -444,7 +433,6 @@ namespace chim {
         // which case this keeps it.
         invalidate("revert");
         NarratorCheckpoint::reset();
-        RelationshipCheckpoint::reset();
         QuestProgress::reset();
         QuestAssets::reset();
         CharacterCreator::reset();
@@ -503,26 +491,11 @@ namespace chim {
         }
         const std::string path = argPath;
         const LoadSession postedSession{argOriginEpoch, argSessionId, currentPlaythroughId};
-        const auto relationshipLoad = path == LOADED_PATH ?
-            RelationshipCheckpoint::captureLoad({argOriginEpoch, argSessionId, currentPlaythroughId}) : std::nullopt;
-        if (relationshipLoad) {
-            const auto state = relationshipLoad->record;
-            body["relationship_checkpoint"] = {
-                {"version", RelationshipCheckpoint::RECORD_VERSION},
-                {"state", state == RelationshipCheckpoint::Record::Present ? "present" :
-                          state == RelationshipCheckpoint::Record::Missing ? "missing" : "invalid"},
-            };
-            if (state == RelationshipCheckpoint::Record::Present) {
-                body["relationship_checkpoint"]["token"] = relationshipLoad->operation.parent;
-            }
-            // Beside the record, not inside it: an older server checks the record's exact fields.
-            body["relationship_retention"] = true;
-        }
         const auto sessionId = argSessionId;
         // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
         // only asked in the game it was made in.
         const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets, retry](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, sessionId, postedSession, promptSession, argGamets, retry](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
@@ -541,32 +514,7 @@ namespace chim {
                         spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
                     }
                 }
-                if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
-                    const auto& reply = argResponse.body["relationship_checkpoint"];
-                    const auto& operation = relationshipLoad->operation;
-                    bool accepted = false;
-                    // The reply echoes the sent token. An optional retained token must be a distinct string
-                    // UUID; any other value refuses the whole reply rather than falling back to the saved one.
-                    if (reply.is_object() && reply.contains("token") && reply.contains("grant") && reply["grant"].is_string() &&
-                        reply.contains("version") && reply["version"].is_number_integer() &&
-                        reply["version"] == RelationshipCheckpoint::RECORD_VERSION &&
-                        reply.contains("playthrough_id") && reply["playthrough_id"].is_string() &&
-                        reply["playthrough_id"] == operation.session.playthroughId &&
-                        reply.contains("session_id") && reply["session_id"].is_string() &&
-                        reply["session_id"] == operation.session.sessionId &&
-                        (operation.parent.empty() ? reply["token"].is_null() : reply["token"] == operation.parent) &&
-                        (!reply.contains("retained_token") || reply["retained_token"].is_string())) {
-                        std::optional<std::string> retained;
-                        if (reply.contains("retained_token")) {
-                            retained = reply["retained_token"].get<std::string>();
-                        }
-                        accepted = RelationshipCheckpoint::acknowledgeLoad(operation, reply["grant"].get<std::string>(), std::move(retained));
-                    }
-                    spdlog::info("save_state_synchronized path={} session_id={} relationship_grant_accepted={} relationship_token_retained={}", path,
-                        Log::shown(sessionId), accepted, accepted && reply.contains("retained_token"));
-                } else {
-                    spdlog::info("save_state_synchronized path={} session_id={} {}", path, Log::shown(sessionId), Log::answer(argResponse.body));
-                }
+                spdlog::info("save_state_synchronized path={} session_id={} {}", path, Log::shown(sessionId), Log::answer(argResponse.body));
             } else {
                 spdlog::error("save_state_failed path={} session_id={} status={} error_code={} {}", path, Log::shown(sessionId), argResponse.status,
                     Log::shown(argResponse.error), Log::answer(argResponse.body));

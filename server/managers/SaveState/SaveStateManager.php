@@ -14,7 +14,7 @@
  * Every signal is applied as it arrives, in one transaction; the server
  * keeps no load fences or receipts. The DLL creates a session_id for each
  * load and drops results that echo another one, so stale work after a load
- * never reaches the player. The optional relationship grant uses this ID only for its own qualification.
+ * never reaches the player.
  *
  * Pending dialogue is cancelled inside the load's transaction. Plugins
  * are told after the commit; a crash between the commit and the
@@ -35,7 +35,6 @@ use Chim\Core\DbManager\Dao\CompanionReadingDAO;
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\DirectorSceneNote;
 use Chim\Core\Entities\System\DirectorScenePlan;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Core\Entities\System\Playthrough;
@@ -49,7 +48,6 @@ use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginScripts;
 use Chim\Managers\MessageHandler\MessageHandler;
-use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -69,7 +67,6 @@ final class SaveStateManager
      *
      * @param int $keptSaves How many of the newest save points keep their NPC history.
      * @param PluginHost|null $plugins The host told about saves and loads; null means the shared one.
-     * @param Closure|null $restoreRelationships Feature-only load handling on the same transaction.
      * @param int $archiveGap Game time units a rollback must span before its cut is archived as a timeline branch; 0 never archives.
      * @param int $keptBranches How many timeline branches each playthrough keeps.
      * @throws InvalidArgumentException When fewer than one save would be kept.
@@ -78,7 +75,6 @@ final class SaveStateManager
         private readonly MessageHandler $messages,
         private readonly int $keptSaves = self::DEFAULT_KEPT_SAVES,
         private readonly ?PluginHost $plugins = null,
-        private readonly ?Closure $restoreRelationships = null,
         private readonly int $archiveGap = 0,
         private readonly int $keptBranches = PlaythroughDAO::DEFAULT_KEPT_BRANCHES,
     ) {
@@ -100,7 +96,6 @@ final class SaveStateManager
         return new self(
             MessageHandler::createDefault(),
             (int) ($config['npc_history_saves'] ?? self::DEFAULT_KEPT_SAVES),
-            restoreRelationships: RelationshipSession::load(...),
             archiveGap: $archiveGap,
             keptBranches: $keptBranches,
         );
@@ -159,22 +154,13 @@ final class SaveStateManager
      */
     public function restoreLoad(SaveSignal $signal): array
     {
-        $relationship = null;
-        $result = Playthrough::restoreLoad($signal->playthroughId, $signal->gamets, function () use ($signal, &$relationship): int {
-            $cancelled = $this->cancelPendingDialogue();
-            $relationship = ($this->restoreRelationships)?->__invoke($signal->playthroughId, $signal->sessionId, $signal->relationship);
-
-            return $cancelled;
+        $result = Playthrough::restoreLoad($signal->playthroughId, $signal->gamets, function (): int {
+            return $this->cancelPendingDialogue();
         }, $signal->sessionId, $this->archiveGap, $this->keptBranches, $signal->player);
         $this->logApplied($signal, $result);
         $this->tellPlugins(Hooks::SAVE_LOADED, $signal, $result['switched'], $result['started'], $result['branch']['branch_id'] ?? null);
 
-        $answer = $this->answer(SaveSignal::SAVE_LOADED, $result) + ['outcome' => Playthrough::ACCEPTED];
-        if ($relationship !== null) {
-            $answer['relationship_checkpoint'] = $relationship;
-        }
-
-        return $answer;
+        return $this->answer(SaveSignal::SAVE_LOADED, $result) + ['outcome' => Playthrough::ACCEPTED];
     }
 
     /**

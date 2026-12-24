@@ -6852,8 +6852,8 @@
                 if (!state.body.children.length) state.section.hidden = true;
             }
 
-            // Relationships: drawn into its container after this editor mounts. Toward the player and Other NPCs beside
-            // Recollections and Recent changes; the playthrough picker opens as a small panel under its line.
+            // Relationships: drawn into its container after this editor mounts. Feelings toward the player and Other NPCs
+            // beside Recollections; the playthrough picker opens as a small panel under its line.
             {
                 const group = extras.get('relationships');
                 const memory = group?.querySelector(':scope > [data-npc-mtm]');
@@ -6864,15 +6864,13 @@
                     rel.querySelector(':scope > .npc-rel-title')?.classList.add('visually-hidden');
                     const choose = rel.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
-                    const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
                     const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
                     const others = card('Other NPCs','now');
-                    const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
-                        ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
+                    const otherParts = [':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
+                        ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
                     others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
-                    const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
                     const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([player,feelings,others.section].filter(Boolean),[recollections,history].filter(Boolean));
+                    const cols = columns([feelings,others.section].filter(Boolean),[recollections].filter(Boolean));
                     (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
                     return true;
                 };

@@ -148,10 +148,6 @@ final class ConfigManager
     // stays frozen on the root, the first answering NPC. Off keeps the continuation speech-only
     // even when the game sends sleep_orders, toast and action_receipts.
     public const RECHAT_ALLOW_ACTIONS = 'dialogue.rechat.allow_actions';
-    // Percent of acknowledged direct exchanges admitted for relationship evaluation; 100 admits every one.
-    public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
-    // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
-    public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
     // Sentiment relationships, CHIM's relationship system (Phase 1: NPC -> player): on by default, can be turned off per profile or NPC.
     public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
     // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
@@ -218,7 +214,6 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_KNOWS_ENABLED = 'oghma.gameplay.knows.enabled';
     public const OGHMA_GAMEPLAY_KNOWS_TALK_DAYS = 'oghma.gameplay.knows.talk_days';
     public const OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS = 'oghma.gameplay.knows.party_days';
-    public const OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY = 'oghma.gameplay.knows.relationship_affinity';
     public const OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS = 'oghma.gameplay.knows.bgl_counts';
     public const OGHMA_GAMEPLAY_KNOWS_MAX_NAMES = 'oghma.gameplay.knows.max_names_per_level';
     public const OGHMA_GAMEPLAY_FACTS_DEATHS = 'oghma.gameplay.facts.deaths';
@@ -849,9 +844,6 @@ final class ConfigManager
     public const BGL_TRADE_MAX_VALUE = 'bgl.trade.max_value';
     public const BGL_TRADE_MAX_PER_DAY = 'bgl.trade.max_per_day';
     public const BGL_ANOMALY_GOLD_DELTA = 'bgl.anomaly.gold_delta';
-    // Relationship evaluation: its switch and its own connector, which falls back to Large, then Characters & World, then the default.
-    public const RELATIONSHIP_EVALUATION_ENABLED = 'relationship.evaluation.enabled';
-    public const RELATIONSHIP_EVALUATION_CONNECTOR_ID = 'relationship.evaluation.connector_id';
     // Quest Engine: its switch, its own connector (0 is none, with no fallback) and what may move its quests forward.
     public const QUEST_ENGINE_ENABLED = 'quest.engine.enabled';
     public const QUEST_ENGINE_CONNECTOR_ID = 'quest.engine.connector_id';
@@ -1380,11 +1372,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
             'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only.',
         ],
-        self::RELATIONSHIP_UPDATE_CHANCE => [
-            'unit' => 'percent', 'control' => 'chance',
-            'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
-        ],
         self::RELATIONSHIP_SENTIMENTS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. Relationships between NPCs are not learned yet.',
@@ -1438,10 +1425,6 @@ final class ConfigManager
             'unit' => 'days',
             'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiment Relationships is first turned on for it.',
-        ],
-        self::RELATIONSHIP_NEVER_CLEAR_DATA => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Keep the relationships NPCs learned in this playthrough when you load an older save of the same playthrough, so NPCs may remember relationships from later saves. Needs matched game and server components that support it; otherwise every load uses the relationships of the loaded save. Authored relationships, their revisions and locks always apply as currently edited. Other playthroughs are never used.',
         ],
         self::TIMELINE_ROLLBACK_PROMPT_DAYS => [
             'unit' => 'days',
@@ -1573,7 +1556,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_KNOWS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "NPCs with an article who talk, travel in your party or have a strong relationship learn each other's names (who knows whom).",
+            'description' => "NPCs with an article who talk or travel in your party learn each other's names (who knows whom).",
         ],
         self::OGHMA_GAMEPLAY_KNOWS_TALK_DAYS => [
             'unit' => 'days',
@@ -1584,11 +1567,6 @@ final class ConfigManager
             'unit' => 'days',
             'type' => 'int', 'range' => [1, 30], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Game days two NPCs spend together in your party before they know each other well.",
-        ],
-        self::OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY => [
-            'unit' => 'count',
-            'type' => 'int', 'range' => [1, 100], 'default' => 50, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Relationship affinity, above or below zero, at which two NPCs know each other well. A relationship type always counts.",
         ],
         self::OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -2404,16 +2382,6 @@ final class ConfigManager
             'unit' => 'gold',
             'type' => 'int', 'range' => [1, 1000000], 'default' => 3000, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Most gold a Background Life NPC's deals may change in one game day; past it, its trading stops and the UI flags it.",
-        ],
-        // On by default: relationship work already runs only where a deployment schedules its worker.
-        self::RELATIONSHIP_EVALUATION_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets the relationship worker evaluate delivered dialogue and propose directed relationship updates. Off pauses new evaluations and keeps the connector; authored relationships are unchanged.',
-        ],
-        self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for relationship evaluation and Build with AI. Leave empty to use the large tasks model, then the Characters & World model, then the default background model.',
         ],
         // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
         self::QUEST_ENGINE_ENABLED => [
@@ -3751,7 +3719,6 @@ final class ConfigManager
             self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => 'llm',
             self::DIALOGUE_FALLBACK_CONNECTOR_ID => 'llm',
             self::OGHMA_ROUTING_CONNECTOR_ID => 'llm',
-            self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => 'llm',
             self::BIOGRAPHY_GENERATION_CONNECTOR_ID => 'llm',
             self::QUEST_CREATION_CONNECTOR_ID => 'llm',
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',

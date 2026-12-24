@@ -10,7 +10,7 @@
  * as they change and are not part of Save All; the Active chat mode choices follow them in place.
  *
  * Background shows the Small, Large and Decisions defaults, each followed by its own collapsed Overrides (Small: player
- * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation, relationship evaluation,
+ * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation,
  * event summaries; Decisions: its switches and the decision subroutes). The legacy fallback connectors (Default
  * background, Characters & World) have no row anywhere; their stored values are left alone. Nothing is a shared catch-all.
  * Every model route is placed here. A route a server places in another category keeps its row there, and this view
@@ -47,7 +47,7 @@ window.ChimSettingsConnectors = (() => {
     const MIDDLE = 'memory.middle_term.llm_connector_id', BIO = 'biography.generation.connector_id', BGL = 'bgl.llm_connector_id';
     const QUEST_CREATION = 'quest.creation.connector_id', QUEST_ENGINE = 'quest.engine.connector_id';
     const SCENE = 'scene.classifier.connector_id', TARGET = 'speech.target_connector_id', LORE = 'oghma.routing_connector_id';
-    const RELATIONSHIP = 'relationship.evaluation.connector_id', STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
+    const STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
     const VISION = 'vision.connector_id', MUSIC = 'music.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
     const CHAT_FALLBACK = 'llm.dialogue_fallback_connector_id', FIRST_TEXT = 'llm.dialogue_first_text_seconds';
     const TURN = 'conversations.connector_id', DIARY = 'diary.connector_id';
@@ -73,7 +73,6 @@ window.ChimSettingsConnectors = (() => {
         [SCENE]:route('llm','Scene classification',[DECISIONS,SMALL],'Not selected: no scene cue',{decision:true}),
         [TARGET]:route('llm','Voice targeting',[DECISIONS,SMALL],'Not selected: the nearest NPC you face',{decision:true}),
         [LORE]:route('llm','Lore topic routing',[DECISIONS,SMALL],'Not selected: built-in matching only',{decision:true}),
-        [RELATIONSHIP]:route('llm','Relationship updates',[LARGE],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS,SMALL],'Off',{decision:true}),
         [TURN]:route('llm','Who answers',[DECISIONS,SMALL],'Not selected',{decision:true}),
         [DIARY]:route('llm','Diaries',[LARGE],'Not selected'),
@@ -164,7 +163,6 @@ window.ChimSettingsConnectors = (() => {
         const large = anchor('cx-h-large') + (has(LARGE) ? take(LARGE) : notOffered(LARGE,'Large tasks model'))
             + overrides('large-overrides','Large tasks model',placed(MIDDLE) + placed(BIO) + dynamicRow + placed(BGL) + placed(DIARY)
                 + legacyAnchor('Quest-creation') + take(QUEST_CREATION)
-                + legacyAnchor('Relationship-evaluation') + take('relationship.evaluation.enabled') + take(RELATIONSHIP)
                 + (memoryRows || ''));
         // The dedicated model is optional. Role overrides inherit Decisions, then Small.
         // The decision model's on/off switch stays in view; the actions backup, testing switch and per-job models are advanced.

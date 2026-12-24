@@ -6,7 +6,7 @@ answering NPC's prompt (see [In dialogue](#in-dialogue)); nothing infers or
 changes relationships automatically. Authors edit it through
 `/api/v1/edit/playthrough/{playthrough_id}/relationships/{source}/{target}`
 (see [the edit API](../../api/v1/editing/README.md#npc-relationships)) and the
-Relationships panel of a playthrough in the configuration UI.
+Relationships tab of the NPC editor.
 
 Code: `core/entities/system/RelationshipConfig.php` (what top-level code
 calls), `core/dbmanager/dao/RelationshipConfigDAO.php`,
@@ -37,17 +37,6 @@ Every edit sends all six fields. `signals` may be added. A missing field, an unk
 | `baseline_affinity` | integer from -100 to 100 | `0` |
 | `baseline_type` | relationship type, see below | `neutral` |
 | `signals` | optional object, see below | empty strings and null deltas |
-
-`automatic_updates_locked` is only that pair. A separate row,
-`core_relationship_source_lock`, stops automatic updates for every outgoing
-pair of one source NPC in one playthrough. It is read and set at
-`/api/v1/edit/playthrough/{playthrough_id}/relationships/{source}/automatic-lock`.
-No row means unlocked at revision 0. Changing it, including unlocking, advances
-its own revision and does not rewrite pair rows, baselines or history. The
-relationship worker leaves already queued work idle until the source is
-unlocked. A revision change invalidates claimed work and offers that have
-yet to reach the client. The client can still acknowledge an offer it has
-already received.
 
 Characters are Unicode code points. Text must be valid UTF-8 without NUL
 characters and is stored byte for byte: nothing is trimmed, converted or cut.
@@ -119,7 +108,7 @@ targets are relevant to a speaker stays with the caller.
 
 ## In dialogue
 
-`api/v1/dialogue/request.php` (`relationshipTargetIds()`) chooses the
+`api/v1/dialogue/request.php` (`sceneTargetIds()`) chooses the
 targets and `ContextManager` reads them with `readForPrompt()` into the
 `relationships` section; `PromptManager` writes it as `<relationships>`
 right after the roleplay instructions and shared roleplay guidance,
@@ -222,7 +211,7 @@ page is not the set.
 
 `removed_count` does not include a row that was already a tombstone, and that
 row's revision stays. The clear does not delete the row, an incoming row,
-another source, another playthrough or a checkpoint. Deleting an NPC still
+another source or another playthrough. Deleting an NPC still
 does not delete these rows; once the source character is gone, clear answers
 `not_found` and leaves the stored rows as they are.
 
@@ -254,11 +243,8 @@ moves that exact pair onto `$destination` in one transaction when
 
 The destination is an existing `core_npc` row. It does not have to be the
 active one. The move does not overwrite that NPC's existing configuration.
-Checkpoint rows stay on the old pair key. They are not rewritten and their
-deltas do not follow the new target. The old key's tombstone moves both
-baseline markers and is locked, so an override recorded against the old
-markers no longer applies. The new key starts both markers at 1, so no override
-recorded against the never-configured destination can apply.
+The old key's tombstone moves both baseline markers and is locked. The new key
+starts both markers at 1.
 
 ### Signals
 
@@ -284,23 +270,8 @@ not wipe them.
 
 A change of signals alone moves `revision` by one and leaves both baseline
 markers where they are. Explicit removal clears signals to the empty object
-in the same write as the six defaults. Nothing copies a checkpoint, a proposal
-or a dialogue line into `signals`. A checkpoint still holds only `affinityDelta`,
-`typeOverride` and the two baseline revisions.
-
-A full pair read and an outgoing list also return `automatic_signals` and
-`effective_signals`, using the same five keys. `automatic_signals` is folded
-from settled history rows on the applied checkpoint lineage whose public
-reason and signed significance were stored with that row. Last is filled when
-it is empty or the magnitude is at least 3. Best and Worst are filled only at
-or beyond 10 and -10, and an equal magnitude replaces the stored sentence.
-Pending and withdrawn offers are omitted. An older applied checkpoint returns
-only that branch. An authored removal starts the fold again and a tombstone
-exposes an empty automatic object. `effective_signals` uses an authored slot
-when Last is non-empty or when Best or Worst has text or a delta; otherwise it
-uses the automatic slot. Writes do not accept either projection, and prompt
-reads do not select them. The configuration UI still edits and displays
-`signals` only.
+in the same write as the six defaults. Nothing copies a dialogue line into
+`signals`.
 
 The edit API answers `busy` as `409`, so a client knows nothing was
 written and may send the same edit again; a database failure is a `500`

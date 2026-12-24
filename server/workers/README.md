@@ -522,10 +522,9 @@ the NPC's events since `event_gamets` through `ContextManager::recentHistory()`
 `biography.dynamic.max_event_tokens`, 4000; furniture, drawn or sheathed
 weapons and hidden menu topics are left out), its prompt-safe directed
 relationships (`RelationshipConfig::readForSource()`, never private notes),
-how it sees the player now (`RelationshipSession::currentPlayerAttitude()`:
-the learned attitude of the applied checkpoint that dialogue uses, or neutral
-at affinity 0 when nothing was learned; the player has no authored row) and
-the previous recent developments.
+how it feels about the player now (`SentimentManager::promptBlock()`, the
+sentiment block dialogue uses; left out when Sentiment Relationships is off for
+the NPC or nothing was learned yet) and the previous recent developments.
 
 **A new text replaces the old one whole.** It describes who the NPC is today,
 in the form of the authored text (its rules, lists, labels and example
@@ -598,20 +597,6 @@ update" (`api/v1/editing/README.md`). "Update profile now" writes the wake
 signal `cache/worker-wake/dynamic-biography`, which the supervisor turns into
 an immediate run (`WorkerWake`, `WorkerScheduler::wake()`).
 
-## Directed relationships
-
-The `relationships` worker does at most one bounded evaluation per run.
-It requires qualified native receipts and acknowledgements under the current
-load grant. It reports `no_claimable_batch`
-and makes no provider call in that state. While
-`relationship.evaluation.enabled` is off it reports no pending work and claims
-nothing; stored work is kept. It uses `relationship.evaluation.connector_id`,
-else `llm.character_connector_id`, else `llm.background.default_connector_id`.
-Authored relationships are not affected by either setting.
-
-The opt-in OS example and checkpoint behavior are documented in
-[Relationships](./Relationships/README.md).
-
 ## Sentiment relationships (trial)
 
 The `sentiments` worker learns, for NPCs with `relationships.sentiments.enabled`, a 17-feeling vector toward the
@@ -621,5 +606,5 @@ most `relationships.sentiments.evaluations_per_pass` (20) model requests per run
 cache, and appends a snapshot only while its worker-control capture still holds. All its requests share
 `relationships.sentiments.requests_per_hour` (200); when they are used up it reports idle
 `hourly_request_budget_used`. Pending recalculations (`core_npc_sentiment_recalculation`) run before ordinary units. NPCs take turns: the least recently advanced (or never evaluated) NPC goes first, so one NPC's
-long backlog does not hold the others back. It is independent of the `relationships` worker. See
+long backlog does not hold the others back. See
 [SentimentManager](../managers/SentimentManager/README.md).

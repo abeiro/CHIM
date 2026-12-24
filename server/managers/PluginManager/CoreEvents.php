@@ -18,8 +18,6 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Core\DbManager\Dao\MemoryDAO;
-use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chim\Core\DbManager\Database;
 use Chim\Lib\Logger;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
@@ -28,7 +26,6 @@ use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
-use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Throwable;
 
 final class CoreEvents
@@ -185,46 +182,6 @@ final class CoreEvents
         self::publish(Hooks::DIARY_PUBLISHED, $event, 'diary', $playthroughId, [
             'source' => $source, 'entry_id' => $event->entryId, 'character_id' => $characterId, 'gamets' => $event->gamets, 'text' => $event->text,
         ], $characterId);
-    }
-
-    /**
-     * Publishes relationship.settled and CHIM_RelationshipSettled for each change of a checkpoint the game just applied.
-     *
-     * It runs while a dialogue reply is made, so the game push waits one second for the plugin-events worker.
-     */
-    public static function relationshipsSettled(string $playthroughId, string $token, ?string $parentToken): void
-    {
-        $heard = self::heard(Hooks::RELATIONSHIP_SETTLED, 'relationship');
-        $triggered = NpcScriptTriggers::listening('relationship');
-        if (!$heard && !$triggered) {
-            return;
-        }
-        try {
-            $changes = (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))->changesOf($token);
-        } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'Plugins', 'Could not read the settled relationship changes: ' . $exception->getMessage());
-            return;
-        }
-        if ($triggered) {
-            NpcScriptTriggers::happened($playthroughId, 'relationship', array_map(static fn (array $change): array => [
-                'character_id' => $change['source_character_id'], 'target_kind' => $change['target_kind'], 'target_character_id' => $change['target_character_id'],
-                'before' => $change['before']['affinity'], 'after' => $change['after']['affinity'], 'type' => $change['after']['type'],
-                'direction' => match ($change['after']['affinity'] <=> $change['before']['affinity']) {
-                    1 => 'up', -1 => 'down', default => null,
-                },
-            ], $changes));
-        }
-        if (!$heard) {
-            return;
-        }
-        foreach ($changes as $change) {
-            $event = new RelationshipSettledEvent($playthroughId, $token, $parentToken, $change['source_character_id'], $change['target_kind'],
-                $change['target_character_id'], $change['source'], $change['before'], $change['after']);
-            self::publish(Hooks::RELATIONSHIP_SETTLED, $event, 'relationship', $playthroughId, [
-                'target_kind' => $event->targetKind, 'target_character_id' => $event->targetCharacterId, 'source' => $event->source,
-                'before' => $event->before, 'after' => $event->after,
-            ], $event->sourceCharacterId, (float) ($event->after['affinity'] - $event->before['affinity']), 1);
-        }
     }
 
     /**

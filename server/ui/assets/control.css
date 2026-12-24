@@ -142,46 +142,6 @@
     .control-page .cache-table :is(th, td) { padding:6px; }
 }
 
-/* Relationship Logs: donor ui/relationship_logs.php stat boxes, type badges, signed affinity badges and Show Context panel. */
-.control-page .rel-log-stats { display:flex; flex-wrap:wrap; gap:10px 15px; margin-top:14px; }
-.control-page .rel-log-stat { min-width:9rem; padding:8px 12px; border:1px solid #4a4a4a; border-radius:6px; background:#2a2a2a; }
-.control-page .rel-log-stat-label { color:#888; font-size:.85em; }
-.control-page .rel-log-stat-value { color:#f27c11; font-size:1.1em; font-weight:700; }
-.control-page .table-container table.rel-log-table { min-width:680px; font-size:13px; }
-.rel-log-table .col-time { width:15%; } .rel-log-table .col-type { width:13%; } .rel-log-table .col-npc { width:22%; } .rel-log-table .col-changes { width:50%; }
-.control-page .rel-log-clock { color:#f8f9fa; font-weight:700; }
-.control-page .rel-log-date { color:#888; font-size:.85em; }
-.control-page .rel-log-type { display:inline-block; padding:2px 8px; border-radius:4px; font-size:.85em; font-weight:700; white-space:nowrap; }
-.control-page .rel-log-type-eval { background:#1e3a5f; color:#60a5fa; }
-.control-page .rel-log-type-npc2npc { background:#1e3f2f; color:#34d399; }
-.control-page .rel-log-change { margin:0 0 4px; padding:4px 8px; border-radius:4px; background:#1a1a1a; font-size:.95em; }
-.control-page .rel-log-delta { padding:2px 6px; border-radius:3px; font-weight:700; }
-.control-page .rel-log-delta-pos { background:#1e3f1e; color:#4ade80; }
-.control-page .rel-log-delta-neg { background:#3f1e1e; color:#f87171; }
-.control-page .rel-log-delta-zero { background:#2a2a2a; color:#aaa; }
-.control-page .rel-log-type-change { margin-left:8px; color:#f59e0b; font-weight:700; }
-.control-page .rel-log-values { margin-top:2px; color:#aaa; font-size:.9em; }
-.control-page .rel-log-context-wrapper { margin-top:6px; }
-/* A text button like the donor's underlined toggle; the theme's large button sizes are held back. */
-.control-page[data-control-tab="rellogs"] .rel-log-context-toggle { display:inline-flex !important; align-items:center; min-width:0 !important; min-height:26px !important; margin:0 !important; padding:2px 4px !important;
-    border:0 !important; border-radius:4px !important; background:transparent !important; color:#f27c11 !important; box-shadow:none !important;
-    font-family:inherit !important; font-size:.9em !important; font-weight:400 !important; line-height:1.2 !important; text-decoration:underline !important; text-transform:none !important; letter-spacing:normal !important; cursor:pointer; }
-.control-page[data-control-tab="rellogs"] .rel-log-context-toggle:hover { color:#ffb070 !important; }
-.control-page[data-control-tab="rellogs"] .rel-log-context-toggle:focus-visible { outline:2px solid #f27c11 !important; outline-offset:1px; }
-.control-page .rel-log-context { margin-top:6px; padding:10px; border:1px solid #3a3a3a; border-radius:4px; background:#1a1a1a; font-size:.9em; line-height:1.4; }
-.control-page .rel-log-context[hidden] { display:none; }
-.control-page .rel-log-context dl { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:2px 12px; margin:0; }
-.control-page .rel-log-context dl > div { display:contents; }
-.control-page .rel-log-context dt { color:#aaa; font-weight:400; }
-.control-page .rel-log-context dd { margin:0; min-width:0; overflow-wrap:anywhere; }
-.control-page .rel-log-context-note { margin:8px 0 0; color:#888; font-style:italic; }
-/* The narrower table only needs the sideways hint once the frame cannot hold it. */
-.control-page[data-control-tab="rellogs"] .control-scroll-hint { display:none; }
-@container (max-width: 720px) { .control-page[data-control-tab="rellogs"] .control-scroll-hint { display:block; margin:8px 0 4px; } }
-@media (max-width: 600px) {
-    .control-page[data-control-tab="rellogs"] .rel-log-context-toggle { min-height:32px !important; padding-inline:6px !important; }
-}
-
 /* Playthrough Management: copy form, playthrough list and copy list in the Request Logs card look. The shared theme styles
    every <button> with !important, so this tab's buttons restate the .btn-base look as Server Logs does. */
 .control-page[data-control-tab="storage"] .pt-copy-intro { max-width:80ch; margin:0 0 8px; }

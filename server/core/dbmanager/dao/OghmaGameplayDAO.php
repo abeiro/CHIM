@@ -52,7 +52,7 @@ final class OghmaGameplayDAO
     /**
      * Returns the playthrough's cursors, creating them at zero, and locks them until the transaction ends.
      *
-     * @return array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int,
+     * @return array{last_event_id: int, last_milestone_id: int, last_bgl_encounter_id: int,
      *     last_bgl_letter_id: int, last_party: list<int>}
      */
     public static function lockState(string $playthroughId): array
@@ -63,7 +63,7 @@ final class OghmaGameplayDAO
             ['playthrough' => $playthroughId]
         );
         $row = $connection->fetchAssociative(
-            'SELECT last_event_id, last_milestone_id, last_relationship_change_id, last_bgl_encounter_id, last_bgl_letter_id, last_party '
+            'SELECT last_event_id, last_milestone_id, last_bgl_encounter_id, last_bgl_letter_id, last_party '
             . 'FROM core_oghma_gameplay_state WHERE playthrough_id = :playthrough FOR UPDATE',
             ['playthrough' => $playthroughId]
         );
@@ -71,7 +71,6 @@ final class OghmaGameplayDAO
         return [
             'last_event_id' => (int) ($row['last_event_id'] ?? 0),
             'last_milestone_id' => (int) ($row['last_milestone_id'] ?? 0),
-            'last_relationship_change_id' => (int) ($row['last_relationship_change_id'] ?? 0),
             'last_bgl_encounter_id' => (int) ($row['last_bgl_encounter_id'] ?? 0),
             'last_bgl_letter_id' => (int) ($row['last_bgl_letter_id'] ?? 0),
             'last_party' => array_values(array_filter(array_map('intval', self::jsonIds($row['last_party'] ?? null)), static fn (int $id): bool => $id > 0)),
@@ -81,20 +80,19 @@ final class OghmaGameplayDAO
     /**
      * Moves the playthrough's cursors.
      *
-     * @param array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int,
+     * @param array{last_event_id: int, last_milestone_id: int, last_bgl_encounter_id: int,
      *     last_bgl_letter_id: int, last_party: list<int>} $state
      */
     public static function saveState(string $playthroughId, array $state): void
     {
         self::connection()->executeStatement(
             'UPDATE core_oghma_gameplay_state SET last_event_id = :event, last_milestone_id = :milestone, '
-            . 'last_relationship_change_id = :relationship, last_bgl_encounter_id = :encounter, last_bgl_letter_id = :letter, '
+            . 'last_bgl_encounter_id = :encounter, last_bgl_letter_id = :letter, '
             . 'last_party = CAST(:party AS jsonb), updated_at = CURRENT_TIMESTAMP WHERE playthrough_id = :playthrough',
             [
                 'playthrough' => $playthroughId,
                 'event' => $state['last_event_id'],
                 'milestone' => $state['last_milestone_id'],
-                'relationship' => $state['last_relationship_change_id'],
                 'encounter' => $state['last_bgl_encounter_id'],
                 'letter' => $state['last_bgl_letter_id'],
                 'party' => json_encode(array_values($state['last_party']), JSON_THROW_ON_ERROR),
@@ -111,11 +109,10 @@ final class OghmaGameplayDAO
     public static function skipToLatest(string $playthroughId): void
     {
         self::connection()->executeStatement(
-            'INSERT INTO core_oghma_gameplay_state AS s (playthrough_id, last_event_id, last_milestone_id, last_relationship_change_id, '
+            'INSERT INTO core_oghma_gameplay_state AS s (playthrough_id, last_event_id, last_milestone_id, '
             . 'last_bgl_encounter_id, last_bgl_letter_id, last_party) SELECT :playthrough, '
             . '(SELECT COALESCE(MAX(id), 0) FROM core_context_event WHERE playthrough_id = :playthrough), '
             . '(SELECT COALESCE(MAX(milestone_id), 0) FROM core_game_milestone WHERE playthrough_id = :playthrough), '
-            . '(SELECT COALESCE(MAX(id), 0) FROM core_relationship_change WHERE playthrough_id = :playthrough), '
             . '(SELECT COALESCE(MAX(encounter_id), 0) FROM core_bgl_encounter WHERE playthrough_id = :playthrough), '
             . '(SELECT COALESCE(MAX(id), 0) FROM core_bgl_letter WHERE playthrough_id = :playthrough), '
             . "(SELECT COALESCE(jsonb_agg(DISTINCT (m.value->>'character_id')::int ORDER BY (m.value->>'character_id')::int), '[]'::jsonb) "
@@ -127,11 +124,9 @@ final class OghmaGameplayDAO
             . 'ON CONFLICT (playthrough_id) DO UPDATE SET last_party = EXCLUDED.last_party, '
             . 'last_event_id = GREATEST(s.last_event_id, EXCLUDED.last_event_id), '
             . 'last_milestone_id = GREATEST(s.last_milestone_id, EXCLUDED.last_milestone_id), '
-            . 'last_relationship_change_id = GREATEST(s.last_relationship_change_id, EXCLUDED.last_relationship_change_id), '
             . 'last_bgl_encounter_id = GREATEST(s.last_bgl_encounter_id, EXCLUDED.last_bgl_encounter_id), '
             . 'last_bgl_letter_id = GREATEST(s.last_bgl_letter_id, EXCLUDED.last_bgl_letter_id), updated_at = CURRENT_TIMESTAMP '
             . 'WHERE s.last_event_id < EXCLUDED.last_event_id OR s.last_milestone_id < EXCLUDED.last_milestone_id '
-            . 'OR s.last_relationship_change_id < EXCLUDED.last_relationship_change_id '
             . 'OR s.last_bgl_encounter_id < EXCLUDED.last_bgl_encounter_id OR s.last_bgl_letter_id < EXCLUDED.last_bgl_letter_id '
             . 'OR s.last_party IS DISTINCT FROM EXCLUDED.last_party',
             ['playthrough' => $playthroughId]
@@ -242,7 +237,7 @@ final class OghmaGameplayDAO
     }
 
     /**
-     * Counts, up to $cap, the events, deaths and relationship changes after the playthrough's cursors.
+     * Counts, up to $cap, the events and deaths after the playthrough's cursors.
      */
     public static function pendingCount(string $playthroughId, int $cap): int
     {
@@ -251,8 +246,6 @@ final class OghmaGameplayDAO
             . 'AND e.id > COALESCE(s.last_event_id, 0) AND ' . self::eventFilter('e') . ' LIMIT :cap) a) '
             . "+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind IN ('actor_death', 'hold_jarl', 'hold_owner') "
             . 'AND m.milestone_id > COALESCE(s.last_milestone_id, 0) LIMIT :cap) b) '
-            . '+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_relationship_change c WHERE c.playthrough_id = :playthrough '
-            . 'AND c.id > COALESCE(s.last_relationship_change_id, 0) AND c.target_character_id > 0 LIMIT :cap) c) '
             . 'FROM (SELECT 1) one LEFT JOIN core_oghma_gameplay_state s ON s.playthrough_id = :playthrough',
             ['playthrough' => $playthroughId, 'cap' => $cap]
         );
@@ -373,41 +366,6 @@ final class OghmaGameplayDAO
         );
 
         return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'by_player' => (bool) $row['by_player']], $rows);
-    }
-
-    /**
-     * Returns the relationship changes after $afterId between two NPCs, oldest first, stopping before a recent unsettled one.
-     *
-     * An unsettled change may still be confirmed, so it holds the cursor for a while; an older one is passed over.
-     *
-     * @return list<array{id: int, source: int, target: int, settled: bool, after_affinity: ?int, after_type: ?string, game_time: int}>
-     */
-    public static function relationshipChangesAfter(string $playthroughId, int $afterId, int $limit): array
-    {
-        $rows = self::connection()->fetchAllAssociative(
-            'SELECT id, source_character_id, target_character_id, settled, after_affinity, after_type, COALESCE(game_time, 0) AS game_time, '
-            . '(NOT settled AND created_at > LOCALTIMESTAMP - make_interval(secs => :hold)) AS waiting '
-            . 'FROM core_relationship_change WHERE playthrough_id = :playthrough AND id > :after AND target_character_id > 0 '
-            . 'ORDER BY id LIMIT :limit',
-            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit, 'hold' => self::PENDING_HOLD_SECONDS]
-        );
-        $changes = [];
-        foreach ($rows as $row) {
-            if ((bool) $row['waiting']) {
-                break;
-            }
-            $changes[] = [
-                'id' => (int) $row['id'],
-                'source' => (int) $row['source_character_id'],
-                'target' => (int) $row['target_character_id'],
-                'settled' => (bool) $row['settled'],
-                'after_affinity' => $row['after_affinity'] === null ? null : (int) $row['after_affinity'],
-                'after_type' => $row['after_type'] === null ? null : (string) $row['after_type'],
-                'game_time' => max(0, (int) $row['game_time']),
-            ];
-        }
-
-        return $changes;
     }
 
     /**

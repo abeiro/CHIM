@@ -535,8 +535,6 @@ window.ChimSettings = (() => {
         'music.connector_id':['global-connectors','Other connectors'],
         'oghma.routing_connector_id':['global-connectors','Decisions'],
         'bgl.llm_connector_id':['global-connectors','Task connectors'],
-        'relationship.evaluation.enabled':['ai-memory','Relationships'],
-        'relationship.evaluation.connector_id':['global-connectors','Relationship evaluation'],
         'quest.engine.connector_id':['global-connectors','Decisions'],
         'relationships.sentiments.connector_id':['global-connectors','Decisions'],
         'quest.dialogue_intent.enabled':['world','CHIM Quests'],
@@ -566,7 +564,6 @@ window.ChimSettings = (() => {
         'npc.silent_voice_scope':['voice','Silent NPC lines'],
         'npc.silent_voice_cold_wait_ms':['voice','Silent NPC lines'],
         'npc.silent_voice_hold_next_choice':['voice','Silent NPC lines'],
-        'relationships.update_chance':['ai-memory','Relationships'],
         'relationships.sentiments.enabled':['ai-memory','Relationships'],
         'relationships.sentiments.reaction_strength':['ai-memory','Relationships'],
         'relationships.sentiments.min_reaction':['ai-memory','Relationships'],
@@ -577,7 +574,6 @@ window.ChimSettings = (() => {
         'relationships.sentiments.requests_per_hour':['ai-memory','Relationships'],
         'relationships.sentiments.backfill':['ai-memory','Relationships'],
         'relationships.sentiments.backfill_days':['ai-memory','Relationships'],
-        'relationships.never_clear_data':['ai-memory','Save loading'],
         'timeline.rollback_prompt_days':['ai-memory','Save loading'],
         'timeline.kept_branches':['ai-memory','Save loading'],
         'memory.compact_scene_history':['context-knowledge','Memory in replies'],
@@ -748,7 +744,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.enabled':['lore','Who knows whom'],
         'oghma.gameplay.knows.talk_days':['lore','Who knows whom'],
         'oghma.gameplay.knows.party_days':['lore','Who knows whom'],
-        'oghma.gameplay.knows.relationship_affinity':['lore','Who knows whom'],
         'oghma.gameplay.knows.bgl_counts':['lore','Learning from Background Life'],
         'oghma.gameplay.knows.max_names_per_level':['context-knowledge','Dynamic Oghma'],
         'oghma.gameplay.facts.deaths':['lore','Witnessed facts'],
@@ -947,8 +942,6 @@ window.ChimSettings = (() => {
         'music.connector_id':'Music service bards use to sing songs. Off disables songs.',
         'oghma.routing_connector_id':'Picks the right lore entry when a question matches several. Empty uses the decision model; Off uses built-in matching.',
         'bgl.llm_connector_id':'Model that writes Background Life events. Empty uses the large tasks model; Off stops it.',
-        'relationship.evaluation.enabled':'NPCs\' feelings toward others change from conversations. Off pauses changes; existing ones stay.',
-        'relationship.evaluation.connector_id':'Model that updates NPC relationships and runs Build with AI. Empty uses the large tasks model.',
         'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model. Only used when Run CHIM quests is on.',
         'relationships.sentiments.connector_id':'Decision model that scores sentiment relationships in the background. Empty uses the decision model. Off asks no model. Only used for NPCs with Sentiment relationships on.',
         'quest.dialogue_intent.enabled':'Reads supported conversation for what you want to do in a quest. Needed to advance quests from dialogue.',
@@ -975,7 +968,6 @@ window.ChimSettings = (() => {
         'npc.silent_voice_scope':'Menu replies only, or menu replies and scenes. Scene lines play only if their voice is ready in time.',
         'npc.silent_voice_cold_wait_ms':'How long the game waits for a voice that is not ready before leaving the line silent.',
         'npc.silent_voice_hold_next_choice':'Holds your next dialogue choice until the NPC finishes its voiced reply, so lines do not overlap.',
-        'relationships.update_chance':'Percent of finished conversations that update the NPC\'s relationship with you. 0 stops updates; saved relationships still apply.',
         'relationships.sentiments.reaction_strength':'Sentiment Relationships: how strongly one line, diary entry or thought moves the feelings at first. Later interactions move them less (divided by the square root of the count). Higher makes NPCs warm up or turn cold faster. Applies to new evaluations; use Recalculate on the NPC to apply it to the past.',
         'relationships.sentiments.min_reaction':'Sentiment Relationships: the reaction never gets weaker than this, so long relationships still move. Applies to new evaluations; use Recalculate to apply it to the past.',
         'relationships.sentiments.fade_days':'Sentiment Relationships: in-game days for a feeling to fade to zero while the NPC and you have no contact. 0 never fades. Applies at once.',
@@ -986,7 +978,6 @@ window.ChimSettings = (() => {
         'relationships.sentiments.backfill':'Sentiment Relationships: what an NPC learns from when the feature is first turned on for it in a save: its whole history, only the last days, or only what happens from now on. Recalculate starts from the same point.',
         'relationships.sentiments.backfill_days':'Sentiment Relationships: with Backfill on Last days, how many in-game days of history are read.',
         'relationships.sentiments.enabled':'The NPC learns 17 feelings toward you from its lines, diaries, thoughts, fights and trades, and its relationship labels reach its replies. On by default; turn it off for a profile or one NPC. Relationships between NPCs are not learned yet.',
-        'relationships.never_clear_data':'Loading an older save of this playthrough keeps relationships NPCs learned later. Other playthroughs are never used.',
         'timeline.rollback_prompt_days':'Loading a save this many game days behind your latest events asks whether to keep the later events as a timeline. Shorter jumps delete them. 0 always deletes.',
         'timeline.kept_branches':'Unanswered timelines kept per playthrough, oldest deleted first. Timelines you chose to keep stay.',
         'memory.compact_scene_history':'Compact story style only: adds summaries of recent scenes before the conversation. Off makes prompts shorter.',
@@ -1148,7 +1139,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.enabled':'NPCs who talk, travel together or bond learn each other\'s names.',
         'oghma.gameplay.knows.talk_days':'Game days two NPCs must talk before they know each other well.',
         'oghma.gameplay.knows.party_days':'Game days two NPCs must spend in your party before they know each other well.',
-        'oghma.gameplay.knows.relationship_affinity':'How strong a liking or dislike must be before two NPCs know each other well.',
         'oghma.gameplay.knows.bgl_counts':'Background Life conversations between NPCs count as talking together.',
         'oghma.gameplay.facts.deaths':'A death becomes a fact known first to the killer and those who saw it.',
         'oghma.gameplay.facts.crime_murder':'Witnesses remember a murder by you and may spread it.',
@@ -1469,7 +1459,7 @@ window.ChimSettings = (() => {
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
-        'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id','relationships.sentiments.connector_id']);
+        'biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id','relationships.sentiments.connector_id']);
     // Decision pickers: one global decision connector (llm.decisions_connector_id) and the per-feature overrides under it.
     // They list only decision connectors: the server's list keyed by the setting, else the decision-only connectors of the
     // general LLM list (same model rule as LLMWrapper::isDecisionOnly()). A chat connector is never offered here.
@@ -1513,7 +1503,6 @@ window.ChimSettings = (() => {
         'conversations.connector_id':'Use decision model',
         'quest.engine.connector_id':'Use decision model',
         'relationships.sentiments.connector_id':'Use decision model',
-        'relationship.evaluation.connector_id':'Use large tasks model',
         'biography.generation.connector_id':'Use large tasks model',
         'quest.creation.connector_id':'Use large tasks model',
         'tts.npc_connector_id':'Not selected',
@@ -1580,7 +1569,6 @@ window.ChimSettings = (() => {
         'dialogue.rechat.strict_reply': 'Answer the last speaker',
         'conversations.connector_id': 'Who answers model',
         'dialogue.rechat.allow_actions': 'Actions in follow-ups',
-        'relationships.update_chance': 'Relationship update chance',
         'relationships.sentiments.enabled': 'Sentiment relationships',
         'relationships.sentiments.reaction_strength': 'Sentiment reaction strength',
         'relationships.sentiments.min_reaction': 'Sentiment minimum reaction',
@@ -1591,7 +1579,6 @@ window.ChimSettings = (() => {
         'relationships.sentiments.requests_per_hour': 'Sentiment requests per hour',
         'relationships.sentiments.backfill': 'Sentiment backfill',
         'relationships.sentiments.backfill_days': 'Sentiment backfill days',
-        'relationships.never_clear_data': 'Keep relationships on reload',
         'timeline.rollback_prompt_days': 'Ask on loads older than (game days)',
         'timeline.kept_branches': 'Saved timelines per playthrough',
         'dialogue.companion_comments.chance': 'After-fight comments',
@@ -1641,7 +1628,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.enabled': 'Who knows whom',
         'oghma.gameplay.knows.talk_days': 'Days talking',
         'oghma.gameplay.knows.party_days': 'Days travelling together',
-        'oghma.gameplay.knows.relationship_affinity': 'Bond strength',
         'oghma.gameplay.knows.bgl_counts': 'Background Life conversations',
         'oghma.gameplay.knows.max_names_per_level': 'Names per article level',
         'oghma.gameplay.facts.deaths': 'Deaths',
@@ -1730,8 +1716,6 @@ window.ChimSettings = (() => {
         'bgl.relation': 'Relation to you',
         'bgl.llm_connector_id': 'Background Life model',
         'bgl.llm_enabled': 'Background Life AI',
-        'relationship.evaluation.enabled': 'Relationship changes',
-        'relationship.evaluation.connector_id': 'Relationship model',
         'llm.action_fallback_connector_id': 'Actions backup (chat model)',
         'llm.dialogue_fallback_connector_id': 'Backup chat model',
         'llm.dialogue_first_text_seconds': 'Switch to backup after',
@@ -1937,7 +1921,7 @@ window.ChimSettings = (() => {
     const unlistedSettings = new Set(['ui.favorite_settings','quickstart.prompt_size','dialogue.connector.rotate','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','vision.background.interval_seconds']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after the More settings button of their section.
-    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','relationships.sentiments.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','dialogue.actions.family_lines','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item','llm.action_option_pruning']);
+    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','quest.engine.connector_id','relationships.sentiments.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','dialogue.actions.family_lines','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters','conversations.gap','conversations.variation','conversations.overlap','conversations.overlap_ms','conversations.voices','conversations.generations','conversations.orders','bard.singing_voice','vision.items.calls_per_hour','oghma.gameplay.lore.per_line','oghma.gameplay.books.topics_per_book','diary.connector_id','bgl.home','bgl.job','bgl.job_item','llm.action_option_pruning']);
     for (const key of [
         'conversations.group_size',
         'conversations.members',
@@ -3648,7 +3632,7 @@ window.ChimSettings = (() => {
                 form.addEventListener('change',() => decisionState(form));
             }
             // Task connectors outside the Task connectors card show the route an empty choice falls back to.
-            for (const key of [DECISIONS_KEY,'relationship.evaluation.connector_id','biography.generation.connector_id']) {
+            for (const key of [DECISIONS_KEY,'biography.generation.connector_id']) {
                 if (key === DECISIONS_KEY && !routing?.background?.[key]) continue;
                 container.querySelector(`[data-key="${key}"] .setting-help`)?.insertAdjacentHTML('afterbegin',
                     `<p class="setting-summary" data-summary="${key}">${escape(statusText(routing?.background?.[key]))}</p>`);

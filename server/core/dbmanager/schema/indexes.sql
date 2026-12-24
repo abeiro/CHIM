@@ -468,18 +468,6 @@ CREATE INDEX core_profile_chat_mode_connector ON core_profile_chat_mode USING bt
 CREATE UNIQUE INDEX core_profiles_settings_role_uidx ON core_profiles USING btree (settings_role) WHERE (settings_role IS NOT NULL);
 
 -- next
-CREATE UNIQUE INDEX core_relationship_change_checkpoint_target_idx ON core_relationship_change USING btree (checkpoint_token, source_character_id, COALESCE(target_character_id, 0)) WHERE (checkpoint_token IS NOT NULL);
-
--- next
-CREATE INDEX core_relationship_change_recent_idx ON core_relationship_change USING btree (playthrough_id, source_character_id, id DESC);
-
--- next
-CREATE INDEX core_relationship_checkpoint_playthrough_idx ON core_relationship_checkpoint USING btree (playthrough_id);
-
--- next
-CREATE INDEX core_relationship_output_exchange_idx ON core_relationship_output_proof USING btree (grant_id, exchange_id);
-
--- next
 CREATE INDEX core_soulgaze_image_created_idx ON core_soulgaze_image USING btree (created_at);
 
 -- next

@@ -92,13 +92,6 @@ A save without a stored playthrough ID (made before playthrough IDs existed, or 
 without the plugin) gets an ID made from its save file name (`playthrough_from_save` in the log), so
 loading the same save file again, even after the game restarts, keeps one playthrough.
 
-When relationship checkpoints are available, `save/loaded` also carries the co-save's
-`relationship_checkpoint` record (version 1) and, beside it, `relationship_retention: true`. The
-server's reply must echo the sent token, `playthrough_id` and `session_id` with a UUID `grant`. It may
-add `retained_token`, a different lowercase UUID, when the server keeps a newer token for this
-playthrough; the plugin then adopts that token with the grant, so later saves write it and later
-requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
-reply for an older load, is refused whole and the load gets no grant.
 
 A load that rewinds at least `timeline.rollback_prompt_days` in-game days (server setting, default 1)
 is archived by the server as another timeline before it answers; the `save/loaded` (or `save/created`)

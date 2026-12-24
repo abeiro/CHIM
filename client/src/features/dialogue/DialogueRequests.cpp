@@ -56,7 +56,6 @@
 #include "features/vision/NpcPerception.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
-#include "features/relationships/RelationshipCheckpoint.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PlayerAttention.h"
@@ -2671,12 +2670,6 @@ namespace chim {
             }
             onRefused(argResponse, listenerName, session);
         };
-        if (!scene) {
-            auto relationship = RelationshipCheckpoint::requestContext(argSession, chainId);
-            if (!relationship.is_null()) {
-                body["relationship_context"] = std::move(relationship);
-            }
-        }
         // A reconnect, disconnect or API failure while the line waits in the queue changes the
         // generation; the line is then still sent, only without the levels.
         // nearby_equipped_items is dropped when its capability answer changes. nearby_actor_factions is

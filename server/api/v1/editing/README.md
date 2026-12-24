@@ -74,10 +74,6 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | GET | `/edit/playthrough/{playthrough_id}/relationships/{source}` | Pages stored outgoing rows (`limit`, `offset`). |
 | GET | `/edit/playthrough/{playthrough_id}/relationships/{source}/{target}` | Reads how one NPC sees another. |
 | PUT | `/edit/playthrough/{playthrough_id}/relationships/{source}/{target}` | Replaces it. Body: the six fields and `expected_revision`. |
-| GET | `/edit/playthrough/{playthrough_id}/relationships/{source}/history` | Reads the 10 newest committed visible changes for that source. No query parameters. |
-| GET | `/edit/playthrough/{playthrough_id}/relationships/{source}/player-attitude` | Reads how that source currently sees the player in the loaded save. Read-only. No query parameters. |
-| GET | `/edit/playthrough/{playthrough_id}/relationships/{source}/automatic-lock` | Reads that source's outgoing automatic-update lock. |
-| PUT | `/edit/playthrough/{playthrough_id}/relationships/{source}/automatic-lock` | Sets it. Body: `locked` and `expected_revision`. Same-origin. |
 | GET, POST, PUT | `/edit/npc-schedules/{playthrough_id}/{character_id}[/{schedule_id}\|/occurrences]` | NPC schedules, local and same-origin only; see `managers/ScheduleManager/README.md`. |
 | GET | `/edit/npc/{character_id}/profile-revisions` | Lists retained previous NPC profile edits and the current revision witness. |
 | POST | `/edit/npc/{character_id}/profile-revisions` | Restores one previous profile. Body: `revision_id`, `expected_revision` and `expected_profile_hash`. |
@@ -898,96 +894,13 @@ party (see
 [In dialogue](../../../core/entities/RELATIONSHIP_CONFIG.md#in-dialogue));
 private notes and the lock flag never reach it.
 
-`GET .../relationships/{source}/history` answers
-`{"playthrough_id", "source_character_id", "items"}` and is `Cache-Control: no-store`.
-`items` holds at most the 10 newest committed visible changes for that exact
-source, newest first by id. Authored edits stay visible. An automatic change is stored
-with the checkpoint that proposed it and is included only when that checkpoint
-is the playthrough's applied checkpoint or a recorded parent of it. With no
-session for that playthrough, the retained pointer is the start of that chain.
-A pending offer or an abandoned branch is omitted.
-
-The row staged at evaluation is provisional. Exposure is kept on the checkpoint
-so loading an older save and then the newer save can still settle the change.
-The first apply of an exposed offer,
-and a save load that adopts that exposed offer, settles each component from the
-authored baseline current at that moment. Affinity and type are settled separately.
-A component that still differs keeps that before and after. A component that no
-longer differs keeps the current effective value on both sides. The kind is
-`affinity` when affinity changed, including when type also changed, and `type`
-when only type changed. When neither changed, the staged row is not made visible.
-`game_time` stays the exchange's game time. The row's id is assigned at that
-apply, so it sorts after authored edits committed while the offer was only staged,
-and `created_at` is that apply time. An automatic row already on the applied
-lineage is not rewritten or removed when a later manual edit changes the baseline.
-
-One automatic update that changes both affinity and type is a single `affinity`
-row carrying both pairs. A manual edit that changes both writes two rows, a
-`type` row and then an `affinity` row, each carrying both pairs. A manual edit
-that changes only one of them still stores the other field's current pair.
-Settlement does not turn the automatic combined row into those two manual rows.
-Each item is `id`, `kind` (`add`, `remove`, `affinity` or
-`type`), `target_character_id`, `target_name`, `before_affinity`, `after_affinity`,
-`before_type`, `after_type`, `reason`, `game_time` and `created_at`. A field that
-was not part of the committed change is null. An accepted public sentence is
-stored in `reason` with its signed significance; `reason` stays null until that
-row is settled, and significance is not a history field. A player target has a null
-`target_character_id` and the name `Player`. A missing NPC is `NPC #{id}`.
-Private notes, authored detail and dialogue are not selected. Existing rows are
-not turned into history. The playthrough and the source must exist, or the
-answer is `404` starting with `not_found`. Any query parameter is `400`. Other
-methods are `405`.
-
-`GET .../relationships/{source}/player-attitude` answers
-`{"playthrough_id", "source_character_id", "status", "affinity", "type"}` and is
-`Cache-Control: no-store`. It is the attitude dialogue uses for that NPC toward
-the player, read from the checkpoint the playthrough's relationship session has
-applied, and only while that playthrough is the active one. A pending offer is
-not applied and never shows. A player pair has no authored row, so its baseline
-is affinity 0 and type `neutral`.
-
-- `applied`: a learned state exists; `affinity` and `type` are its effective values.
-- `neutral`: nothing was learned toward the player in the loaded save, or the
-  applied checkpoint cannot be read; `affinity` is 0 and `type` is `neutral`.
-- `not_loaded`: this playthrough is not the active one; `affinity` and `type` are null.
-
-No token, evidence, reason, prompt or author text is returned. The schema
-announces it as `relationships.player_attitude` (`path`, `method`, `statuses`,
-`writes: false`). The playthrough and the source must exist, or the answer is
-`404` starting with `not_found`. Any query parameter is `400`. Other methods
-are `405`. Recent changes and Relationship Logs are read as before.
-
-The source-wide automatic-update lock is a different row from any pair's
-`automatic_updates_locked` flag. It covers only that source's outgoing
-relationships in that playthrough.
-
-- `GET .../relationships/{source}/automatic-lock` answers
-  `{"playthrough_id", "source_character_id", "locked", "revision", "stored", "exists"}`.
-  No stored row is `locked: false`, `revision: 0`, `stored: false` when the
-  playthrough and the source exist. A stored row is returned even if one of
-  them is later removed. `404` starting with `not_found` means there is no row
-  and the playthrough or the source is missing. Query parameters are `400`.
-- `PUT .../relationships/{source}/automatic-lock` sends exactly
-  `{"locked": true|false, "expected_revision": <integer>}`. It must be
-  same-origin JSON with `X-Chim-Request: relationship-automatic-lock`; that
-  check runs before the body is read, and a failure is `403` `invalid_origin`.
-  The same flag at the current revision answers `changed: false` and does not
-  move the revision. A different flag stores the next revision, including an
-  unlock. Pair rows, baselines and history are not written. `409` starting
-  with `stale_revision` writes nothing. `404` starting with `not_found` creates
-  nothing. Answers add `changed` to the GET shape and are `Cache-Control: no-store`.
-
 - `GET .../relationships/{source}` answers `{"playthrough_id", "source_character_id", "items", "total", "limit", "offset"}`.
   Each item is one stored outgoing row that has not been explicitly removed,
   ordered by `target_character_id`: `target_character_id`, `target_name`,
   `affinity` (stored `baseline_affinity`), `relation_type` (stored
-  `baseline_type`), `relation_detail`, `signals`, `automatic_signals` and
-  `effective_signals`. An ordinary row at affinity 0,
+  `baseline_type`), `relation_detail` and `signals`. An ordinary row at affinity 0,
   including one that holds only private notes, stays in the list. A missing
-  target is labeled `NPC #{id}`. `signals` is the validated authored object only.
-  `automatic_signals` is the settled applied-lineage projection, and
-  `effective_signals` lets a non-empty authored slot replace that projection.
-  Neither is accepted on a write.
+  target is labeled `NPC #{id}`. `signals` is the validated authored object.
   `private_notes`, `custom_info`, the lock flag and gameplay text are not selected.
   The playthrough and the source must exist, or the
   answer is `404` starting with `not_found`. `limit` is 1–500 (default 50)
@@ -1002,24 +915,12 @@ relationships in that playthrough.
   An existing tombstone is not rewritten and is not counted. The row stays in
   the table: its six fields and signals become the defaults, and `revision`
   and both baseline markers become that row's next revision. Incoming rows,
-  other sources, other playthroughs and checkpoint rows are left alone. A query
+  other sources and other playthroughs are left alone. A query
   parameter is `400` and writes nothing. `404` starting with `not_found` means
   the playthrough or the source character is missing and nothing was written.
   `409` starting with `revision_exhausted` means one current row cannot advance,
   and no row was written. A second clear of a scope that is already clear
   answers `removed_count` 0.
-- `POST /edit/playthrough/{playthrough_id}/relationships/{source}/build-preview`
-  requires same-origin JSON with `X-Chim-Request: npc-relationship-build` and
-  takes optional `event_limit` (integer 25–400, default 200) and `direction`
-  (plain text, up to 400 characters). It accepts no query parameters.
-  The relationship connector (else the large tasks model, then Characters &
-  World, then the default background model) proposes changes from visible recent
-  history in the exact active playthrough. The response includes
-  `playthrough_id`, `source_character_id`, `event_limit`, `event_count` and
-  `proposals`. Each proposal has `target_character_id`, `target_name`,
-  `affinity`, `relation_type`, `reason` and the observed pair `revision`.
-  Preview changes no relationship records. A confirmed change uses the normal
-  pair PUT and its `expected_revision`; a missing pair starts at revision 0.
 - The key is exact. The playthrough ID must be the lowercase UUID, never
   trimmed or lowercased, and never replaced by the active playthrough;
   inactive playthroughs can be edited too. `source` and `target` are
@@ -1027,17 +928,9 @@ relationships in that playthrough.
   most 2147483647, and different from each other. The pair is directed:
   `/12/47` and `/47/12` are two independent rows.
 - `GET` answers `{"item": {...}, "exists": {"playthrough", "source_character",
-  "target_character"}}`. The item holds the six fields, `signals`,
-  `automatic_signals`, `effective_signals`, `stored`, `removed`,
-  `revision`, both baseline markers and the times. `signals` stays the editable
-  authored object. The other two are read-only and use the same five keys.
-  `automatic_signals` folds settled public reasons on the applied checkpoint
-  lineage: Last when none is stored or the magnitude is at least 3, Best and
-  Worst only at or beyond 10 and -10, with an equal magnitude replacing the
-  sentence. A pending offer, a withdrawn offer and another branch are omitted.
-  A tombstone's automatic object is empty. `effective_signals` keeps an authored
-  Last when its text is non-empty, and an authored Best or Worst when its text
-  or delta is set. A pair never configured
+  "target_character"}}`. The item holds the six fields, `signals`, `stored`,
+  `removed`, `revision`, both baseline markers and the times. `signals` is the
+  editable authored object. A pair never configured
   reads as the defaults at revision 0 (`stored: false`, `removed: false`, empty `signals`). A
   stored row is returned even when its NPCs or playthrough are gone; `exists`
   says which are missing, and the row stays editable by its exact key. An
@@ -1055,8 +948,7 @@ relationships in that playthrough.
   six-field caller stays valid. `PUT` does not require `X-Chim-Request`. It
   answers `{"item": {...}, "exists": {...}, "changed": true}` with the next
   revision, or `"changed": false` when the values were already saved at that
-  revision. That item is the stored row: it does not add `automatic_signals`
-  or `effective_signals`. A signals-only change moves `revision` and leaves both baseline
+  revision. That item is the stored row. A signals-only change moves `revision` and leaves both baseline
   markers alone.
 - `DELETE` takes `{"expected_revision": <integer>}`. It must come from a page
   of this server: `Content-Type: application/json`, `X-Chim-Request: npc-relationships`,

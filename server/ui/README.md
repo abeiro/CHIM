@@ -828,16 +828,6 @@ Response Queue is also available in Control Panel. It inspects stored messages
 without consuming delivery. View includes the original request, response payload,
 timestamps and notification state. See [queue evidence](evidence/response-queue.md).
 
-Relationship Logs shows up to 50 learned changes for the active playthrough
-at `/ui/?section=control&tab=rellogs`. Loading an older save selects its
-checkpoint history unless Never Clear Relationship Data retains a newer
-checkpoint. The page marks where older changes predate recording. Authored
-relationship settings remain in the NPC editor. The table follows the donor
-layout: Time (UTC), Type (Evaluation toward the player or NPC-to-NPC), NPC,
-and Changes & Context. Show Context lists only the recorded change; dialogue
-is not stored with it. The Type and Change filters work on the loaded list
-and are kept in the address.
-
 The former Latency tab is retired. Its bookmarks
 (`/ui/?section=control&tab=latency`) redirect to Request Logs.
 
