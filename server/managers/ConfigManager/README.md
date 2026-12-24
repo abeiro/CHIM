@@ -27,7 +27,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
 | `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
-| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
+| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, on), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still

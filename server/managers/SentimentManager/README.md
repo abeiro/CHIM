@@ -1,8 +1,7 @@
-# SentimentManager: sentiment relationships (trial)
+# SentimentManager: sentiment relationships
 
-A second relationship system, ported from the sentiments proof of concept. Phase 1 covers **NPC → player** only:
-for an NPC with the trial on, the existing relationships (`workers/Relationships`) stop updating that NPC's
-relationship toward the player (`RelationshipSession::leftToSentiments`). Relationships between NPCs stay with them.
+CHIM's relationship system, ported from the sentiments proof of concept and on by default. Phase 1 covers
+**NPC → player** only; relationships between NPCs (Phase 2) are not built yet.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt
@@ -13,7 +12,7 @@ turns the vector, plus explicit evidence, into labels such as "Close Ally", "Com
 
 | Setting | Scope | Default | Meaning |
 | --- | --- | --- | --- |
-| `relationships.sentiments.enabled` | Global, profile, NPC | off | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
+| `relationships.sentiments.enabled` | Global, profile, NPC | on | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
 | `relationships.sentiments.connector_id` | Global | empty | Decision connector of the worker. Empty uses `llm.decisions_connector_id`; 0 is Off. A chat connector is never used. |
 
 ## Settings
