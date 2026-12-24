@@ -14,7 +14,6 @@ use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
-use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Managers\PluginManager\DeliveryOutcome;
 use Chim\Managers\PluginManager\PluginFailures;
@@ -123,8 +122,6 @@ final class DeferredEventsTest extends TestCase
             new MemoryRecordedEvent(self::PLAYTHROUGH, 'context', '3-9', 500,
                 [['id' => 4, 'owner_character_id' => 7, 'character_ids' => [7, 8], 'type' => 'experience', 'text' => 'Met the Dragonborn.']]),
             new DiaryPublishedEvent(self::PLAYTHROUGH, DiaryPublishedEvent::PLAYER, 2, null, 600, 'Dear diary.'),
-            new RelationshipSettledEvent(self::PLAYTHROUGH, 'token', null, 7, 'player', null, 'plugin',
-                ['affinity' => 0, 'type' => 'neutral'], ['affinity' => 10, 'type' => 'grateful']),
             new NpcPlanFinishedEvent(self::PLAYTHROUGH, 'plan-1', NpcPlanFinishedEvent::SCRIPT, null, 'failed', 'timeout', 'assistant'),
         ];
         foreach ($events as $event) {

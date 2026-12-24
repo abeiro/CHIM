@@ -258,7 +258,7 @@ final class GroupWillingness {
                 $context['location'] = mb_substr($location, 0, 128);
             }
         }
-        if (!$selection->excludes('relationships')) {
+        if (!$selection->excludes('attitude_to_player')) {
             // The feelings the companion learned toward the player, when sentiment relationships are on for it.
             // A failed read leaves them out, as in the dialogue prompt.
             try {

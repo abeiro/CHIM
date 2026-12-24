@@ -165,7 +165,7 @@ final class EventReader
     /**
      * Deletes up to 200 events of the active playthrough under the History page's rules and says what happened to each.
      *
-     * Events still in progress, cited by a relationship as proof, or that a diary was written from (unless
+     * Events still in progress, or that a diary was written from (unless
      * $includeDiaries) are kept, with a reason. branch names the deletion for undoDelete().
      *
      * @param list<int> $eventIds

@@ -23,7 +23,6 @@ use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\PhysicalObservation;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\VisionDescription;
 use Chim\Lib\PlayerName;
 use Chim\Lib\SoftFailure;
@@ -643,8 +642,6 @@ final class ContextManager
      * It is read only for a resolved NPC the request marks eligible, and shown only when the player made it
      * known to all; otherwise it is empty, so no hook or prompt sees private text (see playerBackground()).
      * It is authored, not observed, and no other section is chosen with it.
-     * The relationships are the NPC's own authored view of the request's relationship targets, read
-     * only while this playthrough is the active one and both NPCs are active; they choose nothing else.
      * The NPC's condition in its profile copy is always replaced by the one the game read for this line,
      * empty when unknown, so a stored and maybe stale condition never reaches the prompt; the stored
      * profile is not changed. The player's condition is a section of its own.
@@ -755,10 +752,6 @@ final class ContextManager
         $sections = [
             'world' => $world,
             'character' => $profile,
-            // How the NPC itself sees the placed NPCs of the scene, as an author set it; one bounded read, no private notes.
-            'relationships' => $npcId === null || $request->relationshipTargetIds === []
-                ? []
-                : RelationshipConfig::readForPrompt($request->playthroughId, $npcId, $request->relationshipTargetIds),
             // Only a resolved NPC uses the inventory the game read for it; unknown stays null.
             'inventory' => $npcId === null ? null : $request->listenerInventory,
             'playerBackground' => self::playerBackground($request),
@@ -1267,7 +1260,7 @@ final class ContextManager
             $request->intent,
             $newestGamets,
             $request->locationId,
-            $request->relationshipTargetIds,
+            $request->sceneCharacterIds,
             self::latestReplyMood($recent, $request->npcCharacterId)
         );
     }

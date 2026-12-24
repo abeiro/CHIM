@@ -265,7 +265,6 @@ the filter, and the saved script with these arguments, at once. The player, the 
 | `event` | `{type, where?, actor?}` | A context event of that type (`EventTypeRegistry`: core types and enabled plugins' `plugin.<id>.<name>`). `where` maps up to 5 declared, non-list payload fields to a value of the field's type: text compares with `lower(payload->>field)`, other values as JSON. `actor` (an NPC) must be in `characters_present`. |
 | `memory` | `{npc?}` | `CoreEvents::memoriesStored`: one queued row per stored memory; `npc` matches its owner or any of its characters. |
 | `diary` | `{npc?, source?}` | `CoreEvents::diaryWritten`; `npc: "player"` is the player's diary; `source` `player`, `requested` or `wait`. |
-| `relationship` | `{npc?, direction?}` | `CoreEvents::relationshipsSettled`, one row per settled change; `npc` is the NPC whose view changed, `direction` `up` or `down` by affinity. |
 | `script_finished` | `{script?, status?}` | `CoreEvents::planFinished` for `kind = 'script'`; `script` is a saved script, matched by run name (its own name, or `<name> t<id>` from a trigger); `status` one of `NpcPlanStore::FINAL_STATES`. |
 
 - Event sources: the game already sends location changes and the player's lines (`core_context_event`), and the worker

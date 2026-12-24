@@ -15,7 +15,7 @@
     // Colour groups of the prompt; each tag belongs to one, plugin sections and anything new to Instructions.
     const GROUPS = {
         instr: ['Instructions', ['roleplay_instructions', 'shared_roleplay_guidance', 'general_instructions', 'available_actions_list', 'context_guidance', 'turn', 'line_extras']],
-        id: ['Who the NPC is', ['relationships', 'player_background', 'player_identity', 'standing_orders', 'quest_journal', 'letter_correspondence', 'scene_notes', 'inventory', 'character']],
+        id: ['Who the NPC is', ['player_background', 'player_identity', 'standing_orders', 'quest_journal', 'letter_correspondence', 'scene_notes', 'inventory', 'character']],
         scene: ['The scene now', ['world', 'player_condition', 'nearby_actors', 'nearby_creatures', 'nearby_items', 'in_sight', 'adventuring_party', 'points_of_interest']],
         know: ['What they know', ['knowledge', 'memories', 'rumors', 'first_meeting']],
         hist: ['What happened', ['history']],

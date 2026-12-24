@@ -14,7 +14,7 @@ messages, the readings go after the leading system messages instead.
 The system message puts the sections that rarely change between turns of one
 NPC first and the per-turn ones last, so a provider's prompt cache can reuse
 the longest possible prefix: the roleplay instructions and shared roleplay
-guidance; then `<relationships>`, `<player_background>`, `<player_identity>`,
+guidance; then `<player_background>`, `<player_identity>`,
 `<standing_orders>`, `<quest_journal>`, `<letter_correspondence>`,
 `<scene_notes>` and `<inventory>`; then `<character>`, `<world>` (its
 clock changes every turn), `<player_condition>`, `<knowledge>`, `<memories>`,
@@ -32,8 +32,7 @@ section still follows the core section it names.
 the first system message. They go in a second system message right after the
 history, so the history stays in the prefix a provider can reuse from its
 cache. Without history the two parts stay one system message, as written
-above. The relationship targets after the speaker are sorted by character ID,
-so the game's actor order does not change `<relationships>` between turns.
+above.
 
 ### Standard history: one system message
 
@@ -41,7 +40,7 @@ With `context.history_mode` set to `standard` (Compact Chat off) the prompt has
 exactly one system message: the roleplay instructions and the shared roleplay
 guidance. Every other section is its own user message, before the history:
 `<character>` first (its bio is always its own `### Bio` section), then the
-profile sections that come before it in the list above (`<relationships>` to
+profile sections that come before it in the list above (`<player_background>` to
 `<inventory>`, so the quest journal and inventory follow the character), then
 `<world>`, `<memories>` and the other live sections in their order, each apart,
 and the rough timestamps index. A plugin section stays with the core section it
@@ -166,19 +165,8 @@ rules and the JSON reply format. A narrator's own prompt texts (`prompt_head`, `
 `oghma_knowledge_tags` and the welcome, random, bored and quest comment
 prompts) are its settings, edited on the Narrators page, not templates here.
 
-The authored relationships (`sections['relationships']`, from
-`RelationshipConfig::readForPrompt()`) are written as `<relationships>` right
-after the roleplay instructions and shared roleplay guidance,
-before `<character>`: at most 4 pairs, each the NPC's own view of one target
-(`Name (#id)`, type, affinity, detail, custom info), escaped, under a header
-saying the texts are the author's data, not instructions, and allow no
-action. Only the first 8 entries are checked again; malformed, repeated or
-oversized ones are left out and no other key (such as private notes) is ever written. The tag is
-reserved even when empty. See
-[`RELATIONSHIP_CONFIG.md`](../../core/entities/RELATIONSHIP_CONFIG.md#in-dialogue).
-
 The player background (`sections['playerBackground']`) is written as
-`<player_background>` right after `<relationships>` and before `<knowledge>`: the
+`<player_background>` right after the roleplay instructions and shared roleplay guidance and before `<knowledge>`: the
 text the player wrote about their own character, kept byte for byte apart
 from XML escaping (so it may be longer than its 4000 stored characters), with
 no added wording. Missing, empty or whitespace-only text leaves the section
@@ -302,7 +290,7 @@ When `sections['newAcquaintance']` is an integer (see
 a `<first_meeting>` section is written after `<rumors>` and before
 `<general_instructions>`. For `0` it is the template `first_meeting`: the NPC
 has never talked with the player, so unless the sections above (character,
-relationships, player background, memories) say they know each other, it
+player background, memories) say they know each other, it
 treats the player as a stranger, does not use the player's name until given,
 and does not mention earlier talks. For a higher number it is the template
 `new_acquaintance`: they met only recently and are still barely acquainted, so
@@ -483,7 +471,7 @@ A Rechat follow-up, where an NPC answers the speech another NPC just
 delivered, uses the same prompt as ordinary dialogue: `render()` is called
 with `rechat: ['speaker' => name, 'lines' => [...], 'others' => [...],
 'final' => bool]`. The system message (role text, biography, personality,
-world, relationships, knowledge, memories) and the history are the
+world, knowledge, memories) and the history are the
 ordinary ones for the answering NPC. Only the last two messages change:
 
 - the turn is the template `rechat_turn` (`{{speaker}}` is the NPC it

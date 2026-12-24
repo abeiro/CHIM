@@ -1118,8 +1118,6 @@
     let settingsDirty = () => false;
     let profileRecordDirty = () => false;
     let npcRecordDirty = () => false;
-    // Edit NPC > Relationships: a pair save in flight or of unknown outcome, or an unsaved details draft.
-    let npcRelationshipsPending = () => false;
     // Edit NPC > Relationships > Recent Middle Term Memory: an unsaved memory draft, or a memory save sent or of unknown outcome.
     let npcMemoryDirty = () => false;
     let npcMemoryHeld = () => false;
@@ -1128,12 +1126,9 @@
         background.phase === 'saving' || background.phase === 'unknown'
         || (background.saved !== null && background.differs())));
 
-    // The authored texts of how one NPC sees another, edited on the NPC's Relationships tab (see api/v1/editing/README.md).
-    const RELATIONSHIP_TEXT_FIELDS = ['relation_detail', 'custom_info', 'private_notes'];
-
     // Guard unsaved drafts before replacing the current editor.
     const leaveBackground = () => {
-        const unsaved = [backgroundDirty() && 'the player background', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
+        const unsaved = [backgroundDirty() && 'the player background', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor',
             npcMemoryDirty() && (npcMemoryHeld() ? 'a pending save for Recollections' : 'the edit to Recollections'),
             window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
@@ -1142,7 +1137,6 @@
         settingsDirty = () => false;
         profileRecordDirty = () => false;
         npcRecordDirty = () => false;
-        npcRelationshipsPending = () => false;
         npcMemoryDirty = () => false;
         npcMemoryHeld = () => false;
         // A voice preview of the record left stops, and its late answer is ignored.
@@ -1158,7 +1152,7 @@
     };
 
     window.addEventListener('beforeunload', (event) => {
-        if (backgroundDirty() || settingsDirty() || profileRecordDirty() || npcRecordDirty() || npcRelationshipsPending() || npcMemoryDirty()
+        if (backgroundDirty() || settingsDirty() || profileRecordDirty() || npcRecordDirty() || npcMemoryDirty()
             || window.ChimPlayerDiary?.dirty() || window.ChimNpcPlans?.dirty()) event.preventDefault();
     });
 
@@ -1783,103 +1777,26 @@
         });
     };
 
-    const relationshipPath = (entity, pair) => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(pair.playthroughId)}/`
-        + `${encodeURIComponent(entity.relationships.path)}/${pair.source}/${pair.target}`;
-
-    // The answer must be exactly the pair asked for, with values this browser can edit and a safe revision.
-    const isRelationshipItem = (item, pair) => Boolean(item) && item.playthrough_id === pair.playthroughId
-        && item.source_character_id === pair.source && item.target_character_id === pair.target
-        && RELATIONSHIP_TEXT_FIELDS.every((field) => typeof item[field] === 'string')
-        && typeof item.automatic_updates_locked === 'boolean' && Number.isSafeInteger(item.baseline_affinity)
-        && typeof item.baseline_type === 'string' && Number.isSafeInteger(item.revision) && item.revision >= 0;
-
-    const isExistence = (exists) => Boolean(exists)
-        && ['playthrough', 'source_character', 'target_character'].every((part) => typeof exists[part] === 'boolean');
-
     // A character ID as the API takes it: digits without sign or leading zero, at most the largest ID.
     const parseCharacterId = (text, max) => {
         const value = text.trim();
         return /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= max ? Number(value) : null;
     };
 
-    // HerikaServer's relationship-affinity bands (RelationshipManager::getTierLabel) and their tier colours.
-    const RELATIONSHIP_TIERS = [[91, 'Bonded', '#22c55e'], [76, 'Devoted', '#4ade80'], [56, 'Fond', '#86efac'], [31, 'Friendly', '#a7f3d0'],
-        [6, 'Acquaintance', '#d9f99d'], [-5, 'Neutral', '#e5e7eb'], [-30, 'Wary', '#fde68a'], [-55, 'Cold', '#fed7aa'],
-        [-75, 'Resentful', '#fca5a5'], [-90, 'Hateful', '#f87171'], [-Infinity, 'Hostile', '#ef4444']];
-    const relationshipTier = (affinity) => RELATIONSHIP_TIERS.find(([floor]) => affinity >= floor);
-    // HerikaServer's type icons; an author's own type shows the tag icon, as the donor shows types it does not know.
-    const RELATIONSHIP_TYPE_ICONS = {
-        romantic: '\u{1F498}', platonic: '\u{1F91D}', familial: '\u{1F468}‍\u{1F469}‍\u{1F467}', professional: '\u{1F4BC}', rival: '⚔️',
-        enemy: '\u{1F5E1}️', neutral: '➖', nemesis: '☠️', estranged: '\u{1F494}', transactional: '\u{1F4B0}', protective: '\u{1F6E1}️',
-        indebted: '\u{1F64F}', fanatical: '\u{1F525}', mentor: '\u{1F4DA}', student: '\u{1F393}', servant: '\u{1F9F9}', client: '\u{1F6D2}', patron: '\u{1F451}',
-        crush: '\u{1F497}', ex: '\u{1F4A2}', betrayed: '\u{1F52A}', suspicious: '\u{1F440}', admirer: '⭐', jealous: '\u{1F49A}', fearful: '\u{1F628}',
-        obsessed: '\u{1F300}', awed: '\u{1F632}', contempt: '\u{1F624}', pitying: '\u{1F622}', grateful: '\u{1F979}', curious: '\u{1F9D0}', dismissive: '\u{1F644}',
-    };
-    const RELATIONSHIP_CUSTOM_ICON = '\u{1F3F7}️';
-    // The donor's emoji choices for a custom type; the choice is shown in this editor only and is never saved.
-    const RELATIONSHIP_CUSTOM_EMOJIS = ['\u{1F4B0}', '\u{1F451}', '\u{1F3AD}', '\u{1F5E1}️', '\u{1F6E1}️', '\u{1F4DC}', '\u{1F37A}', '\u{1F480}', '\u{1F525}', '❄️',
-        '⚡', '\u{1F319}', '☀️', '\u{1F3F9}', '\u{1F9D9}', '\u{1F478}', '\u{1F934}', '\u{1F9DD}', '\u{1F409}', '\u{1F98A}', '\u{1F43A}', '\u{1F985}', '\u{1F3F0}',
-        '⚔️', '\u{1F3AA}', '\u{1F3B5}', '\u{1F4FF}', '\u{1F48E}', '\u{1F5DD}️', '\u{1F3C6}'];
-    // The donor's "+" suggestions for a relationship detail.
-    const RELATIONSHIP_DETAIL_SUGGESTIONS = ['son', 'daughter', 'father', 'mother', 'brother', 'sister', 'spouse', 'uncle', 'aunt', 'cousin', 'grandparent',
-        'in-law', 'stepchild', 'employer', 'employee', 'apprentice', 'partner', 'supplier', 'client', 'ex-wife', 'ex-husband', 'betrothed', 'ward', 'guardian',
-        'liege', 'vassal'];
-
-    // Edit NPC > Relationships: HerikaServer's relationship table for how this NPC sees others in one playthrough (the
-    // active one when there is one), and the sentiment Feelings Toward The Player. Affinity and Type save on change, one
-    // directed pair at a time, through the existing revision-checked pair PUT; ✏️ edits the pair's texts and lock in a
-    // dialog; × removes the pair through the pair DELETE when the schema announces it. Every write first reads the pair,
-    // so the fields the table does not show (texts, private notes, lock) are sent back exactly as stored. Nothing is read
-    // until the tab is shown. Controls whose server function does not exist here (clear all, × without the announced
-    // DELETE, and signals or retargeting without their announcements) are shown in the donor's place but say so instead
-    // of acting.
+    // Edit NPC > Relationships: the sentiment Feelings Toward The Player of this NPC in one playthrough (the active one
+    // when there is one). Read-only, apart from Recalculate and Detailed Report. Nothing is read until the tab is shown.
     const renderNpcRelationships = (npc, container, token) => {
         const entity = state.entities.find(entry => entry.name === 'playthrough' && entry.relationships);
         const limits = entity?.relationships;
-        const usable = limits?.path === 'relationships' && Number.isSafeInteger(limits.character_id_max) && limits.character_id_max > 0
-            && Array.isArray(limits.types) && limits.types.every(type => typeof type === 'string')
-            && Number.isSafeInteger(limits.affinity?.min) && Number.isSafeInteger(limits.affinity?.max) && limits.affinity.min <= limits.affinity.max
-            && RELATIONSHIP_TEXT_FIELDS.every(field => Number.isSafeInteger(limits.max_length?.[field]) && limits.max_length[field] > 0);
-        const sourceId = usable ? parseCharacterId(String(npc.character_id), limits.character_id_max) : null;
-        if (sourceId === null) {
-            container.innerHTML = '<p role="status">Directed relationships are unavailable for this record.</p>';
-            return;
-        }
-        const aliases = limits.type_aliases && typeof limits.type_aliases === 'object' ? limits.type_aliases : {};
-        // × removes a pair only when the schema announces the pair DELETE with exactly expected_revision.
-        const canRemove = limits.removal?.method === 'DELETE' && Array.isArray(limits.removal.body)
-            && limits.removal.body.length === 1 && limits.removal.body[0] === 'expected_revision';
-        // Pair DELETE and PATCH carry this same-origin marker; an older server without a marker ignores the header.
-        const marker = typeof limits.removal?.marker === 'string' && limits.removal.marker !== '' ? limits.removal.marker : 'npc-relationships';
-        const markedHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': marker };
-        // The target moves only when the schema announces the pair PATCH with exactly these two fields and the marker.
-        const canRetarget = limits.retarget?.method === 'PATCH' && Array.isArray(limits.retarget.body) && limits.retarget.body.length === 2
-            && limits.retarget.body.includes('target_character_id') && limits.retarget.body.includes('expected_revision')
-            && typeof limits.retarget.marker === 'string' && limits.retarget.marker !== '';
-        const retargetHeaders = canRetarget ? { ...markedHeaders, 'X-Chim-Request': limits.retarget.marker } : null;
-        // Clear All removes every relationship this NPC has in the playthrough shown (all pages) in one confirmed
-        // DELETE of the outgoing collection, only when the schema announces it with its marker. Unlike the donor it
-        // takes effect at once, like the other inline relationship saves, and never waits for the NPC form's Save.
-        const canClear = limits.bulk_removal?.method === 'DELETE' && typeof limits.bulk_removal.marker === 'string' && limits.bulk_removal.marker !== '';
-        const clearHeaders = canClear ? { ...markedHeaders, 'X-Chim-Request': limits.bulk_removal.marker } : null;
-        // Authored signals (last, best, worst and the two deltas) only when the schema announces them; older servers
-        // neither list nor accept them, so nothing about signals is sent to them.
-        const SIGNAL_TEXTS = ['last', 'best', 'worst'], SIGNAL_DELTAS = ['best_delta', 'worst_delta'];
-        const signalsCap = Array.isArray(limits.signals?.keys) && [...SIGNAL_TEXTS, ...SIGNAL_DELTAS].every(key => limits.signals.keys.includes(key))
-            && limits.signals.keys.length === 5 && Number.isSafeInteger(limits.signals.text_max_length) && limits.signals.text_max_length > 0
-            && Number.isSafeInteger(limits.signals.delta?.min) && Number.isSafeInteger(limits.signals.delta?.max) ? limits.signals : null;
-        const isSignals = value => Boolean(value) && typeof value === 'object' && SIGNAL_TEXTS.every(key => typeof value[key] === 'string')
-            && SIGNAL_DELTAS.every(key => value[key] === null || Number.isSafeInteger(value[key]));
-        const EMPTY_SIGNALS = { last: '', best: '', worst: '', best_delta: null, worst_delta: null };
-        const sameSignals = (a, b) => [...SIGNAL_TEXTS, ...SIGNAL_DELTAS].every(key => a[key] === b[key]);
-        // The three donor lines (label, text key, delta key). A slot is set when its text is set, or for Best and Worst
-        // when their change is set.
-        const SIGNAL_SLOTS = [['Last', 'last', null], ['Best', 'best', 'best_delta'], ['Worst', 'worst', 'worst_delta']];
-        const slotSet = (signals, text, delta) => signals[text] !== '' || (delta !== null && signals[delta] !== null);
         // Feelings Toward The Player (sentiment relationships): only when the schema announces the read-only
         // GET .../relationships/{source}/player-sentiments.
-        const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
+        const sentimentCap = limits?.path === 'relationships' && limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
             && limits.player_sentiments.path === 'player-sentiments';
+        const sourceId = sentimentCap ? parseCharacterId(String(npc.character_id), 2147483647) : null;
+        if (sourceId === null) {
+            container.innerHTML = '<p role="status">Feelings toward the player are unavailable for this record.</p>';
+            return;
+        }
         // Recalculate: only when the schema announces .../player-sentiments-recalculation (GET estimate, POST queue, DELETE cancel) and its marker.
         const recalcCap = sentimentCap && limits.sentiments_recalculation?.path === 'player-sentiments-recalculation'
             && typeof limits.sentiments_recalculation.marker === 'string' && limits.sentiments_recalculation.marker !== '' ? limits.sentiments_recalculation : null;
@@ -1887,9 +1804,7 @@
         const reportCap = sentimentCap && limits.sentiments_report?.path === 'player-sentiments-report'
             && typeof limits.sentiments_report.marker === 'string' && limits.sentiments_report.marker !== '' ? limits.sentiments_report : null;
         const sourceName = typeof npc.canonical_name === 'string' && npc.canonical_name !== '' ? npc.canonical_name : `NPC #${sourceId}`;
-        const pageSize = 50;
         const uid = `npc-rel-${sourceId}`;
-        const { min, max } = limits.affinity;
         container.innerHTML = `<section class="npc-rel-panel" aria-labelledby="${uid}-heading">
             <h2 id="${uid}-heading" class="npc-rel-title">Relationships</h2>
             <div class="npc-rel-scope"><span data-scope>Save: not chosen</span><span data-playthrough-status role="status"></span>
@@ -1897,9 +1812,9 @@
                     <label>Saves<select data-playthrough-list><option value="">Choose a save</option></select></label>
                     <div class="pagination"><button type="button" class="secondary" data-previous disabled>Previous</button><span data-range role="status">Open to load 50 saves.</span><button type="button" class="secondary" data-next disabled>Next</button><button type="button" class="secondary" data-refresh>Refresh choices</button></div>
                     <label>Save ID<input data-playthrough-id autocomplete="off" spellcheck="false"></label>
-                    <button type="button" data-open-playthrough>Show relationships</button>
+                    <button type="button" data-open-playthrough>Show Feelings</button>
                 </details></div>
-            ${sentimentCap ? `<section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
+            <section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
                 <div class="npc-rel-player-head"><div>
                     <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
                     <p class="npc-rel-player-note" id="${uid}-sent-note">The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
@@ -1918,114 +1833,18 @@
                     <button type="button" class="secondary" data-sent-recalc>Recalculate</button>
                     <button type="button" class="secondary" data-sent-recalc-cancel hidden>Cancel Recalculation</button>
                     <span data-sent-recalc-status role="status" aria-live="polite"></span></div>` : ''}
-            </section>` : ''}
-            <div class="npc-rel-table-wrap" data-table-wrap hidden><table class="npc-rel-table">
-                <caption class="visually-hidden">How ${escapeHtml(sourceName)} sees other NPCs</caption>
-                <thead><tr><th scope="col">Target</th><th scope="col">Affinity</th><th scope="col">Tier</th><th scope="col">Type</th><th scope="col">Signals</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-                <tbody data-rows></tbody></table></div>
-            <p class="npc-rel-empty" data-empty hidden>No relationships tracked yet. Add one below.</p>
-            <div class="pagination" data-table-pages hidden><button type="button" class="secondary" data-rows-previous disabled>Previous</button><span data-rows-range></span><button type="button" class="secondary" data-rows-next disabled>Next</button></div>
-            <div class="npc-rel-add" role="group" aria-label="Add a relationship">
-                <div class="npc-rel-add-line">
-                    <input type="text" data-new-target list="${uid}-names" autocomplete="off" spellcheck="false" placeholder="Target name or #ID (e.g., Lydia)" aria-label="New relationship target: NPC name or #character ID">
-                    <input type="number" data-new-affinity value="0" min="${min}" max="${max}" step="1" aria-label="New relationship affinity (${min} to ${max})">
-                </div>
-                <select data-new-type aria-label="New relationship type"></select>
-                <datalist id="${uid}-names"></datalist>
-                <button type="button" class="npc-rel-add-button" data-add>+ Add</button>
-            </div>
-            <div class="npc-rel-quick">
-                <button type="button" class="npc-rel-quick-type" data-custom-type>Add Custom Type</button>
-                ${canClear
-                    ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">Clear All</button>
-                <button type="button" class="npc-rel-quick-check" data-clear-check hidden>Check saved relationships</button>`
-                    : '<button type="button" class="npc-rel-quick-clear" data-unsupported="clear" aria-disabled="true">Clear All</button>'}
-            </div>
-            ${canClear ? `<p class="visually-hidden" id="${uid}-clear-note">Removes every relationship of ${escapeHtml(sourceName)} in the save shown, on all pages, after you confirm. It is saved at once, not with Save.</p>` : ''}
-            <p class="npc-rel-status" data-rel-status role="status" aria-live="polite"></p>
-            <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
-                <div class="chim-dialog-head"><h3 id="${uid}-details-title">Details: <span data-details-name></span></h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
-                <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
-                <label for="${uid}-detail">Relationship Detail</label>
-                <div class="npc-rel-detail-line"><input id="${uid}-detail" data-field="relation_detail" placeholder="son, ex-wife, employer" autocomplete="off">
-                    <button type="button" data-suggest aria-expanded="false" aria-controls="${uid}-suggestions" title="Common suggestions">+<span class="visually-hidden"> Common suggestions</span></button></div>
-                <div class="npc-rel-suggestions" id="${uid}-suggestions" hidden>${RELATIONSHIP_DETAIL_SUGGESTIONS.map(value => `<button type="button" data-suggestion="${value}">${value}</button>`).join('')}</div>
-                <label for="${uid}-custom">Prompt Notes</label>
-                <textarea id="${uid}-custom" data-field="custom_info" rows="3" placeholder="More about how they see them"></textarea>
-                <label for="${uid}-private">Custom Info</label>
-                <textarea id="${uid}-private" data-field="private_notes" rows="3" placeholder="Write any player notes for this relationship"></textarea>
-                <label class="npc-rel-dialog-check"><input type="checkbox" data-field="automatic_updates_locked"><span>Lock automatic updates <span>for this relationship</span></span></label>
-                ${signalsCap ? `<fieldset class="npc-rel-signal-fields" aria-describedby="${uid}-signals-note"><legend>Signals</legend>
-                    <p class="npc-rel-dialog-note" id="${uid}-signals-note"><span data-signals-origin>Written by you; nothing records them automatically.</span> Text up to ${signalsCap.text_max_length} characters; a change is a whole number from ${signalsCap.delta.min} to ${signalsCap.delta.max}, or empty.</p>
-                    <label for="${uid}-sig-last">Recent interaction</label>
-                    <input id="${uid}-sig-last" data-signal="last" maxlength="${signalsCap.text_max_length}" autocomplete="off">
-                    <div class="npc-rel-signal-line"><label for="${uid}-sig-best" class="npc-rel-signal-best">Best memory</label><label for="${uid}-sig-best_delta">Change</label>
-                        <input id="${uid}-sig-best" data-signal="best" maxlength="${signalsCap.text_max_length}" autocomplete="off">
-                        <input id="${uid}-sig-best_delta" data-signal="best_delta" type="number" step="1" min="${signalsCap.delta.min}" max="${signalsCap.delta.max}" aria-label="Best memory affinity change"></div>
-                    <div class="npc-rel-signal-line"><label for="${uid}-sig-worst" class="npc-rel-signal-worst">Worst memory</label><label for="${uid}-sig-worst_delta">Change</label>
-                        <input id="${uid}-sig-worst" data-signal="worst" maxlength="${signalsCap.text_max_length}" autocomplete="off">
-                        <input id="${uid}-sig-worst_delta" data-signal="worst_delta" type="number" step="1" min="${signalsCap.delta.min}" max="${signalsCap.delta.max}" aria-label="Worst memory affinity change"></div>
-                </fieldset>` : '<p class="npc-rel-dialog-note">Recent interaction and best/worst memories are not recorded on this server.</p>'}
-                <p class="npc-rel-dialog-meta" data-details-meta></p>
-                <p class="npc-rel-dialog-error" data-details-error role="alert" tabindex="-1" hidden></p>
-                <div class="npc-rel-dialog-actions">
-                    <button type="button" class="npc-rel-cancel" data-details-cancel>Cancel</button>
-                    <button type="button" class="npc-rel-secondary" data-details-check hidden>Check saved values</button>
-                    <button type="button" class="npc-rel-secondary" data-details-load hidden>Load saved values</button>
-                    <button type="button" class="npc-rel-save" data-details-save>Save</button>
-                </div>
-            </dialog>
-            <dialog class="npc-rel-dialog" data-type-dialog aria-labelledby="${uid}-type-title">
-                <div class="chim-dialog-head"><h3 id="${uid}-type-title">Add Custom Relationship Type</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-dialog-close>&times;</button></div>
-                <p class="npc-rel-dialog-note">Create a type of your own (e.g., "sworn_shield"). It is saved when a relationship uses it. The emoji is shown in this editor only.</p>
-                <label for="${uid}-type-name">Type Name (one word):</label>
-                <input id="${uid}-type-name" data-type-name placeholder="e.g., sworn_shield" autocomplete="off" spellcheck="false" aria-describedby="${uid}-type-help">
-                <p class="npc-rel-dialog-note" id="${uid}-type-help">Lower case letters, digits, _ and -, starting with a letter; up to 50.</p>
-                <fieldset class="npc-rel-emoji"><legend>Emoji:</legend>
-                    <div class="npc-rel-emoji-picker">${RELATIONSHIP_CUSTOM_EMOJIS.map(emoji => `<button type="button" data-emoji="${emoji}" aria-pressed="false">${emoji}</button>`).join('')}</div>
-                    <p>Selected: <span data-emoji-selected>${RELATIONSHIP_CUSTOM_ICON}</span></p></fieldset>
-                <p class="npc-rel-dialog-error" data-type-error role="alert" hidden></p>
-                <div class="npc-rel-dialog-actions">
-                    <button type="button" class="npc-rel-cancel" data-type-cancel>Cancel</button>
-                    <button type="button" class="npc-rel-type-add" data-type-add>Add type</button>
-                </div>
-            </dialog></section>`;
+            </section></section>`;
         const find = selector => container.querySelector(selector);
-        // Each relationship dialog's × does exactly what its own footer Cancel does, including its busy guards.
-        container.querySelectorAll('dialog.npc-rel-dialog [data-dialog-close]').forEach(button => button.addEventListener('click', () => {
-            button.closest('dialog').querySelector('.npc-rel-dialog-actions .npc-rel-cancel')?.click();
-        }));
         const details = find('[data-playthrough-choices]'), list = find('[data-playthrough-list]');
         const id = find('[data-playthrough-id]'), open = find('[data-open-playthrough]');
         const previous = find('[data-previous]'), next = find('[data-next]'), refresh = find('[data-refresh]');
-        const range = find('[data-range]'), status = find('[data-playthrough-status]');
-        const scope = find('[data-scope]'), tableWrap = find('[data-table-wrap]'), rows = find('[data-rows]'), empty = find('[data-empty]');
-        const tablePages = find('[data-table-pages]'), rowsPrevious = find('[data-rows-previous]'), rowsNext = find('[data-rows-next]');
-        const rowsRange = find('[data-rows-range]'), relStatus = find('[data-rel-status]');
-        const newTarget = find('[data-new-target]'), newAffinity = find('[data-new-affinity]'), newType = find('[data-new-type]');
-        const addButton = find('[data-add]'), names = find(`#${uid}-names`);
+        const range = find('[data-range]'), status = find('[data-playthrough-status]'), scope = find('[data-scope]');
         const validId = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
         const current = () => token === pageToken && container.isConnected;
         let offset = 0, total = 0, listed = false, reading = false, opening = false;
-        // The playthrough shown and its table page.
-        let shown = null, shownLabel = '', rowsOffset = 0, rowsTotal = 0, rowsRead = 0, rowsReading = false, adding = false;
-        // Clear All: clearing while its DELETE is in flight; clearUnknown after an answer that does not say what
-        // happened, until the table has been read again. A clear is never retried by this page.
-        let clearing = false, clearUnknown = false;
-        const clearButton = container.querySelector('[data-clear-all]'), clearCheck = container.querySelector('[data-clear-check]');
-        // Per target on the page shown: the row as stored ({affinity, type, detail, name}) and its write phase:
-        // ready, saving, or unknown (a write whose outcome is not known; the row keeps what was sent until checked).
-        const rowState = new Map();
-        // Types shown in the menus: the server's known types, then authors' own types seen in rows or added here.
-        const customTypes = new Map();
-        const typeLabel = type => `${RELATIONSHIP_TYPE_ICONS[type] ?? customTypes.get(type) ?? RELATIONSHIP_CUSTOM_ICON} ${type.charAt(0).toUpperCase()}${type.slice(1)}`;
-        const typeNames = () => [...limits.types, ...[...customTypes.keys()].filter(type => !limits.types.includes(type))];
-        // Pickers list the plain name: emoji stay out of form controls (UI conventions); rows and history keep the icon.
-        const typeOptionText = type => `${type.charAt(0).toUpperCase()}${type.slice(1)}`;
-        const typeOptions = selected => typeNames().map(type => `<option value="${escapeHtml(type)}"${type === selected ? ' selected' : ''}>${escapeHtml(typeOptionText(type))}</option>`).join('');
-        const anyBusy = () => adding || clearing || [...rowState.values()].some(entry => entry.phase === 'saving');
-        const say = (message, kind = '') => { relStatus.textContent = message; relStatus.dataset.kind = kind; };
-        const label = entry => entry.name;
+        // The playthrough shown.
+        let shown = null;
+        const markedHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
         // Plain text of at most max characters. Control and bidirectional-override characters are dropped, and line
         // breaks become spaces. A blank text counts as none.
         const historyText = (value, max) => {
@@ -2260,804 +2079,20 @@
             status.textContent = 'Recalculation cancelled.';
         }));
         const controls = () => {
-            list.disabled = reading || opening; id.disabled = opening || clearing; open.disabled = opening || clearing;
+            list.disabled = reading || opening; id.disabled = opening; open.disabled = opening;
             previous.disabled = reading || opening || offset === 0;
             next.disabled = reading || opening || offset + 50 >= total;
             refresh.disabled = reading || opening;
-            rowsPrevious.disabled = rowsReading || opening || clearing || rowsOffset === 0;
-            rowsNext.disabled = rowsReading || opening || clearing || rowsOffset + pageSize >= rowsTotal;
-            const off = opening || shown === null || adding || clearing;
-            for (const control of [newTarget, newAffinity, newType, addButton]) control.disabled = off;
-            // aria-disabled (not disabled) keeps focus on Clear All while it is unavailable or in flight.
-            if (clearButton) {
-                if (clearing || opening || rowsReading || shown === null) clearButton.setAttribute('aria-disabled', 'true');
-                else clearButton.removeAttribute('aria-disabled');
-                if (clearing) clearButton.setAttribute('aria-busy', 'true'); else clearButton.removeAttribute('aria-busy');
-                clearCheck.hidden = !clearUnknown;
-                if (rowsReading) clearCheck.setAttribute('aria-disabled', 'true'); else clearCheck.removeAttribute('aria-disabled');
-            }
         };
-        const isRow = row => Boolean(row) && Number.isSafeInteger(row.target_character_id) && row.target_character_id > 0
-            && row.target_character_id !== sourceId && Number.isSafeInteger(row.affinity)
-            && (row.target_name === null || typeof row.target_name === 'string')
-            && typeof row.relation_type === 'string' && (row.relation_detail === null || typeof row.relation_detail === 'string')
-            && (row.signals === undefined || isSignals(row.signals));
-        const pairOf = target => ({ playthroughId: shown.playthrough_id, source: sourceId, target });
-        // Reads one stored pair; the answer must be exactly that pair with values this browser can send back.
-        const readPair = async target => {
-            const pair = pairOf(target);
-            const answer = await request(relationshipPath(entity, pair), { cache: 'no-store' });
-            if (!isRelationshipItem(answer.item, pair) || !isExistence(answer.exists)) throw new Error('The API returned another pair, invalid values or a revision this browser cannot safely edit.');
-            return answer.item;
-        };
-        // Replaces the pair with the six fields of item (as read) changed by changes, checked against item's revision.
-        const writePair = async (target, item, changes) => {
-            const pair = pairOf(target);
-            const body = { expected_revision: item.revision };
-            for (const field of [...RELATIONSHIP_TEXT_FIELDS, 'automatic_updates_locked', 'baseline_affinity', 'baseline_type']) body[field] = field in changes ? changes[field] : item[field];
-            // Signals go only when changed and announced; an omitted object leaves the stored signals as they are.
-            if (signalsCap && changes.signals) body.signals = changes.signals;
-            const answer = await request(relationshipPath(entity, pair), { method: 'PUT', body: JSON.stringify(body) });
-            if (!isRelationshipItem(answer.item, pair) || !isExistence(answer.exists) || typeof answer.changed !== 'boolean') throw new Error('The API answered without the saved relationship.');
-            return answer;
-        };
-        const rowFor = target => rows.querySelector(`tr[data-target="${target}"]`);
-        // The donor's Signals column: Last, Best and Worst, each escaped and only when set; otherwise No signals. The
-        // tooltip is the full text, as in the donor. Like the donor, each line wraps in its cell and only a very long
-        // message is shortened (Last to 56 characters, Best and Worst to 48, ending in ...); the full text stays in the
-        // tooltip and is read out.
-        const shortSignal = (text, width) => {
-            const chars = Array.from(String(text ?? ''));
-            return chars.length > width ? `${chars.slice(0, width - 3).join('')}...` : chars.join('');
-        };
-        const signalsHtml = entry => {
-            const delta = value => value === null ? '' : ` ${value > 0 ? '+' : ''}${value}`;
-            const shownSignals = entry.signals;
-            const lines = shownSignals ? SIGNAL_SLOTS.filter(([, text, change]) => slotSet(shownSignals, text, change)) : [];
-            if (lines.length === 0) {
-                const why = !signalsCap ? 'This server records no relationship signals (recent, best or worst interactions).'
-                    : 'No recent, best or worst interaction is written for this relationship. Add them under ✏️.';
-                return `<span class="npc-rel-no-signals" title="${why}">No signals</span>`;
-            }
-            return lines.map(([name, text, change]) => {
-                const value = escapeHtml(shownSignals[text]), prefix = `${name}${delta(change ? shownSignals[change] : null)}:`;
-                const short = shortSignal(shownSignals[text], name === 'Last' ? 56 : 48), shown = escapeHtml(short);
-                const visible = short === String(shownSignals[text] ?? '') ? value
-                    : `<span aria-hidden="true">${shown}</span><span class="visually-hidden">${value}</span>`;
-                return `<span class="npc-rel-signal npc-rel-signal-${name.toLowerCase()}" data-signal-origin="authored" title="${value || prefix}">${prefix} ${visible}</span>`;
-            }).join('');
-        };
-        // Draws one row from its state: the stored values when ready, the sent values while saving or unknown.
-        const rowHtml = (target, entry) => {
-            const shownValues = entry.phase === 'ready' ? entry : { ...entry, ...entry.sent };
-            const [, tier, colour] = relationshipTier(shownValues.affinity);
-            const name = label(entry), busy = entry.phase !== 'ready' ? ' aria-disabled="true"' : '';
-            const nameAttr = escapeHtml(name);
-            return `<tr data-target="${target}" class="npc-rel-row"${busy ? ' aria-busy="true"' : ''}>
-                <th scope="row">${canRetarget
-                    ? `<input type="text" class="npc-rel-target" data-target-input value="${nameAttr}" list="${uid}-names" autocomplete="off" spellcheck="false"${busy} title="${nameAttr} (#${target}). Type another registered NPC's exact name or #ID and press Enter to move this relationship." aria-label="Target ${nameAttr}, character #${target}. Type another exact name or #ID and press Enter to move it.">`
-                    : `<input type="text" class="npc-rel-target" value="${nameAttr}" readonly title="${nameAttr} (#${target}). The target is fixed; add a relationship to choose another NPC." aria-label="Target ${nameAttr}, character #${target}">`}</th>
-                <td class="npc-rel-num"><input type="number" class="npc-rel-affinity" data-affinity value="${shownValues.affinity}" min="${min}" max="${max}" step="1"${busy} aria-label="Affinity toward ${nameAttr} (${min} to ${max})"></td>
-                <td class="npc-rel-tier-cell"><span class="npc-rel-tier" data-tier style="color:${colour}">${tier}</span></td>
-                <td class="npc-rel-type-cell"><select class="npc-rel-type" data-type${busy} aria-label="Relationship type toward ${nameAttr}">${typeOptions(shownValues.type)}</select></td>
-                <td class="npc-rel-signals" data-signals>${signalsHtml(entry)}</td>
-                <td class="npc-rel-actions"><button type="button" class="npc-rel-check" data-check${entry.phase === 'unknown' ? '' : ' hidden'} aria-label="Check what is saved for ${nameAttr}">Check</button>
-                    <button type="button" class="npc-rel-icon npc-rel-details${entry.detail ? ' has-details' : ''}" data-details${busy} title="Edit details (relation, notes, lock)" aria-label="Edit details for ${nameAttr}">✏️</button>
-                    ${canRemove
-                        ? `<button type="button" class="npc-rel-icon npc-rel-remove" data-remove${busy} title="Remove relationship" aria-label="Remove relationship with ${nameAttr}">\u00D7</button>`
-                        : `<button type="button" class="npc-rel-icon npc-rel-remove" data-remove aria-disabled="true" title="Remove relationship (not available on this server)" aria-label="Remove relationship with ${nameAttr} (not available)">\u00D7</button>`}</td></tr>`;
-        };
-        // Updates a row in place, so focus stays on the control being used: stored values when ready, the sent values
-        // while saving or unknown. Busy controls are marked aria-disabled (not disabled, which would drop focus).
-        const drawRow = target => {
-            const row = rowFor(target), entry = rowState.get(target);
-            if (!row || !entry) return;
-            const values = entry.phase === 'ready' ? entry : { ...entry, ...entry.sent }, busy = entry.phase !== 'ready' || clearing;
-            const affinity = row.querySelector('[data-affinity]'), select = row.querySelector('[data-type]'), pencil = row.querySelector('[data-details]');
-            const remove = canRemove ? [row.querySelector('[data-remove]')] : [];
-            const targetInput = row.querySelector('[data-target-input]');
-            if (targetInput) { remove.push(targetInput); if (document.activeElement !== targetInput || busy) targetInput.value = entry.name; }
-            row.querySelector('[data-signals]').innerHTML = signalsHtml(entry);
-            affinity.value = String(values.affinity);
-            const [, tier, colour] = relationshipTier(values.affinity), tierText = row.querySelector('[data-tier]');
-            tierText.textContent = tier; tierText.style.color = colour;
-            if (![...select.options].some(option => option.value === values.type)) {
-                const option = document.createElement('option'); option.value = values.type; option.textContent = typeOptionText(values.type); select.append(option);
-            }
-            select.value = values.type;
-            for (const control of [affinity, select, pencil, ...remove]) {
-                if (busy) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled');
-            }
-            if (busy) row.setAttribute('aria-busy', 'true'); else row.removeAttribute('aria-busy');
-            const check = row.querySelector('[data-check]');
-            check.hidden = entry.phase !== 'unknown';
-            if (clearing) check.setAttribute('aria-disabled', 'true'); else check.removeAttribute('aria-disabled');
-            pencil.classList.toggle('has-details', Boolean(entry.detail));
-        };
-        // Takes a pair as stored (from a read or an acknowledged write) into its row. A removed pair leaves the table,
-        // so the page is read again.
-        const adopt = (target, item) => {
-            const entry = rowState.get(target);
-            if (!entry) return;
-            // A pair removed or moved away (no longer stored under this target) leaves the table.
-            if (item.removed === true || item.stored === false) {
-                entry.phase = 'ready';
-                loadRows(rowsOffset);
-                return;
-            }
-            Object.assign(entry, { affinity: item.baseline_affinity, type: item.baseline_type, detail: item.relation_detail, phase: 'ready', sent: null });
-            if (isSignals(item.signals)) entry.signals = item.signals;
-            if (!limits.types.includes(item.baseline_type) && !customTypes.has(item.baseline_type)) customTypes.set(item.baseline_type, RELATIONSHIP_CUSTOM_ICON);
-            drawRow(target);
-        };
-        // Saves one changed table value (affinity or type). The pair is read first so the other five fields go back as
-        // stored; if the changed value was already changed by someone else, nothing is written and the row shows theirs.
-        const commit = async (target, changes) => {
-            const entry = rowState.get(target);
-            if (!current() || !entry || entry.phase !== 'ready' || shown === null || clearing) return;
-            const playthroughId = shown.playthrough_id, name = label(entry);
-            const before = { affinity: entry.affinity, type: entry.type };
-            entry.phase = 'saving'; entry.sent = changes.baseline_affinity !== undefined ? { affinity: changes.baseline_affinity } : { type: changes.baseline_type };
-            drawRow(target);
-            say(`Saving ${name}…`);
-            const still = () => current() && shown?.playthrough_id === playthroughId && rowState.get(target) === entry;
-            let sent = false;
-            try {
-                const item = await readPair(target);
-                if (!still()) return;
-                if (item.baseline_affinity !== before.affinity || item.baseline_type !== before.type) {
-                    adopt(target, item);
-                    say(`${name} was changed elsewhere (revision ${item.revision}). The row now shows the saved values; nothing of yours was saved. Make your change again if you still want it.`, 'error');
-                    return;
-                }
-                sent = true;
-                const answer = await writePair(target, item, changes);
-                if (!still()) return;
-                adopt(target, answer.item);
-                say(answer.changed ? `Saved ${name} (revision ${answer.item.revision}).` : `No change: ${name} already had these values.`, answer.changed ? 'ok' : '');
-            } catch (error) {
-                if (!still()) return;
-                if (!sent || (error.status >= 400 && error.status < 500)) {
-                    // Refused (busy and stale included) or never sent: nothing was written, so the row goes back.
-                    Object.assign(entry, { phase: 'ready', sent: null });
-                    drawRow(target);
-                    if (error.status === 409 && error.message.startsWith('stale_revision')) {
-                        say(`${name} was changed elsewhere first; nothing of yours was saved. Reading the saved values…`, 'error');
-                        readPair(target).then(item => { if (still() && entry.phase === 'ready') { adopt(target, item); say(`${name} was changed elsewhere first; the row now shows revision ${item.revision}. Nothing of yours was saved.`, 'error'); } }, () => {});
-                    } else say(`${name} was not saved (${error.message}). The row shows the saved value again.`, 'error');
-                } else {
-                    entry.phase = 'unknown';
-                    drawRow(target);
-                    say(`It is not known whether ${name} was saved (${error.message}). Nothing is retried. Use Check on the row to read what is saved.`, 'error');
-                }
-            }
-        };
-        // Reads what is saved for a row whose write outcome is unknown, by the user's choice.
-        const checkRow = async target => {
-            const entry = rowState.get(target);
-            if (!entry || entry.phase !== 'unknown' || entry.checking || clearing) return;
-            entry.checking = true;
-            say(`Reading what is saved for ${label(entry)}…`);
-            try {
-                const item = await readPair(target);
-                if (!current() || rowState.get(target) !== entry) return;
-                adopt(target, item);
-                say(`${label(entry)} now shows what is saved (revision ${item.revision}). The earlier save's outcome stays unknown; it may still finish.`);
-            } catch (error) {
-                if (current()) say(`What is saved for ${label(entry)} could not be read (${error.message}). Check again later.`, 'error');
-            } finally { entry.checking = false; }
-        };
-        // × with the pair DELETE: confirmed, then checked against the pair as read; a pair changed elsewhere is not removed.
-        const removeRow = async target => {
-            const entry = rowState.get(target);
-            if (!current() || !entry || entry.phase !== 'ready' || shown === null || clearing) return;
-            const playthroughId = shown.playthrough_id, name = label(entry);
-            if (!window.confirm(`Remove the relationship with ${name}? It leaves this table and dialogue, and its texts, private notes and lock are cleared.`)) return;
-            entry.phase = 'saving'; entry.sent = {};
-            drawRow(target);
-            say(`Removing ${name}…`);
-            const still = () => current() && shown?.playthrough_id === playthroughId && rowState.get(target) === entry;
-            let sent = false;
-            try {
-                const item = await readPair(target);
-                if (!still()) return;
-                if (item.removed === true || item.baseline_affinity !== entry.affinity || item.baseline_type !== entry.type || item.relation_detail !== entry.detail) {
-                    adopt(target, item);
-                    say(`${name} was changed elsewhere (revision ${item.revision}); nothing was removed. Check the row and remove it again if you still want to.`, 'error');
-                    return;
-                }
-                sent = true;
-                const pair = pairOf(target);
-                const answer = await request(relationshipPath(entity, pair), { method: 'DELETE', headers: markedHeaders, body: JSON.stringify({ expected_revision: item.revision }) });
-                if (!isRelationshipItem(answer.item, pair) || !isExistence(answer.exists) || typeof answer.changed !== 'boolean') throw new Error('The API answered without the removed relationship.');
-                if (!still()) return;
-                entry.phase = 'ready';
-                say(answer.changed ? `Removed ${name}.` : `${name} was already removed.`, 'ok');
-                loadRows(rowsOffset);
-            } catch (error) {
-                if (!still()) return;
-                if (!sent || (error.status >= 400 && error.status < 500)) {
-                    Object.assign(entry, { phase: 'ready', sent: null });
-                    drawRow(target);
-                    if (error.status === 409 && error.message.startsWith('stale_revision')) {
-                        say(`${name} was changed elsewhere first; nothing was removed. Reading the saved values…`, 'error');
-                        readPair(target).then(item => { if (still() && entry.phase === 'ready') { adopt(target, item); say(`${name} was changed elsewhere first; the row now shows revision ${item.revision}. Nothing was removed.`, 'error'); } }, () => {});
-                    } else say(`${name} was not removed (${error.message}).`, 'error');
-                } else {
-                    entry.phase = 'unknown';
-                    drawRow(target);
-                    say(`It is not known whether ${name} was removed (${error.message}). Nothing is retried. Use Check on the row to read what is saved.`, 'error');
-                }
-            }
-        };
-        // Retarget: the row's target box takes another registered NPC by exact name or #ID (Enter or leaving the box).
-        // The pair is read first and must still be the row as shown; the PATCH then moves it with its texts, private
-        // notes, lock and signals in one step, and the server refuses a destination that is already configured.
-        const retargetRow = async (target, input) => {
-            const entry = rowState.get(target);
-            if (!current() || !entry || entry.phase !== 'ready' || shown === null || !canRetarget || clearing) return;
-            const text = input.value.trim();
-            if (text === '' || text === entry.name || text === `#${target}`) { input.value = entry.name; return; }
-            const playthroughId = shown.playthrough_id, name = label(entry);
-            entry.phase = 'saving'; entry.sent = {};
-            drawRow(target); input.value = text;
-            say(`Finding ${text}…`);
-            const still = () => current() && shown?.playthrough_id === playthroughId && rowState.get(target) === entry;
-            let sent = false, to = null;
-            try {
-                to = await resolveTarget(text);
-                if (!still()) return;
-                if (to.target === sourceId) throw Object.assign(new Error(`${sourceName} cannot have a relationship with itself.`), { status: 400 });
-                if (to.target === target) { Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); say(''); return; }
-                if (!window.confirm(`Move the relationship with ${name} to ${to.name}? Its affinity, type, texts, private notes, lock and signals move with it.`)) {
-                    Object.assign(entry, { phase: 'ready', sent: null }); drawRow(target); input.focus(); say(''); return;
-                }
-                say(`Moving ${name} to ${to.name}…`);
-                const item = await readPair(target);
-                if (!still()) return;
-                if (item.removed === true || item.stored === false || item.baseline_affinity !== entry.affinity || item.baseline_type !== entry.type || item.relation_detail !== entry.detail) {
-                    adopt(target, item);
-                    say(`${name} was changed elsewhere (revision ${item.revision}); nothing was moved. Check the row and move it again if you still want to.`, 'error');
-                    return;
-                }
-                sent = true;
-                const answer = await request(relationshipPath(entity, pairOf(target)), { method: 'PATCH', headers: retargetHeaders,
-                    body: JSON.stringify({ target_character_id: to.target, expected_revision: item.revision }) });
-                if (!isRelationshipItem(answer.item, pairOf(to.target)) || typeof answer.changed !== 'boolean') throw new Error('The API answered without the moved relationship.');
-                if (!still()) return;
-                entry.phase = 'ready';
-                say(`Moved the relationship with ${name} to ${to.name} (revision ${answer.item.revision}).`, 'ok');
-                await loadRows(rowsOffset);
-                rowFor(to.target)?.querySelector('[data-target-input]')?.focus();
-            } catch (error) {
-                if (!still()) return;
-                if (!sent || (error.status >= 400 && error.status < 500)) {
-                    Object.assign(entry, { phase: 'ready', sent: null });
-                    drawRow(target);
-                    const code = String(error.message || '');
-                    if (code.startsWith('target_exists')) say(`${to?.name ?? text} already has a relationship from ${sourceName}; nothing was moved. Edit or remove that one instead.`, 'error');
-                    else if (code.startsWith('stale_revision')) {
-                        say(`${name} was changed elsewhere first; nothing was moved. Reading the saved values…`, 'error');
-                        readPair(target).then(item => { if (still() && entry.phase === 'ready') { adopt(target, item); say(`${name} was changed elsewhere first; the row now shows revision ${item.revision}. Nothing was moved.`, 'error'); } }, () => {});
-                    } else say(`${name} was not moved (${error.message}).`, 'error');
-                    input.focus();
-                } else {
-                    entry.phase = 'unknown';
-                    drawRow(target);
-                    say(`It is not known whether ${name} was moved to ${to?.name ?? text} (${error.message}). Nothing is retried. Use Check on the row to read what is saved.`, 'error');
-                }
-            }
-        };
-        rows.addEventListener('keydown', event => {
-            const input = event.target.closest('[data-target-input]');
-            if (!input) return;
-            const target = Number(input.closest('tr').dataset.target), entry = rowState.get(target);
-            if (event.key === 'Escape' && entry) { event.preventDefault(); input.value = entry.name; }
-            else if (event.key === 'Enter') { event.preventDefault(); if (entry?.phase === 'ready') retargetRow(target, input); }
-        });
-        rows.addEventListener('input', event => {
-            const input = event.target.closest('[data-affinity]');
-            if (!input) return;
-            // The tier follows the typed value at once, as in the donor; the value is saved on change.
-            const value = Number(input.value), tier = input.closest('tr').querySelector('[data-tier]');
-            if (input.value.trim() !== '' && Number.isInteger(value)) {
-                const [, text, colour] = relationshipTier(Math.max(min, Math.min(max, value)));
-                tier.textContent = text; tier.style.color = colour;
-            }
-        });
-        rows.addEventListener('change', event => {
-            const row = event.target.closest('tr[data-target]');
-            if (!row || !current()) return;
-            const target = Number(row.dataset.target), entry = rowState.get(target);
-            if (!entry) return;
-            if (clearing) { drawRow(target); say('Wait for Clear All to finish; nothing else is changed meanwhile.', 'error'); return; }
-            if (event.target.matches('[data-target-input]')) { if (entry.phase === 'ready') retargetRow(target, event.target); return; }
-            if (entry.phase !== 'ready') { drawRow(target); return; }
-            if (event.target.matches('[data-affinity]')) {
-                const text = event.target.value.trim();
-                const value = /^-?(0|[1-9][0-9]{0,2})$/.test(text) ? Number(text) : NaN;
-                if (!(value >= min && value <= max)) {
-                    drawRow(target);
-                    say(`Affinity must be a whole number from ${min} to ${max}. ${label(entry)} keeps ${entry.affinity}.`, 'error');
-                    return;
-                }
-                if (value !== entry.affinity) commit(target, { baseline_affinity: value });
-            } else if (event.target.matches('[data-type]')) {
-                if (event.target.value !== entry.type) commit(target, { baseline_type: event.target.value });
-            }
-        });
-        rows.addEventListener('click', event => {
-            const row = event.target.closest('tr[data-target]');
-            if (!row || !current()) return;
-            const target = Number(row.dataset.target);
-            if (clearing && event.target.closest('button')) { say('Wait for Clear All to finish; nothing else is changed meanwhile.', 'error'); return; }
-            if (event.target.closest('[data-remove]')) {
-                if (canRemove) removeRow(target);
-                else say('Removing a relationship is not available: this server has no relationship delete. Setting affinity 0, type Neutral and empty texts keeps it out of dialogue.', 'error');
-            } else if (event.target.closest('[data-check]')) checkRow(target);
-            else if (event.target.closest('[data-details]')) openDetails(target);
-        });
-        const unsupportedText = kind => {
-            if (kind === 'build') return 'Build with AI is not available: this server has no relationship model to infer relationships.';
-            if (canRemove) return 'Clear All is not available: there is no removal of every relationship at once. Remove them one at a time with \u00D7.';
-            return 'Clear All is not available: this server has no relationship delete.';
-        };
-        for (const button of container.querySelectorAll('[data-unsupported]')) {
-            button.addEventListener('click', () => say(unsupportedText(button.dataset.unsupported), 'error'));
-        }
-
-        // 🗑️ Clear All: confirmed with this NPC, the playthrough shown and the count on every page; declining sends
-        // nothing. One DELETE of the outgoing collection with an explicit confirmation; refused means nothing was
-        // removed, and an unknown outcome is never retried: the table is read again instead. Focus stays on the button
-        // (aria-disabled, not disabled), the NPC form's draft is not touched, and rows keep their state if nothing ran.
-        const redrawRows = () => { for (const target of rowState.keys()) drawRow(target); };
-        const isClearAnswer = (answer, playthroughId) => Boolean(answer) && answer.playthrough_id === playthroughId
-            && answer.source_character_id === sourceId && Number.isSafeInteger(answer.removed_count) && answer.removed_count >= 0;
-        const recoverAfterClear = async lead => {
-            say(`${lead} Reading the table again…`, 'error');
-            const read = await loadRows(0);
-            if (!current()) return;
-            if (read) {
-                clearUnknown = false; controls();
-                say(`${lead} The table now shows what is saved: ${rowsTotal} relationship${rowsTotal === 1 ? '' : 's'}.`, rowsTotal === 0 ? 'ok' : 'error');
-                if (document.activeElement === clearCheck || document.activeElement === document.body) clearButton.focus();
-            } else say(`${lead} The table could not be read again. Use Check saved relationships.`, 'error');
-        };
-        const clearAll = async () => {
-            if (!current() || clearing) return;
-            if (shown === null) { say('Choose a save first; Clear All works on the save shown.', 'error'); return; }
-            if (opening || rowsReading) { say('Wait for the relationships to load.', 'error'); return; }
-            if (anyBusy() || edit.phase !== 'closed') { say('Wait for the relationship save to finish.', 'error'); return; }
-            if (rowsTotal === 0 && !clearUnknown) { say(`${sourceName} has no relationships to clear in this save.`); return; }
-            const playthroughId = shown.playthrough_id, count = rowsTotal, onPage = rowState.size;
-            const pending = [...rowState.values()].some(entry => entry.phase === 'unknown') || clearUnknown;
-            const message = `Clear ALL relationships of ${sourceName}?\n\n`
-                + `Save: ${shownLabel} ${playthroughId}\n`
-                + `Removes all ${count} relationship${count === 1 ? '' : 's'} on every page of this table${count > onPage ? `, not only the ${onPage} shown` : ''}, `
-                + 'with their affinity, type, texts, private notes, locks and signals. Other saves are not changed.\n\n'
-                + 'This is saved at once and cannot be undone. It does not wait for Save, and it does not save your other NPC edits.'
-                + (pending ? '\n\nA relationship change here has an unknown outcome; anything it saved is cleared as well.' : '');
-            if (!window.confirm(message)) { say('Nothing was cleared.'); return; }
-            if (!current() || shown?.playthrough_id !== playthroughId || clearing) return;
-            clearing = true; controls(); redrawRows();
-            say(`Clearing all relationships of ${sourceName}…`);
-            const still = () => current() && shown?.playthrough_id === playthroughId;
-            try {
-                let answer;
-                try {
-                    answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}`,
-                        { method: 'DELETE', headers: clearHeaders, body: JSON.stringify({ confirm: true }) });
-                } finally { clearing = false; }
-                if (!still()) return;
-                controls();
-                if (!isClearAnswer(answer, playthroughId)) {
-                    clearUnknown = true; controls(); redrawRows();
-                    await recoverAfterClear('The server answered Clear All without saying what it removed, so it is not known what was cleared. Nothing is retried.');
-                    return;
-                }
-                clearUnknown = false;
-                const removed = answer.removed_count;
-                const drift = removed !== count ? ` The table listed ${count}; relationships had changed elsewhere.` : '';
-                say(removed === 0 ? `Nothing to clear: ${sourceName} had no stored relationships here.${drift}`
-                    : `Cleared ${removed} relationship${removed === 1 ? '' : 's'} of ${sourceName}.${drift}`, 'ok');
-                const cleared = relStatus.textContent;
-                if (await loadRows(0) && current()) say(`${cleared} ${rowsTotal === 0 ? 'The table is empty.' : `${rowsTotal} remain (added since).`}`, 'ok');
-            } catch (error) {
-                if (!still()) return;
-                if (error.status >= 400 && error.status < 500) {
-                    controls(); redrawRows();
-                    say(`Nothing was cleared (${error.message}). The table is unchanged.`, 'error');
-                } else {
-                    clearUnknown = true; controls(); redrawRows();
-                    await recoverAfterClear(`It is not known whether Clear All finished (${error.message}). Nothing is retried.`);
-                }
-            }
-        };
-        clearButton?.addEventListener('click', clearAll);
-        clearCheck?.addEventListener('click', () => {
-            if (!current() || !clearUnknown || rowsReading || clearing) return;
-            recoverAfterClear('Clear All had an unknown outcome.');
-        });
-
-        // ✏️ Details: the pair's texts and lock, read when opened and saved at once with that read's revision.
-        const detailsDialog = find('[data-details-dialog]'), detailsError = find('[data-details-error]'), detailsMeta = find('[data-details-meta]');
-        const detailsSave = find('[data-details-save]'), detailsLoad = find('[data-details-load]'), detailsCheck = find('[data-details-check]');
-        const fields = Object.fromEntries([...detailsDialog.querySelectorAll('[data-field]')].map(control => [control.dataset.field, control]));
-        const suggest = find('[data-suggest]'), suggestions = find(`#${uid}-suggestions`);
-        const fieldNames = { relation_detail: 'Relationship Detail', custom_info: 'Prompt Notes', private_notes: 'Custom Info' };
-        // phase: loading, ready, saving, unknown (outcome not known), conflict (another revision is saved), closed.
-        let edit = { phase: 'closed', target: null, item: null, latest: null, sequence: 0 };
-        const signalFields = Object.fromEntries([...detailsDialog.querySelectorAll('[data-signal]')].map(control => [control.dataset.signal, control]));
-        // Signals as read; an item from a server that sends none reads as empty, and its signals are never sent.
-        const itemSignals = item => isSignals(item?.signals) ? item.signals : EMPTY_SIGNALS;
-        // Example placeholders for the empty signal boxes.
-        const SIGNAL_PLACEHOLDERS = { last: 'shared a drink, had argument', best: 'opened gate for Ulfric, saved life', worst: 'killed his brother, betrayed trust', best_delta: '', worst_delta: '' };
-        if (signalsCap) for (const [key, hint] of Object.entries(SIGNAL_PLACEHOLDERS)) signalFields[key].placeholder = hint;
-        const fill = item => {
-            for (const field of RELATIONSHIP_TEXT_FIELDS) fields[field].value = item[field];
-            fields.automatic_updates_locked.checked = item.automatic_updates_locked;
-            if (signalsCap) {
-                const signals = itemSignals(item);
-                for (const key of SIGNAL_TEXTS) signalFields[key].value = signals[key];
-                for (const key of SIGNAL_DELTAS) signalFields[key].value = signals[key] === null ? '' : String(signals[key]);
-            }
-        };
-        // The signals typed in the dialog, or an error message for a change that is not a whole number in range.
-        const signalsDraft = () => {
-            const stored = itemSignals(edit.item), draft = {};
-            for (const key of SIGNAL_TEXTS) draft[key] = signalFields[key].value === asTyped(stored[key]) ? stored[key] : signalFields[key].value;
-            for (const key of SIGNAL_DELTAS) {
-                const text = signalFields[key].value.trim();
-                if (text === '') { draft[key] = null; continue; }
-                const value = /^-?(0|[1-9][0-9]{0,2})$/.test(text) ? Number(text) : NaN;
-                if (!(value >= signalsCap.delta.min && value <= signalsCap.delta.max)) return { error: `The ${key === 'best_delta' ? 'best' : 'worst'} memory change must be a whole number from ${signalsCap.delta.min} to ${signalsCap.delta.max}, or empty.`, field: key };
-                draft[key] = value;
-            }
-            return { signals: draft };
-        };
-        // Text left as loaded goes back exactly as stored, never as the browser's LF copy of it. Signals are added
-        // only when they differ from what was read, so an unchanged dialog never sends them.
-        const detailsDraft = () => {
-            const values = { automatic_updates_locked: fields.automatic_updates_locked.checked };
-            for (const field of RELATIONSHIP_TEXT_FIELDS) values[field] = fields[field].value === asTyped(edit.item[field]) ? edit.item[field] : fields[field].value;
-            if (signalsCap) {
-                const typed = signalsDraft();
-                if (typed.error || !sameSignals(typed.signals, itemSignals(edit.item))) values.signals = typed.signals ?? 'invalid';
-            }
-            return values;
-        };
-        const detailsChanged = () => edit.item !== null && Object.entries(detailsDraft()).some(([field, value]) => field === 'signals' || value !== edit.item[field]);
-        const detailsRefresh = () => {
-            const editable = edit.phase === 'ready' || edit.phase === 'conflict';
-            for (const control of [...Object.values(fields), ...Object.values(signalFields)]) control.disabled = !editable;
-            suggest.disabled = !editable;
-            detailsSave.disabled = !editable;
-            detailsSave.textContent = edit.phase === 'conflict' && edit.latest ? `Save over revision ${edit.latest.revision}` : 'Save';
-            detailsLoad.hidden = !(edit.latest && (edit.phase === 'conflict' || edit.phase === 'unknown'));
-            detailsCheck.hidden = edit.phase !== 'unknown' || edit.latest !== null;
-            detailsDialog.setAttribute('aria-busy', edit.phase === 'loading' || edit.phase === 'saving' ? 'true' : 'false');
-            if (edit.item) detailsMeta.textContent = `Revision ${edit.item.revision}${edit.item.stored === false ? ' (never saved)' : ''}${edit.item.updated_at ? `, last changed ${edit.item.updated_at}` : ''}.`;
-        };
-        const detailsProblem = message => { detailsError.textContent = message; detailsError.hidden = message === ''; if (message) detailsError.focus(); };
-        const closeDetails = () => {
-            const target = edit.target;
-            edit = { phase: 'closed', target: null, item: null, latest: null, sequence: edit.sequence + 1 };
-            suggestions.hidden = true; suggest.setAttribute('aria-expanded', 'false');
-            if (detailsDialog.open) detailsDialog.close();
-            (rowFor(target)?.querySelector('[data-details]') ?? newTarget).focus();
-        };
-        const cancelDetails = () => {
-            if (edit.phase === 'closed') return;
-            if (edit.phase === 'saving') { detailsProblem('Wait for the save to finish.'); return; }
-            if (edit.phase === 'unknown' && !window.confirm('Close? It is still not known whether your details were saved; nothing is retried.')) return;
-            if ((edit.phase === 'ready' || edit.phase === 'conflict') && detailsChanged() && !window.confirm('Discard your unsaved details?')) return;
-            closeDetails();
-        };
-        const openDetails = async target => {
-            const entry = rowState.get(target);
-            if (!entry || entry.phase !== 'ready' || edit.phase !== 'closed' || !current() || clearing) return;
-            const sequence = ++edit.sequence;
-            edit = { phase: 'loading', target, item: null, latest: null, sequence };
-            find('[data-details-name]').textContent = label(entry);
-            for (const field of RELATIONSHIP_TEXT_FIELDS) fields[field].value = '';
-            fields.automatic_updates_locked.checked = false;
-            for (const control of Object.values(signalFields)) control.value = '';
-            detailsMeta.textContent = 'Loading…';
-            detailsProblem('');
-            detailsRefresh();
-            detailsDialog.showModal();
-            detailsDialog.querySelector('[data-details-cancel]').focus();
-            try {
-                const item = await readPair(target);
-                if (!current() || edit.sequence !== sequence) return;
-                edit.item = item; edit.phase = 'ready';
-                fill(item); detailsRefresh();
-                fields.relation_detail.focus();
-            } catch (error) {
-                if (!current() || edit.sequence !== sequence) return;
-                edit.phase = 'failed'; detailsRefresh();
-                detailsMeta.textContent = 'Not loaded.';
-                detailsProblem(`The relationship could not be read (${error.message}). Close and open it again.`);
-            }
-        };
-        const saveDetails = async () => {
-            if (!current() || !(edit.phase === 'ready' || edit.phase === 'conflict')) return;
-            const draft = detailsDraft();
-            for (const field of RELATIONSHIP_TEXT_FIELDS) {
-                const length = characterCount(draft[field]);
-                if (length > limits.max_length[field]) { detailsProblem(`${fieldNames[field]} has ${length} characters; the limit is ${limits.max_length[field]}.`); fields[field].focus(); return; }
-            }
-            if (signalsCap) {
-                const typed = signalsDraft();
-                if (typed.error) { detailsProblem(typed.error); signalFields[typed.field].focus(); return; }
-                for (const key of SIGNAL_TEXTS) {
-                    const length = characterCount(typed.signals[key]);
-                    if (length > signalsCap.text_max_length) { detailsProblem(`A signal text has ${length} characters; the limit is ${signalsCap.text_max_length}.`); signalFields[key].focus(); return; }
-                }
-            }
-            const base = edit.phase === 'conflict' ? edit.latest : edit.item;
-            if (edit.phase === 'conflict' && !window.confirm(`Replace the saved details (revision ${base.revision}) with yours?`)) return;
-            const sequence = edit.sequence, target = edit.target, entry = rowState.get(target), name = find('[data-details-name]').textContent;
-            edit.phase = 'saving'; detailsRefresh(); detailsProblem(''); detailsMeta.textContent = 'Saving…';
-            try {
-                const answer = await writePair(target, base, draft);
-                if (!current() || edit.sequence !== sequence) return;
-                if (entry && rowState.get(target) === entry) adopt(target, answer.item);
-                say(answer.changed ? `Details saved for ${name} (revision ${answer.item.revision}).` : `No change: ${name} already had these details.`, answer.changed ? 'ok' : '');
-                closeDetails();
-            } catch (error) {
-                if (!current() || edit.sequence !== sequence) return;
-                if (error.status === 409 && error.message.startsWith('stale_revision')) {
-                    edit.phase = 'conflict';
-                    try {
-                        edit.latest = await readPair(target);
-                        if (edit.sequence !== sequence) return;
-                        detailsProblem(`Another change was saved first (revision ${edit.latest.revision}). Your text is kept. Load the saved values, or save yours over them.`);
-                    } catch (readError) {
-                        if (edit.sequence !== sequence) return;
-                        edit.phase = 'ready';
-                        detailsProblem(`Another change was saved first, and the saved values could not be read (${readError.message}). Close and open the details again.`);
-                    }
-                } else if (error.status >= 400 && error.status < 500) {
-                    edit.phase = edit.latest ? 'conflict' : 'ready';
-                    detailsProblem(`Not saved (${error.message}). Your text is kept.`);
-                } else {
-                    edit.phase = 'unknown'; edit.latest = null;
-                    detailsProblem(`It is not known whether the details were saved (${error.message}). Your text is kept and nothing is retried. Check the saved values before saving again.`);
-                }
-                detailsRefresh();
-            }
-        };
-        detailsSave.addEventListener('click', saveDetails);
-        find('[data-details-cancel]').addEventListener('click', cancelDetails);
-        detailsDialog.addEventListener('cancel', event => { event.preventDefault(); cancelDetails(); });
-        detailsDialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cancelDetails(); } });
-        detailsCheck.addEventListener('click', async () => {
-            if (edit.phase !== 'unknown') return;
-            const sequence = edit.sequence;
-            detailsCheck.disabled = true;
-            try {
-                const latest = await readPair(edit.target);
-                if (edit.sequence !== sequence) return;
-                edit.latest = latest;
-                const draft = detailsDraft();
-                const same = Object.keys(draft).every(field => field === 'signals' ? sameSignals(draft.signals, itemSignals(latest)) : draft[field] === latest[field]);
-                detailsProblem(`Saved now: revision ${latest.revision}, which ${same ? 'matches' : 'differs from'} your text. The earlier save's outcome stays unknown. Load the saved values to continue.`);
-            } catch (error) {
-                if (edit.sequence === sequence) detailsProblem(`The saved values could not be read (${error.message}). Check again later.`);
-            } finally { if (edit.sequence === sequence) { detailsCheck.disabled = false; detailsRefresh(); } }
-        });
-        detailsLoad.addEventListener('click', () => {
-            if (!edit.latest || !(edit.phase === 'conflict' || edit.phase === 'unknown')) return;
-            if (!window.confirm('Discard your text and load the saved values?')) return;
-            edit.item = edit.latest; edit.latest = null; edit.phase = 'ready';
-            fill(edit.item);
-            if (rowState.has(edit.target)) adopt(edit.target, edit.item);
-            detailsProblem(''); detailsRefresh();
-            fields.relation_detail.focus();
-        });
-        suggest.addEventListener('click', () => {
-            suggestions.hidden = !suggestions.hidden;
-            suggest.setAttribute('aria-expanded', String(!suggestions.hidden));
-        });
-        suggestions.addEventListener('click', event => {
-            const choice = event.target.closest('[data-suggestion]');
-            if (!choice || fields.relation_detail.disabled) return;
-            fields.relation_detail.value = choice.dataset.suggestion;
-            suggestions.hidden = true; suggest.setAttribute('aria-expanded', 'false');
-            fields.relation_detail.focus();
-        });
-
-        // 🏷️ Add Custom Type: adds an author's own type to every type menu here; it is stored when a relationship uses it.
-        const typeDialog = find('[data-type-dialog]'), typeName = find('[data-type-name]'), typeError = find('[data-type-error]');
-        const typeSelected = find('[data-emoji-selected]');
-        let typeEmoji = RELATIONSHIP_CUSTOM_ICON, typeOpener = null;
-        const closeType = () => { if (typeDialog.open) typeDialog.close(); typeOpener?.focus(); };
-        find('[data-custom-type]').addEventListener('click', event => {
-            if (!current()) return;
-            typeOpener = event.currentTarget; typeEmoji = RELATIONSHIP_CUSTOM_ICON; typeSelected.textContent = typeEmoji;
-            typeName.value = ''; typeError.hidden = true; typeError.textContent = '';
-            for (const button of typeDialog.querySelectorAll('[data-emoji]')) button.setAttribute('aria-pressed', 'false');
-            typeDialog.showModal(); typeName.focus();
-        });
-        typeDialog.querySelector('.npc-rel-emoji-picker').addEventListener('click', event => {
-            const button = event.target.closest('[data-emoji]');
-            if (!button) return;
-            typeEmoji = button.dataset.emoji; typeSelected.textContent = typeEmoji;
-            for (const other of typeDialog.querySelectorAll('[data-emoji]')) other.setAttribute('aria-pressed', String(other === button));
-        });
-        const addType = () => {
-            const name = typeName.value.trim().toLowerCase();
-            let problem = '';
-            if (!name) problem = 'Enter a type name.';
-            else if (/\s/.test(name)) problem = 'Type name should be a single word (no spaces).';
-            else if (!/^[a-z][a-z0-9_-]{0,49}$/.test(name)) problem = 'Use lower case letters, digits, _ and -, starting with a letter; up to 50.';
-            else if (Object.prototype.hasOwnProperty.call(aliases, name)) problem = `"${name}" is another name for ${aliases[name]}; choose ${aliases[name]} instead.`;
-            else if (typeNames().includes(name)) problem = `Type "${name}" already exists.`;
-            if (problem) { typeError.textContent = problem; typeError.hidden = false; typeName.focus(); return; }
-            customTypes.set(name, typeEmoji);
-            const option = () => { const element = document.createElement('option'); element.value = name; element.textContent = typeOptionText(name); return element; };
-            for (const select of container.querySelectorAll('[data-type], [data-new-type]')) select.append(option());
-            say(`Added custom type: ${typeLabel(name)}. It is saved when a relationship uses it.`, 'ok');
-            closeType();
-        };
-        find('[data-type-add]').addEventListener('click', addType);
-        typeName.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addType(); } });
-        find('[data-type-cancel]').addEventListener('click', closeType);
-        typeDialog.addEventListener('cancel', event => { event.preventDefault(); closeType(); });
-        typeDialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeType(); } });
-
-        // + Add: the target is a registered NPC, chosen by exact name (or #ID). The pair must not be stored yet; it is
-        // then created with the chosen affinity and type, and empty texts.
-        // A new relationship starts as Neutral, the same type the box returns to after each add.
-        newType.innerHTML = typeOptions(limits.types.includes('neutral') ? 'neutral' : '');
-        let nameSearch = 0, nameTimer = null;
-        // Name suggestions for the add box and, when targets can move, each row's target box.
-        container.addEventListener('input', event => {
-            const box = event.target.closest('[data-new-target], [data-target-input]');
-            if (!box) return;
-            clearTimeout(nameTimer);
-            const text = box.value.trim();
-            if (text.length < 2 || text.startsWith('#')) return;
-            nameTimer = setTimeout(async () => {
-                const search = ++nameSearch;
-                try {
-                    const result = await request('/npc?' + new URLSearchParams({ q: text, limit: '20', offset: '0' }), { cache: 'no-store' });
-                    if (!current() || search !== nameSearch) return;
-                    const seen = new Set();
-                    names.innerHTML = (Array.isArray(result.items) ? result.items : [])
-                        .filter(item => Number.isSafeInteger(item?.character_id) && item.character_id !== sourceId && typeof item.canonical_name === 'string' && item.canonical_name !== '')
-                        .filter(item => !seen.has(item.canonical_name) && seen.add(item.canonical_name))
-                        .map(item => `<option value="${escapeHtml(item.canonical_name)}"></option>`).join('');
-                } catch { /* Suggestions are optional; Add searches again. */ }
-            }, 250);
-        });
-        const resolveTarget = async text => {
-            const byId = /^#?([1-9][0-9]{0,9})$/.exec(text);
-            if (byId) {
-                const target = parseCharacterId(byId[1], limits.character_id_max);
-                if (target === null) throw new Error(`Character IDs go up to ${limits.character_id_max}.`);
-                const answer = await request(`/npc/${target}`, { cache: 'no-store' });
-                return { target, name: typeof answer.item?.canonical_name === 'string' && answer.item.canonical_name !== '' ? answer.item.canonical_name : `NPC #${target}` };
-            }
-            const result = await request('/npc?' + new URLSearchParams({ q: text, limit: '50', offset: '0' }), { cache: 'no-store' });
-            const exact = (Array.isArray(result.items) ? result.items : []).filter(item => Number.isSafeInteger(item?.character_id)
-                && typeof item.canonical_name === 'string' && item.canonical_name.toLowerCase() === text.toLowerCase());
-            if (exact.length === 0) throw new Error(`No registered NPC is named "${text}". Type the NPC's exact name or #ID.`);
-            if (exact.length > 1) throw new Error(`Several NPCs are named "${text}": ${exact.map(item => '#' + item.character_id).join(', ')}. Type the #ID instead.`);
-            return { target: exact[0].character_id, name: exact[0].canonical_name };
-        };
-        const add = async () => {
-            if (!current() || shown === null || adding || clearing) return;
-            const text = newTarget.value.trim();
-            const affinityText = newAffinity.value.trim();
-            const affinity = /^-?(0|[1-9][0-9]{0,2})$/.test(affinityText) ? Number(affinityText) : NaN;
-            if (!text) { say('Please enter a target name.', 'error'); newTarget.focus(); return; }
-            if (!(affinity >= min && affinity <= max)) { say(`Affinity must be a whole number from ${min} to ${max}.`, 'error'); newAffinity.focus(); return; }
-            const playthroughId = shown.playthrough_id, type = newType.value;
-            adding = true; controls(); say(`Adding ${text}…`);
-            let sent = false, name = text;
-            try {
-                const resolved = await resolveTarget(text);
-                name = resolved.name;
-                if (resolved.target === sourceId) throw Object.assign(new Error(`${sourceName} cannot have a relationship with itself.`), { status: 400 });
-                if (!current() || shown?.playthrough_id !== playthroughId) return;
-                const item = await readPair(resolved.target);
-                if ((item.stored === true || item.revision > 0) && item.removed !== true) throw Object.assign(new Error(`Relationship with ${name} already exists. Edit it in the table above.`), { status: 400 });
-                sent = true;
-                const answer = await writePair(resolved.target, item, { baseline_affinity: affinity, baseline_type: type });
-                if (!current() || shown?.playthrough_id !== playthroughId) return;
-                if (answer.item.removed === true) {
-                    say(`Nothing was added: affinity 0 and type Neutral with no texts are what a removed relationship already holds. Choose another affinity or type for ${name}.`, 'error');
-                    return;
-                }
-                newTarget.value = ''; newAffinity.value = '0'; newType.value = limits.types.includes('neutral') ? 'neutral' : newType.value;
-                say(`Added ${name}.`, 'ok');
-                loadRows(rowsOffset);
-            } catch (error) {
-                if (!current()) return;
-                if (!sent || (error.status >= 400 && error.status < 500)) say(`${error.message}${sent ? ' Nothing was saved.' : ''}`, 'error');
-                else {
-                    say(`It is not known whether ${name} was added (${error.message}). Nothing is retried; the table is read again.`, 'error');
-                    loadRows(rowsOffset);
-                }
-            } finally { adding = false; if (current()) controls(); }
-        };
-        addButton.addEventListener('click', add);
-        for (const control of [newTarget, newAffinity]) control.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); add(); } });
-
-        // Reads one page of the table for the playthrough shown; a late answer for another page or playthrough is ignored.
-        const loadRows = async requested => {
-            if (!current() || shown === null) return;
-            const read = ++rowsRead, playthroughId = shown.playthrough_id, table = rows.closest('table');
-            rowsReading = true; controls(); table.setAttribute('aria-busy', 'true');
-            status.textContent = 'Loading relationships…';
-            try {
-                for (let attempt = 0; attempt < 2; attempt++) {
-                    const result = await request(`/playthrough/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}?`
-                        + new URLSearchParams({ limit: String(pageSize), offset: String(requested) }), { cache: 'no-store' });
-                    if (!current() || read !== rowsRead) return;
-                    if (result.playthrough_id !== playthroughId || result.source_character_id !== sourceId || !Array.isArray(result.items)
-                        || !Number.isSafeInteger(result.total) || result.total < 0 || result.limit !== pageSize || result.offset !== requested
-                        || result.items.length !== Math.min(pageSize, Math.max(0, result.total - requested)) || !result.items.every(isRow)) {
-                        throw new Error('The API returned an incomplete or invalid relationship page.');
-                    }
-                    if (result.total > 0 && requested >= result.total) {
-                        if (attempt) throw new Error('Relationships changed while reading. Show them again.');
-                        requested = Math.floor((result.total - 1) / pageSize) * pageSize;
-                        continue;
-                    }
-                    rowsOffset = result.total ? requested : 0;
-                    rowsTotal = result.total;
-                    rowState.clear();
-                    for (const row of result.items) {
-                        const fallback = `NPC #${row.target_character_id}`;
-                        rowState.set(row.target_character_id, { name: row.target_name || fallback, affinity: row.affinity, type: row.relation_type,
-                            detail: row.relation_detail ?? '', signals: row.signals ?? null, phase: 'ready', sent: null });
-                        if (!limits.types.includes(row.relation_type) && !customTypes.has(row.relation_type)) customTypes.set(row.relation_type, RELATIONSHIP_CUSTOM_ICON);
-                    }
-                    rows.innerHTML = [...rowState].map(([target, entry]) => rowHtml(target, entry)).join('');
-                    const chosen = newType.value;
-                    newType.innerHTML = typeOptions(chosen);
-                    tableWrap.hidden = rowsTotal === 0;
-                    empty.hidden = rowsTotal !== 0;
-                    tablePages.hidden = rowsTotal <= pageSize;
-                    rowsRange.textContent = rowsTotal ? `${rowsOffset + 1}–${rowsOffset + result.items.length} of ${rowsTotal}` : '';
-                    status.textContent = `${rowsTotal} relationship${rowsTotal === 1 ? '' : 's'}.`;
-                    return true;
-                }
-            } catch (error) {
-                if (current() && read === rowsRead) status.textContent = `Relationships could not be loaded (${error.message}).`;
-            } finally {
-                if (current() && read === rowsRead) { rowsReading = false; table.removeAttribute('aria-busy'); controls(); }
-            }
-        };
-        // Leaving a page or playthrough: wait for saves in flight; a write of unknown outcome is left only by choice.
-        const mayLeaveRows = () => {
-            if (clearing) { say('Wait for Clear All to finish.', 'error'); return false; }
-            if (anyBusy() || edit.phase === 'saving') { say('Wait for the relationship save to finish.', 'error'); return false; }
-            if (clearUnknown && !window.confirm('Leave this table? It is not known whether Clear All removed these relationships; it may still finish.')) return false;
-            if ([...rowState.values()].some(entry => entry.phase === 'unknown')
-                && !window.confirm('Leave this table? A relationship save has an unknown outcome; it may still finish.')) return false;
-            return true;
-        };
-        // Shows a verified playthrough from its first page.
+        // Shows the feelings of a verified playthrough.
         const show = (item, scopeLabel) => {
-            shown = item; shownLabel = scopeLabel; rowState.clear(); clearUnknown = false;
-            rows.replaceChildren(); tableWrap.hidden = true; empty.hidden = true; tablePages.hidden = true; say('');
+            shown = item;
             scope.textContent = `Save: ${window.SaveLabel ? window.SaveLabel.chip(item) : `${scopeLabel} · ${item.playthrough_id.slice(0, 8)}`}`;
             scope.title = `${scopeLabel} · Save ID ${item.playthrough_id}`;
             id.value = item.playthrough_id;
-            rowsOffset = 0; rowsTotal = 0;
-            loadRows(0);
+            status.textContent = '';
             loadSentiments();
         };
-        rowsPrevious.addEventListener('click', () => { if (mayLeaveRows()) loadRows(Math.max(0, rowsOffset - pageSize)); });
-        rowsNext.addEventListener('click', () => { if (mayLeaveRows()) loadRows(rowsOffset + pageSize); });
-        // Pending work the NPC editor's leave guard asks about.
-        npcRelationshipsPending = () => current() && (anyBusy() || edit.phase === 'saving' || edit.phase === 'unknown'
-            || ((edit.phase === 'ready' || edit.phase === 'conflict') && detailsChanged())
-            || clearing || clearUnknown || [...rowState.values()].some(entry => entry.phase === 'unknown'));
         const load = async requested => {
             if (!current() || reading || opening) return;
             reading = true; controls(); range.textContent = 'Loading saves…';
@@ -3094,7 +2129,6 @@
             if (!current() || opening) return;
             const selected = id.value.trim().toLowerCase();
             if (!validId(selected)) { status.textContent = 'Choose a save or enter its ID.'; id.focus(); return; }
-            if (!mayLeaveRows()) return;
             opening = true; controls(); status.textContent = 'Reading selected save…';
             let verified = null;
             try {
@@ -3102,7 +2136,7 @@
                 if (!current()) return;
                 if (result.item?.playthrough_id !== selected || typeof result.item.active !== 'boolean') throw new Error('The selected save could not be verified.');
                 verified = result.item;
-            } catch (error) { if (current()) status.textContent = `The save could not be opened (${error.message}). The table shown is kept.`; }
+            } catch (error) { if (current()) status.textContent = `The save could not be opened (${error.message}). The feelings shown are kept.`; }
             finally { opening = false; if (current()) controls(); }
             if (verified !== null && current()) {
                 details.open = false;
@@ -3118,7 +2152,7 @@
                 const result = await request('/playthrough?limit=1&filter[active]=true', { cache: 'no-store' });
                 if (!current()) return;
                 const first = Array.isArray(result.items) ? result.items[0] : undefined;
-                if (first === undefined) status.textContent = 'No active save. Choose a save to show its relationships.';
+                if (first === undefined) status.textContent = 'No active save. Choose a save to show its feelings.';
                 else if (!validId(first?.playthrough_id) || first.active !== true) throw new Error('The active save could not be verified.');
                 else active = first;
             } catch (error) {
@@ -3354,7 +2388,7 @@ ${escapeHtml(value)}</textarea>`;
             + unavailable(['Speech targeting', 'Scene classification', 'Quest-intent classification'])
             + '<h3>Player respeech</h3>' + routeRow('llm.player_respeech_connector_id', 'Player respeech model')
             + '<h3>Auto Chat</h3>' + routeRow('llm.player_auto_chat_connector_id', 'Auto Chat model')
-            + unavailable(['Quest creation', 'Quest authoring', 'Profile updates', 'Relationship updates', 'Director', 'Background Life'])
+            + unavailable(['Quest creation', 'Quest authoring', 'Profile updates', 'Director', 'Background Life'])
             + '<h3>Memory</h3><p>Read only here. Managed by existing memory settings.</p><ul>'
             + connectorSummaryHtml(routing.memory) + '</ul></section>' : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
@@ -3980,7 +3014,6 @@ ${escapeHtml(value)}</textarea>`;
         // The Player page shows no read-only record; its All playthroughs link takes the record's return button.
         const hideRecord = playerView && mode === 'view';
         page.classList.toggle('player-page',playerView);
-        // Relationships of the playthrough are edited in their own panel, next to the background.
         // Edit NPC shows no NPC settings panel; its Info details read their existing GETs directly. Its voice preview is a
         // collapsed row in General (below), not a panel under the record.
         const withSettings = editing && ['profile', 'npc'].includes(entity.name);
@@ -4594,7 +3627,7 @@ ${escapeHtml(value)}</textarea>`;
         });
         const deleteButton = page.querySelector('#delete-record');
         deleteButton?.addEventListener('click', async () => {
-            if (isNpc && (recordSaving || npcHeld() || npcRecordDirty() || npcRelationshipsPending() || npcMemoryDirty()
+            if (isNpc && (recordSaving || npcHeld() || npcRecordDirty() || npcMemoryDirty()
                 || npcEditor?.restoreHeld?.() || npcEditor?.memoryHeld?.() || npcEditor?.settingHeld?.()
                 || window.ChimNpcPlans?.dirty())) {
                 notify('Save or discard unsaved changes and resolve pending saves before deleting this NPC.');

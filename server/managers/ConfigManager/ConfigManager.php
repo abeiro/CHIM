@@ -356,6 +356,8 @@ final class ConfigManager
     private const RETIRED_PROMPT_SECTIONS = [
         // Merged into quest_journal.
         'active_quests',
+        // The authored relationships section, removed with the relationship scores.
+        'relationships',
     ];
     /**
      * The optional prompt sections and fields that may be left out, with what each holds.
@@ -395,7 +397,7 @@ final class ConfigManager
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
         'character.middle_term_memory' => "the NPC's recollections, keeping recalled memories",
-        'relationships' => "the author's relationships of the NPC to the people present",
+        'attitude_to_player' => 'the feelings toward the player the NPC learned (Sentiment Relationships), when it weighs a group order',
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
         'first_meeting' => 'the note that the NPC and the player have only just met',

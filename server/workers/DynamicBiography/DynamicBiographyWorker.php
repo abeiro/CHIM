@@ -6,7 +6,7 @@
  * The inputs of one update are captured once: the current sheet (evolved
  * values over the authored ones; the backstory marked fixed), the newest
  * middle-term summary, the events the NPC was present for since its last
- * update (ContextManager::recentHistory()), its prompt-safe relationships,
+ * update (ContextManager::recentHistory()),
  * how it feels about the player now (the sentiment block dialogue uses) and the
  * previous recent developments. The events are the lasting lines the NPC
  * was present for, with private types, hidden lines and switched-off context
@@ -46,7 +46,6 @@ use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Core\Entities\System\NpcProfileValues;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\DecisionManager\DecisionBatch;
 use Chim\Lib\Logger;
@@ -261,7 +260,7 @@ final class DynamicBiographyWorker implements WorkerInterface
      * The input is null when the feature was switched off, nothing is
      * recorded yet or the NPC no longer qualifies. Otherwise it holds the
      * NPC's captured values ("work"), the events since its last update, its
-     * relationships, the game moment now and the settings used.
+     * feelings toward the player, the game moment now and the settings used.
      *
      * @param array{character_id: int, name: string, requested: bool, forced: bool, pending: int} $candidate
      * @return array<string, mixed>
@@ -283,7 +282,6 @@ final class DynamicBiographyWorker implements WorkerInterface
             return [
                 'work' => $work,
                 'events' => $this->eventsAfter($playthroughId, $work['character_id'], $moment, $work['document']['event_gamets'], $settings),
-                'relationships' => RelationshipConfig::readForSource($playthroughId, $work['character_id']),
                 'player' => $this->playerAttitude($playthroughId, $work['character_id'], (int) $moment['gamets'], (string) $work['name']),
                 'moment' => $moment,
                 'settings' => $settings,
@@ -469,7 +467,6 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'current_profile' => $current + ['recent' => $work['document']['text']],
                 'middle_term_summary' => $work['middle_term']['text'],
                 'new_events' => $events,
-                'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096, purpose: 'worker.biography');
@@ -607,7 +604,7 @@ final class DynamicBiographyWorker implements WorkerInterface
     }
 
     /**
-     * Builds the messages every call of one update shares: rules, sheet, summary, relationships, previous text and events.
+     * Builds the messages every call of one update shares: rules, sheet, summary, player feelings, previous text and events.
      *
      * @param array<string, mixed> $work
      * @param array<string, mixed> $current
@@ -654,14 +651,6 @@ final class DynamicBiographyWorker implements WorkerInterface
         // The player first, as dialogue tells it: the feelings the NPC learned toward the player.
         if (is_string($input['player'] ?? null)) {
             $messages[] = ['role' => 'user', 'content' => '# How ' . $work['name'] . ' feels about ' . PlayerName::forDisplay() . " (the player)\n" . $input['player']];
-        }
-        $lines = '';
-        foreach ($input['relationships'] as $pair) {
-            $detail = trim($pair['relation_detail'] . ' ' . $pair['custom_info']);
-            $lines .= "- {$pair['target_name']}: {$pair['baseline_type']}, affinity {$pair['baseline_affinity']}" . ($detail === '' ? '' : ". {$detail}") . "\n";
-        }
-        if ($lines !== '') {
-            $messages[] = ['role' => 'user', 'content' => "# How {$work['name']} sees others (affinity from -100 to 100)\n" . rtrim($lines)];
         }
         if ($work['document']['text'] !== '') {
             $messages[] = ['role' => 'user', 'content' => "# Previous recent developments\n{$work['document']['text']}"];

@@ -3,7 +3,7 @@
 /**
  * Filtered by dialogue.context.sections: the data an NPC's prompt is written from, before it becomes text.
  *
- * $sections holds the core sections (world, character, relationships, inventory, knowledge,
+ * $sections holds the core sections (world, character, inventory, knowledge,
  * memories, rumors, actions, nearbyActors, nearbyCreatures, nearbyItems, party,
  * pointsOfInterest, history) as ContextManager built them. Plugins add their own prompt
  * sections with withPluginSection(); PromptManager writes each as an XML
@@ -42,7 +42,7 @@ final class ContextSectionsPayload
 {
     // Prompt sections a plugin section can follow, in the order PromptManager writes them.
     public const ANCHORS = [
-        'world', 'character', 'relationships', 'inventory', 'knowledge', 'memories', 'rumors', 'general_instructions',
+        'world', 'character', 'inventory', 'knowledge', 'memories', 'rumors', 'general_instructions',
         'available_actions_list', 'nearby_actors', 'nearby_creatures', 'nearby_items', 'adventuring_party', 'points_of_interest',
     ];
 

@@ -320,9 +320,7 @@ that group. Quest summaries use their own events and individual memories
 use their visible batch. Conflicting locations leave the location unset.
 
 For a numbered conversation, a bystander receives 75% of the participants'
-score plus up to 25 percentage points based on the strongest absolute affinity
-toward a speaker or listener. Individual summaries use the NPC's biography
-and bounded relationship labels and affinities for visible characters.
+score. Individual summaries use the NPC's biography.
 
 The shared worker considers up to 96 recent active rows, keeping at most
 16,000 characters of whole summaries known to the group. An individual bank
@@ -520,8 +518,7 @@ authored ones, the backstory marked fixed), the latest version of the NPC's reco
 the NPC's events since `event_gamets` through `ContextManager::recentHistory()`
 (at most `biography.dynamic.max_events`, 60, and
 `biography.dynamic.max_event_tokens`, 4000; furniture, drawn or sheathed
-weapons and hidden menu topics are left out), its prompt-safe directed
-relationships (`RelationshipConfig::readForSource()`, never private notes),
+weapons and hidden menu topics are left out),
 how it feels about the player now (`SentimentManager::promptBlock()`, the
 sentiment block dialogue uses; left out when Sentiment Relationships is off for
 the NPC or nothing was learned yet) and the previous recent developments.

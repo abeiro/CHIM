@@ -130,7 +130,6 @@ final class PluginDataTest extends TestCase
     public function testCoreHelpersReadAndWriteTheActivePlaythrough(): void
     {
         $lydia = $this->addNpc('Lydia');
-        $faendal = $this->addNpc('Faendal');
         $core = $this->context()->core();
         self::assertNull($core->playthrough());
         self::assertFalse($core->memories()->add($lydia, 'Saw a dragon.'));
@@ -163,8 +162,6 @@ final class PluginDataTest extends TestCase
         $this->schema?->connection->executeStatement("UPDATE core_memory SET plugin_id = 'ledger' WHERE id = ?", [$memoryId]);
         self::assertTrue($core->memories()->remove($memoryId));
         self::assertFalse($core->memories()->remove($memoryId));
-        self::assertSame(5, $core->relationship()->adjust($lydia, $faendal, 5, 'Shared a meal.'));
-        self::assertSame(-15, $core->relationship()->adjust($lydia, $faendal, -20, 'Stole her sword.'));
         self::assertFalse($core->addPrivateThought($lydia, 'I miss Whiterun.'));
 
         // An event type no enabled plugin declares is refused, as the game's own would be.

@@ -309,12 +309,9 @@ Each entity description holds:
   length in characters (Unicode code points) of the background and of the
   player speech style, the name of the background's audience value, and the
   record columns that hold them. `operations` stays `list` and `read`.
-- `relationships`, only on `playthrough`: the sub-path (`relationships`), the
-  six `fields`, `max_length` per text field in characters, `affinity`
-  (`min`, `max`, `default`), `default_type`, the known `types` and
-  `type_aliases`, `character_id_max`, the `private_fields` that never
-  reach dialogue, `removal`, `retarget` and `bulk_removal`. `bulk_removal`
-  is `{"method": "DELETE", "marker": "npc-relationships"}`.
+- `relationships`, only on `playthrough`: the sub-path (`relationships`) and the
+  read-only `player_sentiments`, `sentiments_report` and `sentiments_recalculation`
+  routes of Sentiment Relationships (see "NPC sentiments toward the player" below).
 - `voice_filter`, only on `npc`: `{"field": "voicefilter",
   "alias": "voice_filter_preset", "default": "none", "options": [...]}`,
   where each option is the `id`, `label` and `description` of a voice filter
@@ -454,8 +451,8 @@ exception class, because notes are private text.
   check on the link; the assignment revision of the retired guarded
   registration is gone (2026-11-06).
 - Two people editing the same record at the same time can overwrite each
-  other: there is no revision check. The player background and NPC
-  relationships are the exceptions (see below).
+  other: there is no revision check. The player background is the
+  exception (see below).
 
 
 ### In-game character creation
@@ -878,126 +875,14 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
   when the text matches. Loading the observed text or issuing a new
   revision-checked replacement requires an explicit confirmed choice.
 
-### NPC relationships
+### NPC sentiments toward the player
 
-How one NPC sees another in one playthrough, as an author wrote it. One pair is
-read and replaced at
-`/edit/playthrough/{playthrough_id}/relationships/{source}/{target}`, through
-`RelationshipConfig` (see
-[`core/entities/RELATIONSHIP_CONFIG.md`](../../../core/entities/RELATIONSHIP_CONFIG.md)
-for the fields, types and revisions). It is not an entity: relationships
-cannot be searched, created with `POST` or deleted as an entity. Stored outgoing rows can be paged at
-`/edit/playthrough/{playthrough_id}/relationships/{source}`, and that same path
-accepts a confirmed clear. In the active playthrough, the answering NPC's prompt shows its own
-view of other active, placed NPCs the request reports as present or in the
-party (see
-[In dialogue](../../../core/entities/RELATIONSHIP_CONFIG.md#in-dialogue));
-private notes and the lock flag never reach it.
-
-- `GET .../relationships/{source}` answers `{"playthrough_id", "source_character_id", "items", "total", "limit", "offset"}`.
-  Each item is one stored outgoing row that has not been explicitly removed,
-  ordered by `target_character_id`: `target_character_id`, `target_name`,
-  `affinity` (stored `baseline_affinity`), `relation_type` (stored
-  `baseline_type`), `relation_detail` and `signals`. An ordinary row at affinity 0,
-  including one that holds only private notes, stays in the list. A missing
-  target is labeled `NPC #{id}`. `signals` is the validated authored object.
-  `private_notes`, `custom_info`, the lock flag and gameplay text are not selected.
-  The playthrough and the source must exist, or the
-  answer is `404` starting with `not_found`. `limit` is 1–500 (default 50)
-  and `offset` is 0–1000000 (default 0). Any other query key is `400`.
-  `POST`, `PUT` and `PATCH` on this path are `405`.
-- `DELETE .../relationships/{source}` tombstones every current outgoing row of
-  that exact playthrough and source, including rows outside the current page.
-  The body is exactly `{"confirm": true}`. It uses the same `npc-relationships`
-  origin check as a pair `DELETE`, and that check runs before the body is read.
-  The answer is `{"playthrough_id", "source_character_id", "removed_count"}`.
-  `removed_count` is the number of rows whose removal revision was empty.
-  An existing tombstone is not rewritten and is not counted. The row stays in
-  the table: its six fields and signals become the defaults, and `revision`
-  and both baseline markers become that row's next revision. Incoming rows,
-  other sources and other playthroughs are left alone. A query
-  parameter is `400` and writes nothing. `404` starting with `not_found` means
-  the playthrough or the source character is missing and nothing was written.
-  `409` starting with `revision_exhausted` means one current row cannot advance,
-  and no row was written. A second clear of a scope that is already clear
-  answers `removed_count` 0.
-- The key is exact. The playthrough ID must be the lowercase UUID, never
-  trimmed or lowercased, and never replaced by the active playthrough;
-  inactive playthroughs can be edited too. `source` and `target` are
-  `core_npc.character_id` values: digits only, no sign or leading zero, at
-  most 2147483647, and different from each other. The pair is directed:
-  `/12/47` and `/47/12` are two independent rows.
-- `GET` answers `{"item": {...}, "exists": {"playthrough", "source_character",
-  "target_character"}}`. The item holds the six fields, `signals`, `stored`,
-  `removed`, `revision`, both baseline markers and the times. `signals` is the
-  editable authored object. A pair never configured
-  reads as the defaults at revision 0 (`stored: false`, `removed: false`, empty `signals`). A
-  stored row is returned even when its NPCs or playthrough are gone; `exists`
-  says which are missing, and the row stays editable by its exact key. An
-  explicit removal stays readable at its tombstone revision (`removed: true`).
-- `PUT` takes a JSON object holding exactly `relation_detail`,
-  `custom_info`, `private_notes`, `automatic_updates_locked`,
-  `baseline_affinity`, `baseline_type` and `expected_revision`, flat. It may
-  also hold `signals`. Values are checked as given: texts at most 512, 4096
-  and 4096 characters (Unicode code points), no NUL; a real boolean; an
-  integer affinity from -100 to 100; a known type, an alias (stored as the
-  type it names) or an author's own type. `signals`, when present, is exactly
-  `{last, best, worst, best_delta, worst_delta}`: UTF-8 strings of at most 240
-  characters and integer deltas from -100 to 100 or `null`. The five empty
-  values clear it. Omitting `signals` keeps the stored object, so an existing
-  six-field caller stays valid. `PUT` does not require `X-Chim-Request`. It
-  answers `{"item": {...}, "exists": {...}, "changed": true}` with the next
-  revision, or `"changed": false` when the values were already saved at that
-  revision. That item is the stored row. A signals-only change moves `revision` and leaves both baseline
-  markers alone.
-- `DELETE` takes `{"expected_revision": <integer>}`. It must come from a page
-  of this server: `Content-Type: application/json`, `X-Chim-Request: npc-relationships`,
-  and `Origin` (or `Referer`) equal to this server. `Sec-Fetch-Site`, when
-  sent, must be `same-origin`. Otherwise the answer is `403 {"error":"invalid_origin"}`
-  and nothing is written. It answers the same `{"item", "exists", "changed"}`
-  shape as `PUT`. `changed: true` is the tombstone: the six fields and signals
-  are the defaults, `removed` is true, and `revision`, `affinity_baseline_revision`
-  and `type_baseline_revision` are the next revision. `changed: false` means
-  the pair was already removed at that revision, or it was never stored and
-  the expected revision is 0; nothing is written in either case. `PUT` does
-  not send `removed`. A later `PUT` that changes one of the six fields or
-  signals clears the removal. `PUT` of the six defaults, with `signals`
-  omitted or already empty, leaves the tombstone in place. A stale
-  `expected_revision` cannot revive the row; creating it again uses the
-  tombstone revision.
-- `PATCH` takes `{"target_character_id": <integer>, "expected_revision": <integer>}`
-  on the same pair path. The playthrough and source stay in the path. It uses
-  the same `npc-relationships` origin check as `DELETE`. `changed: true`
-  answers `{"item", "previous_item", "exists", "changed"}`. `item` is the
-  destination pair: the six fields and signals come from the source. Revision
-  and both baseline markers start at 1, `removed` is false, and
-  `target_character_id` is the new one. `previous_item` is the old key's
-  tombstone at the next revision, with empty signals and both markers moved,
-  so the old baseline cannot be reused. `exists.target_character` is the
-  destination NPC. The destination must already be a `core_npc` row and must
-  not already have a configuration row for this source and playthrough,
-  tombstone included. Refusals: `400` for a bad body or the same target;
-  `404` starting with `not_found` when that NPC does not exist; `409`
-  starting with `stale_revision`, `removed`, `not_stored`, `target_exists`,
-  `busy` or `revision_exhausted`. This is one database transaction. It is not
-  a DELETE followed by a PUT. Checkpoint rows stay on the old pair key and
-  are not copied. See
-  [Relationship configuration](../../../core/entities/RELATIONSHIP_CONFIG.md#editing).
-- Errors: `400` for a bad key, body, extra or missing key, value or revision
-  (a float such as `3.0` is refused); `404` starting with `not_found` when
-  there is no row and the playthrough or an NPC is missing (nothing is
-  created or removed); `405` for other methods; `409` starting with `stale_revision`
-  (another revision, even with the same values), `busy` (an NPC is being
-  changed by a load or a delete: nothing was written and the same edit may
-  be sent again) or `revision_exhausted`. A `500` means the outcome is
-  unknown; only a fixed marker is logged, never the database message, which
-  can hold the private notes.
-- Every answer carries `Cache-Control: no-store`, because it can hold private
-  notes. The 1 MB body limit applies; there is no rate limit and no
-  authentication, like the rest of this local API.
-- A `PUT` whose answer was lost may or may not have been stored. Reading the
-  pair again shows what is saved now, not whether that request completed.
-  The UI never retries on its own.
+The feelings one NPC learned toward the player in one playthrough are read at
+`/edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments`,
+with a detailed report at `.../player-sentiments-report` and a recalculation at
+`.../player-sentiments-recalculation`. See
+[`managers/SentimentManager/README.md`](../../../managers/SentimentManager/README.md).
+Any other path under `relationships` is `404`.
 
 ### Oghma knowledge
 
@@ -1086,19 +971,6 @@ curl -X PATCH http://localhost:8100/chim/api/v1/edit/config/context.max_events \
      -H 'Content-Type: application/json' -d '{"value": 50}'
 curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/background \
      -H 'Content-Type: application/json' -d '{"background": "A Nord raised in Riverwood.", "expected_revision": 0}'
-curl -X PUT http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
-     -H 'Content-Type: application/json' \
-     -d '{"relation_detail": "Distrusts him since he cheated her at cards.", "custom_info": "", "private_notes": "",
-          "automatic_updates_locked": false, "baseline_affinity": -30, "baseline_type": "suspicious", "expected_revision": 0}'
-curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
-     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
-     -d '{"expected_revision": 1}'
-curl -X DELETE http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
-     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
-     -d '{"confirm": true}'
-curl -X PATCH http://localhost:8100/chim/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
-     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
-     -d '{"target_character_id": 80, "expected_revision": 1}'
 ```
 
 ## API keys: local values and DwemerDistro global keys

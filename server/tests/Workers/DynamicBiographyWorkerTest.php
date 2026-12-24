@@ -11,7 +11,6 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\LlmRequestLog;
 use Chim\Core\Entities\System\NpcDynamicBiography;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Managers\CharacterManager\CharacterManager;
 use Chim\Managers\CharacterManager\DynamicProfileControl;
 use Chim\Managers\CharacterManager\DynamicProfileRefused;
@@ -503,27 +502,6 @@ Core identity", $completion->promptText(1));
         LlmRequestLog::finish((int) $entry->getId(), 'completed', 1, 200, $private ? null : $answer, null, null, 'stop', null, null, null);
 
         return (int) $entry->getId();
-    }
-
-    /**
-     * The NPC's prompt-safe relationships are part of the inputs; private notes never are.
-     */
-    public function testRelationshipsAreInputsWithoutPrivateNotes(): void
-    {
-        $camilla = $this->database->addNpc('Camilla');
-        RelationshipConfig::update(WorkerDatabase::PLAYTHROUGH, $this->lydia, $camilla, [
-            'relation_detail' => 'Trusts her.', 'custom_info' => '', 'private_notes' => 'SECRET-NOTE',
-            'automatic_updates_locked' => false, 'baseline_affinity' => 40, 'baseline_type' => 'platonic',
-        ], 0);
-        $this->database->addLine(100, $this->lydia, 'Hello.');
-        NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
-        $completion = $this->script([]);
-
-        $this->worker($completion)->run(new WorkerLimits(5));
-
-        $this->assertStringContainsString('- Camilla: platonic, affinity 40. Trusts her.', $completion->promptText(0));
-        $this->assertStringNotContainsString('SECRET-NOTE', $completion->promptText(0));
-        $this->assertSame([$camilla], array_column(RelationshipConfig::readForSource(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'target_character_id'));
     }
 
     /**

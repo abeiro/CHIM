@@ -148,9 +148,8 @@ final class NpcTaskDAO
      * the current timeline. Destinations, withdrawn and completed tasks, other
      * NPCs and other playthroughs give nothing. One statement with no lock,
      * transaction or write of its own: the caller runs it while the turn is
-     * still current. Like RelationshipConfig::readForPrompt(), it is field
-     * projection, not permission: choosing the turn and the listener stays
-     * with the caller. The texts are not escaped.
+     * still current. It is field projection, not permission: choosing the
+     * turn and the listener stays with the caller. The texts are not escaped.
      *
      * @return list<string>
      * @throws InvalidArgumentException When an ID is invalid.

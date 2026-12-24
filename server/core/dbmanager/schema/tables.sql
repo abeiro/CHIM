@@ -2310,7 +2310,7 @@ CREATE TABLE core_npc_script_trigger (
     history jsonb DEFAULT '[]'::jsonb NOT NULL,
     added_by text DEFAULT 'assistant'::text NOT NULL,
     CONSTRAINT core_npc_script_trigger_added_by_check CHECK ((added_by = ANY (ARRAY['assistant'::text, 'player'::text]))),
-    CONSTRAINT core_npc_script_trigger_event_check CHECK ((event = ANY (ARRAY['enter'::text, 'time'::text, 'combat_start'::text, 'combat_end'::text, 'sees'::text, 'dialogue'::text, 'event'::text, 'memory'::text, 'diary'::text, 'relationship'::text, 'script_finished'::text]))),
+    CONSTRAINT core_npc_script_trigger_event_check CHECK ((event = ANY (ARRAY['enter'::text, 'time'::text, 'combat_start'::text, 'combat_end'::text, 'sees'::text, 'dialogue'::text, 'event'::text, 'memory'::text, 'diary'::text, 'script_finished'::text]))),
     CONSTRAINT core_npc_script_trigger_status_check CHECK ((status = ANY (ARRAY['active'::text, 'spent'::text, 'off'::text])))
 );
 
@@ -2996,33 +2996,6 @@ CREATE TABLE core_prompt_template_override (
     CONSTRAINT core_prompt_template_override_shipped_digest_check CHECK ((shipped_digest ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT core_prompt_template_override_wording_length_check CHECK (((addition IS NULL) OR ((char_length(addition) >= 1) AND (char_length(addition) <= 4000)))),
     CONSTRAINT core_prompt_template_override_wording_mode_check CHECK ((wording_mode = ANY (ARRAY['append'::text, 'replace'::text])))
-);
-
--- next
-CREATE TABLE core_relationship_config (
-    playthrough_id uuid NOT NULL,
-    source_character_id integer NOT NULL,
-    target_character_id integer NOT NULL,
-    relation_detail text DEFAULT ''::text NOT NULL,
-    custom_info text DEFAULT ''::text NOT NULL,
-    private_notes text DEFAULT ''::text NOT NULL,
-    automatic_updates_locked boolean DEFAULT false NOT NULL,
-    baseline_affinity integer DEFAULT 0 NOT NULL,
-    baseline_type text DEFAULT 'neutral'::text NOT NULL,
-    revision bigint NOT NULL,
-    affinity_baseline_revision bigint DEFAULT 0 NOT NULL,
-    type_baseline_revision bigint DEFAULT 0 NOT NULL,
-    created_at timestamp(0) without time zone NOT NULL,
-    updated_at timestamp(0) without time zone NOT NULL,
-    removed_at_revision bigint,
-    signals jsonb DEFAULT '{"best": "", "last": "", "worst": "", "best_delta": null, "worst_delta": null}'::jsonb NOT NULL,
-    CONSTRAINT core_relationship_config_affinity CHECK (((baseline_affinity >= '-100'::integer) AND (baseline_affinity <= 100))),
-    CONSTRAINT core_relationship_config_characters CHECK (((source_character_id > 0) AND (target_character_id > 0) AND (source_character_id <> target_character_id))),
-    CONSTRAINT core_relationship_config_removed CHECK (((removed_at_revision IS NULL) OR ((removed_at_revision = revision) AND (relation_detail = ''::text) AND (custom_info = ''::text) AND (private_notes = ''::text) AND (automatic_updates_locked = false) AND (baseline_affinity = 0) AND (baseline_type = 'neutral'::text) AND (affinity_baseline_revision = revision) AND (type_baseline_revision = revision) AND (signals = '{"best": "", "last": "", "worst": "", "best_delta": null, "worst_delta": null}'::jsonb)))),
-    CONSTRAINT core_relationship_config_revisions CHECK (((revision >= 1) AND ((affinity_baseline_revision >= 0) AND (affinity_baseline_revision <= revision)) AND ((type_baseline_revision >= 0) AND (type_baseline_revision <= revision)))),
-    CONSTRAINT core_relationship_config_signals CHECK (((signals IS NOT NULL) AND (jsonb_typeof(signals) = 'object'::text) AND jsonb_exists(signals, 'last'::text) AND jsonb_exists(signals, 'best'::text) AND jsonb_exists(signals, 'worst'::text) AND jsonb_exists(signals, 'best_delta'::text) AND jsonb_exists(signals, 'worst_delta'::text) AND ((((((signals - 'last'::text) - 'best'::text) - 'worst'::text) - 'best_delta'::text) - 'worst_delta'::text) = '{}'::jsonb) AND (jsonb_typeof((signals -> 'last'::text)) = 'string'::text) AND (char_length((signals ->> 'last'::text)) <= 240) AND (jsonb_typeof((signals -> 'best'::text)) = 'string'::text) AND (char_length((signals ->> 'best'::text)) <= 240) AND (jsonb_typeof((signals -> 'worst'::text)) = 'string'::text) AND (char_length((signals ->> 'worst'::text)) <= 240) AND (((signals -> 'best_delta'::text) = 'null'::jsonb) OR ((jsonb_typeof((signals -> 'best_delta'::text)) = 'number'::text) AND ((signals ->> 'best_delta'::text) ~ '^-?(0|[1-9][0-9]{0,2})$'::text) AND ((((signals ->> 'best_delta'::text))::integer >= '-100'::integer) AND (((signals ->> 'best_delta'::text))::integer <= 100)))) AND (((signals -> 'worst_delta'::text) = 'null'::jsonb) OR ((jsonb_typeof((signals -> 'worst_delta'::text)) = 'number'::text) AND ((signals ->> 'worst_delta'::text) ~ '^-?(0|[1-9][0-9]{0,2})$'::text) AND ((((signals ->> 'worst_delta'::text))::integer >= '-100'::integer) AND (((signals ->> 'worst_delta'::text))::integer <= 100)))))),
-    CONSTRAINT core_relationship_config_text_length CHECK (((char_length(relation_detail) <= 512) AND (char_length(custom_info) <= 4096) AND (char_length(private_notes) <= 4096))),
-    CONSTRAINT core_relationship_config_type CHECK ((baseline_type ~ '^[a-z][a-z0-9_-]{0,49}$'::text))
 );
 
 -- next

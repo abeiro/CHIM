@@ -68,7 +68,7 @@ bridge.
 | Private narrators | `content.narrators` | [layout.md](layout.md#content) |
 | Automations (NPC scripts and the triggers that start them) | `content.scripts`, `content.triggers` | [layout.md](layout.md#content) |
 | Read what happened: spoken lines, books, quests, diaries, memories, events | PHP `core()` readers | [server-api.md](server-api.md#core-data) |
-| Change chim's data: NPC profiles, memories, relationships, event hides and notes, a few chim switches | PHP `core()` writers | [server-api.md](server-api.md#change-chims-data) |
+| Change chim's data: NPC profiles, memories, event hides and notes, a few chim switches | PHP `core()` writers | [server-api.md](server-api.md#change-chims-data) |
 | Your own data on an NPC, saved with the game | PHP `npcData()` / `setNpcData()` | [server-api.md](server-api.md#data) |
 | Oghma lore your plugin writes while it runs | PHP `core()->oghma()` | [server-api.md](server-api.md#change-chims-data) |
 | A settings page the player opens from Server Plugins | Manifest `settings` and `page`, with chim's settings form | [server-api.md](server-api.md#pages), [Tutorial 2](tutorials/2-php-and-papyrus.md#5-the-settings-page) |

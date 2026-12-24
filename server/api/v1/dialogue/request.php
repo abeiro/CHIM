@@ -28,7 +28,6 @@ use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\QuestAuthoring;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Managers\Bard\BardSong;
@@ -250,8 +249,8 @@ use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
-// The most scene actor entries read for relationship targets, however long the request's lists are.
-const RELATIONSHIP_SCAN_MAX = 16;
+// The most scene actor entries read for scene characters, however long the request's lists are.
+const SCENE_ACTOR_SCAN_MAX = 16;
 // Stored by the server so an accepted Rechat child uses the origin mode.
 const CAPTURED_CONVERSATION_MODE = '_chim_conversation_mode';
 // One bounded wait before provider generation for optional live dialogue facts.
@@ -9663,14 +9662,14 @@ function nearbyActorSampleKept(array $input, array $sample): bool
 }
 
 /**
- * Returns the placed NPCs of the scene, by character_id, whose stored relationship with the answering NPC the prompt may show.
+ * Returns the other placed NPCs of the scene, by character_id, that the answering NPC's memory recall may favour.
  *
  * The answering NPC (the routing listener) must be a resolved placed NPC,
  * otherwise there are none. A request speaker that is such an NPC comes
  * first, reusing its resolution; then the rids of actors.present and
- * actors.companions. Only the first RELATIONSHIP_SCAN_MAX entries of both
+ * actors.companions. Only the first SCENE_ACTOR_SCAN_MAX entries of both
  * lists are read, invalid ones included, and at most
- * RelationshipConfig::PROMPT_MAX_TARGETS different rids are resolved, failed
+ * DialogueContextRequest::SCENE_CHARACTER_MAX different rids are resolved, failed
  * ones included. The player, the answering NPC and runtime (FF) actors are
  * skipped before resolving; names are never matched and nothing is
  * registered. An unresolved or ambiguous actor is left out, never guessed.
@@ -9678,9 +9677,9 @@ function nearbyActorSampleKept(array $input, array $sample): bool
  * This list does not change the scene's actors or which history is chosen.
  *
  * @param array<string, mixed> $input
- * @return list<int> At most RelationshipConfig::PROMPT_MAX_TARGETS different IDs, never the answering NPC's.
+ * @return list<int> At most DialogueContextRequest::SCENE_CHARACTER_MAX different IDs, never the answering NPC's.
  */
-function sceneTargetIds(array $input, ReferenceResolution $speaker, ?ReferenceResolution $listener): array
+function sceneCharacterIds(array $input, ReferenceResolution $speaker, ?ReferenceResolution $listener): array
 {
     // The player is never a placed NPC, even through a reused or abnormal resolution.
     $isPlacedNpc = static fn (ReferenceResolution $actor): bool => $actor->isResolved() && $actor->formId !== null
@@ -9700,7 +9699,7 @@ function sceneTargetIds(array $input, ReferenceResolution $speaker, ?ReferenceRe
     $actors = is_array($input['actors'] ?? null) ? $input['actors'] : [];
     foreach (['present', 'companions'] as $group) {
         foreach (is_array($actors[$group] ?? null) ? $actors[$group] : [] as $actor) {
-            if ($scanned >= RELATIONSHIP_SCAN_MAX || count($rids) >= RelationshipConfig::PROMPT_MAX_TARGETS) {
+            if ($scanned >= SCENE_ACTOR_SCAN_MAX || count($rids) >= DialogueContextRequest::SCENE_CHARACTER_MAX) {
                 break 2;
             }
             $scanned++;
@@ -9721,8 +9720,8 @@ function sceneTargetIds(array $input, ReferenceResolution $speaker, ?ReferenceRe
             $targets[] = $characterId;
         }
     }
-    $targets = array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
-    // The speaker stays first; the others go by ID, so the game's actor order does not reorder the prompt every turn.
+    $targets = array_slice($targets, 0, DialogueContextRequest::SCENE_CHARACTER_MAX);
+    // The speaker stays first; the others go by ID, so the game's actor order does not change the recall every turn.
     $lead = $isPlacedNpc($speaker) && characterId($speaker) !== $sourceId ? 1 : 0;
     $others = array_slice($targets, $lead);
     sort($others);
@@ -9909,8 +9908,8 @@ function rememberActionOffer(
 /**
  * Builds the LLM messages from the context of the NPC that answers.
  *
- * The context holds the NPC's profile, its authored relationships with placed
- * NPCs of the scene (see sceneTargetIds()), the player background, the
+ * The context holds the NPC's profile, memories recalled with the placed
+ * NPCs of the scene in mind (see sceneCharacterIds()), the player background, the
  * player's and the NPC's condition when the game read them (see
  * promptCondition()), the world, the scene and the lines the NPC was present for, all read for $playthroughId:
  * the request's validated playthrough, never the active one read later.
@@ -10167,8 +10166,8 @@ function buildPromptMessages(
         intent: $intent,
         // Already checked and owned by this routing listener when the request was accepted.
         listenerInventory: is_array($input['listener_inventory'] ?? null) ? $input['listener_inventory'] : null,
-        // A separate list: it shows the answering NPC's own authored views and selects no history.
-        relationshipTargetIds: sceneTargetIds($input, $speaker, $listener),
+        // A separate list: it guides memory recall and selects no history.
+        sceneCharacterIds: sceneCharacterIds($input, $speaker, $listener),
         // Only for a player line to a resolved placed or runtime NPC; otherwise both conditions are unknown.
         conditionSnapshot: promptCondition($input, $speaker, $listener),
         nearbyItemObservation: $nearbyItemObservation,

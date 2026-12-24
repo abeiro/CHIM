@@ -67,22 +67,6 @@
  * - DELETE /edit/playthrough/{playthrough_id}/memory-digests/{character_id} removes only that latest key
  *          from {"expected_gamets", "expected_text"}. Same-origin JSON with the same marker.
  * - GET    /edit/playthrough/{playthrough_id}/memory-evidence/{memory_id}  reads stored origin and exact memory.recall rows.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}?limit=50&offset=0
- *          pages stored outgoing rows for a verified playthrough and source. Each item is
- *          target_character_id, target_name, affinity (baseline_affinity), relation_type
- *          (baseline_type), relation_detail and validated authored signals. Private notes
- *          are not selected.
- * - DELETE /edit/playthrough/{playthrough_id}/relationships/{source}   tombstones every current outgoing
- *          row of that exact scope from {"confirm": true}, including rows outside the page.
- *          Same-origin, marker npc-relationships, checked before the body is read. The answer is
- *          playthrough_id, source_character_id and removed_count.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   reads how one NPC sees another.
- * - PUT    /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   replaces it from the six fields
- *          and "expected_revision", with an optional signals object. No origin marker.
- * - PATCH  /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   moves it from
- *          {"target_character_id", "expected_revision"}. Same-origin, marker npc-relationships.
- * - DELETE /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   tombstones it from {"expected_revision"}.
- *          Same-origin, marker npc-relationships. Answers are never cached and failures are logged without their details.
  * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments
  *          reads the sentiment relationship (trial) of that source NPC toward the player: enabled,
  *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
@@ -1121,7 +1105,7 @@ try {
         return;
     }
 
-    // A directed relationship of a playthrough, by its exact key; it holds private notes, so it is handled apart.
+    // An NPC's sentiments toward the player in a playthrough.
     if (count($editKey) >= 2 && $editKey[1] === EntityEditor::RELATIONSHIPS_PATH && $editor->hasRelationships($editEntity)) {
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
             handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
@@ -1135,8 +1119,7 @@ try {
             handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        handleRelationshipEdit($editor, $editEntity, $editMethod, $editKey);
-        return;
+        throw EditError::notFound('Only the player sentiments of an NPC are addressed under ' . EntityEditor::RELATIONSHIPS_PATH . '.');
     }
 
     // Roleplay's global request views use a bounded metadata projection; full payloads are read only on demand.
@@ -1299,53 +1282,6 @@ try {
     }
     Logger::log(Logger::ERROR, 'EditApi', $failure);
     sendJsonResponse(500, ['error' => 'The edit could not be completed.']);
-}
-
-/**
- * Reads, replaces, tombstones or clears directed relationships, answering without caching and never logging what failed.
- *
- * Refusals keep their status (400, 404, 405, 409). Any other failure is a
- * 500 whose outcome is unknown; only a fixed marker and the exception class
- * are logged, because database messages can hold the private notes.
- *
- * @param list<string> $key
- */
-function handleRelationshipEdit(EntityEditor $editor, string $entity, string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    $collection = count($key) === 3;
-    requireEditMethod($method, $collection ? ['GET', 'DELETE'] : ['GET', 'PUT', 'PATCH', 'DELETE']);
-    if ($method === 'DELETE' || $method === 'PATCH') {
-        $originRefusal = EntityEditor::relationshipOriginRefusal($_SERVER, $method);
-        if ($originRefusal !== null) {
-            sendJsonResponse(403, ['error' => $originRefusal]);
-            return;
-        }
-    }
-    $values = $method === 'PUT' || $method === 'PATCH' || $method === 'DELETE' ? readEditBody() : [];
-    try {
-        if ($collection && $method === 'DELETE') {
-            $answer = $editor->clearOutgoingRelationships($entity, $key, $values, $_GET);
-        } elseif ($collection) {
-            $answer = $editor->listRelationships($entity, $key, $_GET);
-        } elseif ($method === 'GET') {
-            $answer = $editor->readRelationship($entity, $key);
-        } elseif ($method === 'DELETE') {
-            $answer = $editor->removeRelationship($entity, $key, $values);
-        } elseif ($method === 'PATCH') {
-            $answer = $editor->retargetRelationship($entity, $key, $values);
-        } else {
-            $answer = $editor->updateRelationship($entity, $key, $values);
-        }
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_edit_failed (' . $exception::class . ')');
-        sendJsonResponse(500, ['error' => 'The relationship could not be read or saved. A save, removal, clear or move may or may not have been stored.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
 }
 
 /**

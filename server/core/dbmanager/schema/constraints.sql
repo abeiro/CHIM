@@ -740,10 +740,6 @@ ALTER TABLE ONLY core_prompt_template_override
     ADD CONSTRAINT core_prompt_template_override_pkey PRIMARY KEY (template_id);
 
 -- next
-ALTER TABLE ONLY core_relationship_config
-    ADD CONSTRAINT core_relationship_config_pkey PRIMARY KEY (playthrough_id, source_character_id, target_character_id);
-
--- next
 ALTER TABLE ONLY core_reply_rating
     ADD CONSTRAINT core_reply_rating_pkey PRIMARY KEY (log_id);
 

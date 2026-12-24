@@ -2,10 +2,9 @@
 <!--
     CHIM Settings, laid out like the original CHIM Settings hub (CHIM fc56996, config_manager.html):
     the header, the four top tabs, the status line, Global Settings, Profiles, CHIM NPCs with the
-    NPC editor and its eight tabs, and the CHIM MCM tab with the options of CHIM's Mod Configuration
+    NPC editor and its tabs, and the CHIM MCM tab with the options of CHIM's Mod Configuration
     Menu page, which the plugin reads and saves to chim.ini. The plugin reads everything else from the CHIM server; the page
-    never contacts the server. The Relationships tab is read only: it shows how the NPC and one
-    other NPC see each other, without the private notes. Parts of the original that CHIM does not
+    never contacts the server. Parts of the original that CHIM does not
     offer are kept in the markup but hidden. Behaviour is in config_manager.js; the element
     IDs are part of its wiring.
 -->
@@ -209,7 +208,6 @@
 
             <nav class="editor-tabs" role="tablist" aria-label="NPC Editor Sections">
                 <button type="button" class="editor-tab active" role="tab" data-tab="roleplay" aria-selected="true">Roleplay</button>
-                <button type="button" class="editor-tab" role="tab" data-tab="relationships" aria-selected="false" tabindex="-1">Relationships</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Details</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="actions" aria-selected="false" tabindex="-1">Actions</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="schedules" aria-selected="false" tabindex="-1">Schedules</button>
@@ -248,27 +246,6 @@
                         <label class="form-field"><span>Goals</span><textarea id="npc-goals" rows="4" readonly></textarea>
                             <small class="field-note">Goals are read-only here.</small></label>
                         <button class="button compact" type="button" data-web="npcs">Edit On Web</button>
-                    </section>
-
-                    <section class="tab-panel" data-panel="relationships" hidden>
-                        <p class="field-note relation-intro">Pick an NPC to compare.</p>
-                        <div class="relation-picker">
-                            <label class="form-field"><span>Other NPC</span>
-                                <input id="relation-search" type="search" maxlength="64" placeholder="Search NPCs"></label>
-                            <button id="relation-search-button" class="button secondary" type="button">Search</button>
-                        </div>
-                        <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs To Choose From"></div>
-                        <div class="relation-paging">
-                            <button id="relation-previous" class="button secondary compact" type="button" disabled>Previous</button>
-                            <span id="relation-page-label">Page 1</span>
-                            <button id="relation-next" class="button secondary compact" type="button" disabled>Next</button>
-                        </div>
-                        <div class="relation-direction">
-                            <strong id="relation-direction-label" role="status" aria-live="polite"></strong>
-                            <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch Direction</button>
-                            <button id="relation-reload" class="button secondary compact" type="button" disabled hidden>Refresh</button>
-                        </div>
-                        <div id="relation-view" class="relation-view"></div>
                     </section>
 
                     <section class="tab-panel" data-panel="info" hidden>

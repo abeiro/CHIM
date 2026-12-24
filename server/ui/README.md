@@ -560,24 +560,6 @@ setting refreshes its connector summary without discarding other setting drafts.
   by the browser. NPC dialogue does not consume this background yet.
   Untouched text is never sent; text you
   edit is sent with LF line breaks, as the browser keeps them.
-- The same playthrough view has an NPC relationships panel, saved through
-  `/api/v1/edit/playthrough/{id}/relationships/{source}/{target}`. Choose
-  who has the view (source) and who it is about (target) from paged,
-  searchable lists of registered NPCs shown as "Name (#ID)", or type a
-  character ID; NPCs are never matched by name. Open relationship loads that
-  one direction, and Switch direction opens the reverse as a separate pair.
-  All six fields are edited and saved together; private notes and the lock
-  flag are marked as never sent to dialogue. Counters count characters as
-  the server does. Saving, conflicts and unknown outcomes work as for the
-  background: no automatic retry, and loading or overwriting the saved values
-  needs a confirmed choice. Busy means nothing was written, so you may save
-  again. Revert only discards your draft; there is no delete or reset. A
-  stored relationship whose NPC or playthrough no longer exists is shown with
-  a warning and stays editable by its IDs. Leaving or opening another pair
-  with unsaved changes asks first, and answers for a pair you left are
-  ignored. NPC dialogue uses an NPC's own view of active, placed NPCs the
-  game reports nearby or in the party, in the active playthrough only; spawned
-  (FF) NPCs and names only mentioned in a line are not used.
 - Server settings are grouped by the configuration registry. Saved profiles
   and NPCs have a behavior settings panel with Override and Inherit controls,
   the effective value, and its source. NPCs also show the model, voice,

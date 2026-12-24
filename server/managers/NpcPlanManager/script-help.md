@@ -355,13 +355,12 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 | `event` | `{type, where?, actor?}` | a context event of that type is recorded (a core type such as `location`, or a plugin's `plugin.<id>.<name>`); each `where` field of its payload equals the value (text in any case); `actor` must be among its characters |
 | `memory` | `{npc?}` | an NPC stores a new memory, also from a script's `remember` (never from this trigger's own script) |
 | `diary` | `{npc?, source?}` | a diary entry is written; `npc: "player"` is the player's diary; `source` is `player`, `requested` or `wait` |
-| `relationship` | `{npc?, direction?}` | the game applies a change to how the NPC sees someone; `direction` `up` or `down` (affinity rose or fell) |
 | `script_finished` | `{script?, status?}` | a run of that saved script ends; `status` `completed`, `failed`, `cancelled` or `rewound` |
 
 - An argument can take a value of the event: `"{{field}}"` puts it in with its type, text around it is kept
   (`"Hello {{npc}}"`). Values: `enter` place (and place_type); `dialogue` text; `event` type, the payload's fields and
   `actor.<role>` (below); `memory` npc,
-  type, text, source; `diary` npc, source, text; `relationship` npc, target, direction, before, after, change, type;
+  type, text, source; `diary` npc, source, text;
   `script_finished` script, status, reason. An unknown field or `where` field is refused and the valid ones listed.
 - An `event` trigger gives the event's characters as `{{actor.<role>}}` by the role the event names (a plugin's
   `"camper"` is `{{actor.camper}}`) and its witnesses as `{{actor.present}}`: the first NPC with that role, or
@@ -390,7 +389,6 @@ A trigger runs a saved script, with its arguments, when something happens in thi
 {"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
 {"event": "enter", "filter": {"place_type": "Inn"}, "script": "greeter", "args": {"who": {"role": "innkeeper"}, "text": "Welcome in!"}, "cooldown_minutes": 720}
 {"event": "event", "filter": {"type": "plugin.shrines.prayed", "where": {"shrine": "Mara"}}, "script": "blessing", "cooldown_minutes": 60}
-{"event": "relationship", "filter": {"npc": "Lydia", "direction": "up"}, "script": "greeter", "args": {"who": "{{npc}}", "text": "I trust you more now."}}
 {"event": "script_finished", "filter": {"script": "patrol", "status": "completed"}, "script": "report back"}
 ```
 

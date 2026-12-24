@@ -45,7 +45,7 @@ One NPC can answer for the group. Rechat is optional. You do not need Director M
 - The server uses the configured action decision model to recognize group requests and check the
   proposed actions. Without a usable decision lane the usual dialogue flow remains in place.
   A model can misunderstand a request. The spoken reply alone does not prove an action happened.
-- The decision model receives the eligible companions' profiles, relationships with you and
+- The decision model receives the eligible companions' profiles, feelings toward you and
   memories together in one request. It decides separately for each companion, so one can agree
   while another refuses or asks for clarification. An unanswered order is skipped.
 - Only accepted orders reach the game for individual checks. A companion who declined can explain

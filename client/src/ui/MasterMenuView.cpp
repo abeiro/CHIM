@@ -85,7 +85,7 @@ namespace chim {
         std::chrono::steady_clock::time_point handedAt;
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
         // NPC editor tabs the wheel may open; anything else from the page is refused.
-        constexpr std::array<std::string_view, 6> NPC_WHEEL_TABS = {"roleplay", "relationships", "history", "schedules", "info", "actions"};
+        constexpr std::array<std::string_view, 5> NPC_WHEEL_TABS = {"roleplay", "history", "schedules", "info", "actions"};
         // Game-thread only. Never send the one-use approval back to the HTML page.
         std::jthread packWorker;
         bool scanning = false;

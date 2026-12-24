@@ -832,7 +832,7 @@ A line is removed only when all of these hold:
   nothing older can pass (otherwise kept as `earlier_load`). A playthrough
   that was never loaded has only the session its first save started;
 - no other saved row points at it: the same check as the NPC history editor
-  (memories, diaries, private thoughts, relationship proofs, physical
+  (memories, diaries, private thoughts, physical
   observations); otherwise kept as `referenced`, so nothing derived is
   cascaded away.
 
@@ -851,8 +851,7 @@ and can undo them for 30 days.
 `ContextEventRemoval` is the one removal path for recorded events. Besides the
 game's narrow rules above, it serves the web rules: any event of one
 playthrough, at any game time. An event is kept when the game is still
-answering it (`in_progress`, dialogue status `pending`), when a relationship
-change cites it (`relationship_proof`), or when a diary entry was written from
+answering it (`in_progress`, dialogue status `pending`), or when a diary entry was written from
 it (`diary`) unless the caller asks to delete those entries too. Memories
 summarized from a deleted event stay (the NPC already remembers); `preview()`
 lists them. Private thoughts and physical observations go with their event.
