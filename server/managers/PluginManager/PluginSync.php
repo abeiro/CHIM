@@ -48,6 +48,8 @@ final class PluginSync
     public const CHUNK_BYTES = 1048576;
     // The game client a sync without "host" comes from: CHIM's chim.dll for Skyrim.
     public const DEFAULT_HOST = 'chim4';
+    // core_config_setting key holding the "dll" version of the last accepted sync, shown on Home. Not a setting.
+    public const REPORTED_DLL_KEY = 'internal.game.plugin_version';
 
     private const MAX_PLUGINS = 128;
     private const MAX_FILES = 5000;

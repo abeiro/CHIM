@@ -1,6 +1,6 @@
 # Server releases and updates
 
-chim starts at product version 0.1.0. The base health route reports
+chim starts at product version 4.0.0. The base health route reports
 `server.product_version` for release identification and keeps `server.version`
 for the running build stamp. Plugin compatibility still uses the two protocol
 numbers. CHIM can read the same build and protocol fields it already uses.
@@ -22,7 +22,7 @@ access. The host operator account owns that credential.
 
 Before stable discovery can offer a release, the release owner must enable
 release immutability, publish a `vMAJOR.MINOR.PATCH` release and attach the
-server archive before publishing. Start with 0.1.0. Package the reviewed commit
+server archive before publishing. Start with 4.0.0. Package the reviewed commit
 from a clean checkout with the archive contents at its root, excluding local
 state and dependencies. Include `build-info.json` with a `version` of
 `git-` followed by the full commit SHA. The updater checks that stamp against
@@ -57,7 +57,7 @@ can still be used. Its checkout or manually copied directory must be converted
 by the host operator before using `apply`.
 
 For a new installation, verify the official archive first. Extract it into a
-sibling directory such as `/srv/chim/releases-0.1.0` and keep its packaged
+sibling directory such as `/srv/chim/releases-4.0.0` and keep its packaged
 build stamp. Follow the dependency, config, migration and verification steps in
 `install.txt`. Put local config, secrets and persistent data in a separate
 shared directory and attach them to the release. Create the `current` symlink

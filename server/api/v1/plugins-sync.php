@@ -4,6 +4,7 @@
  * Serves the routes chim.dll uses to install plugins from the game mod (sync protocol 1, CHIM client/docs/plugins/sync.md).
  *
  * - POST /plugins/sync                                   lists the game's plugin folders; answers states and "need".
+ *                                                           Its "dll" version is kept for Home's version line.
  * - PUT  /plugins/upload/{id}/{hash}?path=…&offset=N     the file list (path=checksums.sha256), then file chunks.
  * - POST /plugins/upload/{id}/{hash}/install             installs the uploaded folder; answers its final status.
  * - POST /plugins/sync/problem                           a problem the game found with one folder after the sync,
@@ -17,6 +18,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\PluginManager\PluginManager;
@@ -38,6 +40,7 @@ try {
         $request = readSyncJson();
         $answer = PluginManager::withSyncLock(static fn (): array => $pluginSync->sync($request));
         Logger::log(Logger::INFO, 'PluginSync', 'plugin_sync need=' . implode(',', $answer['need']));
+        rememberPluginVersion($request['dll']);
         sendJsonResponse(200, $answer);
     } elseif ($route === 'plugins/sync/problem') {
         requireSyncMethod($method, 'POST');
@@ -96,6 +99,21 @@ function requireSyncMethod(string $method, string $allowed): void
     if ($method !== $allowed) {
         header('Allow: ' . $allowed);
         throw new PluginSyncException(405, 'method_not_allowed', "Use {$allowed}.");
+    }
+}
+
+/**
+ * Keeps the plugin version the game sent with an accepted sync, for Home's version line. Written only when it
+ * changes. A failed write is logged and never fails the sync.
+ */
+function rememberPluginVersion(string $version): void
+{
+    try {
+        if ((ConfigSetting::readValues([PluginSync::REPORTED_DLL_KEY])[PluginSync::REPORTED_DLL_KEY] ?? null) !== $version) {
+            ConfigSetting::saveValue(PluginSync::REPORTED_DLL_KEY, $version);
+        }
+    } catch (Throwable $exception) {
+        Logger::log(Logger::WARN, 'PluginSync', 'plugin_version_not_saved: ' . $exception->getMessage());
     }
 }
 
