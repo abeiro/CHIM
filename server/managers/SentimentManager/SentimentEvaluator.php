@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Sends the sentiment decisions through the decision connector, with the temporary reply cache in front.
+ * Sends the sentiment decisions through the decision connector, with the decision reply cache in front.
  *
  * The cache key is the SHA-256 of the exact request body (model, state and questions), as the proof of concept
  * keyed its cache files. A hit returns the stored, already checked answers: no request, no request log row and no

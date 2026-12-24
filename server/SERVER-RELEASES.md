@@ -5,6 +5,11 @@ chim starts at product version 0.1.0. The base health route reports
 for the running build stamp. Plugin compatibility still uses the two protocol
 numbers. CHIM can read the same build and protocol fields it already uses.
 
+The first release ships one database baseline, `Version00000000000001`
+(see [Database changes after release](#database-changes-after-release)).
+Databases made by development builds before it are not an upgrade source.
+Recreate them: an empty database, then `php bin/migrate.php`.
+
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub

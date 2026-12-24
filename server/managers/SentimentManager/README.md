@@ -45,7 +45,7 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentClassifier` | Labels from a vector and evidence records (the POC's `classifyWithStrength()`; its divergent `classify()` was not ported). Pure. |
 | `SentimentRules` | Arithmetic: score deltas, reaction multiplier, combat, combat recovery, silence decay. Pure. |
 | `SentimentQuestions` | The decision questions and states (the POC's texts) and reading the answers. |
-| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the temporary reply cache in front. |
+| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the decision reply cache in front. |
 | `SentimentSources` | Turns one NPC's events and diary entries into ordered items. |
 | `SentimentEngine` | Advances the stored state item by item. |
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
@@ -88,20 +88,20 @@ with a zero vector and the cursor on the newest event at or before the start (`C
 
 ## Storage
 
-- `core_npc_sentiment_snapshot` (migration `Version00000000000007`, mapped read-only by
+- `core_npc_sentiment_snapshot` (release baseline, mapped read-only by
   `AbstractNpcSentimentSnapshot`, written by `NpcSentimentDAO::append()`, read through `NpcSentiment`): one row per
   worker run that moved a pair, with the engine state, the vector, the labels and the cursor. The newest 50 rows of
   a pair are kept. `cursor_event_id` and `cursor_diary_id` cascade: a load that deletes newer events removes the
   snapshots built on them and the worker resumes from the newest surviving one. `target_kind` / `target_character_id`
   are ready for NPC → NPC.
-- `core_npc_sentiment_recalculation` (migration `Version00000000000008`, mapped read-only by
+- `core_npc_sentiment_recalculation` (release baseline, mapped read-only by
   `AbstractNpcSentimentRecalculation`, owned by `NpcSentimentRecalculationDAO`): one pending recalculation per pair,
   with its own engine state and progress. Its cursor columns are `ON DELETE SET NULL`: when a load removes them the
   worker starts the job over from `state.start`.
-- `tmp_sentiment_decision_cache` (same migration, owned by `SentimentDecisionCacheDAO`, **temporary**, not a
-  `core_` table): checked answers keyed by the SHA-256 of the request body (model, state and questions), as the POC
-  keyed its cache files. A hit makes no request, no `core_llm_request_log` row and no cost. Drop the table and the
-  DAO when the trial ends.
+- `tmp_sentiment_decision_cache` (release baseline, owned by `SentimentDecisionCacheDAO`, not a `core_` table):
+  checked answers keyed by the SHA-256 of the request body (model, state and questions), as the POC keyed its cache
+  files. A hit makes no request, no `core_llm_request_log` row and no cost. The cache is permanent: entries never
+  expire, and any change to the prompt or the model is a miss.
 
 ## Requests and cost
 
