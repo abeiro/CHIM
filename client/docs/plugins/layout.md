@@ -370,6 +370,26 @@ An `.html` file in the plugin's `ingame/` folder, such as `"ingame/index.html"`.
 window shows it for the plugin instead of the settings form. The game loads it from the plugin's mod
 folder; the server only checks that it is there and stays inside `ingame/`.
 
+The page runs in a sandboxed frame inside the window. It reaches CHIM only through
+`window.chimPlugin`, which CHIM's `plugin_bridge.js` adds. Include it with a path relative to your
+page, for example from `ingame/index.html`:
+
+```html
+<script src="../../../../PrismaUI/views/CHIM/plugin_bridge.js"></script>
+```
+
+Every call returns a Promise and acts only for your plugin:
+
+| Call | Answer |
+|---|---|
+| `getSettings()` | The settings form as the window draws it, `{plugin, sections, connectors}`, or `null`. A secret has `isSet` and no value. |
+| `saveSettings(values)` | Saves `{name: value}` of the changed settings; `null` resets one and clears a secret. `{outcome, error, fields, form}`: `outcome` is `saved`, `refused` (`fields` has a message per setting), `unknown`, `not_sent`, `busy` or `invalid`. |
+| `callRoute(method, path, {query, body})` | Calls one of your routes with the rules of `CHIM_API.CallRoute`: `{httpStatus, routeStatus, body}`, `httpStatus` 0 when no answer came. |
+| `back()` / `close()` | Returns to the plugin list / closes the window. |
+
+Saves and route calls go through the game's own connection to the CHIM server, so the page works
+when the server runs on another machine. Text entry uses the keyboard.
+
 ### load_script
 
 A Papyrus script of your game half, 1 to 64 characters of `[A-Za-z0-9_]`, not starting with a digit:

@@ -9,6 +9,7 @@
 #include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
+#include "ui/PluginsView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #ifndef UNICODE
@@ -59,8 +60,9 @@ namespace chim {
                 return "/ui/configuration?tab=npc#entity/npc";
             case BrowserView::Page::SETTINGS:
                 return "/ui/configuration?tab=settings";
-            case BrowserView::Page::SERVER_PLUGINS:
-                return "/ui/configuration?tab=serverplugins";
+            case BrowserView::Page::PLUGIN_PAGE:
+                // openReady() adds the checked plugin path.
+                return "/ui/";
             }
             return nullptr;
         }
@@ -68,7 +70,7 @@ namespace chim {
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
             return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
-                ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
+                ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible() || PluginsView::isVisible();
         }
     }
 
@@ -207,6 +209,21 @@ namespace chim {
         requestOpen({argPage, argRecord});
     }
 
+    bool BrowserView::isPluginPagePath(const std::string& argPath) {
+        // The server's own form (PluginManager::summaryOf): a plugin id, then plain segments without dot names.
+        static const std::regex path(R"(^plugin/[a-z][a-z0-9]*(-[a-z0-9]+)*/web/([A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)?$)");
+        return argPath.size() <= 512 && std::regex_match(argPath, path);
+    }
+
+    void BrowserView::openPluginPage(const std::string& argPath) {
+        // The Plugins window has already closed and released the keyboard.
+        if (!isPluginPagePath(argPath)) {
+            spdlog::warn("browser_open_refused reason=plugin_path");
+            return;
+        }
+        requestOpen({Page::PLUGIN_PAGE, 0, argPath});
+    }
+
     void BrowserView::requestOpen(Destination argPage) {
         // The menu that asked was focused with a pause. Its release may only take effect on a later
         // frame, so a short wait off the game thread asks the game thread to look again; it touches
@@ -301,6 +318,13 @@ namespace chim {
         if (argPage.page == Page::NARRATOR_DIARY) {
             // The frame must see this exact game load, even if another client connects before it opens.
             url += "/" + current->playthroughId + "/" + current->sessionId;
+        }
+        if (argPage.page == Page::PLUGIN_PAGE) {
+            if (!isPluginPagePath(argPage.pluginPath)) {
+                return;
+            }
+            // chim_embed=1: the server draws the page without its own menus, as Server Plugins frames it.
+            url += argPage.pluginPath + "?chim_embed=1";
         }
         if (argPage.record > 0 && (argPage.page == Page::NPCS || argPage.page == Page::PROFILES)) {
             url += (argPage.page == Page::NPCS ? "/" : "&profile=") + std::to_string(argPage.record);

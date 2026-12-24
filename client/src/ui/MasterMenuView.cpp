@@ -11,6 +11,7 @@
 #include "core/Text.h"
 #include "ui/ChatView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/InteractView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
@@ -1011,8 +1012,8 @@ namespace chim {
             close();
             openServerHome();
         } else if (action == "serverPlugins") {
-            // The server's Server Plugins page opens in the in-game server browser.
-            handOff("server_plugins", []() { BrowserView::openFromMenu(BrowserView::Page::SERVER_PLUGINS); });
+            // The Plugins button opens the native Plugins window; the action keeps its original name.
+            handOff("plugins", []() { PluginsView::openFromMenu(); });
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
