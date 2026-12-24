@@ -7,7 +7,7 @@
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
- *                                       home page opens in the player's web browser
+ *                                       home page opens in the in-game browser
  *   {"action": "serverPlugins", "opening"}  the Plugins button: the menu closes and the in-game
  *                                       Plugins window opens
  *   {"action": "customLocation", "opening"}  the Custom Location button: the menu closes and the
