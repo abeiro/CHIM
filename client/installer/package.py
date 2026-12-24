@@ -1,4 +1,4 @@
-"""Build the CHIM installer with separate settings and theme choices."""
+"""Build the CHIM installer with theme choices. It ships no chim.ini: chim.dll writes one on the first start."""
 
 import argparse
 import json
@@ -21,6 +21,12 @@ THEMES = {
 # The optional Spell Wheel VR preset ships from client/optional, outside the Core folder.
 SPELL_WHEEL_VR = INSTALLER.parent / "optional/Spell Wheel VR/SKSE/Plugins/SpellWheelVR_CustomKeypress_CHIM.ini"
 LEGACY_NOTE = "Disable or remove CHIM (Legacy) / AIAgent first. Install CHIM 4 as a new mod, never into a CHIM (Legacy) folder."
+# chim.ini is left out so a reinstall or update in a mod manager never replaces the player's settings.
+SETTINGS_NOTE = (
+    "CHIM writes its settings file, SKSE/Plugins/chim.ini, the first time the game starts, and adds new settings "
+    "after an update without changing yours. In MO2 it appears in the Overwrite folder; you can move it into its "
+    "own mod, such as CHIM 4 Settings. Set the server address (ApiUrl) in CHIM Settings in game or in chim.ini."
+)
 
 
 def check_release(core: Path, skqe_w: Path, data: Path) -> None:
@@ -49,7 +55,7 @@ def check_release(core: Path, skqe_w: Path, data: Path) -> None:
 
 def package(core: Path, archive: Path, version: str) -> None:
     # The loose deploy can omit compiled scripts. The full installer cannot.
-    required = ["CHIM.esp", "SKSE/Plugins/chim.dll", "SKSE/Plugins/chim.ini", OVERRIDE, "LICENSE", "CREDITS.md",
+    required = ["CHIM.esp", "SKSE/Plugins/chim.dll", OVERRIDE, "LICENSE", "CREDITS.md",
                 "THIRD_PARTY_NOTICES.md"]
     for script in (INSTALLER.parent / "papyrus/Source").glob("*.psc"):
         required.append(f"Scripts/{script.stem}.pex")
@@ -64,7 +70,7 @@ def package(core: Path, archive: Path, version: str) -> None:
     ET.SubElement(info, "Author").text = "Dwemer Dynamics"
     ET.SubElement(info, "Version").text = version
     ET.SubElement(info, "Description").text = (
-        f"CHIM 4 is a new mod, not an update of CHIM (Legacy). {LEGACY_NOTE} "
+        f"CHIM 4 is a new mod, not an update of CHIM (Legacy). {LEGACY_NOTE} {SETTINGS_NOTE} "
         "Licensed under GPL-3.0. See LICENSE."
     )
     config = ET.Element("config")
@@ -72,27 +78,6 @@ def package(core: Path, archive: Path, version: str) -> None:
     files = ET.SubElement(config, "requiredInstallFiles")
     ET.SubElement(files, "folder", source="Core", destination="")
     steps = ET.SubElement(config, "installSteps", order="Explicit")
-    # A merge preserves the player's file only when no selected folder supplies it.
-    step = ET.SubElement(steps, "installStep", name="CHIM Settings")
-    groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
-    group = ET.SubElement(groups, "group", name="Connection And Controls", type="SelectExactlyOne")
-    choices = ET.SubElement(group, "plugins", order="Explicit")
-    keep = ET.SubElement(choices, "plugin", name="Keep Existing Settings")
-    ET.SubElement(keep, "description").text = (
-        "For updating an existing CHIM 4 install only: back up chim.ini and choose Merge when prompted. "
-        "Disable CHIM (Legacy) / AIAgent first, and never merge into its folder. Replace can delete your settings. "
-        "This option skips chim.ini. CHIM uses built-in defaults if the file is missing."
-    )
-    ET.SubElement(keep, "files")
-    ET.SubElement(ET.SubElement(keep, "typeDescriptor"), "type", name="Recommended")
-    reset = ET.SubElement(choices, "plugin", name="Install Default Settings")
-    ET.SubElement(reset, "description").text = (
-        "Choose this for a first installation or an intentional reset. This overwrites chim.ini, "
-        f"including custom server addresses and controls. {LEGACY_NOTE}"
-    )
-    ET.SubElement(ET.SubElement(reset, "files"), "folder", source="Defaults", destination="")
-    ET.SubElement(ET.SubElement(reset, "typeDescriptor"), "type", name="Optional")
-
     step = ET.SubElement(steps, "installStep", name="CHIM Appearance")
     groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
     group = ET.SubElement(groups, "group", name="Choose One Interface Theme", type="SelectExactlyOne")
@@ -120,9 +105,8 @@ def package(core: Path, archive: Path, version: str) -> None:
                 # Captured local maps and terrain belong to the player.
                 if relative.casefold().startswith("prismaui/views/chim/cache/"):
                     continue
-                if path.is_file() and relative != OVERRIDE:
-                    folder = "Defaults" if path.name.casefold() == "chim.ini" else "Core"
-                    output.write(path, f"{folder}/{relative}")
+                if path.is_file() and relative != OVERRIDE and path.name.casefold() != "chim.ini":
+                    output.write(path, f"Core/{relative}")
 
             output.write(SPELL_WHEEL_VR, f"Optional/SpellWheelVR/SKSE/Plugins/{SPELL_WHEEL_VR.name}")
 
