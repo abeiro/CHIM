@@ -2411,6 +2411,7 @@
                 <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
                 <details class="npc-rel-sent-zero" data-sent-zero hidden><summary data-sent-zero-summary>Zero Feelings</summary>
                     <div class="npc-rel-sent-bars" data-sent-zero-bars></div></details>
+                <p class="npc-rel-sent-fade" data-sent-fade hidden></p>
                 <p class="npc-rel-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
                 <p class="npc-rel-sent-settings" data-sent-settings hidden></p>
                 ${reportCap ? `<div class="npc-rel-sent-recalc" data-sent-report-row hidden>
@@ -2828,7 +2829,7 @@
         }
         // Feelings Toward The Player. GET (no-store) .../relationships/{source}/player-sentiments answers {playthrough_id,
         // source_character_id, enabled, status (learned or none), vector (17 feelings 0-100), labels (type, category,
-        // strength, displayName), evaluations, updated_gamets, history}, trusted only for the playthrough shown and this NPC.
+        // strength, displayName), evaluations, updated_gamets, history, fade (last interaction and now)}, trusted only for the playthrough shown and this NPC.
         // Read with the other panels when the playthrough shown changes and on Refresh. It never writes.
         const sentimentBox = sentimentCap ? find('[data-player-sentiments]') : null;
         const SENTIMENT_DIMENSIONS = ['Love','Affection','Desire','Trust','Respect','Gratitude','Loyalty','Protectiveness','Admiration','Submission','Rivalry','Fear','Distrust','Resentment','Hate','Contempt','Jealousy'];
@@ -2837,16 +2838,16 @@
         const loadSentiments = async () => {
             if (!sentimentBox || !current()) return;
             const labelList = sentimentBox.querySelector('[data-sent-labels]'), bars = sentimentBox.querySelector('[data-sent-bars]');
-            const zeroBox = sentimentBox.querySelector('[data-sent-zero]');
+            const zeroBox = sentimentBox.querySelector('[data-sent-zero]'), fadeLine = sentimentBox.querySelector('[data-sent-fade]');
             const statusLine = sentimentBox.querySelector('[data-sent-status]'), refreshButton = sentimentBox.querySelector('[data-sent-refresh]');
             const sequence = ++sentimentSequence;
             if (shown === null) {
-                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; refreshButton.hidden = true;
+                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; refreshButton.hidden = true;
                 statusLine.textContent = `Choose a save to see the feelings of ${sourceName} toward the player.`;
                 return;
             }
             const playthroughId = shown.playthrough_id;
-            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; }
+            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; }
             sentimentBox.dataset.for = playthroughId;
             sentimentReading = true; refreshButton.hidden = false; refreshButton.setAttribute('aria-disabled', 'true');
             sentimentBox.setAttribute('aria-busy', 'true');
@@ -2865,7 +2866,7 @@
                 drawSentimentSettings(answer);
                 const off = answer.enabled ? '' : ' Sentiment Relationships is off for this NPC, so nothing new is learned and its replies do not use them.';
                 if (answer.status === 'none') {
-                    labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true;
+                    labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true;
                     statusLine.textContent = `${sourceName} has no learned feelings toward the player in this save yet.${off}`;
                     return;
                 }
@@ -2877,26 +2878,55 @@
                     if (Number.isSafeInteger(label.strength)) item.title = `${label.category ?? ''} · strength ${label.strength}`.trim();
                     return item;
                 }));
-                // Feelings at 0 sit in a closed Zero Feelings dropdown, so the bars show only what this NPC feels.
+                // fade: the feelings at the last interaction (the player was present) and how much of Fade Time has passed
+                // since. A feeling that faded shows its old value as a pale bar behind the current one, and "old→now".
+                const fade = answer.fade, last = fade?.last?.vector;
+                const faded = fade && last && SENTIMENT_DIMENSIONS.every(name => Number.isSafeInteger(last[name]) && last[name] >= 0 && last[name] <= 100)
+                    && Number.isSafeInteger(fade.faded_percent) && Number.isSafeInteger(fade.elapsed_gamets) && typeof fade.elapsed === 'string'
+                    && Number.isFinite(fade.fade_days) && Array.isArray(fade.last.labels) ? fade : null;
+                const was = name => faded && last[name] > vector[name] ? last[name] : null;
+                // Feelings at 0 now and at the last interaction sit in a closed Zero Feelings dropdown, so the bars show only what this NPC feels or felt.
                 const drawRow = name => {
                     const row = document.createElement('div'), title = document.createElement('span'), track = document.createElement('span'), fill = document.createElement('span'), value = document.createElement('span');
                     row.className = 'npc-rel-sent-row'; title.textContent = name; track.className = 'npc-rel-sent-track';
                     fill.className = 'npc-rel-sent-fill'; fill.style.width = `${vector[name]}%`; if (HOSTILE_SENTIMENTS.has(name)) fill.dataset.hostile = '1';
                     value.className = 'npc-rel-sent-value'; value.textContent = String(vector[name]);
+                    const before = was(name);
+                    if (before !== null) {
+                        const ghost = document.createElement('span');
+                        ghost.className = 'npc-rel-sent-was'; ghost.style.width = `${before}%`; if (HOSTILE_SENTIMENTS.has(name)) ghost.dataset.hostile = '1';
+                        track.append(ghost); row.dataset.faded = '1'; value.textContent = `${before}→${vector[name]}`;
+                    }
                     track.append(fill); row.append(title, track, value);
-                    row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${name} ${vector[name]} of 100`);
+                    row.setAttribute('role', 'img');
+                    row.setAttribute('aria-label', before === null ? `${name} ${vector[name]} of 100` : `${name} ${vector[name]} of 100, ${before} at the last interaction`);
                     return row;
                 };
-                const zero = SENTIMENT_DIMENSIONS.filter(name => vector[name] === 0);
-                bars.replaceChildren(...SENTIMENT_DIMENSIONS.filter(name => vector[name] !== 0).map(drawRow));
+                const zero = SENTIMENT_DIMENSIONS.filter(name => vector[name] === 0 && was(name) === null);
+                bars.replaceChildren(...SENTIMENT_DIMENSIONS.filter(name => !zero.includes(name)).map(drawRow));
                 zeroBox.querySelector('[data-sent-zero-bars]').replaceChildren(...zero.map(drawRow));
                 zeroBox.querySelector('[data-sent-zero-summary]').textContent = `Zero Feelings (${zero.length})`;
                 labelList.hidden = false; bars.hidden = zero.length === SENTIMENT_DIMENSIONS.length; zeroBox.hidden = zero.length === 0;
+                if (faded) {
+                    const labelNames = labels => labels.map(label => typeof label?.displayName === 'string' ? label.displayName : String(label?.type ?? ''));
+                    const then = labelNames(faded.last.labels), now = labelNames(answer.labels);
+                    const changed = then.join('|') !== now.join('|') ? ` Labels at the last interaction: ${then.length ? then.join(', ') : 'none'}.` : '';
+                    const days = `${faded.fade_days} game ${faded.fade_days === 1 ? 'day' : 'days'}`;
+                    fadeLine.textContent = faded.elapsed_gamets === 0
+                        ? 'Last interaction with the player: just now; nothing has faded yet.'
+                        : `Last interaction with the player: ${faded.elapsed} of game time ago. `
+                            + (faded.fade_days === 0 ? 'Fade Time is off, so nothing fades.'
+                                : `Since then the feelings have faded ${faded.faded_percent}% of the way to zero (Fade Time ${days}); pale bars show the values at that interaction.`)
+                            + changed;
+                    fadeLine.hidden = false;
+                } else {
+                    fadeLine.hidden = true;
+                }
                 const count = Number.isSafeInteger(answer.evaluations) ? answer.evaluations : 0;
                 statusLine.textContent = `Learned from ${count} ${count === 1 ? 'evaluation' : 'evaluations'}; feelings fade when they do not meet.${off}`;
             } catch (error) {
                 if (!still()) return;
-                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true;
+                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true;
                 const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
                     : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
                 statusLine.textContent = `The feelings toward the player could not be read (${why}). Nothing was changed.`;

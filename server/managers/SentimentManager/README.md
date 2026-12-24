@@ -126,7 +126,11 @@ least `prompt_min_feeling` (15), faded to the request's game time with the NPC's
 `GET /edit/playthrough/{playthrough}/relationships/{source}/player-sentiments` (capability `player_sentiments`)
 returns `enabled`, `settings` (the effective values), `recalculation` (a pending job's progress, or null),
 `status` (`learned` or `none`), the vector, the labels without evidence text, the evaluation count and up to 12
-earlier vectors. The NPC page shows it as **Feelings Toward The Player** in Relationships. The switch is
+earlier vectors, plus `fade` (`SentimentReport::fade()`): the vector and labels at the last evaluation (the last
+interaction, with the player present) and now (the newest event of the save), the game time between them, the
+share of the NPC's Fade Time it used (`faded_percent`) and `fade_days`. The card draws a faded feeling as a pale bar
+of its old value behind the current one with "old→now", and a line with the time apart, the percentage and the old
+labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Relationships. The switch is
 **Sentiment Relationships** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
 is **Sentiment Relationships Model** with the other decision connectors.
 
@@ -152,6 +156,12 @@ cache lacks an answer the page stops there and `X-Chim-Sentiment-Uncached` count
 whether to ask the model for it. `POST {"confirm": true}` (same-origin, `X-Chim-Request:
 relationship-sentiments-report`) also asks the decision model, within the hourly budget and at most
 `EntityEditor::REPORT_MAX_REQUESTS` (60) requests, and stores only the request log and the cache.
+
+Like the proof of concept's "before last silence decay" card, a complete replay shows **Fading Since The Last
+Interaction**: each feeling at the last interaction beside its value now (faded to the newest event of the save with
+the NPC's Fade Time), the difference, the time apart, how far the fade has gone and the labels then and now. A replay
+that stopped early does not show it. `tests/sentiments-recalculate.php` prints the same "Now, … after the last
+interaction" line.
 
 ## Old relationships
 

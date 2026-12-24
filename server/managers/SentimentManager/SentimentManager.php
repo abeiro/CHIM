@@ -46,7 +46,7 @@ final class SentimentManager
     /**
      * Returns the current feelings of an NPC toward the player, or null when it has no snapshot.
      *
-     * @return array{vector: array<string, int>, labels: list<array<string, mixed>>, evaluations: int, gamets: int, updated_gamets: int}|null
+     * @return array{vector: array<string, int>, labels: list<array<string, mixed>>, evaluations: int, gamets: int, updated_gamets: int, fade: array<string, mixed>|null}|null
      */
     public static function currentTowardPlayer(string $playthroughId, int $characterId, int $gamets, ?SentimentParameters $parameters = null): ?array
     {
@@ -62,6 +62,7 @@ final class SentimentManager
             'evaluations' => (int) ($snapshot['state']['interactions'] ?? 0),
             'gamets' => $at,
             'updated_gamets' => (int) $snapshot['cursor_gamets'],
+            'fade' => SentimentReport::fade($snapshot['state'], $at, $parameters ?? new SentimentParameters()),
         ];
     }
 
