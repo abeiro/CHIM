@@ -2345,7 +2345,7 @@ final class EntityEditorTest extends TestCase
                 ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, ConfigManager::MEMORY_GAP_MEMORIES_LIMIT, ConfigManager::MEMORY_RECALL_LIMIT,
                 ConfigManager::OGHMA_MAX_ARTICLES, ConfigManager::MEMORY_COMPACT_SCENE_HISTORY_LIMIT, ConfigManager::QUICKSTART_PROMPT_SIZE]));
             self::assertCount(15, $stored(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS));
-            self::assertSame([1, false, false, false, 20, 25, 2, 5, 45], array_map($stored, [
+            self::assertSame([1, false, false, false, false, 20, 25, 2, 5, 45], array_map($stored, [
                 'conversations.generations', ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED,
                 ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
                 ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE,
