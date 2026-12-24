@@ -132,11 +132,8 @@
             <p id="master-menu-server" class="master-menu-server" role="status"></p>
             <div class="menu-header-actions">
                 <button type="button" id="player-button" class="menu-gear">Player</button>
-                <button type="button" id="narrators-button" class="menu-gear">Narrators</button>
-                <button type="button" id="settings-button" class="menu-gear" aria-label="Settings" title="Settings"
-                        aria-describedby="settings-help" data-help-id="settings-help">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z M10.3 2h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z"/></svg>
-                </button>
+                <button type="button" id="settings-button" class="menu-gear"
+                        aria-describedby="settings-help" data-help-id="settings-help">Settings</button>
                 <button type="button" id="menu-close" class="close-btn" aria-label="Close Menu"
                         title="Close (Esc)" data-help-id="close-help">&times;</button>
             </div>
@@ -197,10 +194,15 @@
                                 <span class="panel-state" id="info-hud-state">Off</span>
                             </button>
                 </div>
+                <!-- HUD Layout starts folded: the corners are set once, so they stay out of the way until asked for. -->
                 <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
-                    <h2 id="hud-layout-title" class="group-title">HUD Layout</h2>
-                    <label>Recent Context Position<select id="contextCorner"></select></label>
-                    <label>Info HUD Position<select id="infoHudCorner"></select></label>
+                    <h2 id="hud-layout-title" class="group-title">
+                        <button type="button" id="hud-layout-toggle" aria-expanded="false" aria-controls="hud-layout-body">HUD Layout</button>
+                    </h2>
+                    <div id="hud-layout-body" hidden>
+                        <label>Recent Context Position<select id="contextCorner"></select></label>
+                        <label>Info HUD Position<select id="infoHudCorner"></select></label>
+                    </div>
                     <span id="hud-layout-error" role="alert" hidden>Couldn't save HUD positions. Try again.</span>
                 </section>
             </div>

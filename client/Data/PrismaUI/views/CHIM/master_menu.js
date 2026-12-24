@@ -557,7 +557,7 @@
         startup.hidden = false;
         // The mod version only matters when the player has to compare it with the server version.
         var showBuild = data.health === 'mismatch' || data.health === 'legacy';
-        document.getElementById('startup-build').textContent = showBuild && data.build ? 'Mod ' + data.build : '';
+        document.getElementById('startup-build').textContent = showBuild && data.build ? data.build : '';
         document.getElementById('startup-health').textContent = state[0];
         document.getElementById('startup-health').dataset.state = data.health;
         document.getElementById('startup-socket').dataset.state = data.socket ? 'connected' : 'offline';
@@ -590,6 +590,13 @@
             select.appendChild(option);
         });
         select.addEventListener('change', function () { sendCommand(select.id, select.value); });
+    });
+    // HUD Layout opens and folds in place; it starts folded and keeps the player's choice while the page lives.
+    var hudToggle = document.getElementById('hud-layout-toggle');
+    hudToggle.addEventListener('click', function () {
+        var open = hudToggle.getAttribute('aria-expanded') !== 'true';
+        hudToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        document.getElementById('hud-layout-body').hidden = !open;
     });
 
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work
@@ -644,9 +651,10 @@
         showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
         serverLine.textContent = data.server ? 'Connected' : 'Not connected';
         serverLine.classList.toggle('is-offline', !data.server);
-        // Shown as text only; an empty or over-long value leaves the line blank. The build hash in brackets is dropped.
-        var version = data.version.replace(/\s*\([^)]*\)\s*$/, '');
-        versionLine.textContent = version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'Mod ' + version : '';
+        // Shown as text only; an empty or over-long value leaves the line blank. The build hash in brackets is dropped,
+        // and so is a fourth version part, so the footer reads "4.0.0".
+        var version = data.version.replace(/\s*\([^)]*\)\s*$/, '').replace(/^(\d+\.\d+\.\d+)\.\d+$/, '$1');
+        versionLine.textContent = version !== '' && data.version.length <= MAX_VERSION_LENGTH ? version : '';
         showHelpFor(focusedControl);
     };
 
@@ -701,7 +709,6 @@
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
     document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
     document.getElementById('player-button').addEventListener('click', function () { handOver('player'); });
-    document.getElementById('narrators-button').addEventListener('click', function () { handOver('narrators'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
 
     // The switch waits for the plugin's answer before it shows the new state.

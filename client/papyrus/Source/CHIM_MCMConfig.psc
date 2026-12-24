@@ -455,7 +455,7 @@ function ShowVrStatus()
 	endif
 	AddHeaderOption("Game")
 	AddStatus("Skyrim VR", CHIM_Functions.vrStatus(0), "Runtime version. Reaching this menu does not verify every address.")
-	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "Running client build.")
+	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "Running client version.")
 	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Offline"), "Check the server address if offline.")
 	AddStatus("VR Address Library", CHIM_Functions.vrStatus(13), "Checks for the VR database file. Individual addresses are not verified.")
 	AddStatus("Player Update", CHIM_Functions.vrStatus(1), "Input fallback keeps CHIM running when another plugin owns the update hook.")
@@ -618,7 +618,7 @@ endFunction
 ; The plugin's state when the page opened, and the server catalog exports.
 function ShowStatus()
 	AddHeaderOption("Status When Opened")
-	AddStatus("chim.dll", CHIM_Functions.getChimVersion(), "Version and build of the running CHIM plugin.")
+	AddStatus("chim.dll", CHIM_Functions.getChimVersion(), "Version of the running CHIM plugin.")
 	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Not connected"), "Connected once the server link is open and the server has greeted the plugin.")
 
 	AddHeaderOption("Server Catalog")
