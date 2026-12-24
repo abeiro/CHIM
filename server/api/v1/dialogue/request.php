@@ -162,6 +162,7 @@ use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\PendingNpcAudio;
 use Chim\Managers\CharacterManager\PendingPlayerAudio;
 use Chim\Managers\CharacterManager\SpeechTagSpeech;
+use Chim\Managers\CharacterManager\SpeechExpression;
 use Chim\Managers\CharacterManager\PronunciationSpeaker;
 use Chim\Managers\CharacterManager\DirectorSpokenLine;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
@@ -3026,6 +3027,7 @@ function processCompanionComment(
         if (isset($forced['emotion'])) {
             $speech['mood'] = $forced['emotion'];
             $speech['emotion_intensity'] = $forced['emotion_intensity'] ?? '';
+            $speech['expression'] = SpeechExpression::resolve($forced['emotion'], $speech['emotion_intensity']);
         }
         $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
             $input, $request, $id, $speech, $name, $messages, $current, $song
@@ -4431,6 +4433,12 @@ function processDialogue(
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
         $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
+        // Every memory search of this request leaves a row in core_memory_recall_audit, with why it found nothing.
+        $memories->auditRequest(
+            $request->requestId,
+            is_string($input['chain_id'] ?? null) ? $input['chain_id'] : null,
+            is_string($input['dialogue']['input_mode'] ?? null) ? $input['dialogue']['input_mode'] : null
+        );
         $npcId = $listener === null ? null : characterId($listener);
         // A muted NPC (a plugin override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {
@@ -6239,13 +6247,15 @@ function processDialogue(
         };
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
         $actionFeedback = null;
+        // The item a two-step consume named and the NPC does not carry (ConsumeAction::missingItem()), or null.
+        $consumeMissing = null;
         $hasNpcAudio = false;
         $pendingOrder = null;
         $orderAudio = null;
         // The texts of the lines handed to the game, in order; the reply a plugin rewrote is reported as these.
         $deliveredLines = [];
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
-            $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
+            $groupOffer, &$hasNpcAudio, &$actionFeedback, &$consumeMissing, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields, $drunkHours,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -6510,6 +6520,10 @@ function processDialogue(
                 $payload['result']['bard_song'] = true;
             } elseif ($actionFeedback !== null && $count === $index + 1 && $replyListener->rid === RuntimeId::PLAYER) {
                 $payload['result']['action_feedback'] = $actionFeedback;
+                if ($actionFeedback === ConsumeAction::FEEDBACK && $consumeMissing !== null) {
+                    // The game shows "<NPC> has no <item>." A game without this code shows nothing.
+                    $payload['result'][ConsumeAction::FEEDBACK_ITEM_FIELD] = $consumeMissing;
+                }
             }
             // The parsed cue only. A miss or a failed catalog read leaves this payload unchanged.
             $resolvedGesture = ResolvedGesture::forDeliveredLine(
@@ -7344,6 +7358,19 @@ function processDialogue(
                     ChoiceResult::REASON_NO_CONNECTOR, ChoiceResult::REASON_INVALID_ANSWER => 'unavailable',
                     default => null,
                 };
+                // The reply chose consume for an item the NPC does not carry, and the decision chose nothing:
+                // the game shows a notice, and the next prompt tells the NPC it has none (noteUnfulfilled() below).
+                if ($actionFeedback === null && $offersConsume && ($resolved['action'] ?? '') === ''
+                    && strtolower(trim($actionIntent)) === ConsumeAction::ACTION) {
+                    $consumeMissing = ConsumeAction::missingItem(
+                        $firstCallItem,
+                        ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null)
+                    );
+                    if ($consumeMissing !== null) {
+                        $actionFeedback = ConsumeAction::FEEDBACK;
+                        Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: consume named an item the NPC does not carry");
+                    }
+                }
                 $inspectTarget = $resolved[InspectAction::RESULT_FIELD] ?? null;
                 unset($resolved[InspectAction::RESULT_FIELD]);
                 if (($resolved['action'] ?? null) === GiveGoldToAction::ACTION) {
@@ -8170,7 +8197,9 @@ function processDialogue(
         if ($resolverIntent !== '' && $rechat === null && $npcId !== null) {
             // The model named an action and the resolver ran, but no game action was sent this turn. Only the turn's own
             // dialogue capture row is marked; the next ordinary turn shows it in <action_outcomes>. Never a reply.
-            ActionOfferCapture::noteUnfulfilled($request->requestId, $npcId, $resolverIntent);
+            // A missing consumable is stored in its fixed form, so the next prompt says what is missing.
+            ActionOfferCapture::noteUnfulfilled($request->requestId, $npcId,
+                $consumeMissing !== null ? ConsumeAction::missingIntent($consumeMissing) : $resolverIntent);
         }
         DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
         // Never start background synthesis for a cancelled, text-only or failed voice request.
@@ -12944,6 +12973,8 @@ function buildDialoguePayload(
                 'mood' => $data['emotion'] ?? '',
                 // Kept with the reply's event, so a later prompt can show the NPC this answer as it gave it.
                 'emotion_intensity' => is_string($data['emotion_intensity'] ?? null) ? $data['emotion_intensity'] : '',
+                // The mood resolved for the face: game expression, strength and release; null for an unknown mood.
+                'expression' => SpeechExpression::resolve($data['emotion'] ?? '', $data['emotion_intensity'] ?? ''),
                 'lang' => is_string($data['lang'] ?? null) ? $data['lang'] : '',
                 'gesture' => $data['gesture'] ?? '',
                 'listener_rid' => $replyListener->rid,

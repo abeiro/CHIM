@@ -422,6 +422,56 @@ final class DecisionActionResolverTest extends TestCase
     }
 
     /**
+     * "Put on clothes" (log 14222): the first call named the robes and the boots. One option per piece split the
+     * choice (0.48 and 0.11 against none at 0.41) and nothing was put on. The named pieces are one option now.
+     */
+    public function testNamedOutfitIsOneOptionSoTheChoiceIsNotSplit(): void
+    {
+        $row = static fn (string $name, string $rid, int $slots, bool $worn = false): array => [
+            'name' => $name, 'count' => 1, 'equipped' => $worn, 'base_rid' => $rid, 'base_plugin' => 'skyrim.esm', 'wear_slots' => $slots,
+        ];
+        $inventory = ['owner_rid' => self::NPC, 'items' => [
+            $row('Black Mage Robes', '000C5D12', 4),
+            $row('Black Mage Boots', '000C5D11', 128),
+            $row('Steel Dagger', '00013986', 0, true),
+            $row('Hooded Black Mage Robes', '000C5D10', 5),
+        ], 'gold' => 0, 'truncated' => false];
+        $seen = [];
+        $asked = false;
+        // The model's weight for getting dressed is shared by every option that names a named piece.
+        $resolver = $this->resolver(static function (array $criteria) use (&$seen): array {
+            $seen = $criteria;
+            $dressing = array_filter($criteria, static fn (string $text): bool => preg_match('/(?<!Hooded )Black Mage (Robes|Boots)/', $text) === 1);
+            $weights = [];
+            foreach ($criteria as $key => $text) {
+                $weights[$key] = isset($dressing[$key]) ? 0.59 / count($dressing) : ($key === 'none' ? 0.41 : 0.0);
+            }
+
+            return $weights;
+        }, $asked);
+        $resolve = fn (string $named): array => $resolver->resolve(
+            DialogueActions::resolvable(EquipGearAction::actions()), 'equip_gear',
+            ['listener_inventory' => $inventory] + $this->input('Put on clothes, equip all gear.'),
+            ['message' => "Let me get dressed properly now.", 'action_item' => $named], self::NPC,
+            identifiedInventory: EquipGearAction::freezeInventory($inventory)
+        );
+
+        $this->assertSame(
+            ['action' => 'equip_gear', 'action_item' => '0x000C5D12,0x000C5D11'],
+            $resolve('Black Mage Robes, Black Mage Boots, Steel Dagger')
+        );
+        $equipLines = array_values(array_filter($seen, static fn (string $text): bool => str_contains($text, 'action_item')));
+        $this->assertCount(2, $equipLines);
+        $this->assertStringContainsString('action_item Black Mage Robes, Black Mage Boots', implode("\n", $equipLines));
+        $this->assertStringContainsString('action_item Hooded Black Mage Robes', implode("\n", $equipLines));
+        // One named piece keeps one option per piece, and no outfit.
+        $resolve('Black Mage Robes');
+        $equipLines = array_values(array_filter($seen, static fn (string $text): bool => str_contains($text, 'action_item')));
+        $this->assertCount(3, $equipLines);
+        $this->assertStringNotContainsString('Black Mage Robes, Black Mage Boots', implode("\n", $equipLines));
+    }
+
+    /**
      * A chat connector gets the chat prompt (action definitions and data) and answers with one action object.
      */
     public function testChatConnectorGetsTheChatPromptNotTheDecisionQuestion(): void

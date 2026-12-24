@@ -21,6 +21,7 @@ use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Dao\ItemDescriptionDAO;
 use Chim\Core\Entities\System\ItemDescription;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
@@ -74,12 +75,15 @@ final class DrunkState
         return ($until - $gamets) / WorldManager::GAMETS_PER_HOUR;
     }
 
-    /** Writes what a drunk NPC is told about itself. */
+    /** What a drunk NPC is told about itself, unless the Prompts Manager wording npc_drunk replaces it. */
+    public const DEFAULT_DESCRIPTION = 'You have had too much to drink and you are drunk. Talk and act like it: loose, too loud or too friendly, '
+        . 'quick to overshare, losing your thread, your guard down. Slur a word now and then, but keep your words readable. '
+        . 'It wears off in a few hours.';
+
+    /** Writes what a drunk NPC is told about itself: the npc_drunk wording, edited in the Prompts Manager. */
     public static function describe(): string
     {
-        return 'You have had too much to drink and you are drunk. Talk and act like it: loose, too loud or too friendly, '
-            . 'quick to overshare, losing your thread, your guard down. Slur a word now and then, but keep your words readable. '
-            . 'It wears off in a few hours.';
+        return PromptWording::owned('npc_drunk');
     }
 
     /**

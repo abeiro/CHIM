@@ -261,3 +261,13 @@ voice (connector, voice, provider options and voice filter of Speak my lines). I
 - `player.menu_voice_mode` `in_character` rewords the line with `PlayerRespeech` (its model route, background, speech style and wording, without needing `player.respeech`). A failed rewording is spoken as written. The menu text, history and subtitles always keep the original.
 - `cache/menu-voice/line-*.json` maps a line in one voice and wording to its audio file, so a line made once is reused in every later conversation and playthrough until the voice, provider options, filter or rewording inputs change. `session-*.json` holds the current chain, its queue and the prefetch count of the last minute (at most 30 per session); files untouched for a day are removed.
 - A changed voice sample under the same voice ID keeps the earlier menu audio until `cache/menu-voice` is cleared.
+
+## Speech expression
+
+`SpeechExpression::resolve($mood, $intensity)` turns the mood and `emotion_intensity` a dialogue model gave a
+line into the facial expression the game can show: `name` (game expression), `emotion` (one of `happy`, `sad`,
+`angry`, `fearful`, `surprised`, `puzzled`, `disgusted`, `neutral`), `intensity` (0 to 1), `strength` (for the
+expression override) and `clear_on_end`. It returns null for an empty or unknown mood. `api/v1/dialogue/request.php`
+sends the result as `speech.expression`; the field list and the resolution rules are in
+[`api/v1/dialogue/PLAN.md`](../../api/v1/dialogue/PLAN.md#10-result-payload). Add new mood words to its `MOODS`
+table; a cap there keeps sly moods (`sarcastic`, `smug`) to a smirk.

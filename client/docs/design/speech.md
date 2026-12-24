@@ -23,9 +23,23 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
 7. Shows the line as a forced subtitle (marked `pad04 = 0xABCD`), mutes the vanilla voice
    (`NullVoiceType`), applies the expression, and calls Papyrus `AIAgentAIMind.FakeDialogue(With)` for
    head tracking and animation.
+   The expression comes from the server's `speech.expression` when it sends one (see
+   `server/api/v1/dialogue/PLAN.md` §10): its `name`, its `strength` for the expression override, and
+   `clear_on_end`, which releases the face (`ClearExpressionOverride`) `[LipSync] ExpressionHoldSeconds`
+   (default 5) after the line ends: while the NPC talks the engine's mouth movement hides most of a smile,
+   so the expression shows best right after the words. A later line of the same NPC that sets or drops the
+   face calls the release off; 0 releases at once. Without `speech.expression` the plugin maps
+   `speech.mood` with its own table at strength 0.9 and leaves the expression on the face.
    With `[LipSync] DCMFEmotions=1`, DCMF loaded and not in VR, an NPC line that has an emotion sends it to
-   DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression; every NPC line's end sends
-   `neutral`.
+   DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression (the server's canonical
+   emotion when it resolved one). `Data/SKSE/Plugins/DCMF/CHIM/config.json` is the DCMF config CHIM ships:
+   one clip per emotion, triggered by the event's text, that sets the matching `Dialogue*`/`Mood*`
+   expressions, stops the engine's own dialogue emotion and holds the face until the closing `neutral`
+   clip fades it out. It does not scale with the strength (`numArg`). DCMF replaces Mfg Fix, so
+   `mfgfix.dll` must be removed. The event goes only when the emotion changes, so the sentences of one
+   reply keep the face DCMF already shows. The closing `neutral` goes `[LipSync] ExpressionHoldSeconds`
+   after the NPC's last line, the same held release as the game expression, and a next line of the NPC
+   calls it off. The `neutral` clip fades the face out over 1.5 s; each emotion clip holds up to 10 min.
 
 Around that core it also does rechat chains, director scenes, PrismaUI chat pushes, narrator renaming,
 watchdog threads, phase logging and MusicManager special cases.

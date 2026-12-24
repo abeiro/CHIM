@@ -9,6 +9,7 @@ namespace Chim\Tests\MemoryManager;
 
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\MemoryRecallAudit;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
@@ -397,6 +398,44 @@ final class MemoryManagerTest extends TestCase
         $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $next, 'Only the latest recall is used.');
         $this->assertSame([], (new MemoryManager(null, false))->memoriesFor($this->faendal, 3200, $this->query('Let us go.', $quiet, 3200)));
         $this->assertSame([], (new MemoryManager(null, false))->memoriesFor($this->lydia, 2999, $this->query('Let us go.', $quiet, 2999)));
+    }
+
+    /**
+     * An audited request leaves one row per search: what MiniMe said, what was found and, when nothing was, why.
+     */
+    public function testAuditRecordsEverySearchOfARequestAndWhyItFoundNothing(): void
+    {
+        $this->embedAll();
+        $line = 'Do you remember the dragon at the watchtower?';
+        $memories = new MemoryManager(new FakeMiniMe());
+        $memories->auditRequest('req-audit', 'chain-audit', 'standard');
+        $memories->memoriesFor($this->lydia, 5000, $this->query($line, $memories->intentFor($line)));
+        $memories->recallAfterReply(WorkerDatabase::PLAYTHROUGH, $this->lydia, 5000, 0, $line, 'The dragon, yes.', 'req-audit', 'chain-audit');
+
+        [$prompt, $after] = MemoryRecallAudit::forRequest('req-audit');
+        $this->assertSame(['prompt', 'found', [$this->dragon]], [$prompt['phase'], $prompt['outcome'], $prompt['memory_ids']]);
+        $this->assertSame(['asked', 'TRIGGER', true], [$prompt['minime']['status'], $prompt['minime']['trigger'], $prompt['minime']['embedding']]);
+        $this->assertSame(['hybrid', 'cutoff'], [$prompt['search']['mode'], $prompt['candidates'][0]['passed_by']]);
+        $this->assertSame([$this->dragon], $after['search']['excluded_ids'], 'The prompt\'s memory is not searched again.');
+        $this->assertSame('none', $after['outcome']);
+        $this->assertStringContainsString('after the reply', $after['reason']);
+
+        $quiet = new MemoryManager(new FakeMiniMe(memoryTrigger: false));
+        $quiet->auditRequest('req-quiet', null, 'standard');
+        $quiet->memoriesFor($this->lydia, 5000, $this->query('Let us walk.', $quiet->intentFor('Let us walk.')));
+        $skipped = MemoryRecallAudit::forRequest('req-quiet')[0];
+        $this->assertSame(['skipped', 'NO_TRIGGER', false], [$skipped['outcome'], $skipped['minime']['trigger'], $skipped['search']['searched']]);
+        $this->assertStringContainsString('NO_TRIGGER', $skipped['reason']);
+
+        $voice = new MemoryManager(null, false);
+        $voice->auditRequest('req-voice', null, 'voice');
+        $voice->memoriesFor($this->lydia, 5000, $this->query('Any news about mudcrabs?', $voice->intentFor('Any news about mudcrabs?')));
+        $none = MemoryRecallAudit::forRequest('req-voice')[0];
+        $this->assertSame(['none', 'voice', 'fulltext', 0], [$none['outcome'], $none['minime']['status'], $none['search']['mode'], $none['candidate_count']]);
+        $this->assertStringContainsString('No candidate', $none['reason']);
+
+        (new MemoryManager(null, false))->memoriesFor($this->lydia, 5000, $this->query($line));
+        $this->assertSame(4, $this->database->count('core_memory_recall_audit'), 'Searches outside an audited request write nothing.');
     }
 
     /**

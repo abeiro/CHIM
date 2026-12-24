@@ -56,6 +56,21 @@ final class ConsumeAction
      */
     public const UNOBSERVED_EFFECTS = ['magnitude', 'duration', 'resistance'];
 
+    /** The action_feedback code on the reply's closing line when the named item is not carried. */
+    public const FEEDBACK = 'item_missing';
+
+    /** The closing-line field beside FEEDBACK: the item name the game shows in its notice. */
+    public const FEEDBACK_ITEM_FIELD = 'action_feedback_item';
+
+    /** The longest missing item name kept. The game refuses a longer one. */
+    public const MAX_MISSING_ITEM_BYTES = 40;
+
+    /** A plain item name: letters, digits, spaces, apostrophes, hyphens and periods. */
+    private const MISSING_ITEM_PATTERN = "/\\A[\\p{L}\\p{N}][\\p{L}\\p{N} '.\\-]*\\z/u";
+
+    /** Ends the unfulfilled intent of a missing item, after "consume: <item>". */
+    private const MISSING_INTENT_SUFFIX = ' (not carried)';
+
     /** The consume clause when this direct line offers a consumable form. */
     /** Two-step first call: it sees no base FormIDs, so it names the item; the second call maps the name. */
     public const TWO_STEP_ACTION_ITEM = 'consume: the exact item name from your inventory.';
@@ -197,6 +212,58 @@ final class ConsumeAction
         }
 
         return $inventory;
+    }
+
+    /**
+     * Returns the item a two-step consume named when the NPC carries nothing like it, or null.
+     *
+     * Log 14862: a toast had drunk the Wine the player gave, the reply still said "consume Wine", and
+     * the decision rightly offered only the carried Rabbit Haunch. The name is the first call's own
+     * text: it is kept only as a short plain name (MISSING_ITEM_PATTERN, MAX_MISSING_ITEM_BYTES), never
+     * a base FormID, and not when any offered form shares a word of three or more letters with it,
+     * because then the NPC may carry it and the decision declined for another reason.
+     *
+     * @param list<array{base_rid: string, base_plugin: string, consume_kind: string, name: string}> $forms
+     */
+    public static function missingItem(mixed $named, array $forms): ?string
+    {
+        if (!is_string($named) || self::baseRidIn($named) !== null) {
+            return null;
+        }
+        $name = trim(preg_replace('/\s+/u', ' ', $named) ?? '');
+        if ($name === '' || strlen($name) > self::MAX_MISSING_ITEM_BYTES || preg_match(self::MISSING_ITEM_PATTERN, $name) !== 1) {
+            return null;
+        }
+        $words = static fn (string $text): array => array_filter(
+            preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($text, 'UTF-8')) ?: [],
+            static fn (string $word): bool => mb_strlen($word, 'UTF-8') >= 3
+        );
+        $namedWords = $words($name);
+        foreach ($forms as $form) {
+            if (array_intersect($namedWords, $words((string) ($form['name'] ?? ''))) !== []) {
+                return null;
+            }
+        }
+
+        return $name;
+    }
+
+    /** The unfulfilled intent stored for a missing item, read back by missingIntentItem(). */
+    public static function missingIntent(string $item): string
+    {
+        return self::ACTION . ': ' . $item . self::MISSING_INTENT_SUFFIX;
+    }
+
+    /** The item of an intent missingIntent() wrote, or null for any other intent. */
+    public static function missingIntentItem(string $intent): ?string
+    {
+        $prefix = self::ACTION . ': ';
+        if (!str_starts_with($intent, $prefix) || !str_ends_with($intent, self::MISSING_INTENT_SUFFIX)) {
+            return null;
+        }
+        $item = substr($intent, strlen($prefix), -strlen(self::MISSING_INTENT_SUFFIX));
+
+        return self::missingItem($item, []);
     }
 
     /**

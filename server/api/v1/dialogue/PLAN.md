@@ -720,6 +720,13 @@ Each completed dialogue message uses this envelope:
       "audio_file": "01020304005050afffbbtt.wav",
       "mood": "happy",
       "emotion_intensity": "medium",
+      "expression": {
+        "name": "DialogueHappy",
+        "emotion": "happy",
+        "intensity": 0.66,
+        "strength": 0.8,
+        "clear_on_end": true
+      },
       "lang": "en",
       "gesture": "greeting_idle_binding",
       "listener_rid": "00000014"
@@ -731,6 +738,37 @@ Each completed dialogue message uses this envelope:
 `emotion_intensity` and `lang` are the model's own answer fields, empty when
 it gave none. The DLL does not need them; they are stored with the reply's
 `dialogue` event so a later prompt can show the NPC that answer again.
+
+`speech.expression` is the mood resolved by the server
+(`Chim\Managers\CharacterManager\SpeechExpression`) for the NPC's face. It is
+sent with every `npc_reply` and with a plugin-forced emotion on a companion
+comment, and is `null` when the mood names no known emotion (the face is left
+as it is). `mood` and `emotion_intensity` keep the model's own words, so an
+older plugin, which maps `mood` with its own table, works unchanged.
+
+The plugin sets `name` at `strength` and, if `clear_on_end` is true, releases
+the face `[LipSync] ExpressionHoldSeconds` (default 5) after the line ends,
+unless the NPC's next line changes it first. With DCMF Emotions on it sends DCMF the canonical
+`emotion`, with `intensity` as the strength (a mood with no `expression` keeps
+the model's own word), so the shipped DCMF config
+(`client/Data/SKSE/Plugins/DCMF/CHIM/config.json`) covers every synonym. DCMF lines set no game expression,
+so none is released: DCMF lets the face go on the closing `neutral`.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Game expression to set: one of `DialogueHappy`, `DialogueSad`, `DialogueAnger`, `DialogueFear`, `DialogueSurprise`, `DialoguePuzzled`, `DialogueDisgusted`, `MoodNeutral`, or an exact game expression name the model wrote (`MoodSad`, `CombatShout`...). These are the names in the plugin's `EXPRESSIONS` table (`SpeakerManager.cpp`). |
+| `emotion` | Canonical emotion: `happy`, `sad`, `angry`, `fearful`, `surprised`, `puzzled`, `disgusted` or `neutral`. A plugin that hands emotions to another mod (DCMF) can send this word instead of the raw mood. |
+| `intensity` | Strength of the emotion from 0 to 1, on the plugin's DCMF scale: weak 0.33, medium 0.66, strong 1.0. Numbers the model writes (`0.8`, `8/10`, `80%`) are kept; an empty or unknown value counts as medium. |
+| `strength` | Value for the game's expression override, `0.4 + 0.6 × intensity` (weak 0.6, medium 0.8, strong 1.0), replacing the fixed 0.9. |
+| `clear_on_end` | True when the expression belongs to this line only and the face should be released (`ClearExpressionOverride`) when the line ends. Always true today. |
+
+The mood is read in lower case: the whole mood first, then its first known
+word, so `slightly annoyed` is angry. A strength word before the mood
+(`slightly`, `very`) counts when `emotion_intensity` is empty. Some moods cap
+the intensity so they only smirk or frown: `sarcastic` and `wry` are happy at
+most weak, `smug` and `teasing` happy at most medium, `annoyed` angry at most
+medium. Words the TTS delivery table (`drivers/tts/DeliveryCues.php`) knows
+resolve the same way (`calm` is neutral).
 
 Every player request (not a scene turn) also creates a separate
 `dialogue.result` message for the player's input. It uses the player's
@@ -2162,7 +2200,7 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 ```text
 [DialogueTiming] ... turn {"request_id":"<server request id>","outcome":"completed","started_at":"...Z",
   "line1_message_id":5,"stages_ms":{"received":0.5,"admitted":13.8,...,"end":1139.9},
-  "minime_ms":{"action":71.3,"embed":10.8}} [request_id=<game request id>]
+  "minime_ms":{"memory":71.3,"embed":10.8}} [request_id=<game request id>]
 ```
 
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
@@ -2171,7 +2209,8 @@ absent. Stages: `received`, `admitted`, `player_speech` (player line recorded an
 `llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
 `line1_tts` (audio processing finished), `line1_published`,
 `game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed`, `scene_classified` (asked after the reply) and `end` (after the
-memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
+memory recall). `minime_ms` is MiniMe's own call time, also when the call was sent early (prefetched). What each
+memory search of the turn found, and why not, is in `core_memory_recall_audit` (see `managers/MemoryManager/README.md`). `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
 

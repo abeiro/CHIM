@@ -154,15 +154,15 @@ namespace chim {
             }
             return {true, match.facts.count};
         }
+    }
 
+    std::string ConsumeItem::noticeFor(RE::Actor& argActor, const std::string& argItem) {
         // The donor HUD line. Empty when either name is missing, so a blank notice is not shown.
-        std::string noticeFor(RE::Actor& argActor, const std::string& argItem) {
-            const auto actorName = Text::from(argActor.GetDisplayFullName());
-            if (actorName.empty() || argItem.empty()) {
-                return {};
-            }
-            return "[CHIM] " + actorName + " consumes " + argItem + ".";
+        const auto actorName = Text::from(argActor.GetDisplayFullName());
+        if (actorName.empty() || argItem.empty()) {
+            return {};
         }
+        return "[CHIM] " + actorName + " consumes " + argItem + ".";
     }
 
     ConsumeItem& ConsumeItem::get() {

@@ -796,6 +796,31 @@ final class ActionResolver
                 ($input['dialogue']['input_mode'] ?? null) === 'voice',
             );
         }
+        // "Get dressed": the first call named several pieces the NPC carries. One option puts them all on in place of
+        // one option per piece, so the choice is not split between the pieces and lost under the confidence floor.
+        $outfit = isset($byName[EquipGearAction::ACTION]) ? self::namedOutfit($reply, $equipForms, $identifiedInventory) : null;
+        if ($outfit !== null) {
+            $outfitAnswer = ['action' => EquipGearAction::ACTION, 'target' => '', 'item' => $outfit, 'amount' => 0];
+            $outfitFields = self::checked($outfitAnswer, $byName, $input, $inspectCandidates, $equipForms, $removeForms, $consumeForms,
+                $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, null, $castOffer);
+            $outfitLine = $outfitFields === null ? null : self::choiceLine(ActionGroups::facing(
+                EquipGearAction::ACTION,
+                self::describe($outfitFields, $byName[EquipGearAction::ACTION], $actorNames, $itemNames, $castSpellNames, $castTargetNames),
+                $activeGroups
+            ));
+            if ($outfitLine !== null) {
+                $pieces = explode(',', strtoupper($outfit));
+                $options = array_values(array_filter(
+                    $options,
+                    static fn (array $option): bool => ($option['answer']['action'] ?? null) !== EquipGearAction::ACTION
+                        || !in_array(strtoupper((string) ($option['answer']['item'] ?? '')), $pieces, true)
+                ));
+                $options[] = ['id' => '', 'description' => $outfitLine, 'answer' => $outfitAnswer];
+                foreach ($options as $index => $option) {
+                    $options[$index]['id'] = 'c' . ($index + 1);
+                }
+            }
+        }
         // Two people or stacks with the same name get a label each, so one of them can still be chosen.
         $options = self::labelDuplicates($options, $distances);
         $counts = array_count_values(array_column($options, 'description'));
@@ -1644,8 +1669,12 @@ final class ActionResolver
             } elseif ($field === 'action_target' && in_array($resolution, ['actor', 'follow_actor', 'give_gold_to', 'give_item_to'], true)) {
                 $value = $resolution === 'actor' ? '' : ($actorNames[(string) $value] ?? '');
             } elseif ($field === 'action_item' && in_array($resolution, ['gear', 'ungear', 'consume', 'give_item_to'], true)) {
-                $id = preg_replace('/^0x/i', '', (string) $value);
-                $value = $itemNames[$id] ?? '';
+                // An outfit lists several pieces; it is described only when every piece has a name.
+                $names = array_map(
+                    static fn (string $id): string => $itemNames[(string) preg_replace('/^0x/i', '', trim($id))] ?? '',
+                    explode(',', (string) $value)
+                );
+                $value = in_array('', $names, true) ? '' : implode(', ', $names);
             }
             if (is_scalar($value) && $value !== '') {
                 $parts[] = $field . ' ' . (string) $value;
@@ -2337,6 +2366,53 @@ final class ActionResolver
         }
 
         return isset($names[$rid]) ? self::oneLine($names[$rid], 200) : null;
+    }
+
+    /**
+     * The outfit the first call named, as offered base FormIDs separated by commas, or null.
+     *
+     * The first call names what to wear by inventory name, several separated by commas. Each name that is exactly
+     * one offered, not worn item counts; a name the inventory does not hold or holds only worn is left out. The
+     * outfit needs at least two pieces that matchSet() can put on together, so a whole text that is one item's own
+     * name (which may hold a comma) is never split.
+     *
+     * @param array<string, mixed> $reply
+     * @param list<array{base_rid: string, base_plugin: string}> $equipForms
+     */
+    private static function namedOutfit(array $reply, array $equipForms, ?array $identifiedInventory): ?string
+    {
+        $named = $reply['action_item'] ?? null;
+        if (!is_string($named) || !str_contains($named, ',') || $equipForms === []) {
+            return null;
+        }
+        $plain = static fn (string $name): string => mb_strtolower(trim($name));
+        $offered = array_flip(array_column($equipForms, 'base_rid'));
+        // Name => base FormID; null when two offered items share the name.
+        $byItemName = [];
+        foreach (is_array($identifiedInventory['items'] ?? null) ? $identifiedInventory['items'] : [] as $item) {
+            if (!is_array($item) || !is_string($item['name'] ?? null) || !is_string($item['base_rid'] ?? null)
+                || !isset($offered[$item['base_rid']])) {
+                continue;
+            }
+            $key = $plain($item['name']);
+            $byItemName[$key] = array_key_exists($key, $byItemName) && $byItemName[$key] !== $item['base_rid'] ? null : $item['base_rid'];
+        }
+        if (array_key_exists($plain($named), $byItemName)) {
+            return null;
+        }
+        $rids = [];
+        foreach (explode(',', $named) as $part) {
+            $rid = $byItemName[$plain($part)] ?? null;
+            if ($rid !== null && !in_array('0x' . $rid, $rids, true)) {
+                $rids[] = '0x' . $rid;
+            }
+        }
+        if (count($rids) < 2) {
+            return null;
+        }
+        $pieces = EquipGearAction::matchSet(implode(',', $rids), $equipForms);
+
+        return count($pieces) < 2 ? null : implode(',', array_map(static fn (array $piece): string => '0x' . $piece['base_rid'], $pieces));
     }
 
     /**

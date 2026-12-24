@@ -108,8 +108,15 @@ namespace chim {
         std::uint64_t groupReadingEpoch = 0;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
+        // Strength of the expression override, from 0 to 1: the server's speech.expression.strength, or
+        // DEFAULT_EXPRESSION_STRENGTH when the server sent none.
+        float       expressionStrength = DEFAULT_EXPRESSION_STRENGTH;
+        // True when the expression belongs to this line only and the face is released when the line ends
+        // (speech.expression.clear_on_end). False keeps the expression on the face, as before.
+        bool        clearExpression = false;
         // The reply's own emotion word in lower case ("angry", or an NPC's custom word) and its strength
-        // (weak 0.33, medium 0.66, strong 1). Sent to DCMF when DCMF Emotions is on; empty sends nothing.
+        // from 0 to 1 (weak 0.33, medium 0.66, strong 1, or the server's resolved value). Sent to DCMF
+        // when DCMF Emotions is on; empty sends nothing.
         std::string emotion;
         float       emotionIntensity = 0.0f;
         // Named idle for an ordinary NPC line. Empty unless the reply carried a gesture that passed
@@ -164,6 +171,8 @@ namespace chim {
 
         static constexpr RE::FormID PLAYER_ID = 0x14;
         static constexpr RE::FormID NARRATOR_ID = 0;
+        // Expression strength used when the server gives none.
+        static constexpr float DEFAULT_EXPRESSION_STRENGTH = 0.9f;
     };
 
     // How a whole group of lines ended, reported once to SpeechGroup::onEnded.
@@ -438,7 +447,9 @@ namespace chim {
 
         // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
         // argGameLine: a game line (SpeechLine::gameLine) started no fake dialogue, so none is ended.
-        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false, bool argFiller = false);
+        // argClearExpression: the line set an expression that belongs to it alone, so the face is released.
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false, bool argFiller = false,
+            bool argClearExpression = false);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);

@@ -110,6 +110,7 @@ comment lists the scenario keys.
 | `diary-request.php` | yes | yes | | | | | diary entry and LLM log |
 | `dialogue-context-example.php` | yes | | | | | | no |
 | `dialogue-request-example.php` | | | | | yes | | through the API |
+| `expression-lines.php` | yes | | `--voice` | yes | yes | yes | queued messages only⁴ |
 | `global-context-report-example.php` | yes | yes¹ | | | | | LLM log only |
 | `llm-dialogue-queue-example.php` | yes | yes | yes | yes | | | yes |
 | `llm-request-example.php` | yes | yes | | | | | LLM log only |
@@ -125,6 +126,22 @@ comment lists the scenario keys.
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
 ¹ Not with `--no-llm`. ² Not with `--dry-run`. ³ Not with `--dry-run`; answers already in the cache are not asked again.
+⁴ No dialogue event: memories, history and relationships never see the lines. `--dry-run` needs nothing but PHP.
+
+### expression-lines.php
+
+```
+php tests/expression-lines.php "Lydia" [--only=happy,sarcastic] [--gap=1.5] [--voice] [--dry-run]
+```
+
+Makes one NPC say about twenty test lines, each with a different mood and `emotion_intensity` (the eight
+expressions at several strengths, synonyms such as `sarcastic`, `smug`, `worried` and `slightly annoyed`, a
+game expression name, and an unknown mood), so the face can be checked by eye. The NPC must be loaded near the
+player: the game is asked for its runtime FormID. Each line is an ordinary `npc_reply` with the
+`speech.expression` the server resolves (`SpeechExpression`), and each line says what the face should do. The
+lines go one at a time, `--gap` seconds apart; `--voice` voices them with the NPC's TTS voice for lip sync.
+With DCMF Emotions on, the plugin sends DCMF the mood word instead. `--dry-run` only prints the lines and
+their resolved expressions.
 
 ### sentiments-recalculate.php
 

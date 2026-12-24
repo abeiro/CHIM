@@ -303,6 +303,36 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame([null, 3, 1, 2], [$entry['stopped'], $entry['evaluations'], $evaluator->requests, $evaluator->cacheHits]);
     }
 
+    /** The card and the report show the feelings at the last interaction beside the faded ones now (newest event of the save). */
+    public function testFadeSinceLastInteraction(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $later = 1000 + 45 * WorldManager::GAMETS_PER_DAY;
+        $this->chain('c2', $later, [[$this->faendal, $this->faendal, 'Alone in the woods.']]);
+        $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
+        $answer = $editor->readRelationshipPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH], []);
+        $fade = $answer['fade'];
+        self::assertSame([1000, $later, 45 * WorldManager::GAMETS_PER_DAY, '45 days', 50, 90.0],
+            [$fade['last']['gamets'], $fade['now']['gamets'], $fade['elapsed_gamets'], $fade['elapsed'], $fade['faded_percent'], $fade['fade_days']]);
+        self::assertGreaterThan(0, $fade['last']['vector']['Trust']);
+        self::assertSame(\Chim\Managers\SentimentManager\SentimentRules::decay($fade['last']['vector'], 45 * WorldManager::GAMETS_PER_DAY), $fade['now']['vector']);
+        self::assertSame($answer['vector'], $fade['now']['vector'], 'the card bars are the faded feelings');
+
+        $badge = $editor->create('api-badge', ['label' => 'Test', 'api_key' => 'sk-or-v1-test'])['id'];
+        $this->database->connection->executeStatement('UPDATE core_llm_connector SET api_badge_id = ?', [$badge]);
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
+        $report = $editor->sentimentsReport('playthrough', [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia,
+            EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH], 'GET', []);
+        self::assertSame(0, $report['uncached']);
+        self::assertStringContainsString('Fading Since The Last Interaction', $report['html']);
+        self::assertStringContainsString('45 days later', $report['html']);
+        self::assertStringContainsString('faded 50% of the way to zero', $report['html']);
+        self::assertStringContainsString('<td class="n">Trust</td><td class="n">' . $fade['last']['vector']['Trust'] . '</td><td class="n">' . $fade['now']['vector']['Trust'] . '</td>', $report['html']);
+    }
+
     /** With Sentiment Relationships on, the old worker leaves the NPC -> player pair alone; NPC -> NPC pairs stay. */
     public function testOldRelationshipsLeavePlayerPair(): void
     {

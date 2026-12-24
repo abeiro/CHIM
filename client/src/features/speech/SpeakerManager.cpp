@@ -39,6 +39,7 @@
 #include <format>
 #include <cmath>
 #include <future>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -59,7 +60,6 @@ namespace chim {
             {"DialogueAnger", 0}, {"DialogueFear", 1}, {"DialogueHappy", 2}, {"DialogueSad", 3}, {"DialogueSurprise", 4}, {"DialoguePuzzled", 5},
             {"DialogueDisgusted", 6}, {"MoodNeutral", 7}, {"MoodAnger", 8}, {"MoodFear", 9}, {"MoodHappy", 10}, {"MoodSad", 11},
             {"MoodSurprise", 12}, {"MoodPuzzled", 13}, {"MoodDisgusted", 14}, {"CombatAnger", 15}, {"CombatShout", 16}};
-        constexpr float EXPRESSION_STRENGTH = 0.9f;
         // The emotion sent to DCMF when an NPC line ends, so a DCMF config lets the face go.
         constexpr auto ENDED_EMOTION = "neutral";
 
@@ -67,6 +67,96 @@ namespace chim {
         // game's expression override.
         bool dcmfEmotions() {
             return Config::get().lipSync.dcmfEmotions && !REL::Module::IsVR() && GetModuleHandleA("DCMF.dll") != nullptr;
+        }
+
+        // The expression each NPC's face holds now, by FormID, numbered so a held release knows whether a later
+        // line set or dropped the face meanwhile. Game thread only.
+        std::unordered_map<RE::FormID, std::uint64_t> expressionTokens;
+        std::uint64_t                                 nextExpressionToken = 0;
+
+        // Game thread: notes that argActorId's face changed, so a release still waiting for it is called off.
+        void noteExpressionChanged(RE::FormID argActorId) {
+            expressionTokens[argActorId] = ++nextExpressionToken;
+        }
+
+        // Game thread: takes the expression override off argActor's face.
+        void clearExpressionOverride(RE::Actor& argActor) {
+            if (auto* face = argActor.GetFaceGenAnimationData()) {
+                RE::BSSpinLockGuard lock(face->lock);
+                face->ClearExpressionOverride();
+                face->exprOverride = false;
+            }
+        }
+
+        // The emotion DCMF shows on each NPC's face now, by FormID: sent when a line starts and let go with the
+        // closing "neutral". The next line of a reply with the same emotion sends nothing, so the face is not
+        // started over at each sentence. Each entry keeps the loaded game it was sent in, since DCMF starts over
+        // with a new one. Game thread only.
+        struct DcmfFace {
+            std::string   emotion;
+            std::uint64_t epoch = 0;
+        };
+        std::unordered_map<RE::FormID, DcmfFace> dcmfShown;
+
+        // Game thread: lets argActorId's face go: the game expression override, and DCMF's emotion if one shows.
+        void releaseFace(RE::FormID argActorId, RE::Actor* argActor) {
+            if (const auto shown = dcmfShown.find(argActorId); shown != dcmfShown.end()) {
+                const bool sameGame = shown->second.epoch == LoadEpoch::current();
+                dcmfShown.erase(shown);
+                if (sameGame) {
+                    PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, argActorId);
+                }
+            }
+            if (argActor) {
+                clearExpressionOverride(*argActor);
+            }
+        }
+
+        // Game thread: releases argActor's expression, or its DCMF emotion, after [LipSync] ExpressionHoldSeconds,
+        // unless the NPC's next line changes the face first or another game is loaded. Each held release is one
+        // short sleeping thread that then queues a game task; lines of one NPC play one after another, so only a
+        // few wait at a time.
+        void releaseExpressionLater(RE::Actor& argActor) {
+            const auto actorId = argActor.GetFormID();
+            const auto hold = Config::get().lipSync.expressionHoldSeconds;
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (hold <= 0.0f || !tasks) {
+                expressionTokens.erase(actorId);
+                releaseFace(actorId, &argActor);
+                return;
+            }
+            const auto token = expressionTokens[actorId];
+            const auto epoch = LoadEpoch::current();
+            try {
+                std::thread([actorId, token, epoch, hold, tasks]() {
+                    std::this_thread::sleep_for(std::chrono::duration<float>(hold));
+                    GameTask::add(tasks, [actorId, token, epoch]() {
+                        const auto held = expressionTokens.find(actorId);
+                        if (LoadEpoch::current() != epoch || held == expressionTokens.end() || held->second != token) {
+                            return;
+                        }
+                        expressionTokens.erase(held);
+                        auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
+                        releaseFace(actorId, actor && actor->Is3DLoaded() ? actor : nullptr);
+                    });
+                }).detach();
+            } catch (const std::system_error& argError) {
+                // Without a timer thread the face is released now rather than kept forever.
+                spdlog::warn("expression_hold_failed actor={:08X} code={}", actorId, argError.code().value());
+                expressionTokens.erase(actorId);
+                releaseFace(actorId, &argActor);
+            }
+        }
+
+        // True when beginOnGameThread sets argLine's expression on the speaker's face and the line asks for it
+        // to be released when it ends. A line whose emotion goes to DCMF sets no expression; DCMF lets the face
+        // go itself on the closing "neutral", so its exit transition is never cut short.
+        bool releasesExpression(const SpeechLine& argLine) {
+            if (!argLine.clearExpression || argLine.speakerId == SpeechLine::NARRATOR_ID || !EXPRESSIONS.contains(argLine.expression)) {
+                return false;
+            }
+            const bool toDcmf = !argLine.emotion.empty() && argLine.speakerId != SpeechLine::PLAYER_ID && !argLine.gameLine && dcmfEmotions();
+            return !toDcmf;
         }
 
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
@@ -1519,12 +1609,13 @@ namespace chim {
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
                 const auto gameLine = argLine.gameLine;
-                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
+                const auto releaseFace = releasesExpression(argLine);
+                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, releaseFace, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
                     if (!filler) {
                         releaseLineActors(speakerId, listenerId);
                     }
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine, filler);
+                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine, filler, releaseFace);
                     }
                 });
             }
@@ -1829,7 +1920,8 @@ namespace chim {
         const auto speakerId = argLine.speakerId;
         const auto listenerId = argLine.listenerId;
         const auto gameLine = argLine.gameLine;
-        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, performer, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
+        const auto releaseFace = releasesExpression(argLine);
+        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, performer, releaseFace, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
@@ -1850,7 +1942,7 @@ namespace chim {
                         process->StopCurrentIdle(actor.get(), false);
                     }
                 }
-                clearSpeaker(speakerId, moveMouth, gameLine, filler);
+                clearSpeaker(speakerId, moveMouth, gameLine, filler, releaseFace);
             }
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
@@ -2047,7 +2139,7 @@ namespace chim {
         return argOriginEpoch == 0 || LoadEpoch::current() == argOriginEpoch;
     }
 
-    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine, bool argFiller) {
+    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine, bool argFiller, bool argClearExpression) {
         // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
         auto* actor = speakerActor(argSpeakerId);
         if (!actor) {
@@ -2072,9 +2164,11 @@ namespace chim {
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine && !argFiller) {
             Papyrus::endDialogue(actor);
-            if (dcmfEmotions()) {
-                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
-            }
+        }
+        // The line's own expression, or its DCMF emotion, stays a moment after the words, where it shows best, and
+        // then goes. A next line of the same reply comes within that moment and keeps the face.
+        if (argClearExpression || dcmfShown.contains(actor->GetFormID())) {
+            releaseExpressionLater(*actor);
         }
         if (argMoveMouth) {
             actor->GetActorRuntimeData().voiceTimer = 0.0f;
@@ -2369,12 +2463,14 @@ namespace chim {
         if (!argLine.emotion.empty() && argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID &&
             !argLine.gameLine && dcmfEmotions()) {
             // An expression an earlier line left on the face would fight DCMF, so it is taken off first.
-            if (auto* face = actor->GetFaceGenAnimationData()) {
-                RE::BSSpinLockGuard lock(face->lock);
-                face->ClearExpressionOverride();
-                face->exprOverride = false;
+            clearExpressionOverride(*actor);
+            noteExpressionChanged(actor->GetFormID());
+            // Only a new emotion is sent: the next sentence of the same reply keeps the face DCMF already shows.
+            auto& shown = dcmfShown[actor->GetFormID()];
+            if (shown.emotion != argLine.emotion || shown.epoch != LoadEpoch::current()) {
+                shown = {argLine.emotion, LoadEpoch::current()};
+                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
             }
-            PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
             return true;
         }
         const auto expression = EXPRESSIONS.find(argLine.expression);
@@ -2382,9 +2478,10 @@ namespace chim {
             if (auto* face = actor->GetFaceGenAnimationData()) {
                 RE::BSSpinLockGuard lock(face->lock);
                 face->ClearExpressionOverride();
-                face->SetExpressionOverride(expression->second, EXPRESSION_STRENGTH);
+                face->SetExpressionOverride(expression->second, std::clamp(argLine.expressionStrength, 0.0f, 1.0f));
                 face->exprOverride = true;
             }
+            noteExpressionChanged(actor->GetFormID());
         }
         return true;
     }

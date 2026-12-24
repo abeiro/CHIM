@@ -144,7 +144,7 @@ try {
                 if ($row['labels_changed']) {
                     echo '  Labels: ' . SentimentReport::labelText($row['labels'], $showStrength) . "\n";
                 }
-            });
+            }, null, ContextEventDAO::findLatestGamets($playthroughId));
         if ($entry['stopped'] === SentimentReport::STOP_LIMIT) {
             echo "(limit of {$limit} evaluations reached; use --limit=0 for all)\n";
         }
@@ -154,6 +154,13 @@ try {
         arsort($nonZero);
         echo "Final: " . ($nonZero === [] ? 'all 0' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($nonZero), $nonZero)))
             . "\nLabels: " . SentimentReport::labelText($entry['labels'], $showStrength) . "\nEvaluations: {$state['interactions']}\n";
+        if (($fade = $entry['fade']) !== null && $fade['elapsed_gamets'] > 0) {
+            $faded = array_filter($fade['now']['vector']);
+            arsort($faded);
+            echo "Now, {$fade['elapsed']} after the last interaction ({$fade['faded_percent']}% faded): "
+                . ($faded === [] ? 'all 0' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($faded), $faded)))
+                . "\nLabels now: " . SentimentReport::labelText($fade['now']['labels'], $showStrength) . "\n";
+        }
 
         $written = null;
         if ($write) {

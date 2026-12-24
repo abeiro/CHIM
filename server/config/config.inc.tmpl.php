@@ -21,7 +21,8 @@ return [
     'npc_history_saves' => 50,
     // Application log level: error, warn, info (default) or debug. The CHIM_LOG_LEVEL environment variable wins.
     'log_level' => 'info',
-    // Days the LLM request log is kept (bin/log-maintenance.php). 0 keeps every entry; rated replies are always kept.
+    // Days the LLM request log, the speech/vision log and the memory recall audit are kept (bin/log-maintenance.php).
+    // 0 keeps every entry; rated replies are always kept.
     'llm_request_log_retention_days' => 0,
     // Database backups (Control Panel > Database, bin/db-backup.php). The folder must exist and be writable by the
     // web server account; keep it outside the release tree so updates never replace it.

@@ -345,6 +345,11 @@ final class PromptTemplateCatalog
             'label' => 'NPC greeting',
             'use' => 'An NPC greets the player who comes back after some time away. The word limit and the rule against invented facts stay fixed.',
         ],
+        'npc_drunk' => [
+            'feature' => 'dialogue',
+            'label' => 'Drunk NPC',
+            'use' => 'What an NPC who drank too much is told about itself, in its <drunk> section, while Drunk NPCs (Settings > World) says it is drunk.',
+        ],
         'interact_reaction' => [
             'feature' => 'actions',
             'label' => 'Interact reaction',
