@@ -1876,7 +1876,7 @@
         // when their change is set.
         const SIGNAL_SLOTS = [['Last', 'last', null], ['Best', 'best', 'best_delta'], ['Worst', 'worst', 'worst_delta']];
         const slotSet = (signals, text, delta) => signals[text] !== '' || (delta !== null && signals[delta] !== null);
-        // Feelings Toward The Player (sentiment relationships, trial): only when the schema announces the read-only
+        // Feelings Toward The Player (sentiment relationships): only when the schema announces the read-only
         // GET .../relationships/{source}/player-sentiments.
         const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
             && limits.player_sentiments.path === 'player-sentiments';
@@ -1902,7 +1902,7 @@
             ${sentimentCap ? `<section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
                 <div class="npc-rel-player-head"><div>
                     <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
-                    <p class="npc-rel-player-note" id="${uid}-sent-note">Trial. The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
+                    <p class="npc-rel-player-note" id="${uid}-sent-note">The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
                     <button type="button" class="npc-rel-player-refresh" data-sent-refresh hidden>Refresh</button></div>
                 <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
                 <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
@@ -3986,12 +3986,11 @@ ${escapeHtml(value)}</textarea>`;
         const withSettings = editing && ['profile', 'npc'].includes(entity.name);
         const withSettingsPanel = withSettings && entity.name !== 'npc';
         const npcInfoReads = editing && entity.name === 'npc';
-        // The NPC's legacy relationships text is no longer shown or sent from Edit/Create NPC; the stored text and its API stay.
-        // The Relationships tab shows the playthrough's directed relationships instead.
+        // The NPC's sentiment seeds are not a form field: npc-editor.js shows them read only on the Relationships tab.
         const fields = visibleFields(entity).filter((field) => (mode !== 'create' || field.writable_on_create)
             && !(withBackground && entity.background.columns.includes(field.name))
             && !(field.name === 'id' && namedRecordEntities.includes(entity.name) && !isEditable(field))
-            && !(entity.name === 'npc' && field.name === 'relationships'));
+            && !(entity.name === 'npc' && field.name === 'sentiments'));
         if (entity.name === 'profile') {
             fields.sort((left, right) => Number(Boolean(profileConnectorLabels[right.name]))
                 - Number(Boolean(profileConnectorLabels[left.name])));

@@ -3,7 +3,7 @@
 /**
  * Reads the sentiment relationships for the dialogue prompt and the NPC editor.
  *
- * Only NPCs with relationships.sentiments.enabled (Global, profile or NPC; off by default) get a prompt block.
+ * Only NPCs with relationships.sentiments.enabled (Global, profile or NPC; on by default) get a prompt block.
  * The vector and labels come from the newest snapshot, faded to the game time of the request, so the block is
  * right even when the worker has not run for a while. Nothing here asks a model or writes.
  */

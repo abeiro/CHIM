@@ -63,8 +63,9 @@ final class SentimentWorkerTest extends TestCase
             ['action' => 'items_transferred', 'direction' => 'give', 'items' => [['name' => 'Gold', 'form_id' => '0000000F', 'count' => 100]]], [],
             null, null, new DateTimeImmutable('-1 hour'));
         $this->chain('c3', 3000, [[null, $this->lydia, 'Thank you.'], [$this->lydia, null, 'Always, my Thane.']]);
-        self::assertSame(0, $this->worker()->pendingUnits(), 'off by default');
+        self::assertSame(2, $this->worker()->pendingUnits(), 'on by default');
 
+        $this->database->setNpcSetting($this->faendal, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
         $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
         self::assertSame(1, $this->worker()->pendingUnits());
         $report = $this->worker()->run(new WorkerLimits(5, 60));

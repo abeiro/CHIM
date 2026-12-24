@@ -286,7 +286,9 @@ for name, records in sorted(by_name.items()):
             'quests': quests[:10],
             'plugin': records[0]['plugin'],
         },
-        'stock_bio': None if bio is None else {'core': bio['core'], 'occupation': bio['occupation'], 'relationships': bio['relationships'][:600]},
+        'stock_bio': None if bio is None else {'core': bio['core'], 'occupation': bio['occupation'], 'sentiments': '; '.join(
+            f"{name}: " + ', '.join(t[k] for k in ('relation', 'note') if t.get(k))
+            for name, t in json.loads(bio['sentiments'])['targets'].items())[:600]},
     })
 
 # Second pass: who knows whom needs everyone.

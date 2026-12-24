@@ -5,7 +5,7 @@ Returns the profile of an NPC for the dialogue prompt through
 
 The static texts come from the `Npc` entity (`prompt_head`, `bio`,
 `personality`, `occupation`, `appearance`, `speech_style`, `goals`,
-`oghma_tags`). `relationships` is not used yet. There is no `skills` entry:
+`oghma_tags`). The `sentiments` seeds are not used yet. There is no `skills` entry:
 text still stored in the retired `skills` column follows `bio` as
 `Expertise:` (the form the biography import writes into the background),
 and only active structured `goals` are returned, one `- text` line each

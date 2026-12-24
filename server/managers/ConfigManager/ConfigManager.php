@@ -148,7 +148,7 @@ final class ConfigManager
     // stays frozen on the root, the first answering NPC. Off keeps the continuation speech-only
     // even when the game sends sleep_orders, toast and action_receipts.
     public const RECHAT_ALLOW_ACTIONS = 'dialogue.rechat.allow_actions';
-    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
+    // Sentiment relationships, CHIM's relationship system (Phase 1: NPC -> player): on by default, can be turned off per profile or NPC.
     public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
     // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
     public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
@@ -1373,8 +1373,8 @@ final class ConfigManager
             'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only.',
         ],
         self::RELATIONSHIP_SENTIMENTS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationship system stops updating the relationship of this NPC toward the player; relationships between NPCs are unchanged.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. Relationships between NPCs are not learned yet.',
         ],
         self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
             'unit' => 'connector',

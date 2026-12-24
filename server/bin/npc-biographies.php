@@ -10,7 +10,7 @@
  * data/npc_biographies.json, checks its digest,
  * and reports matching placements, name candidates and rejected matches.
  * It is a dry run unless --apply is given. Only NULL columns, including Oghma
- * tags and stock relationship text, are filled with --fill-null. The editor stores a cleared field
+ * tags and stock sentiment seeds, are filled with --fill-null. The editor stores a cleared field
  * as NULL; a stored value, an empty one included, is always kept. Each NPC is
  * imported at most once, so running it again never refills a field. All rows
  * are written in one transaction, or none when anything fails. NPCs are never

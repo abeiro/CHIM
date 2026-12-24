@@ -27,7 +27,7 @@
     // Oghma's Sort Order: name ascending unless the address asks for descending.
     const order = params.get('order') === 'desc' ? 'desc' : 'asc';
     const PAGE = 50;
-    const fields = ['core','npc_static_bio','appearance','personality','relationships','occupation','skills','speechstyle','voiceid','oghma_knowledge_tags','gender','race','refid'];
+    const fields = ['core','npc_static_bio','appearance','personality','sentiments','occupation','skills','speechstyle','voiceid','oghma_knowledge_tags','gender','race','refid'];
     // Editor labels and help text, in plain words. Only the summary is required; everything else is optional.
     const formFields = {
         oghma_knowledge_tags:['Oghma Tags','What this NPC knows from the Oghma, as knowledge classes separated by commas, for example <code>nord, whiterun, scholar</code>.','input'],
@@ -35,7 +35,7 @@
         npc_static_bio:['Background','Where they come from and what shaped them.','textarea',4],
         appearance:['Appearance','How they look: build, face, clothing, anything distinctive.','textarea',3],
         personality:['Personality','Their traits, habits and temper.','textarea',3],
-        relationships:['Relationships','Notes on people they know. Kept with the biography only: not sent in dialogue.','textarea',3],
+        sentiments:['Sentiments','Starting feelings toward people and groups, as <code>chim-sentiment-seed-1</code> JSON. Stored with the NPC; not used in dialogue yet.','textarea',3],
         occupation:['Occupation','Their job or role.','textarea',2],
         skills:['Skills','What they are good at. Added to their background as expertise.','textarea',2],
         speechstyle:['Speech style','How they talk: vocabulary, accent, mannerisms.','textarea',2],
@@ -45,7 +45,7 @@
         refid:['RefID','For your reference only.','input'],
     };
     // Donor Extended Profiles dialog order and headings.
-    const profileFields = [['npc_static_bio','Static'],['personality','Personality'],['appearance','Appearance'],['relationships','Relationships'],['occupation','Occupation & Role'],['skills','Skills & Abilities'],['speechstyle','Speech Style'],['goals','Goals & Aspirations']];
+    const profileFields = [['npc_static_bio','Static'],['personality','Personality'],['appearance','Appearance'],['sentiments','Sentiments'],['occupation','Occupation & Role'],['skills','Skills & Abilities'],['speechstyle','Speech Style'],['goals','Goals & Aspirations']];
     const voiceFields = [['voiceid','VoiceID'],['gender','Gender'],['race','Race'],['refid','RefID'],['tts_filter_preset','Voice Filter']];
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     // Values left undefined or empty are dropped, so a link only names the filters in use.
@@ -120,7 +120,7 @@
     };
 
     // Formatted read-only Extended Profile for bundled, authored and deleted records: Summary Bio and tags first, then
-    // grouped character fields, goals, relationship seed notes, non-empty voice metadata and a folded matching note.
+    // grouped character fields, goals, sentiment seeds, non-empty voice metadata and a folded matching note.
     // Every stored value reaches the page as text nodes only.
     const element = (tag,className,text) => {
         const node = document.createElement(tag);
@@ -129,7 +129,7 @@
         return node;
     };
     const profileLabels = {...Object.fromEntries(profileFields),npc_static_bio:'Background'};
-    const profileGroups = [['Character',['npc_static_bio','personality','appearance','speechstyle']],['Role',['occupation','skills']],['Goals & Aspirations',['goals']],['Relationships',['relationships']]];
+    const profileGroups = [['Character',['npc_static_bio','personality','appearance','speechstyle']],['Role',['occupation','skills']],['Goals & Aspirations',['goals']],['Sentiments',['sentiments']]];
     const goalStatus = {active:'Active',completed:'Completed',abandoned:'Abandoned'};
     // Lines that all start with a bullet read as a list; anything else stays the stored text.
     const bulletLines = value => {
@@ -154,40 +154,32 @@
         }
         return list;
     };
-    // Donor relationship JSON: {subject:{aff,type,relation,note,best,worst}}. Anything else is shown as stored text.
-    const seedNotes = value => {
-        const text = String(value ?? '').trim();
-        if (!text.startsWith('{')) return null;
-        let data;
-        try { data = JSON.parse(text); } catch { return null; }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-        const entries = Object.entries(data);
-        return entries.every(([,entry])=>entry && typeof entry === 'object' && !Array.isArray(entry)
-            && Object.values(entry).every(value=>value === null || typeof value === 'string' || typeof value === 'number')) ? entries : null;
+    // A chim-sentiment-seed-1 document (NpcProfileValues::validateSentimentSeed()): its targets, or null for other text.
+    const seedTargets = value => {
+        let data = value;
+        if (typeof data === 'string') { try { data = JSON.parse(data); } catch { return null; } }
+        if (!data || data.format !== 'chim-sentiment-seed-1' || !data.targets || typeof data.targets !== 'object' || Array.isArray(data.targets)) return null;
+        return Object.entries(data.targets).filter(([,target])=>target && typeof target === 'object' && !Array.isArray(target));
     };
-    const relationshipsBlock = entries => {
+    // One row per target: name, kind, relation, its three strongest feelings and evidence labels, then the note.
+    const sentimentsBlock = targets => {
         const list = element('ul','bio-relations');
-        const known = ['aff','type','relation','note','best','worst'];
-        const textOf = entry => key => typeof entry[key] === 'string' && entry[key].trim() ? entry[key].trim() : (typeof entry[key] === 'number' && Number.isFinite(entry[key]) ? String(entry[key]) : '');
-        for (const [subject,entry] of entries) {
-            const read = textOf(entry);
+        const text = value => typeof value === 'string' ? value.trim() : '';
+        for (const [name,target] of targets) {
             const item = element('li','bio-relation');
             const head = element('div','bio-relation-head');
-            head.append(element('strong','bio-relation-name',subject));
-            for (const key of ['relation','type']) if (read(key)) head.append(element('span','bio-chip' + (key === 'type' ? ' bio-chip-muted' : ''),read(key)));
-            const affinity = read('aff');
-            if (affinity) {
-                const aff = element('span','bio-aff','Affinity ' + affinity);
-                const score = Number(affinity);
-                if (Number.isFinite(score)) aff.classList.add(score < 0 ? 'bio-aff-low' : (score >= 60 ? 'bio-aff-high' : 'bio-aff-mid'));
-                head.append(aff);
-            }
+            head.append(element('strong','bio-relation-name',name));
+            if (target.kind === 'group') head.append(element('span','bio-chip bio-chip-muted','Group'));
+            if (text(target.relation)) head.append(element('span','bio-chip',text(target.relation)));
+            for (const record of Array.isArray(target.evidence) ? target.evidence : []) if (text(record?.type)) head.append(element('span','bio-chip bio-chip-muted',text(record.type)));
+            const feelings = Object.entries(target.vector ?? {}).filter(([,score])=>Number.isInteger(score) && score > 0).sort((a,b)=>b[1]-a[1]).slice(0,3);
+            if (feelings.length) head.append(element('span','bio-aff',feelings.map(([feeling,score])=>feeling + ' ' + score).join(' · ')));
             item.append(head);
-            if (read('note')) item.append(element('p','bio-relation-note',read('note')));
-            const extra = [['best','Best'],['worst','Worst'],...Object.keys(entry).filter(key=>!known.includes(key)).map(key=>[key,key])].filter(([key])=>read(key));
+            if (text(target.note)) item.append(element('p','bio-relation-note',text(target.note)));
+            const extra = [['best','Best'],['worst','Worst']].filter(([key])=>text(target[key]));
             if (extra.length) {
                 const details = element('dl','bio-relation-extra');
-                for (const [key,label] of extra) details.append(element('dt','',label),element('dd','',read(key)));
+                for (const [key,label] of extra) details.append(element('dt','',label),element('dd','',text(target[key])));
                 item.append(details);
             }
             list.append(item);
@@ -196,11 +188,11 @@
     };
     const fieldBlock = (field,value) => {
         if (field === 'goals') return goalsBlock(value);
-        if (field === 'relationships') { const entries = seedNotes(value); if (entries) return relationshipsBlock(entries); }
+        if (field === 'sentiments') { const targets = seedTargets(value); if (targets) return sentimentsBlock(targets); }
         return textBlock(value);
     };
-    // A field is genuinely empty when it has no text, no goals or an empty relationship object.
-    const filled = (field,value) => hasText(value) && !(field === 'relationships' && seedNotes(value)?.length === 0);
+    // A field is genuinely empty when it has no text, no goals or a seed without targets.
+    const filled = (field,value) => hasText(value) && !(field === 'sentiments' && seedTargets(value)?.length === 0);
     const renderProfile = (values,{matching=null}={}) => {
         const profile = element('div','bio-profile');
         const lead = element('section','bio-profile-group bio-profile-lead');
@@ -217,7 +209,7 @@
             if (!present.length) continue;
             const section = element('section','bio-profile-group');
             section.append(element('h3','',group));
-            if (group === 'Relationships') section.append(element('small','bio-profile-hint','Seed notes kept with the biography. They do not create directed relationships and are not used in dialogue.'));
+            if (group === 'Sentiments') section.append(element('small','bio-profile-hint','Starting feelings toward people and groups, with each target\'s strongest feelings. Stored with the NPC; not used in dialogue yet.'));
             for (const key of present) {
                 const field = element('div','profile-field');
                 if (keys.length > 1) field.append(element('h4','',profileLabels[key]));
@@ -461,7 +453,7 @@
             const intro = isNew
                 ? (request.source ? '<p class="bio-callout">Copied from the stock biography <strong data-source></strong>. Saving creates a new Manual biography; the stock one stays unchanged.</p>' : '')
                 : '<p class="bio-callout" data-revision></p>';
-            dialog.content.innerHTML = `${intro}<form id="${formId}" novalidate><fieldset class="chim-edit-section"><legend>Who they are</legend><label for="${prefix}_name">NPC name</label><small id="${prefix}_name_hint">${isNew ? 'Their name exactly as it appears in game. It cannot be changed after saving.' : 'Names cannot be changed. To rename, add a new entry.'}</small><input type="text" name="template_name" id="${prefix}_name" maxlength="128" required aria-describedby="${prefix}_name_hint"${isNew ? '' : ' readonly'}>${fieldMarkup(prefix,'core')}${fieldMarkup(prefix,'oghma_knowledge_tags')}</fieldset><fieldset class="chim-edit-section"><legend>Details <span class="chim-edit-optional">optional</span></legend><small>More detail makes the NPC more consistent. Fill in what you know.</small>${['npc_static_bio','personality','appearance','occupation','skills','speechstyle','relationships'].map(field=>fieldMarkup(prefix,field)).join('')}</fieldset><fieldset class="bio-goals chim-edit-section"><legend>Goals <span class="chim-edit-optional">optional</span></legend><small>What they want in the long run. Only active goals are used in dialogue.</small><div data-goals></div><button type="button" class="action-button" data-add-goal>Add goal</button>${rawGoals === null ? '' : '<small>Copied goals are drafts. Review their text and status before saving.</small><details><summary>Original stock goals</summary><pre data-raw-goals></pre></details>'}</fieldset><fieldset class="chim-edit-section"><legend>Voice and notes <span class="chim-edit-optional">optional</span></legend>${fieldMarkup(prefix,'voiceid')}<label for="${prefix}_filter">Voice filter</label><small id="${prefix}_filter_hint">An effect on the voice. Applies to NPCs registered from now on.</small><select name="tts_filter_preset" id="${prefix}_filter" aria-describedby="${prefix}_filter_hint"><option value="">Not set</option>${options.map(option=>`<option value="${escape(option.id)}">${escape(option.label)}</option>`).join('')}</select><div class="chim-edit-row chim-edit-row--3">${['gender','race','refid'].map(field=>`<div>${fieldMarkup(prefix,field)}</div>`).join('')}</div></fieldset><details class="bio-matching chim-edit-details" data-matching><summary>Automatic matching <span class="chim-edit-optional">advanced</span></summary><small>Give this biography to a specific NPC automatically the first time they register. It never changes NPCs that already exist.</small><small>Use the plugin file and Form ID from xEdit without the load-order number in front (for example <code>Skyrim.esm</code>, <code>00013BBF</code>). IDs starting with <code>FF</code> are made at runtime and will not work.</small><label for="${prefix}_match">Match</label><select name="match_kind" id="${prefix}_match"><option value="">Off</option><option value="actor">This exact NPC (actor and base record)</option><option value="base">Any new NPC using this base record</option></select><div class="bio-binding" data-target><div><label for="${prefix}_plugin" data-plugin-label>Plugin:</label><input type="text" name="identity_plugin" id="${prefix}_plugin" maxlength="255"></div><div><label for="${prefix}_formid" data-form-label>Local FormID:</label><input type="text" name="identity_formid" id="${prefix}_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000800"></div><div data-base><label for="${prefix}_base_plugin">Expected base plugin:</label><input type="text" name="identity_base_plugin" id="${prefix}_base_plugin" maxlength="255"></div><div data-base><label for="${prefix}_base_formid">Expected base local FormID:</label><input type="text" name="identity_base_formid" id="${prefix}_base_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000801"></div></div><label class="bio-check"><input type="checkbox" name="enabled"> Apply automatically to newly registered NPCs</label></details><p role="status" class="bio-status" data-save-status></p></form>`;
+            dialog.content.innerHTML = `${intro}<form id="${formId}" novalidate><fieldset class="chim-edit-section"><legend>Who they are</legend><label for="${prefix}_name">NPC name</label><small id="${prefix}_name_hint">${isNew ? 'Their name exactly as it appears in game. It cannot be changed after saving.' : 'Names cannot be changed. To rename, add a new entry.'}</small><input type="text" name="template_name" id="${prefix}_name" maxlength="128" required aria-describedby="${prefix}_name_hint"${isNew ? '' : ' readonly'}>${fieldMarkup(prefix,'core')}${fieldMarkup(prefix,'oghma_knowledge_tags')}</fieldset><fieldset class="chim-edit-section"><legend>Details <span class="chim-edit-optional">optional</span></legend><small>More detail makes the NPC more consistent. Fill in what you know.</small>${['npc_static_bio','personality','appearance','occupation','skills','speechstyle','sentiments'].map(field=>fieldMarkup(prefix,field)).join('')}</fieldset><fieldset class="bio-goals chim-edit-section"><legend>Goals <span class="chim-edit-optional">optional</span></legend><small>What they want in the long run. Only active goals are used in dialogue.</small><div data-goals></div><button type="button" class="action-button" data-add-goal>Add goal</button>${rawGoals === null ? '' : '<small>Copied goals are drafts. Review their text and status before saving.</small><details><summary>Original stock goals</summary><pre data-raw-goals></pre></details>'}</fieldset><fieldset class="chim-edit-section"><legend>Voice and notes <span class="chim-edit-optional">optional</span></legend>${fieldMarkup(prefix,'voiceid')}<label for="${prefix}_filter">Voice filter</label><small id="${prefix}_filter_hint">An effect on the voice. Applies to NPCs registered from now on.</small><select name="tts_filter_preset" id="${prefix}_filter" aria-describedby="${prefix}_filter_hint"><option value="">Not set</option>${options.map(option=>`<option value="${escape(option.id)}">${escape(option.label)}</option>`).join('')}</select><div class="chim-edit-row chim-edit-row--3">${['gender','race','refid'].map(field=>`<div>${fieldMarkup(prefix,field)}</div>`).join('')}</div></fieldset><details class="bio-matching chim-edit-details" data-matching><summary>Automatic matching <span class="chim-edit-optional">advanced</span></summary><small>Give this biography to a specific NPC automatically the first time they register. It never changes NPCs that already exist.</small><small>Use the plugin file and Form ID from xEdit without the load-order number in front (for example <code>Skyrim.esm</code>, <code>00013BBF</code>). IDs starting with <code>FF</code> are made at runtime and will not work.</small><label for="${prefix}_match">Match</label><select name="match_kind" id="${prefix}_match"><option value="">Off</option><option value="actor">This exact NPC (actor and base record)</option><option value="base">Any new NPC using this base record</option></select><div class="bio-binding" data-target><div><label for="${prefix}_plugin" data-plugin-label>Plugin:</label><input type="text" name="identity_plugin" id="${prefix}_plugin" maxlength="255"></div><div><label for="${prefix}_formid" data-form-label>Local FormID:</label><input type="text" name="identity_formid" id="${prefix}_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000800"></div><div data-base><label for="${prefix}_base_plugin">Expected base plugin:</label><input type="text" name="identity_base_plugin" id="${prefix}_base_plugin" maxlength="255"></div><div data-base><label for="${prefix}_base_formid">Expected base local FormID:</label><input type="text" name="identity_base_formid" id="${prefix}_base_formid" pattern="00[0-9A-Fa-f]{6}" maxlength="8" placeholder="00000801"></div></div><label class="bio-check"><input type="checkbox" name="enabled"> Apply automatically to newly registered NPCs</label></details><p role="status" class="bio-status" data-save-status></p></form>`;
             if (request.source && isNew) dialog.content.querySelector('[data-source]').textContent = request.source;
             form = dialog.content.querySelector('form');
             const control = name => form.elements.namedItem(name);

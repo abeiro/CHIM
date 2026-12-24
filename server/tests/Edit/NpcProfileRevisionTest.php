@@ -130,12 +130,12 @@ final class NpcProfileRevisionTest extends TestCase
         self::assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $listed['profile_hash']);
         self::assertSame('Loyal', $listed['current_profile']['personality']);
         self::assertSame(NpcProfileRevision::hash($listed['current_profile']), $listed['profile_hash']);
-        self::assertArrayNotHasKey('relationships', $listed['current_profile']);
+        self::assertArrayNotHasKey('sentiments', $listed['current_profile']);
         self::assertArrayNotHasKey('voicefilter', $listed['current_profile']);
 
         $this->editor->update('npc', [(string) $id], ['personality' => 'Loyal']);
         $this->editor->update('npc', [(string) $id], ['voicefilter' => 'warm']);
-        $this->editor->update('npc', [(string) $id], ['relationships' => 'Housecarl of Whiterun']);
+        $this->connection->update('core_npc', ['sentiments' => '{"format":"chim-sentiment-seed-1","targets":{"Whiterun Guards":{"kind":"group","vector":{"Love":0,"Affection":0,"Desire":0,"Trust":0,"Respect":0,"Gratitude":0,"Loyalty":0,"Protectiveness":0,"Admiration":0,"Submission":0,"Rivalry":0,"Fear":0,"Distrust":0,"Resentment":0,"Hate":0,"Contempt":0,"Jealousy":0},"evidence":[],"note":"Housecarl of Whiterun"}}}'], ['character_id' => $id]);
         $this->editor->update('npc', [(string) $id], [
             'metadata' => ['active' => false],
             'expected_metadata' => $created['metadata_revision'],
@@ -167,8 +167,8 @@ final class NpcProfileRevisionTest extends TestCase
         self::assertArrayNotHasKey('voicefilter', $listed['versions'][0]['profile']);
         self::assertArrayNotHasKey('metadata', $listed['versions'][0]['profile']);
         self::assertArrayNotHasKey('custom', $listed['versions'][0]['profile']);
-        self::assertArrayNotHasKey('relationships', $listed['versions'][0]['profile']);
-        self::assertSame('Housecarl of Whiterun', $this->editor->read('npc', [(string) $id])['relationships']);
+        self::assertArrayNotHasKey('sentiments', $listed['versions'][0]['profile']);
+        self::assertSame('Housecarl of Whiterun', $this->editor->read('npc', [(string) $id])['sentiments']['targets']['Whiterun Guards']['note']);
         self::assertSame(0, $this->historyCount());
     }
 
@@ -187,9 +187,9 @@ final class NpcProfileRevisionTest extends TestCase
             'extended_data' => ['note' => 'keep'],
             'custom' => 'Calls the player my Thane',
             'npc_favorite' => 1,
-            'relationships' => 'Knows the player',
         ]);
         $id = (int) $created['character_id'];
+        $this->connection->update('core_npc', ['sentiments' => '{"format":"chim-sentiment-seed-1","targets":{"Whiterun Guards":{"kind":"group","vector":{"Love":0,"Affection":0,"Desire":0,"Trust":0,"Respect":0,"Gratitude":0,"Loyalty":0,"Protectiveness":0,"Admiration":0,"Submission":0,"Rivalry":0,"Fear":0,"Distrust":0,"Resentment":0,"Hate":0,"Contempt":0,"Jealousy":0},"evidence":[],"note":"Knows the player"}}}'], ['character_id' => $id]);
         $other = (int) $this->editor->create('npc', ['canonical_name' => 'Aela', 'personality' => 'Fierce'])['character_id'];
         $this->connection->executeStatement(
             'UPDATE core_npc SET plugins_data = :data WHERE character_id = :id',
@@ -252,8 +252,8 @@ final class NpcProfileRevisionTest extends TestCase
         self::assertSame('Lydia', $restored['item']['canonical_name']);
         self::assertSame(1, $restored['item']['npc_favorite']);
         self::assertSame(0, $restored['item']['lock_profile']);
-        self::assertSame('Knows the player', $restored['item']['relationships']);
-        self::assertArrayNotHasKey('relationships', $this->editor->listNpcProfileRevisions($id)['versions'][0]['profile']);
+        self::assertSame('Knows the player', $restored['item']['sentiments']['targets']['Whiterun Guards']['note']);
+        self::assertArrayNotHasKey('sentiments', $this->editor->listNpcProfileRevisions($id)['versions'][0]['profile']);
         self::assertSame(['sample' => ['on' => true]], $this->jsonColumn($this->connection->fetchOne(
             'SELECT plugins_data FROM core_npc WHERE character_id = ?',
             [$id]

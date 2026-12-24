@@ -11,7 +11,7 @@ use InvalidArgumentException;
 
 final class NpcBiographyTemplate
 {
-    public const TEXT_FIELDS = ['core', 'npc_static_bio', 'appearance', 'personality', 'relationships', 'occupation',
+    public const TEXT_FIELDS = ['core', 'npc_static_bio', 'appearance', 'personality', 'sentiments', 'occupation',
         'skills', 'speechstyle', 'voiceid', 'gender', 'race', 'refid', 'oghma_knowledge_tags', 'tts_filter_preset'];
     public const MAX_BATCH = 2000;
     public const MAX_TRANSFER_BYTES = 4194304;
@@ -90,6 +90,9 @@ final class NpcBiographyTemplate
             } elseif ($value !== null && (!is_string($value) || !mb_check_encoding($value, 'UTF-8')
                 || str_contains($value, "\0") || mb_strlen($value) > 20000)) {
                 throw new InvalidArgumentException('Biography text fields must be UTF-8 text of at most 20000 characters, or null.');
+            } elseif ($key === 'sentiments') {
+                // Kept as text; checked here so applying the template can write it to core_npc.sentiments.
+                NpcProfileValues::validateSentimentSeed($value);
             }
         }
         ksort($fields);

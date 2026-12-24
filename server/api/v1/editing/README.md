@@ -1388,7 +1388,7 @@ Simple or Reduced, 32K and more any size. `models` also reads LM Studio's `/api/
 also sends the dialogue's `json_schema` response format and reports `strict_json`; a new local
 connector gets `json_schema` 1 only when that probe passed. Saving with the local provider also
 writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll.enabled` false,
-`oghma.gameplay.rumors.scanner.enabled` false,
+`relationships.sentiments.enabled` false, `oghma.gameplay.rumors.scanner.enabled` false,
 `memory.middle_term.min_memories` 20, `dialogue.event_comments.chance` 25,
 `dialogue.unprompted.max_per_10_minutes` 2, `dialogue.interjections.chance` 5 and
 `llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
@@ -1397,8 +1397,8 @@ does not undo them.
 The Single Model Mode checkbox defaults on for local and custom models and off for provider presets.
 The optional boolean `single_model` goes to both the plan and apply actions. Applying it sets
 `llm.single_model_mode` globally. If omitted, the saved switch stays unchanged. In this mode the
-local preset keeps existing choices for Background Life generation, automatic enrolment
-and rumor scanning, including an explicit Off. Quickstart disables
+local preset keeps existing choices for Background Life generation, automatic enrolment,
+Sentiment Relationships and rumor scanning, including an explicit Off. Quickstart disables
 Turbo races while the switch is on.
 
 Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and

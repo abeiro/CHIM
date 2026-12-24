@@ -88,7 +88,8 @@ final class EntityCatalog
             // Skills text now belongs in npc_static_bio; stored skills text still reaches the prompt after the background.
             'retired' => ['skills'],
             // The portrait is picked on the Soulgaze gallery page, which checks the image exists.
-            'server_set' => ['portrait_image_id'],
+            // Sentiment seeds come from the biography catalog or a template and are shown read only.
+            'server_set' => ['portrait_image_id', 'sentiments'],
             'references' => ['profile_id' => 'profile'],
         ],
         'memory' => [

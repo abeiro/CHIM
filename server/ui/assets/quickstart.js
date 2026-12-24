@@ -145,7 +145,7 @@
         'oghma.enabled':'Lore', 'oghma.max_articles':'Lore articles', 'context.max_events':'Recent events', 'context.max_tokens':'History tokens',
         'memory.compact_scene_history':'Short-Term Memory (Compact)', 'memory.compact_scene_history.limit':'Compact summaries',
         'memory.gap_memories.limit':'Gap memories', 'memory.recall.limit':'Recalled memories', 'context.prompt_excluded_sections':'Scene details',
-        'bgl.llm_enabled':'Background Life AI', 'bgl.auto_enroll.enabled':'Background Life enrolment',
+        'bgl.llm_enabled':'Background Life AI', 'bgl.auto_enroll.enabled':'Background Life enrolment', 'relationships.sentiments.enabled':'Sentiment Relationships',
         'oghma.gameplay.rumors.scanner.enabled':'Rumor scanner', 'memory.middle_term.min_memories':'Memories before a Recollection',
         'dialogue.event_comments.chance':'Event comments', 'dialogue.unprompted.max_per_10_minutes':'Unprompted lines per 10 minutes',
         'dialogue.interjections.chance':'Overheard remarks %', 'conversations.generations':'Replies at once', 'llm.dialogue_first_text_seconds':'Seconds to first words'

@@ -79,7 +79,7 @@ final class ReleaseDatabaseTest extends TestCase
             $db->executeStatement("UPDATE core_npc_biography_import SET catalog_digest = repeat('0', 64)");
             $db->executeStatement("UPDATE core_npc_actor SET base_formid = '00000001' WHERE character_id = ?", [$id]);
             $db->executeStatement('UPDATE core_npc SET core = NULL, personality = NULL, appearance = NULL, occupation = NULL,
-                npc_static_bio = NULL, speechstyle = NULL, goals = NULL, relationships = NULL WHERE character_id = ?', [$id]);
+                npc_static_bio = NULL, speechstyle = NULL, goals = NULL, sentiments = NULL WHERE character_id = ?', [$id]);
             ServerStatus::runPendingMigrations();
             self::assertFalse(NpcBiographyGenerationDAO::fillEmpty($id, array_fill_keys(NpcBiographyGenerationDAO::GENERATED_COLUMNS, 'New')));
             self::assertNull($db->fetchOne('SELECT core FROM core_npc WHERE character_id = ?', [$id]));
