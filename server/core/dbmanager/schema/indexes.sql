@@ -24,12 +24,6 @@ CREATE INDEX core_assistant_conversation_recent_idx ON core_assistant_conversati
 CREATE INDEX core_assistant_message_conversation_idx ON core_assistant_message USING btree (conversation_id, id);
 
 -- next
-CREATE INDEX core_assistant_proposal_conversation_idx ON core_assistant_proposal USING btree (conversation_id, created_at);
-
--- next
-CREATE INDEX core_assistant_proposal_pending_idx ON core_assistant_proposal USING btree (state) WHERE (state = 'pending'::text);
-
--- next
 CREATE INDEX core_assistant_turn_conversation_idx ON core_assistant_turn USING btree (conversation_id, created_at);
 
 -- next
@@ -216,6 +210,15 @@ CREATE INDEX core_memory_fts_idx ON core_memory USING gin (search_fts);
 CREATE INDEX core_memory_owner_idx ON core_memory USING btree (owner_character_id);
 
 -- next
+CREATE INDEX core_memory_recall_audit_created_idx ON core_memory_recall_audit USING btree (created_at);
+
+-- next
+CREATE INDEX core_memory_recall_audit_npc_idx ON core_memory_recall_audit USING btree (playthrough_id, character_id, created_at);
+
+-- next
+CREATE INDEX core_memory_recall_audit_request_idx ON core_memory_recall_audit USING btree (request_id);
+
+-- next
 CREATE UNIQUE INDEX core_memory_source_idx ON core_memory USING btree (playthrough_id, source_type, source_key, episode);
 
 -- next
@@ -343,6 +346,30 @@ CREATE INDEX core_npc_script_trigger_def ON core_npc_script_trigger USING btree 
 
 -- next
 CREATE UNIQUE INDEX core_npc_script_trigger_plugin ON core_npc_script_trigger USING btree (playthrough_id, plugin_id, plugin_key) WHERE (plugin_id IS NOT NULL);
+
+-- next
+CREATE INDEX core_npc_sentiment_recalculation_diary_idx ON core_npc_sentiment_recalculation USING btree (cursor_diary_id);
+
+-- next
+CREATE INDEX core_npc_sentiment_recalculation_event_idx ON core_npc_sentiment_recalculation USING btree (cursor_event_id);
+
+-- next
+CREATE UNIQUE INDEX core_npc_sentiment_recalculation_pair_idx ON core_npc_sentiment_recalculation USING btree (playthrough_id, source_character_id, target_kind, COALESCE(target_character_id, 0));
+
+-- next
+CREATE INDEX core_npc_sentiment_recalculation_source_idx ON core_npc_sentiment_recalculation USING btree (source_character_id);
+
+-- next
+CREATE INDEX core_npc_sentiment_snapshot_diary_idx ON core_npc_sentiment_snapshot USING btree (cursor_diary_id);
+
+-- next
+CREATE INDEX core_npc_sentiment_snapshot_event_idx ON core_npc_sentiment_snapshot USING btree (cursor_event_id);
+
+-- next
+CREATE INDEX core_npc_sentiment_snapshot_pair_idx ON core_npc_sentiment_snapshot USING btree (playthrough_id, source_character_id, target_kind, target_character_id, id DESC);
+
+-- next
+CREATE INDEX core_npc_sentiment_snapshot_source_idx ON core_npc_sentiment_snapshot USING btree (source_character_id);
 
 -- next
 CREATE INDEX core_npc_task_assigned_idx ON core_npc_task USING btree (playthrough_id, character_id) WHERE (authored_state = 'assigned'::text);
@@ -483,7 +510,7 @@ CREATE INDEX core_timeline_branch_row_branch ON core_timeline_branch_row USING b
 CREATE UNIQUE INDEX core_tts_filler_line ON core_tts_filler USING btree (lower(line));
 
 -- next
-CREATE INDEX core_vanilla_quest_decision_runs ON core_vanilla_quest_decision USING btree (playthrough_id, decided_at) WHERE (outcome = 'run'::text);
+CREATE INDEX core_vanilla_quest_decision_ran ON core_vanilla_quest_decision USING btree (playthrough_id, ran_at) WHERE (ran_at IS NOT NULL);
 
 -- next
 CREATE UNIQUE INDEX core_vanilla_quest_rule_key ON core_vanilla_quest_rule USING btree (rule_kind, lower(COALESCE(quest_plugin, ''::text)), lower(COALESCE(quest_editor_id, ''::text)), COALESCE(quest_type, ''::text), lower(COALESCE(target_plugin, ''::text)), lower(COALESCE(target_editor_id, ''::text)));
@@ -493,3 +520,6 @@ CREATE INDEX core_vision_description_attempt_idx ON core_vision_description USIN
 
 -- next
 CREATE INDEX core_wait_diary_job_open_idx ON core_wait_diary_job USING btree (playthrough_id, wait_event_id) WHERE (finished_at IS NULL);
+
+-- next
+CREATE INDEX narrator_diary_book ON core_narrator_diary USING btree (playthrough_id, narrator_id, id DESC);

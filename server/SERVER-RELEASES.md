@@ -5,22 +5,10 @@ chim starts at product version 0.1.0. The base health route reports
 for the running build stamp. Plugin compatibility still uses the two protocol
 numbers. CHIM can read the same build and protocol fields it already uses.
 
-Before applying migration 6, check for old assistant proposals, audit fields
-(`proposal_id`, `plan_hash`, `receipt`) and location anchors (`anchor_plugin`,
-`anchor_baseid`). Migration stops if any of these contain data. Keep the
-previous release and backup until the operator has reviewed and archived
-those values and confirmed the old fields can be cleared. Conversation
-messages, current audit entries and manual place coordinates stay intact.
-
-This branch advances from migration 3 to 6. Versions 4 and 5 are in use
-on another development branch. When integrating those changes here, append
-them with new numbers after the latest migration. Inserting them before 6
-would invalidate the history of databases that already applied 6.
-
-Migration 7 adds `core_npc_sentiment_snapshot` and the temporary
-`tmp_sentiment_decision_cache` for the sentiment relationships trial
-(see `managers/SentimentManager/README.md`). It only creates tables; its
-down() drops them.
+The first release ships one database baseline, `Version00000000000001`
+(see [Database changes after release](#database-changes-after-release)).
+Databases made by development builds before it are not an upgrade source.
+Recreate them: an empty database, then `php bin/migrate.php`.
 
 ## Official release feed
 

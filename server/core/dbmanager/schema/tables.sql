@@ -159,16 +159,12 @@ CREATE TABLE core_assistant_audit (
     surface text NOT NULL,
     actor text NOT NULL,
     event text NOT NULL,
-    proposal_id uuid,
     kind text,
     target text,
-    plan_hash text,
     outcome text,
-    receipt text,
     CONSTRAINT core_assistant_audit_actor CHECK (((char_length(actor) >= 1) AND (char_length(actor) <= 80))),
     CONSTRAINT core_assistant_audit_event CHECK (((char_length(event) >= 1) AND (char_length(event) <= 40))),
     CONSTRAINT core_assistant_audit_outcome CHECK (((outcome IS NULL) OR (char_length(outcome) <= 40))),
-    CONSTRAINT core_assistant_audit_receipt CHECK (((receipt IS NULL) OR (char_length(receipt) <= 120))),
     CONSTRAINT core_assistant_audit_surface CHECK ((surface = ANY (ARRAY['web'::text, 'game'::text]))),
     CONSTRAINT core_assistant_audit_target CHECK (((target IS NULL) OR (char_length(target) <= 120)))
 );
@@ -221,26 +217,6 @@ CREATE SEQUENCE core_assistant_message_id_seq
 
 -- next
 ALTER SEQUENCE core_assistant_message_id_seq OWNED BY core_assistant_message.id;
-
--- next
-CREATE TABLE core_assistant_proposal (
-    id uuid NOT NULL,
-    conversation_id uuid NOT NULL,
-    turn_id uuid,
-    kind text NOT NULL,
-    card jsonb NOT NULL,
-    plan jsonb NOT NULL,
-    plan_hash text NOT NULL,
-    state text NOT NULL,
-    result jsonb,
-    undo jsonb,
-    expires_at timestamp with time zone NOT NULL,
-    decided_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT core_assistant_proposal_hash CHECK ((plan_hash ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT core_assistant_proposal_kind CHECK (((char_length(kind) >= 1) AND (char_length(kind) <= 40))),
-    CONSTRAINT core_assistant_proposal_state CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'verified'::text, 'unverified'::text, 'failed'::text, 'conflict'::text, 'stale'::text, 'busy'::text, 'cancelled'::text, 'expired'::text, 'not_executed'::text, 'undone'::text])))
-);
 
 -- next
 CREATE TABLE core_assistant_turn (
@@ -1381,8 +1357,6 @@ CREATE TABLE core_location (
     hold_location_id bigint,
     keywords jsonb DEFAULT '[]'::jsonb NOT NULL,
     tags jsonb DEFAULT '[]'::jsonb NOT NULL,
-    anchor_plugin character varying(255) DEFAULT NULL::character varying,
-    anchor_baseid character varying(8) DEFAULT NULL::character varying,
     map_worldspace_id bigint,
     map_x double precision,
     map_y double precision,
@@ -1393,8 +1367,6 @@ CREATE TABLE core_location (
     last_seen_rid character varying(8) DEFAULT NULL::character varying,
     created_at timestamp(6) with time zone NOT NULL,
     updated_at timestamp(6) with time zone NOT NULL,
-    CONSTRAINT core_location_anchor_baseid_check CHECK (((anchor_baseid IS NULL) OR ((anchor_baseid)::text ~ '^00[0-9A-F]{6}$'::text))),
-    CONSTRAINT core_location_anchor_plugin_check CHECK (((anchor_plugin IS NULL) OR (((anchor_plugin)::text <> ''::text) AND ((anchor_plugin)::text = lower(btrim((anchor_plugin)::text)))))),
     CONSTRAINT core_location_baseid_check CHECK (((baseid IS NULL) OR ((baseid)::text ~ '^00[0-9A-F]{6}$'::text))),
     CONSTRAINT core_location_check CHECK ((((kind)::text = 'game'::text) = ((plugin IS NOT NULL) AND (baseid IS NOT NULL)))),
     CONSTRAINT core_location_check1 CHECK ((((kind)::text <> 'player'::text) OR (playthrough_id IS NOT NULL))),
@@ -1556,6 +1528,47 @@ CREATE SEQUENCE core_memory_id_seq
 ALTER SEQUENCE core_memory_id_seq OWNED BY core_memory.id;
 
 -- next
+CREATE TABLE core_memory_recall_audit (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    request_id text NOT NULL,
+    chain_id text,
+    playthrough_id uuid NOT NULL,
+    character_id integer NOT NULL,
+    gamets bigint NOT NULL,
+    phase text NOT NULL,
+    input_mode text,
+    query_text text NOT NULL,
+    minime jsonb NOT NULL,
+    search jsonb NOT NULL,
+    outcome text NOT NULL,
+    reason text NOT NULL,
+    memory_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    candidate_count integer DEFAULT 0 NOT NULL,
+    candidates jsonb DEFAULT '[]'::jsonb NOT NULL,
+    search_ms integer,
+    error_message text,
+    CONSTRAINT core_memory_recall_audit_counts_check CHECK (((candidate_count >= 0) AND ((search_ms IS NULL) OR (search_ms >= 0)))),
+    CONSTRAINT core_memory_recall_audit_json_check CHECK (((jsonb_typeof(minime) = 'object'::text) AND (jsonb_typeof(search) = 'object'::text) AND (jsonb_typeof(memory_ids) = 'array'::text) AND (jsonb_typeof(candidates) = 'array'::text))),
+    CONSTRAINT core_memory_recall_audit_outcome_check CHECK ((outcome = ANY (ARRAY['found'::text, 'none'::text, 'skipped'::text, 'disabled'::text, 'failed'::text]))),
+    CONSTRAINT core_memory_recall_audit_phase_check CHECK ((phase = ANY (ARRAY['prompt'::text, 'after_reply'::text])))
+);
+
+-- next
+COMMENT ON TABLE core_memory_recall_audit IS 'One memory search of a dialogue request: the MiniMe answer, how it searched, what it found and why not.';
+
+-- next
+CREATE SEQUENCE core_memory_recall_audit_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- next
+ALTER SEQUENCE core_memory_recall_audit_id_seq OWNED BY core_memory_recall_audit.id;
+
+-- next
 CREATE TABLE core_message_queue (
     id bigint NOT NULL,
     message_type text NOT NULL,
@@ -1659,6 +1672,47 @@ CREATE TABLE core_narrator_definition (
     narrator_id uuid NOT NULL,
     definition_id uuid NOT NULL,
     settings jsonb NOT NULL
+);
+
+-- next
+CREATE TABLE core_narrator_diary (
+    id bigint NOT NULL,
+    playthrough_id uuid NOT NULL,
+    narrator_id uuid NOT NULL,
+    definition_id uuid NOT NULL,
+    author_name text NOT NULL,
+    last_event_id bigint NOT NULL,
+    gamets bigint NOT NULL,
+    written_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    body text NOT NULL,
+    CONSTRAINT core_narrator_diary_body_check CHECK (((length(body) >= 1) AND (length(body) <= 4000)))
+);
+
+-- next
+CREATE SEQUENCE core_narrator_diary_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- next
+ALTER SEQUENCE core_narrator_diary_id_seq OWNED BY core_narrator_diary.id;
+
+-- next
+CREATE TABLE core_narrator_diary_setting (
+    playthrough_id uuid NOT NULL,
+    narrator_id uuid NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    revision integer DEFAULT 1 NOT NULL
+);
+
+-- next
+CREATE TABLE core_narrator_diary_target (
+    playthrough_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    token uuid NOT NULL,
+    confirmed boolean NOT NULL
 );
 
 -- next
@@ -1815,7 +1869,8 @@ CREATE TABLE core_npc_actor (
     template_formid character varying(16) DEFAULT NULL::character varying,
     replaced_character_id integer,
     replaced_name text,
-    is_essential boolean
+    is_essential boolean,
+    is_vampire boolean
 );
 
 -- next
@@ -1936,9 +1991,9 @@ CREATE TABLE core_npc_diary (
     last_event_id bigint,
     started_at timestamp(6) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     written_at timestamp(6) with time zone DEFAULT NULL::timestamp with time zone,
-    CONSTRAINT core_npc_diary_automatic CHECK (((source <> ALL (ARRAY['after_wait'::text, 'after_sleep'::text])) OR ((wait_id IS NOT NULL) AND (wait_event_id IS NOT NULL) AND (session_id IS NOT NULL) AND (consent_id IS NOT NULL) AND (destination_digest ~ '^[0-9a-f]{64}$'::text) AND (source_digest ~ '^[0-9a-f]{64}$'::text) AND (jsonb_typeof(source_event_ids) = 'array'::text) AND (jsonb_array_length(source_event_ids) = source_count) AND ((source_count >= 1) AND (source_count <= 30)) AND (last_event_id IS NOT NULL) AND (operation_id IS NULL) AND (run_id IS NULL)))),
+    CONSTRAINT core_npc_diary_automatic CHECK (((source <> ALL (ARRAY['after_wait'::text, 'after_sleep'::text])) OR ((wait_id IS NOT NULL) AND (wait_event_id IS NOT NULL) AND (session_id IS NOT NULL) AND (consent_id IS NOT NULL) AND (destination_digest ~ '^[0-9a-f]{64}$'::text) AND (source_digest ~ '^[0-9a-f]{64}$'::text) AND (jsonb_typeof(source_event_ids) = 'array'::text) AND (jsonb_array_length(source_event_ids) = source_count) AND ((source_count >= 1) AND (source_count <= 60)) AND (last_event_id IS NOT NULL) AND (operation_id IS NULL) AND (run_id IS NULL)))),
     CONSTRAINT core_npc_diary_background_life CHECK (((source <> 'background_life'::text) OR ((status = 'written'::text) AND (operation_id IS NULL) AND (wait_id IS NULL) AND (source_digest IS NULL) AND (source_event_ids IS NULL)))),
-    CONSTRAINT core_npc_diary_requested CHECK (((source <> 'requested'::text) OR ((status = ANY (ARRAY['running'::text, 'written'::text])) AND (operation_id IS NOT NULL) AND (source_digest ~ '^[0-9a-f]{64}$'::text) AND (jsonb_typeof(source_event_ids) = 'array'::text) AND (jsonb_array_length(source_event_ids) = source_count) AND ((source_count >= 1) AND (source_count <= 30)) AND (first_event_id IS NOT NULL) AND (last_event_id IS NOT NULL) AND (wait_id IS NULL) AND (run_id IS NULL)))),
+    CONSTRAINT core_npc_diary_requested CHECK (((source <> 'requested'::text) OR ((status = ANY (ARRAY['running'::text, 'written'::text])) AND (operation_id IS NOT NULL) AND (source_digest ~ '^[0-9a-f]{64}$'::text) AND (jsonb_typeof(source_event_ids) = 'array'::text) AND (jsonb_array_length(source_event_ids) = source_count) AND ((source_count >= 1) AND (source_count <= 60)) AND (first_event_id IS NOT NULL) AND (last_event_id IS NOT NULL) AND (wait_id IS NULL) AND (run_id IS NULL)))),
     CONSTRAINT core_npc_diary_source CHECK ((source = ANY (ARRAY['requested'::text, 'after_wait'::text, 'after_sleep'::text, 'background_life'::text]))),
     CONSTRAINT core_npc_diary_status CHECK ((((status = 'running'::text) AND (text IS NULL) AND (written_at IS NULL)) OR ((status = 'failed'::text) AND (source = ANY (ARRAY['after_wait'::text, 'after_sleep'::text])) AND (text IS NULL) AND (written_at IS NOT NULL)) OR ((status = 'written'::text) AND (text IS NOT NULL) AND (length(text) >= 1) AND (written_at IS NOT NULL)))),
     CONSTRAINT core_npc_diary_text CHECK (((source = 'background_life'::text) OR (text IS NULL) OR (length(text) <= 4000))),
@@ -2313,6 +2368,77 @@ CREATE TABLE core_npc_script_trigger (
     CONSTRAINT core_npc_script_trigger_event_check CHECK ((event = ANY (ARRAY['enter'::text, 'time'::text, 'combat_start'::text, 'combat_end'::text, 'sees'::text, 'dialogue'::text, 'event'::text, 'memory'::text, 'diary'::text, 'script_finished'::text]))),
     CONSTRAINT core_npc_script_trigger_status_check CHECK ((status = ANY (ARRAY['active'::text, 'spent'::text, 'off'::text])))
 );
+
+-- next
+CREATE TABLE core_npc_sentiment_recalculation (
+    id bigint NOT NULL,
+    playthrough_id uuid NOT NULL,
+    source_character_id integer NOT NULL,
+    target_kind text NOT NULL,
+    target_character_id integer,
+    cursor_event_id bigint,
+    cursor_diary_id bigint,
+    state jsonb NOT NULL,
+    evaluations integer DEFAULT 0 NOT NULL,
+    requests integer DEFAULT 0 NOT NULL,
+    estimated_evaluations integer,
+    estimated_requests integer,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT core_npc_sentiment_recalculation_counts_check CHECK (((evaluations >= 0) AND (requests >= 0))),
+    CONSTRAINT core_npc_sentiment_recalculation_state_check CHECK ((jsonb_typeof(state) = 'object'::text)),
+    CONSTRAINT core_npc_sentiment_recalculation_target_check CHECK ((((target_kind = 'player'::text) AND (target_character_id IS NULL)) OR ((target_kind = 'npc'::text) AND (target_character_id IS NOT NULL) AND (target_character_id <> source_character_id))))
+);
+
+-- next
+COMMENT ON TABLE core_npc_sentiment_recalculation IS 'Pending recalculation of one directed sentiment pair; the sentiments worker advances it and replaces the snapshots when done.';
+
+-- next
+CREATE SEQUENCE core_npc_sentiment_recalculation_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- next
+ALTER SEQUENCE core_npc_sentiment_recalculation_id_seq OWNED BY core_npc_sentiment_recalculation.id;
+
+-- next
+CREATE TABLE core_npc_sentiment_snapshot (
+    id bigint NOT NULL,
+    playthrough_id uuid NOT NULL,
+    source_character_id integer NOT NULL,
+    target_kind text NOT NULL,
+    target_character_id integer,
+    cursor_gamets bigint NOT NULL,
+    cursor_gametm bigint DEFAULT 0 NOT NULL,
+    cursor_event_id bigint,
+    cursor_diary_id bigint,
+    state jsonb NOT NULL,
+    vector jsonb NOT NULL,
+    labels jsonb NOT NULL,
+    evaluations integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT core_npc_sentiment_snapshot_cursor_check CHECK (((cursor_event_id IS NOT NULL) OR (cursor_diary_id IS NOT NULL))),
+    CONSTRAINT core_npc_sentiment_snapshot_evaluations_check CHECK ((evaluations >= 0)),
+    CONSTRAINT core_npc_sentiment_snapshot_json_check CHECK (((jsonb_typeof(state) = 'object'::text) AND (jsonb_typeof(vector) = 'object'::text) AND (jsonb_typeof(labels) = 'array'::text))),
+    CONSTRAINT core_npc_sentiment_snapshot_target_check CHECK ((((target_kind = 'player'::text) AND (target_character_id IS NULL)) OR ((target_kind = 'npc'::text) AND (target_character_id IS NOT NULL) AND (target_character_id <> source_character_id))))
+);
+
+-- next
+COMMENT ON TABLE core_npc_sentiment_snapshot IS 'Sentiment vector, labels and engine state of one directed pair after a sentiments worker run; cascades from its cursor event or diary.';
+
+-- next
+CREATE SEQUENCE core_npc_sentiment_snapshot_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- next
+ALTER SEQUENCE core_npc_sentiment_snapshot_id_seq OWNED BY core_npc_sentiment_snapshot.id;
 
 -- next
 CREATE TABLE core_npc_task (
@@ -3203,6 +3329,7 @@ CREATE TABLE core_vanilla_quest_decision (
     probability double precision,
     result jsonb NOT NULL,
     decided_at timestamp(6) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    ran_at timestamp(6) with time zone,
     CONSTRAINT core_vanilla_quest_decision_mode CHECK ((mode = ANY (ARRAY['shadow'::text, 'live'::text]))),
     CONSTRAINT core_vanilla_quest_decision_options CHECK (((options_count >= 1) AND (options_count <= 32))),
     CONSTRAINT core_vanilla_quest_decision_probability CHECK (((probability IS NULL) OR ((probability >= (0)::double precision) AND (probability <= (1)::double precision)))),
@@ -3338,6 +3465,21 @@ CREATE SEQUENCE server_id_seq
 ALTER SEQUENCE server_id_seq OWNED BY core_server.id;
 
 -- next
+CREATE TABLE tmp_sentiment_decision_cache (
+    cache_key character(64) NOT NULL,
+    model text NOT NULL,
+    response jsonb NOT NULL,
+    hits integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_hit_at timestamp with time zone,
+    CONSTRAINT tmp_sentiment_decision_cache_hits_check CHECK ((hits >= 0)),
+    CONSTRAINT tmp_sentiment_decision_cache_key_check CHECK ((cache_key ~ '^[0-9a-f]{64}$'::text))
+);
+
+-- next
+COMMENT ON TABLE tmp_sentiment_decision_cache IS 'Decision model replies of the sentiments worker, keyed by the SHA-256 of model, state and questions, so a replay makes no request. Not a core_ table; SentimentDecisionCacheDAO owns it.';
+
+-- next
 ALTER TABLE ONLY core_action_offer_capture ALTER COLUMN id SET DEFAULT nextval('core_action_offer_capture_id_seq'::regclass);
 
 -- next
@@ -3425,10 +3567,16 @@ ALTER TABLE ONLY core_media_request_log ALTER COLUMN id SET DEFAULT nextval('cor
 ALTER TABLE ONLY core_memory ALTER COLUMN id SET DEFAULT nextval('core_memory_id_seq'::regclass);
 
 -- next
+ALTER TABLE ONLY core_memory_recall_audit ALTER COLUMN id SET DEFAULT nextval('core_memory_recall_audit_id_seq'::regclass);
+
+-- next
 ALTER TABLE ONLY core_message_queue ALTER COLUMN id SET DEFAULT nextval('core_message_queue_id_seq'::regclass);
 
 -- next
 ALTER TABLE ONLY core_music_connector ALTER COLUMN id SET DEFAULT nextval('core_music_connector_id_seq'::regclass);
+
+-- next
+ALTER TABLE ONLY core_narrator_diary ALTER COLUMN id SET DEFAULT nextval('core_narrator_diary_id_seq'::regclass);
 
 -- next
 ALTER TABLE ONLY core_narrator_npc_action ALTER COLUMN id SET DEFAULT nextval('core_narrator_npc_action_id_seq'::regclass);
@@ -3444,6 +3592,12 @@ ALTER TABLE ONLY core_npc_greeting ALTER COLUMN greeting_id SET DEFAULT nextval(
 
 -- next
 ALTER TABLE ONLY core_npc_profile_rule ALTER COLUMN id SET DEFAULT nextval('core_npc_profile_rule_id_seq'::regclass);
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation ALTER COLUMN id SET DEFAULT nextval('core_npc_sentiment_recalculation_id_seq'::regclass);
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot ALTER COLUMN id SET DEFAULT nextval('core_npc_sentiment_snapshot_id_seq'::regclass);
 
 -- next
 ALTER TABLE ONLY core_npc_task_progress ALTER COLUMN progress_seq SET DEFAULT nextval('core_npc_task_progress_seq'::regclass);

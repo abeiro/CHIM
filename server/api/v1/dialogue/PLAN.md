@@ -2973,7 +2973,7 @@ The client rejects a result for a retired encounter. Scoped cancellation names
 the encounter and session with `companion_comment_only: true`; it cannot cancel
 ordinary dialogue. New ordinary input and a save load cancel undelivered comments.
 A delivered result uses the normal speech receipt and is excluded from first-meeting
-exchange counts. Old clients do not request this variant. Migration 20261109230000 stores a nullable session witness on the playthrough row. A load or new playthrough records it; an ordinary save leaves it alone. Existing sessions must reload after updating before comments are available.
+exchange counts. Old clients do not request this variant. The release baseline stores a nullable session witness on the playthrough row. A load or new playthrough records it; an ordinary save leaves it alone. Existing sessions must reload after updating before comments are available.
 
 ### Idle NPC bored lines
 

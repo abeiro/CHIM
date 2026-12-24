@@ -324,6 +324,12 @@ INSERT INTO core_vanilla_quest_rule (rule_id, rule_kind, quest_plugin, quest_edi
 INSERT INTO core_vanilla_quest_rule (rule_id, rule_kind, quest_plugin, quest_editor_id, quest_type, target_plugin, target_editor_id, note, created_at) VALUES (10, 'allow_quest_type', NULL, NULL, 'misc', NULL, NULL, 'Town, favor and side quests may run their own lines.', CURRENT_TIMESTAMP);
 
 -- next
+INSERT INTO core_vanilla_quest_rule (rule_id, rule_kind, quest_plugin, quest_editor_id, quest_type, target_plugin, target_editor_id, note, created_at) VALUES (11, 'allow_quest', 'Skyrim.esm', 'T03', NULL, NULL, NULL, 'The Blessings of Nature uses T03Intro for its Whiterun rumour.', CURRENT_TIMESTAMP);
+
+-- next
+INSERT INTO core_vanilla_quest_rule (rule_id, rule_kind, quest_plugin, quest_editor_id, quest_type, target_plugin, target_editor_id, note, created_at) VALUES (12, 'allow_cross_quest', 'Skyrim.esm', 'T03', NULL, 'Skyrim.esm', 'T03Intro', 'The Blessings of Nature uses T03Intro for its Whiterun rumour.', CURRENT_TIMESTAMP);
+
+-- next
 INSERT INTO mcp_access_policy (policy_id, access_mode) VALUES (1, 'off');
 
 -- next
@@ -357,4 +363,4 @@ SELECT pg_catalog.setval('core_tts_connector_id_seq', 6, true);
 SELECT pg_catalog.setval('core_tts_filler_id_seq', 12, true);
 
 -- next
-SELECT pg_catalog.setval('core_vanilla_quest_rule_rule_id_seq', 10, true);
+SELECT pg_catalog.setval('core_vanilla_quest_rule_rule_id_seq', 12, true);
