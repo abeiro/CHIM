@@ -2409,7 +2409,7 @@ final class EntityEditorTest extends TestCase
             self::assertCount(15, $stored(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS));
             self::assertSame([1, false, false, false, false, 20, 25, 2, 5, 45], array_map($stored, [
                 'conversations.generations', ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED,
-                ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
+                ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
                 ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE,
                 ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS]));
             self::assertSame(['absent', 'absent'], array_map($stored, ['memory.middle_term.enabled', ConfigManager::CONTEXT_HISTORY_MODE]));
@@ -2547,7 +2547,7 @@ final class EntityEditorTest extends TestCase
             self::assertTrue($stored(ConfigManager::SINGLE_MODEL_MODE));
             self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED));
             self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_LLM_ENABLED));
-            self::assertFalse($stored(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
+            self::assertFalse($stored(ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED));
             $this->assertEditError(409, fn () => $run(['action' => 'apply', 'revision' => $plan['revision']] + $single));
         } finally {
             $base->setValue(null, $original);

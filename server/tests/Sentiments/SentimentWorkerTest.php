@@ -65,8 +65,9 @@ final class SentimentWorkerTest extends TestCase
             ['action' => 'items_transferred', 'direction' => 'give', 'items' => [['name' => 'Gold', 'form_id' => '0000000F', 'count' => 100]]], [],
             null, null, new DateTimeImmutable('-1 hour'));
         $this->chain('c3', 3000, [[null, $this->lydia, 'Thank you.'], [$this->lydia, null, 'Always, my Thane.']]);
-        self::assertSame(0, $this->worker()->pendingUnits(), 'off by default');
+        self::assertSame(2, $this->worker()->pendingUnits(), 'on by default');
 
+        $this->database->setNpcSetting($this->faendal, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
         $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
         self::assertSame(1, $this->worker()->pendingUnits());
         $report = $this->worker()->run(new WorkerLimits(5, 60));
@@ -339,7 +340,7 @@ final class SentimentWorkerTest extends TestCase
         $config = new ConfigManager();
         $toPlayer = new RelationshipPair($this->lydia, 'player', null);
         $toNpc = new RelationshipPair($this->lydia, 'npc', $this->faendal);
-        self::assertFalse(RelationshipSession::leftToSentiments($toPlayer, $config));
+        self::assertTrue(RelationshipSession::leftToSentiments($toPlayer, $config), 'on by default');
         $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
         self::assertTrue(RelationshipSession::leftToSentiments($toPlayer, $config));
         self::assertFalse(RelationshipSession::leftToSentiments($toNpc, $config));

@@ -152,7 +152,7 @@ final class ConfigManager
     public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
     // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
     public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
-    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
+    // Sentiment relationships, CHIM's relationship system (Phase 1: NPC -> player): on by default, can be turned off per profile or NPC.
     public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
     // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
     public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
@@ -1386,8 +1386,8 @@ final class ConfigManager
             'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
         ],
         self::RELATIONSHIP_SENTIMENTS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationship system stops updating the relationship of this NPC toward the player; relationships between NPCs are unchanged.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. Relationships between NPCs are not learned yet.',
         ],
         self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
             'unit' => 'connector',

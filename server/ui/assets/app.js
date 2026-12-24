@@ -2361,7 +2361,7 @@
         // the read-only GET .../relationships/{source}/player-attitude. Older servers show nothing in its place.
         const attitudeCap = limits.player_attitude?.method === 'GET' && limits.player_attitude.writes === false
             && limits.player_attitude.path === 'player-attitude';
-        // Feelings Toward The Player (sentiment relationships, trial): only when the schema announces the read-only
+        // Feelings Toward The Player (sentiment relationships): only when the schema announces the read-only
         // GET .../relationships/{source}/player-sentiments.
         const sentimentCap = limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
             && limits.player_sentiments.path === 'player-sentiments';
@@ -2405,7 +2405,7 @@
             ${sentimentCap ? `<section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
                 <div class="npc-rel-player-head"><div>
                     <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
-                    <p class="npc-rel-player-note" id="${uid}-sent-note">Trial. The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
+                    <p class="npc-rel-player-note" id="${uid}-sent-note">The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
                     <button type="button" class="npc-rel-player-refresh" data-sent-refresh hidden>Refresh</button></div>
                 <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
                 <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
