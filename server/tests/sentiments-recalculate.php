@@ -20,7 +20,7 @@
  * --no-html       Writes no report.
  * --show-strength Shows the label strengths.
  *
- * It reads the real database. Without --dry-run, every answer that is not in the temporary cache is a real request
+ * It reads the real database and asks before any real request. Without --dry-run, every answer that is not in the temporary cache is a real request
  * to the decision connector (relationships.sentiments.connector_id, else the Decisions connector), logged in
  * core_llm_request_log with its cost like any other decision. Nothing is written without --write, except the
  * request log and the cache.
@@ -128,6 +128,15 @@ try {
     printf("Model: %s; cache: %s; limit: %s evaluations per NPC; write: %s\n", $model,
         $dryRun || isset($options['no-cache']) ? 'off' : 'on', $limit === 0 ? 'none' : (string) $limit, $write ? 'yes' : 'no');
     printf("NPCs: %d. Every relationship starts at 0.\n\n", count($characterIds));
+    if (!$dryRun) {
+        echo "Every answer not in the cache is a paid request to this connector, outside the hourly budget. Continue? [y/N] ";
+        $answer = fgets(STDIN);
+        if ($answer === false || !in_array(strtolower(trim($answer)), ['y', 'yes'], true)) {
+            fwrite(STDERR, "Not confirmed; nothing was requested.\n");
+            exit(1);
+        }
+        echo "\n";
+    }
 
     $report = [];
     foreach ($characterIds as $characterId) {

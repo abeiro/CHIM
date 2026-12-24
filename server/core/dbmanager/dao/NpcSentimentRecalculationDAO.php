@@ -106,17 +106,22 @@ final class NpcSentimentRecalculationDAO
     }
 
     /**
-     * Ends a job: replaces the pair's snapshots with the final one (when there is one) and deletes the job, in one transaction.
+     * Ends a job: deletes it and replaces the pair's snapshots with the final one (when there is one), in one transaction.
+     * A job cancelled or queued again meanwhile is gone, so its pass changes nothing; false then.
      *
      * @param array<string, mixed>|null $snapshot As for NpcSentimentDAO::append().
      */
-    public static function finish(int $id, ?array $snapshot): void
+    public static function finish(int $id, ?array $snapshot): bool
     {
-        self::connection()->transactional(static function (Connection $connection) use ($id, $snapshot): void {
+        return self::connection()->transactional(static function (Connection $connection) use ($id, $snapshot): bool {
+            if ($connection->executeStatement('DELETE FROM core_npc_sentiment_recalculation WHERE id = ?', [$id]) === 0) {
+                return false;
+            }
             if ($snapshot !== null) {
                 NpcSentimentDAO::replace($snapshot);
             }
-            $connection->executeStatement('DELETE FROM core_npc_sentiment_recalculation WHERE id = ?', [$id]);
+
+            return true;
         });
     }
 

@@ -1387,7 +1387,7 @@ final class ConfigManager
         ],
         self::RELATIONSHIP_SENTIMENTS_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationships keep working.',
+            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationship system stops updating the relationship of this NPC toward the player; relationships between NPCs are unchanged.',
         ],
         self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
             'unit' => 'connector',

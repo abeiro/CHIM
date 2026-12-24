@@ -93,9 +93,24 @@ final class SentimentWorker implements WorkerInterface
         if ($playthroughId === null) {
             return 0;
         }
-        $jobs = NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId);
+        $config = $this->config ?? new ConfigManager();
+        $jobs = self::enabledJobs($playthroughId, $config);
 
-        return count($jobs) + count($this->pending($playthroughId, $this->config ?? new ConfigManager(), $jobs));
+        return count($jobs) + count($this->pending($playthroughId, $config, $jobs));
+    }
+
+    /**
+     * Pending recalculations of NPCs that still have Sentiment Relationships on. A job of an NPC switched off waits,
+     * spending nothing, and resumes when it is switched on again.
+     *
+     * @return list<int>
+     */
+    private static function enabledJobs(string $playthroughId, ConfigManager $config): array
+    {
+        return array_values(array_filter(
+            NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId),
+            static fn (int $characterId): bool => SentimentManager::enabledFor($config, $characterId)
+        ));
     }
 
     /**
@@ -108,7 +123,7 @@ final class SentimentWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no_active_playthrough');
         }
         $config = $this->config ?? new ConfigManager();
-        $jobs = NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId);
+        $jobs = self::enabledJobs($playthroughId, $config);
         $pending = $this->pending($playthroughId, $config, $jobs);
         if ($pending === [] && $jobs === []) {
             return (new WorkerReport(self::NAME))->finish(0);
@@ -136,7 +151,10 @@ final class SentimentWorker implements WorkerInterface
             if ($limits->reached($attempted) || $limits->stopRequested()) {
                 break;
             }
-            $limit = $budget === null ? $perPass : min($perPass, $budget - $evaluator->requests);
+            // Read again for each NPC: the request log counts every process's requests (this run's included) as they
+            // start, so a report from the editor or another run spends from the same hourly budget.
+            $remaining = $budget === null ? null : self::remainingBudget($config);
+            $limit = $remaining === null ? $perPass : min($perPass, $remaining);
             if ($limit <= 0) {
                 break;
             }
@@ -303,11 +321,7 @@ final class SentimentWorker implements WorkerInterface
         $diaryId = $cursor['diary']['id'] > 0 ? (int) $cursor['diary']['id'] : null;
         if ($caughtUp) {
             $snapshot = $eventId === null && $diaryId === null ? null : self::snapshotOf($playthroughId, $characterId, $state, $parameters);
-            $published = Playthrough::withCurrentWorkerCapture($captured, static function () use ($jobId, $snapshot): bool {
-                NpcSentimentRecalculationDAO::finish($jobId, $snapshot);
-
-                return true;
-            });
+            $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): bool => NpcSentimentRecalculationDAO::finish($jobId, $snapshot));
         } else {
             $spent = $evaluator->requests - $requests;
             $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): bool => NpcSentimentRecalculationDAO::advance($jobId, $state, $eventId, $diaryId, $engine->evaluations, $spent));
