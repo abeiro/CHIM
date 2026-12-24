@@ -133,6 +133,7 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -1094,6 +1095,7 @@ namespace chim {
                     }
                 }
                 DiariesView::init();
+                PluginsView::init();
                 BackgroundLifeView::init();
                 BrowserView::init();
                 StatusHudView::init();
@@ -1124,6 +1126,7 @@ namespace chim {
                             UiHost::clearPortraits();
                             MasterMenuView::onGameEnding();
                             DiariesView::onGameEnding();
+                            PluginsView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();

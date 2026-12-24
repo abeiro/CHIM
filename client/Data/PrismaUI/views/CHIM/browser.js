@@ -11,7 +11,7 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.chimBrowserVersion = 4;
+    window.chimBrowserVersion = 5;
     // The only server pages this shell frames, by path and query under the server's /ui/ path, with
     // their titles, shown in the header strip and given to the frame. The plugin builds the URL from
     // the same fixed list; anything else is refused.
@@ -27,9 +27,10 @@
         'configuration?tab=player&ingame=1': 'Player',
         'configuration?tab=narration': 'Narrators',
         'configuration?tab=prompts': 'Prompts',
-        'configuration?tab=npc#entity/npc': 'NPCs',
-        'configuration?tab=serverplugins': 'Server Plugins'
+        'configuration?tab=npc#entity/npc': 'NPCs'
     };
+    // A plugin's own web page, opened from the Plugins window: plugin/<id>/web/ and plain segments.
+    const PLUGIN_PAGE = /^plugin\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/web\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)?\?chim_embed=1$/;
 
     // Compare native decimal counters without rounding a 64-bit value through a JS number.
     function older(value) {
@@ -74,21 +75,22 @@
         if (record && Number(record[2]) <= 2147483647) {
             page = record[1].startsWith('configuration?tab=npc') ? 'configuration?tab=npc#entity/npc' : 'configuration?tab=profiles';
         }
-        if (url.protocol !== 'http:' || url.username || url.password ||
-            page === null || !Object.prototype.hasOwnProperty.call(PAGES, page)) {
+        const title = page !== null && Object.prototype.hasOwnProperty.call(PAGES, page) ? PAGES[page]
+            : page !== null && PLUGIN_PAGE.test(page) ? 'Plugin Page' : null;
+        if (url.protocol !== 'http:' || url.username || url.password || title === null) {
             status.textContent = "This page can't open in game.";
             return;
         }
         const current = opening;
         root.classList.toggle('player-browser', Boolean(player));
         frame = document.createElement('iframe');
-        frame.title = 'CHIM ' + PAGES[page];
+        frame.title = 'CHIM ' + title;
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
             if (!retired && current === opening) {
-                status.textContent = PAGES[page];
+                status.textContent = title;
                 status.classList.add('is-title');
             }
         });

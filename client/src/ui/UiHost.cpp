@@ -194,6 +194,11 @@ namespace chim {
                     api->AddPageRoot(mod, toUtf8(pages).c_str()) != ML::Result::Ok) {
                     spdlog::warn("magelight_page_root_failed reason={}", lastError());
                 }
+                // The Plugins window shows a plugin's own in-game page from its mod folder, Data/CHIM/Plugins/<id>/ingame/.
+                if (const auto plugins = viewsFolder.parent_path().parent_path() / L"CHIM" / L"Plugins"; std::filesystem::is_directory(plugins, error) &&
+                    api->AddPageRoot(mod, toUtf8(plugins).c_str()) != ML::Result::Ok) {
+                    spdlog::warn("magelight_page_root_failed folder=plugins reason={}", lastError());
+                }
                 current = this;
                 otherHost = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
                 return true;
@@ -233,7 +238,7 @@ namespace chim {
                 const bool popup = page == "CHIM/confirmation.html";
                 const bool vr = REL::Module::IsVR();
                 std::uint32_t idleMs = 0;
-                if (page == "CHIM/diaries.html" || page == "CHIM/background_life.html" || page == "CHIM/browser.html") {
+                if (page == "CHIM/diaries.html" || page == "CHIM/background_life.html" || page == "CHIM/browser.html" || page == "CHIM/plugins.html") {
                     idleMs = 60000;
                 } else if (page == "CHIM/utilities.html") {
                     idleMs = 120000;
@@ -282,7 +287,7 @@ namespace chim {
                     views[view].hud = hud;
                     views[view].directional = !vr && (page == "CHIM/master_menu.html" || page == "CHIM/chat.html" ||
                         page == "CHIM/config_manager.html" || page == "CHIM/utilities.html" ||
-                        page == "CHIM/diaries.html" || page == "CHIM/background_life.html");
+                        page == "CHIM/diaries.html" || page == "CHIM/background_life.html" || page == "CHIM/plugins.html");
                 }
                 if (idleMs != 0) {
                     // A host that has already loaded the page still supports the same wake-up path.

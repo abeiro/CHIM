@@ -91,7 +91,7 @@ namespace chim {
             const auto state = argEntry.value("state", std::string());
             const auto reason = argEntry.contains("reason") && argEntry["reason"].is_string() ? argEntry["reason"].get<std::string>() : std::string();
             const auto version = argEntry.contains("version") && argEntry["version"].is_string() ? argEntry["version"].get<std::string>() : std::string();
-            constexpr auto SEE_PAGE = " - see Server Plugins in the CHIM menu";
+            constexpr auto SEE_PAGE = " - see Plugins in the CHIM menu";
             if (argInstalledNow && (state == "enabled" || state == "user_disabled")) {
                 if (!argPreviousVersion.empty() && argPreviousVersion != version) {
                     return std::format("{} updated to {}", argName, version);
@@ -1027,7 +1027,7 @@ namespace chim {
         }
         lines.insert(lines.end(), details.begin(), details.end());
         if (hidden > 0) {
-            lines.push_back(std::format("CHIM: {} more plugin message{} - see Server Plugins in the CHIM menu", hidden, hidden == 1 ? "" : "s"));
+            lines.push_back(std::format("CHIM: {} more plugin message{} - see Plugins in the CHIM menu", hidden, hidden == 1 ? "" : "s"));
         }
         showLines(std::move(lines));
     }
@@ -1118,7 +1118,7 @@ namespace chim {
                     if (shown < pluginIssues.size()) {
                         message += std::format("\n{} more", pluginIssues.size() - shown);
                     }
-                    message += "\n\nOpen Server Plugins in the CHIM menu for details.";
+                    message += "\n\nOpen Plugins in the CHIM menu for details.";
                 }
                 lastVersionWarning = versionWarning;
                 if (kind == Kind::PLUGIN_ISSUES) {

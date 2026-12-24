@@ -59,11 +59,11 @@ installed and updated lines go to chim.dll's log only.
 
 - **Plugins that cannot run here** (`incompatible`, `missing_game_file`, or `failed` with
   `needs_newer_game_api`) open one dialog: `1 plugin needs attention.` or `<n> plugins need
-  attention.`, then the reason's line for up to 5 of them, `<n> more` for the rest, and `Check Settings
-  → Server Plugins for details.` Only when the dialog cannot open do these lines go to the HUD.
+  attention.`, then the reason's line for up to 5 of them, `<n> more` for the rest, and `Open Plugins
+  in the CHIM menu for details.` Only when the dialog cannot open do these lines go to the HUD.
 - **Other problems** (`failed` with another reason) show on the HUD: the summary, such as
   `CHIM: 3 plugins running, 1 needs attention.`, then one line per plugin, at most 5. More become
-  `CHIM: <n> more plugin messages - see Settings > Server Plugins`.
+  `CHIM: <n> more plugin messages - see Plugins in the CHIM menu`.
 - **A failed sync** shows `CHIM: plugin sync failed, it will retry on the next connect.` on the HUD.
 
 ### Lines

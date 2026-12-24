@@ -16,6 +16,7 @@
 #include "ui/ConfirmationView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/ConfigManagerView.h"
@@ -676,7 +677,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || PluginsView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -758,7 +759,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || PluginsView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
