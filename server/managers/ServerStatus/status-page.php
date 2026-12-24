@@ -87,7 +87,7 @@ $labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerS
                 document.querySelectorAll('button.fix-action').forEach((other) => { other.disabled = true; });
                 button.textContent = 'Working…';
                 try {
-                    const response = await fetch(rootUrl + button.dataset.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Chim-Request': 'migrate' } });
+                    const response = await fetch(rootUrl + button.dataset.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Chim-Request': button.dataset.url.startsWith('api/v1/plugins/') ? 'plugins' : 'migrate' } });
                     if (!response.ok) {
                         const body = await response.json().catch(() => ({}));
                         throw new Error(body.error || ('The server answered ' + response.status + '.'));

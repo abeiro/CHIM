@@ -126,6 +126,7 @@ final class MyModPlugin implements PluginInterface {
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
 | `dialogue.reply.text` | filter | `ReplyTextPayload` | One line of an NPC's or the narrator's reply, before it is shown, voiced and stored. `npcCharacterId` is null for the narrator. `withText()` ([rewrite reply lines](#rewrite-reply-lines)). |
+| `plugin.settings.changed` | event, owner only | `SettingsChangedEvent` | A save changed some of this plugin's own settings. `changed` lists them in manifest order, secret ones too; `old` and `new` hold the values of the ones that are not secret. Fires once per save, in the saving request, after `setting()` returns the new values. A disabled plugin hears nothing. |
 | `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits, `profiles()->update()`, Hypnosis in chat, the gallery's appearance from a picture and the automatic appearance from the game's portrait fire it. Imports, biography generation, restoring a version (Hypnosis Undo too), the game's registration and `setNpcData()` do not. Your own `profiles()->update()` is not sent back to your plugin; other plugins still hear it, so write only when a field you watch changed. |
 
 The plugin's game half can hear memory, diary and plan happenings too, through the
@@ -843,7 +844,8 @@ are sent as they are.
 - **Settings form:** add
   `<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>` and
   `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
-  shows connector pickers and password fields, and saves through chim.
+  shows connector pickers and password fields, and saves through chim
+  ([the settings form API](layout.md#the-settings-form-api)).
 - Escape everything you print. The scaffold's `web/index.php` is a working starting point.
 
 ## NPC editor tab

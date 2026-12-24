@@ -74,6 +74,8 @@ final class Hooks
     public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
     // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
     public const NPC_SAVED = 'npc.saved';
+    // Some of the plugin's own settings were saved with new values; only the plugin that owns them hears it.
+    public const PLUGIN_SETTINGS_CHANGED = 'plugin.settings.changed';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -104,6 +106,7 @@ final class Hooks
         self::TTS_VOICE => self::FILTER,
         self::DIALOGUE_REPLY_TEXT => self::FILTER,
         self::NPC_SAVED => self::DEFERRED_EVENT,
+        self::PLUGIN_SETTINGS_CHANGED => self::EVENT,
     ];
 
     // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.

@@ -55,8 +55,10 @@ ChimUi.page('plugins', ctx => {
     try { if (TOPICS.has(localStorage.getItem(TOPIC_KEY))) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
     ctx.guard(() => busy);
     // A connection failure arrives from ChimUi.api.send as 'The server could not be reached.' with status 0.
+    // Writes send the server's same-page marker (X-Chim-Request: plugins) with a JSON body, as the plugins routes need.
     const api = async (path,method = 'GET',body) => {
-        const reply = await ctx.api.send(ctx.url.root('/plugins' + path),{method,body});
+        const write = method !== 'GET';
+        const reply = await ctx.api.send(ctx.url.root('/plugins' + path),write ? {method,body:body ?? {},purpose:'plugins'} : {method,body});
         if (!reply.readable) throw Object.assign(new Error('The server returned an unreadable response.'),{status:reply.status >= 400 && reply.status < 500 ? reply.status : 0});
         if (!reply.ok) throw Object.assign(new Error(reply.data?.error || 'The plugin operation failed.'),{status:reply.status});
         return reply.data;
