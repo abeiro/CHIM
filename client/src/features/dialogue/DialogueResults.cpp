@@ -3344,7 +3344,7 @@ namespace chim {
 
         // A server that resolves the mood sends speech.expression: the expression to show, its strength and
         // whether it ends with the line. An older server, or a mood it did not know (null), keeps the
-        // reading above. The DCMF emotion word stays the model's own, so existing DCMF configs keep matching.
+        // reading above.
         const auto resolved = argSpeech.is_object() ? argSpeech.find("expression") : argSpeech.end();
         if (resolved == argSpeech.end() || !resolved->is_object()) {
             return;
@@ -3374,10 +3374,10 @@ namespace chim {
         // DCMF gets the canonical emotion (happy, sad, angry, fearful, surprised, puzzled, disgusted, neutral), so one
         // DCMF config (Data/SKSE/Plugins/DCMF/CHIM) covers every synonym the model writes. A mood the server did
         // not resolve keeps the model's own word above.
-        const auto emotion = text(*resolved, "emotion");
-        if (!emotion.empty() && emotion.size() <= MAX_EMOTION_LENGTH &&
-            std::ranges::all_of(emotion, [](unsigned char argCode) { return std::islower(argCode) != 0; })) {
-            argLine.emotion = emotion;
+        const auto canonical = text(*resolved, "emotion");
+        if (!canonical.empty() && canonical.size() <= MAX_EMOTION_LENGTH &&
+            std::ranges::all_of(canonical, [](unsigned char argCode) { return std::islower(argCode) != 0; })) {
+            argLine.emotion = canonical;
         }
     }
 }
