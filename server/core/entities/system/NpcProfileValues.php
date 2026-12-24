@@ -17,7 +17,7 @@
  * that text left under the same name in metadata or extended_data is not a
  * second store (withoutBackgroundLifeGoals()). Every rule here works on plain
  * values and never touches the database. A sentiment seed (core_npc.sentiments)
- * holds an NPC's authored start feelings towards named people and groups
+ * holds an NPC's authored start feelings towards other named NPCs
  * (validateSentimentSeed()); the sentiment engine does not read it yet.
  */
 declare(strict_types=1);
@@ -40,7 +40,7 @@ final class NpcProfileValues
 
     // The document format of core_npc.sentiments.
     public const SENTIMENT_SEED_FORMAT = 'chim-sentiment-seed-1';
-    public const SENTIMENT_SEED_KINDS = ['npc', 'group'];
+    public const SENTIMENT_SEED_KINDS = ['npc'];
     // Evidence sources a seed may claim: what the author knows of the pair, never observed behaviour.
     public const SENTIMENT_SEED_SOURCES = ['Context', 'History'];
     private const SENTIMENT_SEED_TEXTS = ['relation', 'note', 'best', 'worst'];
@@ -287,8 +287,8 @@ final class NpcProfileValues
     /**
      * Returns a sentiment seed document, decoded, after checking it; null stays null.
      *
-     * The document is {"format": SENTIMENT_SEED_FORMAT, "targets": {name: target}}. Each target has a kind
-     * (npc or group), a vector of exactly SentimentClassifier::DIMENSIONS, a list of evidence records the
+     * The document is {"format": SENTIMENT_SEED_FORMAT, "targets": {name: target}}. Each target is one NPC, never
+     * a group: kind npc, a vector of exactly SentimentClassifier::DIMENSIONS, a list of evidence records the
      * classifier accepts with a Context or History source, and optional relation, note, best and worst text.
      * The player is never a target.
      *

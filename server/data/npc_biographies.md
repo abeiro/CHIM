@@ -91,12 +91,14 @@ prints one JSON line per considered placement or unmatched key, and a summary. O
   `occupation`, `goals`, `sentiments`, `oghma_knowledge_tags` and `voiceid`. `voiceid` is NULL in every shipped row,
   so the current catalog assigns no voices. `sentiments` is a JSON text in the
   `chim-sentiment-seed-1` format (`NpcProfileValues::validateSentimentSeed()`):
-  for each named person or group, its kind, a 17-feeling vector, Context or
-  History evidence and the relation, note, best and worst text. It is stored in
-  `core_npc.sentiments` and shown read only; the sentiment engine does not read
-  it yet. `tools/sentiment-seeds/convert.php` made it from the earlier
-  relationships text by fixed rules. Names and groups in the JSON cannot identify directed
-  character pairs in a specific playthrough. An NPC's Custom text
+  for each named NPC (kind `npc`; never a group, faction, place, god or unnamed
+  role), a 17-feeling vector, Context or History evidence and the relation, note,
+  best and worst text. It is stored in `core_npc.sentiments` and shown read only;
+  the sentiment engine does not read it yet. `tools/sentiment-seeds/convert.php`
+  made it from the earlier relationships text by fixed rules, with every feeling
+  and evidence strength rounded to a multiple of 5. An NPC whose relationships
+  named no one gets an empty `targets` object. Names in the JSON cannot identify
+  directed character pairs in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
 
 ### Importing a CSV

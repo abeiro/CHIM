@@ -2305,7 +2305,7 @@
                 const evidence = (Array.isArray(target?.evidence) ? target.evidence : []).map(record => record?.type).filter(type => typeof type === 'string');
                 const item = document.createElement('li'), strong = document.createElement('strong');
                 strong.textContent = name;
-                item.append(strong,' · '+[target?.kind === 'group' ? 'Group' : '',target?.relation,feelings.join(', '),evidence.join(', ')].filter(Boolean).join(' · '));
+                item.append(strong,' · '+[target?.relation,feelings.join(', '),evidence.join(', ')].filter(Boolean).join(' · '));
                 list.append(item);
             }
             view.append(title,hint,list); panels.get('relationships').append(view);
