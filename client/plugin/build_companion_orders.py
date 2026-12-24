@@ -1109,7 +1109,7 @@ def append_diaries(base):
             + text(b'MODL', r'Clutter\Books\JournalLowPoly01.nif') + text(b'DESC', 'These pages are blank.')
             + field(b'KSIZ', struct.pack('<I', 1)) + field(b'KWDA', struct.pack('<I', 0x937A2))
             + field(b'DATA', struct.pack('<IiIf', 0, -1, 1, 0.5)) + field(b'INAM', struct.pack('<I', 0xB7E3D))
-            + field(b'CNAM', bytes(4)))
+            + text(b'CNAM', ''))
     books = b''.join(record(b'BOOK', schedule_form(local), text(b'EDID', f'CHIM_Diary{local:03X}') + body)
                      for local in range(first, end))
     result = bytearray(base)

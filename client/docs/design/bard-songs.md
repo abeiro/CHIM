@@ -26,17 +26,6 @@ What to keep: the timeline JSON, the audio clock as the only clock, the lyric li
 history. What to drop: playback through the dialogue queue, the forced-duration special case,
 hard-coded NPC names, random animations, wall-clock timing.
 
-### Other mods
-
-- [MOA SYSTEM](https://www.nexusmods.com/skyrimspecialedition/mods/189449): SKSE framework where
-  NPCs and the player sing. xwm audio plus a timeline JSON, Rhubarb phoneme lip sync, MFG
-  expressions, an audio latency offset and a viseme blend time in its MCM. Fixed songs only.
-- [Bard songs by Gonsuke777](https://nexusmods.com/skyrimspecialedition/mods/90374) and
-  [tavern songs](https://nexusmods.com/skyrimspecialedition/mods/129812): AI singing voices (RVC,
-  Suno, ElevenLabs), fixed songs, imperfect lip sync.
-
-None of them writes songs from the player's game. That is what this feature adds.
-
 ## Parts and where they live
 
 | Part | Repo | Kind |
@@ -166,7 +155,7 @@ poor for singing (long vowels, rests between words) and approximate for speech t
   looks up the frame by time instead of by text position. `apply()` and `reset()` do not change.
 - Inside `SongPerformance`, the source is, by preference: `visemes`, then the existing text splitter
   run per word window, then per line window.
-- `[LipSync] SongOffsetMs` shifts the mouth against the audio, like MOA's latency slider.
+- `[LipSync] SongOffsetMs` shifts the mouth against the audio.
 - Future use: the server can send timed visemes for TTS lines too (from the TTS provider's alignment or
   a forced aligner), and `SpeakerManager` would use the same constructor. This is the main reason to
   put it in `LipSync` and not in the song code.

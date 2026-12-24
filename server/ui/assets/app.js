@@ -3795,7 +3795,7 @@ ${escapeHtml(value)}</textarea>`;
             const section = new URLSearchParams(window.location.search).get('section');
             if (section) {
                 const titles = { home: 'Home', roleplay: 'Roleplay', control: 'Control Panel' };
-                page.innerHTML = `<h1>${escapeHtml(titles[section] || 'CHIM')}</h1><p>This page has not been ported yet.</p><a class="button" href="${uiBase}/configuration?tab=npc">CHIM NPCs</a>`;
+                page.innerHTML = `<h1>${escapeHtml(titles[section] || 'CHIM')}</h1><p>This page is not available yet.</p><a class="button" href="${uiBase}/configuration?tab=npc">CHIM NPCs</a>`;
                 state.entity = null;
                 renderNavigation();
                 return;

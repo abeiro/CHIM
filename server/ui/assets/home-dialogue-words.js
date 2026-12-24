@@ -98,7 +98,7 @@
                 const row = document.createElement('tr'), word = document.createElement('td'), frequency = document.createElement('td');
                 word.textContent = item.text; frequency.textContent = String(item.count); row.append(word,frequency); body.append(row);
             }
-            count.textContent = ''; draw(); status.textContent = value.sampled_lines === 0 ? 'No recorded dialogue in this playthrough.' : value.items.length === 0 ? 'No words remain after the donor’s English word filters.' : '';
+            count.textContent = ''; draw(); status.textContent = value.sampled_lines === 0 ? 'No recorded dialogue in this playthrough.' : value.items.length === 0 ? 'No words remain after the English word filters.' : '';
         } catch (error) { if (!disposed && token === epoch && error.name !== 'AbortError') status.textContent = error.message + (snapshot ? ' Previous counts are kept. Refresh to retry.' : ' Refresh to retry.'); }
         finally { if (!disposed && token === epoch) { reading = false; refresh.disabled = false; } }
     };

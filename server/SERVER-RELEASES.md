@@ -40,6 +40,7 @@ git -c core.autocrlf=false archive "$commit:server" -- . \
   ':(exclude).phpunit.result.cache' ':(exclude).github' \
   ':(exclude)tools/oghma-npcs' ':(exclude)ui/evidence' \
   ':(exclude)cache/*.lock' | tar -x -C "$stage"
+cp LICENSE CREDITS.md "$stage/"
 printf '{"version":"git-%s"}\n' "$commit" > "$stage/build-info.json"
 tar -czf chim-server.tar.gz -C "$stage" .
 ```
