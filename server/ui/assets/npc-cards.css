@@ -2,10 +2,11 @@
 .npc-card-wrap { display:flex; flex-direction:column; position:relative; min-width:0; }
 .npc-card-wrap > .npc-card { flex:1; }
 .npc-card-wrap.has-favorite-action .npc-title-actions { padding-right:36px; min-height:32px; }
-/* Donor favorite toggle: a bare glyph that turns gold when pressed; the 32px target and shared focus ring stay. */
-.npc-favorite-action { position:absolute; top:12px; right:12px; z-index:1; min-width:32px; min-height:32px; padding:3px; color:#e9efff; background:transparent; border-color:transparent; font-size:22px; line-height:1; transition:color .15s ease, text-shadow .15s ease; }
-.npc-favorite-action[aria-pressed="true"] { color:#ffd700; }
-.npc-favorite-action:not(:disabled):hover, .npc-favorite-action:focus-visible { color:#ffd700; text-shadow:0 0 8px rgba(255, 215, 0, .7), 0 0 14px rgba(255, 215, 0, .45); }
+/* Donor favorite toggle: a bare glyph, a grey outline until pressed, then a solid gold star; the 32px target and shared
+   focus ring stay. The shared button styles set colour and size with !important, so these do too. */
+.npc-favorite-action { position:absolute; top:12px; right:12px; z-index:1; min-width:32px; min-height:32px; padding:3px; color:#8a8f99 !important; background:transparent; border-color:transparent; font-size:24px !important; line-height:1; transition:color .15s ease, text-shadow .15s ease; }
+.npc-favorite-action[aria-pressed="true"] { color:#ffd700 !important; text-shadow:0 0 6px rgba(255, 215, 0, .45); }
+.npc-favorite-action:not(:disabled):hover, .npc-favorite-action:focus-visible { color:#ffd700 !important; text-shadow:0 0 8px rgba(255, 215, 0, .7), 0 0 14px rgba(255, 215, 0, .45); }
 .npc-favorite-action[aria-disabled="true"] { opacity:.6; cursor:not-allowed; }
 .npc-favorite-status { margin:6px 0; overflow-wrap:anywhere; font-size:13px; }
 /* NPC list toolbar, laid out like the library pages (NPC Biographies, Descriptions, Oghma: herika/shell-pilot.css
@@ -312,6 +313,7 @@
 .npc-flag-locked { border-color:rgba(242, 124, 17, .55); }
 .npc-flag-dynamic { border-color:rgba(101, 212, 110, .55); }
 .npc-flag-favorite { border-color:rgba(255, 215, 0, .55); }
+.npc-flag-favorite > [aria-hidden] { color:#ffd700; }
 .npc-card .npc-fields { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
 /* Compact disclosures for rarely needed controls: a quiet one-line summary, content indented under it. */
 .npc-more { min-width:0; margin:.5rem 0; }
@@ -704,7 +706,7 @@
 .npc-editor-meta input[data-npc-tags-proxy] { box-sizing:border-box; flex:0 1 240px; width:240px; min-width:8rem; max-width:100%; margin:0; padding:3px 8px; border:1px solid #4a4a4a; border-radius:4px; background:#2a2a2a; color:#e9efff; font-size:.8rem; }
 .npc-editor-meta input[data-npc-tags-proxy]:focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-editor-meta .npc-meta-star { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; padding:0 4px !important; border:0 !important; background:transparent !important; box-shadow:none !important; color:#777 !important; font-size:1.4rem !important; line-height:1 !important; cursor:pointer; }
-.npc-editor-meta .npc-meta-star[aria-pressed="true"] { color:#ffd43b !important; }
+.npc-editor-meta .npc-meta-star[aria-pressed="true"] { color:#ffd700 !important; }
 .npc-editor-meta .npc-meta-star:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
 .npc-editor-meta .npc-meta-star:disabled { opacity:.5; cursor:not-allowed; }
 /* Donor label-with-toggle: the title, then its box. */

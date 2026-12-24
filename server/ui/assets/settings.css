@@ -1072,7 +1072,7 @@ body .chim-settings button.settings-more:hover { border-color: #777 !important; 
 body .chim-settings button.settings-more[aria-expanded="true"] { color: rgb(242, 124, 17) !important; border-color: rgba(242, 124, 17, .5) !important; }
 /* The Common tab star: an icon-only toggle, gold while starred. */
 body .chim-settings button.setting-action[data-favorite] { min-width: var(--chim-btn-height-sm, 28px); padding: 2px 6px !important; font-size: 16px !important; line-height: 1; }
-body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { color: var(--chim-gold, #ddb574) !important; }
+body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { color: #ffd700 !important; }
 /* In the title row the star sits left of the icon and does not shrink or take the row's label space. */
 body .chim-settings .provider-title > button.setting-action[data-favorite] { flex: 0 0 auto; margin: 0 2px 0 0; }
 /* Checklists and tables (settings.js compactGroups): short rows several to a line. */
