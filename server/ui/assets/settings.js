@@ -1496,6 +1496,7 @@ window.ChimSettings = (() => {
         'vision.connector_id':'Off',
         'diary.connector_id':'Use large tasks model',
         'bgl.llm_connector_id':'Use large tasks model',
+        'memory.middle_term.llm_connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -2087,8 +2088,8 @@ window.ChimSettings = (() => {
                 }
             }
         };
-        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, music).
-        // A route that also has no default (Background Life, Quest Engine) offers both: empty inherits its fallback and 0 is Off.
+        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, music).
+        // A route that also has no default (Recollections, Background Life, Quest Engine) offers both: empty inherits its fallback and 0 is Off.
         const offAndInherit = (entry) => zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {

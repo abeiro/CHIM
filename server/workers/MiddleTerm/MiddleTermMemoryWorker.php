@@ -101,7 +101,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
         $settings = $this->settings();
         $completion = $this->completion();
         if ($completion === null) {
-            return WorkerReport::idle(self::NAME, 'memory.middle_term.llm_connector_id is off and llm.background.large_connector_id is not set');
+            return WorkerReport::idle(self::NAME, 'memory.middle_term.llm_connector_id is off, or it and llm.background.large_connector_id are not set');
         }
 
         $report = new WorkerReport(self::NAME);

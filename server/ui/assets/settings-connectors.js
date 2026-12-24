@@ -62,7 +62,7 @@ window.ChimSettingsConnectors = (() => {
         [LARGE]:route('llm','Large tasks model',[],'Not selected'),
         [RESPEECH]:route('llm','Player respeech',[SMALL],'Not selected'),
         [AUTO_CHAT]:route('llm','Auto Chat',[SMALL],'Not selected'),
-        [MIDDLE]:route('llm','Recollections',[LARGE],'Off (built-in default)'),
+        [MIDDLE]:route('llm','Recollections',[LARGE],'Not selected: no recollections are written'),
         [BIO]:route('llm','Biography generation',[LARGE],'Not selected'),
         [DYNAMIC]:route('llm','Dynamic biography',[LARGE],'Not selected: no dynamic biography updates',{virtual:true}),
         [BGL]:route('llm','Background Life',[LARGE],'Not selected: Background Life writes nothing'),
