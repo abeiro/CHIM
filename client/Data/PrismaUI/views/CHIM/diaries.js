@@ -1,6 +1,6 @@
 /* Read-only Diaries: the NPCs who wrote in this game on the left, the chosen NPC's diary book on the
    right, ten entries a page, newest first. Receipt-gated rendering; no requests, storage or mutation.
-   Web -> native: window.chimDiariesCommand(json) with {"action": "close" | "refresh" | "book",
+   Web -> native: window.chimDiariesCommand(json) with {"action": "close" | "refresh" | "book" | "play" | "stop",
    "opening", "request"?, "character"?, "offset"?}. Native -> web: window.chimDiariesSetState(json)
    {"opening", "request", "status": "loading" | "ready" | "error" | "closed", "kind": "diarists" | "book",
    "data"}: the diarists [{id, name, entries, latest}] or one book page {character, offset, entries:
@@ -24,6 +24,7 @@
     var book = document.getElementById('diaries-book');
     var bookTitle = document.getElementById('diaries-book-title');
     var list = document.getElementById('diaries-list');
+    var audioButton = null, audioStatus = null;
     var newer = document.getElementById('diaries-newer');
     var older = document.getElementById('diaries-older');
 
@@ -71,6 +72,7 @@
 
     // Asks for a page of the chosen NPC's book; the shown entries stay, dimmed, until it answers.
     function readBook(id, at) {
+        clearAudio();
         chosen = id;
         offset = at;
         lastBook = 'book';
@@ -87,6 +89,7 @@
     }
 
     function refresh() {
+        clearAudio();
         lastBook = 'diarists';
         list.classList.add('is-stale');
         if (authors.length === 0) { showOnly('loading'); }
@@ -138,6 +141,14 @@
         });
     }
 
+    // Book changes also retire the native job, even while its first section is loading.
+    function clearAudio(message) {
+        if (audioButton) { audioButton.textContent = 'Play'; }
+        if (audioStatus) { audioStatus.textContent = message || ''; }
+        if (!message) { audioStatus = null; }
+        audioButton = null;
+    }
+
     function renderBook(page) {
         var author = authorNamed(page.character);
         bookTitle.textContent = author ? author.name + "'s Diary" : '';
@@ -164,6 +175,26 @@
             time.textContent = entry.time;
             header.appendChild(kind);
             header.appendChild(time);
+            var status = document.createElement('span');
+            status.setAttribute('role', 'status');
+            var play = document.createElement('button');
+            play.type = 'button';
+            play.className = 'btn-retry';
+            play.textContent = 'Play';
+            play.title = 'Read this entry aloud using the author’s voice service';
+            play.addEventListener('click', function () {
+                if (list.classList.contains('is-stale')) { return; }
+                var stopping = audioButton === play;
+                clearAudio();
+                if (stopping) { command('stop'); return; }
+                audioButton = play;
+                audioStatus = status;
+                play.textContent = 'Stop';
+                status.textContent = 'Preparing audio…';
+                command('play', {entry: entry.id});
+            });
+            header.appendChild(status);
+            header.appendChild(play);
             var text = document.createElement('div');
             text.className = 'entry-text';
             text.textContent = entry.text;
@@ -201,8 +232,16 @@
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }
         if (!data || typeof data.opening !== 'string' || !number.test(data.opening)
-            || typeof data.request !== 'string' || !number.test(data.request)
-            || ['loading', 'ready', 'error', 'closed'].indexOf(data.status) < 0) { return; }
+            || typeof data.request !== 'string' || !number.test(data.request)) { return; }
+        if (data.kind === 'audio') {
+            if (!active || retired || data.opening !== opening || data.request !== request || !audioButton) { return; }
+            if (data.status === 'playing') { audioStatus.textContent = 'Playing'; }
+            else if (data.status === 'loading') { audioStatus.textContent = 'Preparing audio…'; }
+            else if (data.status === 'busy') { clearAudio('Voice busy. Try again shortly.'); }
+            else { clearAudio(data.status === 'ready' ? '' : 'Voice unavailable.'); }
+            return;
+        }
+        if (['loading', 'ready', 'error', 'closed'].indexOf(data.status) < 0) { return; }
         if (isNewer(data.opening, opening)) {
             if (data.status !== 'loading') { return; }
             var photo = document.querySelector('#player-diary img');
@@ -213,6 +252,7 @@
             else photo.removeAttribute('src');
             opening = data.opening;
             request = '';
+            clearAudio();
             active = true;
             retired = false;
             authors = [];
@@ -229,6 +269,7 @@
         if (isNewer(request, data.request)) { return; }
         request = data.request;
         if (data.status === 'closed') {
+            clearAudio();
             active = false;
             list.textContent = '';
             authorList.textContent = '';
@@ -268,6 +309,7 @@
     };
 
     function closeDiaries() {
+        clearAudio();
         command('close');
         retired = true;
         list.textContent = '';

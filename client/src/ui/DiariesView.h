@@ -56,5 +56,9 @@ namespace chim {
         static inline LoadSession session;
         // The diarists the last list answered with; a book is read only for one of them.
         static inline std::unordered_set<std::int64_t> diarists;
+        static inline std::int64_t bookAuthor = 0;
+        static inline std::unordered_set<std::string> bookEntries;
+        static void playEntry(const std::string& argEntry);
+        static void stopEntry();
     };
 }

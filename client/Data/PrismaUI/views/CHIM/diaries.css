@@ -136,9 +136,14 @@ body {
     border-left-color: var(--chim-accent);
 }
 
+/* Keep playback controls reachable when the status wraps. */
+.entry-header [role="status"] { margin-left: auto; color: #ccc; font-size: .85em; }
+
 /* Entry Header */
 .entry-header {
     display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 6px;

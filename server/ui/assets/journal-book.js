@@ -121,6 +121,7 @@
                 nodes.push(el('h3', {class: 'rd-page-date'}, date));
             }
             if (entry.time) nodes.push(el('p', {class: 'rd-page-time'}, entry.time));
+            if (options.entryAction) nodes.push(options.entryAction(entry.id));
             place(nodes, entry.id);
             head = nodes;
             for (const part of entry.paragraphs) placeText(part, entry.id);
@@ -168,6 +169,7 @@
         const turn = direction => {
             const target = book.at + direction * step();
             if (book.turning || target < 0 || target > lastStart()) return;
+            options.onLeavePage?.();
             const spread = view?.querySelector('.rd-spread');
             if (!spread || reducedMotion.matches) {
                 book.at = target;
@@ -215,6 +217,7 @@
         // Lays the book out for the container width and window height. It opens where options.open begins, or, when
         // laid out again, where the reader was.
         const layout = async (keepPlace = false) => {
+            options.onLeavePage?.();
             const current = book.pages[book.at];
             const anchor = keepPlace && current ? current.starts[0] ?? current.ids[0] ?? null : options.open ?? null;
             const render = ++book.render;

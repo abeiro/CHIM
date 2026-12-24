@@ -46,7 +46,7 @@ namespace chim {
     AudioManager& AudioManager::get(std::size_t argChannel) {
         // Keep the controls alive until process exit. Channel zero owns the shared device.
         static const auto channels = [] {
-            std::array<AudioManager*, MAX_CHANNELS> result{};
+            std::array<AudioManager*, OUTPUT_COUNT> result{};
             for (auto& channel : result) {
                 channel = new AudioManager();
             }
@@ -57,7 +57,7 @@ namespace chim {
 
     bool AudioManager::anyPlaying() {
         // The capture thread reads only the mixer’s published playback IDs.
-        for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+        for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
             if (get(i).playingId() != 0) {
                 return true;
             }
@@ -148,7 +148,7 @@ namespace chim {
         std::vector<float> matrix;
         // Keep device teardown and creation on this worker, after releasing any source voice.
         const auto closeOutput = [&]() {
-            for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+            for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
                 get(i).initialized = false;
             }
             audibleForeground = false;
@@ -177,7 +177,7 @@ namespace chim {
             master->GetChannelMask(&channelMask);
             X3DAudioInitialize(channelMask, X3DAUDIO_SPEED_OF_SOUND, positioner);
             matrix.resize(masterDetails.InputChannels);
-            for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+            for (std::size_t i = 0; i < OUTPUT_COUNT; ++i) {
                 get(i).initialized = true;
             }
             spdlog::info("audio_started output_channels={} channel_mask={:08X}", masterDetails.InputChannels, channelMask);
@@ -217,7 +217,7 @@ namespace chim {
             std::uint64_t                  previousSamples = 0;
             std::chrono::steady_clock::time_point voiceStarted = std::chrono::steady_clock::now();
         };
-        std::array<Playback, MAX_CHANNELS> slots{};
+        std::array<Playback, OUTPUT_COUNT> slots{};
         float background = 1.0f;
         std::size_t lastVoices = 0;
         float lastGain = 1.0f;
@@ -308,7 +308,8 @@ namespace chim {
             }
             const float environmentGain = 1.0f - 0.292f * std::min(1.0f, 2.0f * muffle);
             // Open mic retains its original foreground gain. Background priority is applied only once.
-            const float volume = wanted.volume * gameGain.load() * environmentGain * fade * (!nearby && (&argSlot == this || &argSlot == &get(EXTRA_VOICE)) ? duck.load() : background);
+            const bool centeredVoice = !nearby && (&argSlot == this || &argSlot == &get(EXTRA_VOICE) || &argSlot == &get(DIARY));
+            const float volume = wanted.volume * gameGain.load() * environmentGain * fade * (centeredVoice ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (volume != appliedVolume) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
@@ -390,7 +391,7 @@ namespace chim {
                 openOutput();
                 nextRetry = std::chrono::steady_clock::now() + RETRY_DELAY;
             }
-            std::array<Desired, MAX_CHANNELS> lines{};
+            std::array<Desired, OUTPUT_COUNT> lines{};
             {
                 std::unique_lock lock(mutex);
                 const auto changed = [&]() {

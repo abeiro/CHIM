@@ -4,6 +4,8 @@
  * Lets the player preview, request, cancel and read diary entries an NPC writes about played dialogue involving that NPC.
  *
  * Every route is POST with a JSON object (RequestedDiaries):
+ *   /api/v1/diary/audio    {"playthrough_id", "session_id", "author_kind", "character_id", "entry_id", "part"}
+ *       one audio/wav section of a written entry, with X-Chim-More indicating another section.
  *   /api/v1/diary/preview  {"playthrough_id", "session_id", "character_id"}
  *       the attributed lines that would be sent, the connector's label and host, and
  *       the source_fingerprint of both; no provider is contacted.
@@ -51,6 +53,7 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
+use Chim\Managers\Diary\DiaryAudio;
 use Chim\Managers\Diary\RequestedDiaries;
 use Chim\Managers\Diary\WaitDiaries;
 
@@ -75,6 +78,10 @@ const REQUESTED_DIARY_ERRORS = [
     'invalid_input' => [400, 'Send only the JSON fields this diary route accepts.'],
     'consent_required' => [400, 'Confirm that these lines may be sent to the Diary Connector.'],
     'no_loaded_game' => [409, 'This game is no longer the one loaded. Reload the page.'],
+    'entry_unavailable' => [404, 'This diary entry is no longer available. Refresh the diary.'],
+    'voice_unavailable' => [422, 'This author’s voice is unavailable. Check the voice and speech connector.'],
+    'voice_busy' => [429, 'Another voice request is in progress. Try again shortly.'],
+    'audio_failed' => [502, 'Could not generate diary audio. Check the speech service and try again.'],
     'unknown_character' => [404, 'Unknown character.'],
     'no_diary_connector' => [409, 'The profile assigned to this character has no Diary Connector.'],
     'connector_unusable' => [409, 'The Diary Connector of this character\'s profile cannot write text.'],
@@ -107,7 +114,7 @@ function sendRequestedDiaryError(string $code): void
  */
 function requestedDiaryRefusal(array $server, string $route, string $method): ?string
 {
-    if (!isset(REQUESTED_DIARY_ACTIONS[$route]) && !isset(WAIT_DIARY_ACTIONS[$route])) {
+    if ($route !== 'diary/audio' && !isset(REQUESTED_DIARY_ACTIONS[$route]) && !isset(WAIT_DIARY_ACTIONS[$route])) {
         return 'unknown_route';
     }
     if ($method !== 'POST') {
@@ -155,6 +162,13 @@ try {
     }
 
     Database::boot();
+    if ($route === 'diary/audio') {
+        [$wav, $more] = DiaryAudio::read($input);
+        header('Content-Type: audio/wav');
+        header('X-Chim-More: ' . (int) $more);
+        echo $wav;
+        return;
+    }
     $answer = isset(WAIT_DIARY_ACTIONS[$route])
         ? (new WaitDiaries())->{WAIT_DIARY_ACTIONS[$route]}($input)
         : (new RequestedDiaries())->{REQUESTED_DIARY_ACTIONS[$route]}($input);
@@ -163,6 +177,14 @@ try {
     sendRequestedDiaryError('invalid_input');
 } catch (DomainException $exception) {
     $code = $exception->getMessage();
+    if ($route === 'diary/audio') {
+        $code = match ($code) {
+            'busy' => 'voice_busy',
+            'unknown_npc', 'connector_missing', 'connector_unusable', 'voice_not_spoken' => 'voice_unavailable',
+            'provider_timeout', 'provider_failed', 'filter_failed' => 'audio_failed',
+            default => $code,
+        };
+    }
     if (!isset(REQUESTED_DIARY_ERRORS[$code])) {
         Logger::log(Logger::ERROR, 'RequestedDiaryApi', 'refused ' . $exception::class);
         $code = 'unavailable';
