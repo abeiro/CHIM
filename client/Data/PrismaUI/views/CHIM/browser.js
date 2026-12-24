@@ -18,6 +18,7 @@
     const PAGES = {
         '': 'Server Home',
         '?section=roleplay&tab=backgroundlife': 'Background Life',
+        '?section=roleplay&tab=diaries#narrator': 'Narrator Diary',
         '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'Background Life History',
         'configuration?tab=settings&settings_tab=global-connectors': 'Models',
         'configuration?tab=settings': 'Settings',
@@ -67,6 +68,8 @@
         let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
         const player = /^(configuration\?tab=player&ingame=1(?:&diary=1)?)&playthrough=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.exec(page);
         if (player) page = player[1];
+        const diary = /^(\?section=roleplay&tab=diaries#narrator)(?:\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}){2}$/.exec(page);
+        if (diary) page = diary[1];
         const record = /^(configuration\?tab=npc#entity\/npc\/|configuration\?tab=profiles&profile=)([1-9]\d{0,9})$/.exec(page);
         if (record && Number(record[2]) <= 2147483647) {
             page = record[1].startsWith('configuration?tab=npc') ? 'configuration?tab=npc#entity/npc' : 'configuration?tab=profiles';

@@ -440,6 +440,7 @@
     var narratorProfile = document.getElementById('narrator-profile');
     // The server's profiles for the narrator form's Profile choice, as {id, label}; empty until the plugin sends them.
     var narratorProfiles = [];
+    var narratorUpdate = document.getElementById('narrator-update-profile');
     var narratorRetire = document.getElementById('narrator-retire');
     var narratorRetireConfirm = document.getElementById('narrator-retire-confirm');
     var narratorRetireQuestion = document.getElementById('narrator-retire-question');
@@ -1067,6 +1068,20 @@
         });
         showNarratorProfileChoices(Number.isInteger(settings.profile_id) ? settings.profile_id : null);
         narratorSelect.disabled = !id || id === (narratorState && narratorState.selected);
+        narratorUpdate.hidden = !entry || id !== narratorState.selected;
+        var saved = document.getElementById('narrator-dynamic-values');
+        saved.textContent = '';
+        var profile = !narratorUpdate.hidden && narratorState.dynamicProfile;
+        saved.hidden = !profile || Object.keys(profile).length === 0;
+        if (!saved.hidden) {
+            saved.textContent = 'Last dynamic update in this save. Only enabled fields are used.';
+            ['personality', 'style', 'goals'].forEach(function (key) {
+                if (!profile[key]) return;
+                var line = document.createElement('div');
+                line.textContent = key.charAt(0).toUpperCase() + key.slice(1) + ': ' + profile[key];
+                saved.appendChild(line);
+            });
+        }
         narratorRetire.hidden = !(narratorState && narratorState.retire === true && entry && id !== DEFAULT_NARRATOR_ID);
         hideRetireConfirm();
         showNarratorHistory(id, entry);
@@ -1531,6 +1546,11 @@
         if (selected) {
             narratorCommand('narratorCommentary', {target: narratorState.selected + '/' + selected.definition_id});
         }
+    });
+    narratorUpdate.addEventListener('click', function () {
+        if (!narratorState || narratorDefinition.value !== narratorState.selected) return;
+        var selected = narratorState.definitions[narratorState.selected];
+        narratorCommand('narratorUpdateProfile', {target: narratorState.selected + '/' + selected.definition_id});
     });
     narratorSelect.addEventListener('click', function () {
         narratorCommand('narratorSelect', {narrator: narratorDefinition.value});

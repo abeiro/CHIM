@@ -351,11 +351,12 @@ final class VoicePreview
      * saving it; null uses the saved one. Only one preview runs at a time; a
      * second one fails at once with "busy" instead of waiting. The dry and
      * filtered files are deleted before returning, also when the provider or
-     * the filter fails. The line and filter must come from readInput().
+     * the filter fails. A preview uses readInput(). Private diary sections
+     * are bounded by DiaryAudio and bypass text hooks and payload logging.
      *
      * @throws DomainException With a key of ERRORS.
      */
-    public function synthesize(int $characterId, string $text, ?string $filterId = null): string
+    public function synthesize(int $characterId, string $text, ?string $filterId = null, bool $privateText = false): string
     {
         if ($filterId !== null && !VoiceFilterCatalog::isKnown($filterId)) {
             throw new DomainException('unknown_voice_filter');
@@ -373,8 +374,11 @@ final class VoicePreview
             throw new DomainException('connector_unusable');
         }
 
-        return $this->whileLocked(function () use ($tts, $voiceId, $text, $filterId, $characterId, $choice): string {
-            $audio = $this->speak($tts, $voiceId, $text, $filterId);
+        if ($privateText && trim($voiceId) === '') {
+            throw new DomainException('voice_not_spoken');
+        }
+        return $this->whileLocked(function () use ($tts, $voiceId, $text, $filterId, $characterId, $choice, $privateText): string {
+            $audio = $this->speak($tts, $voiceId, $text, $filterId, applyTextHook: !$privateText, omitPayloadLogs: $privateText);
             Logger::log(
                 Logger::INFO,
                 'VoicePreview',

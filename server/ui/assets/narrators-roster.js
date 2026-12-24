@@ -1369,23 +1369,60 @@
         group.chance.value = String(data.prefs.chance);
         group.limit.value = String(data.prefs.limit);
         group.automatic.value = data.prefs.automatic === 'decide' ? 'decide' : 'lead';
-        group.render = () => { group.chance.disabled = group.limit.disabled = group.automatic.disabled = group.busy || state.saving; };
-        group.save = async () => {
+        // Save consent separately, like the chorus settings. A copy or new narrator always starts off.
+        const dynamic = {};
+        const dynamicStatus = el('p', {class: 'hint', role: 'status'});
+        const dynamicRows = [];
+        const restoreChoices = () => {
+            const saved = state.data.prefs.dynamic_profiles?.[item.id];
+            for (const [key, input] of Object.entries(dynamic)) {
+                input.checked = key === 'enabled' ? saved?.enabled === true : saved?.fields.includes(key) === true;
+            }
+        };
+        if (item && !item.retired) {
+            for (const [key, label] of Object.entries({enabled: 'Enable updates', personality: 'Personality', style: 'Speech style', goals: 'Goals'})) {
+                const id = 'narrators-dynamic-' + key;
+                const input = dynamic[key] = el('input', {id, type: 'checkbox', role: 'switch', class: 'npc-flag-switch'});
+                input.addEventListener('input', (event) => event.stopPropagation());
+                input.addEventListener('change', (event) => {
+                    event.stopPropagation();
+                    const fields = Object.keys(dynamic).filter((field) => field !== 'enabled' && dynamic[field].checked);
+                    group.save({id: item.id, enabled: dynamic.enabled.checked, fields});
+                });
+                dynamicRows.push(el('div', {class: 'npc-field-cell narrators-behaviour-row is-switch'},
+                    el('label', {class: 'npc-row', for: id}, el('span', {class: 'npc-row-name', text: label}), input)));
+            }
+            restoreChoices();
+        }
+        group.render = () => {
+            group.chance.disabled = group.limit.disabled = group.automatic.disabled = group.busy || state.saving;
+            for (const input of Object.values(dynamic)) input.disabled = group.busy || state.saving;
+        };
+        group.save = async (choice) => {
             const chance = group.chance.value.trim() === '' ? NaN : Number(group.chance.value);
-            if (!Number.isSafeInteger(chance) || chance < 0 || chance > 100) { group.status.textContent = 'Chance to join must be a whole number from 0 to 100.'; return; }
+            if (!choice && (!Number.isSafeInteger(chance) || chance < 0 || chance > 100)) { group.status.textContent = 'Chance to join must be a whole number from 0 to 100.'; return; }
             const prefs = state.data.prefs;
             const available = state.data.items.filter((n) => !n.retired).map((n) => n.id);
             group.busy = true;
             group.render();
-            group.status.textContent = 'Saving…';
+            const status = choice ? dynamicStatus : group.status;
+            status.textContent = 'Saving…';
             try {
                 const result = await api('/narrators', {body: {action: 'conversation', playthrough_id: playthroughId, target_id: state.data.targetId,
-                    revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)), chance, limit: Number(group.limit.value),
-                    automatic: group.automatic.value}});
+                    revision: prefs.revision, included: prefs.included.filter((id) => available.includes(id)),
+                    ...(choice ? {chance: prefs.chance, limit: prefs.limit, dynamic_profile: choice}
+                        : {chance, limit: Number(group.limit.value), automatic: group.automatic.value})}});
+                if (state.data !== data) return;
                 state.data.prefs = result.preferences;
-                group.status.textContent = 'Saved for every narrator in this save.';
+                if (choice) {
+                    restoreChoices();
+                    status.textContent = choice.enabled && !choice.fields.length ? 'Choose at least one field to allow updates.' : 'Saved for this narrator.';
+                } else {
+                    status.textContent = 'Saved for every narrator in this save.';
+                }
             } catch (error) {
-                group.status.textContent = 'Not saved: ' + explain(error);
+                if (choice && state.data === data) restoreChoices();
+                status.textContent = 'Not saved: ' + explain(error);
             } finally {
                 group.busy = false;
                 group.render();
@@ -1433,7 +1470,10 @@
                             el('span', {class: 'npc-row-name'}, 'Reads all narrators', tip('Reads all narrators', 'Sends recent dialogue from all ordinary narrators in this save to this profile’s AI provider, including those outside the chorus. Context History limits apply.', 'narrators-f-history-hint')),
                             fields.history))),
                 target.card)));
-        panel('roleplay', section('Character', text('personality'), text('background'), text('style')));
+        panel('roleplay', section('Character', text('personality'), text('background'), text('style')),
+            dynamicRows.length ? section('Dynamic profile',
+                el('p', {class: 'hint', text: 'Choices save immediately for this narrator in this playthrough. In game, open the active narrator and press Update Dynamic Profile to send recent events to the background or character model. Only selected fields affect narration. Your original text stays here.'}),
+                ...dynamicRows, dynamicStatus) : null);
         panel('behaviour', el('div', {class: 'npc-sec-cols'},
             el('div', {class: 'npc-sec-col'},
                 section('Automatic comments',

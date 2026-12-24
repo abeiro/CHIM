@@ -92,6 +92,7 @@ final class BglEncounterDAO
         mixed $plannedResult,
         mixed $plannedWinningSide,
         mixed $participants,
+        ?string $observationId = null,
     ): array {
         $playthroughId = $this->playthrough($playthroughId);
         $this->checkGamets($gamets);
@@ -117,6 +118,7 @@ final class BglEncounterDAO
             $plannedResult,
             $plannedWinningSide,
             $roster,
+            $observationId,
         ): array {
             $ids = array_column($roster, 'character_id');
             if (!$this->lockForEncounter($playthroughId, $ids, $gamets)) {
@@ -125,7 +127,8 @@ final class BglEncounterDAO
             if ($this->held($playthroughId, array_column($roster, 'character_id'))) {
                 return $this->refused('participant_busy');
             }
-            $operationId = $this->newId();
+            // Bind the reservation to the final game sample, including across worker restarts.
+            $operationId = $observationId === null ? $this->newId() : $this->uuid($observationId, 'observation');
             $encounterId = (int) $this->connection->fetchOne(
                 'INSERT INTO core_bgl_encounter (playthrough_id, encounter_key, gamets, state, initiator_character_id, '
                 . 'target_character_id, planned_result, planned_winning_side, loot_status, outcome_operation_id, '
@@ -165,7 +168,7 @@ final class BglEncounterDAO
         $row = $this->connection->fetchAssociative(
             'SELECT e.* FROM core_bgl_encounter e JOIN core_playthrough p ON p.playthrough_id = e.playthrough_id '
             . 'WHERE e.playthrough_id = :playthrough AND p.active AND p.companion_comment_session = :session '
-            . "AND ((e.state = 'loot_pending' AND e.bound_session = :session) OR (e.state = 'applied' AND e.loot_status = 'available')) "
+            . "AND ((e.state = 'loot_pending' AND e.bound_session = :session) OR (e.state = 'applied' AND e.dispatch_session = :session AND e.loot_status = 'available')) "
             . "ORDER BY CASE WHEN e.state = 'loot_pending' THEN 0 ELSE 1 END, e.encounter_id LIMIT 1",
             ['playthrough' => $playthroughId, 'session' => $sessionId],
         );
@@ -825,13 +828,8 @@ final class BglEncounterDAO
                 $state['state'] = self::STATE_APPLIED;
                 $state['bound_session'] = null;
                 $state['lines'] = [];
-                $applied = false;
-                foreach ($receipts as $receipt) {
-                    if ($receipt['operation_id'] === $operationId && $receipt['kind'] === 'loot' && $receipt['status'] === 'applied') {
-                        $applied = true;
-                    }
-                }
-                $state['loot_override'] = $applied ? 'not_available' : null;
+                // A save can contain a transfer whose receipt was lost. Never offer that stack again.
+                $state['loot_override'] = 'not_available';
                 break;
             default:
                 throw new RuntimeException('The encounter evidence names an unknown gate.');
@@ -1248,6 +1246,8 @@ final class BglEncounterDAO
             'result' => $row['result'] === null ? null : (string) $row['result'],
             'winning_side' => $row['winning_side'] === null ? null : (string) $row['winning_side'],
             'loot_status' => (string) $row['loot_status'],
+            'initiator' => (int) $row['initiator_character_id'],
+            'latest_gamets' => $this->latestEvidence((int) $row['encounter_id']),
             'participants' => $this->rosterRows($row['encounter_id']),
             'loot' => $this->lootRows($row['encounter_id']),
         ];

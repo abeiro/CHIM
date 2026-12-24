@@ -2422,8 +2422,8 @@ final class EntityEditor
         // Task connectors resolved like their runtime: their own value, then the listed fallbacks.
         foreach ([
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-                [ConfigManager::LLM_CHARACTER => 'characters', ConfigManager::LLM_DEFAULT => 'default_background',
-                    ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
+                [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters',
+                    ConfigManager::LLM_DEFAULT => 'default_background']],
             ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID => [null,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
@@ -2481,10 +2481,11 @@ final class EntityEditor
                 ? $large['connector_id']
                 : null;
             $id = $inherited ?? $setting['value'];
-            $valid = is_int($id) && $id >= 0 && $id <= 2147483647;
+            // An empty default (Background Life) with no large tasks model is unset, not invalid.
+            $valid = $id === null || (is_int($id) && $id >= 0 && $id <= 2147483647);
             $memory[$label] = $this->connectorSummary('llm', [
                 'connector_id' => $valid && $id > 0 ? $id : null,
-                'source' => $valid && $id === 0 ? 'disabled' : ($inherited === null ? $setting['source'] : $largeSource),
+                'source' => $valid && $id === 0 ? 'disabled' : ($id === null ? 'unset' : ($inherited === null ? $setting['source'] : $largeSource)),
                 'profile_id' => null,
                 'invalid' => !$valid,
             ]);

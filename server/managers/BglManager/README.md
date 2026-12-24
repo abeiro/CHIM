@@ -3,9 +3,8 @@
 Background Life (BGL) lets chosen NPCs live their own day while the player is
 elsewhere. The full design and the phases are in [PLAN.md](PLAN.md). This file
 describes what is built: phase 1, the roster and position tracking, and
-phase 2, the inner life (thoughts, diaries and letters). Encounter consent
-is stored but unpublished, so it does not start a fight or move loot. A fight
-already reserved can still be resumed. Letters stay stored; courier handoff
+phase 2, the inner life (thoughts, diaries and letters). Nearby participants can fight
+and take loot when their encounter rules allow it. Letters stay stored; courier handoff
 is a separate receipt and only for letters written after courier capability.
 The player can write to a roster NPC too: a courier carries the letter, and
 the NPC reads it and may write back (see "Letters from the player").
@@ -48,7 +47,7 @@ settings shape how it lives; they resolve global, then profile, then NPC:
 | `bgl.courier.timeout_seconds` | 30 to 3600 | `180` | Global. Real seconds the game's courier may take to reach the player; after that the letters go without it and without the fee. |
 | `bgl.courier.daily_limit` | 0 to 100 | `0` | Global. Most letters the player may write in one game day (the 24 game hours before the newest position). 0 is no limit. |
 | `bgl.llm_enabled` | boolean | `true` | Global. Off pauses every BGL model request (`bgl-life`) and keeps the connector, the roster and queued Run now tasks. |
-| `bgl.llm_connector_id` | integer | `0` | Global. BGL's own connector; `0` leaves the BGL LLM worker idle. |
+| `bgl.llm_connector_id` | integer | empty | Global. BGL's own connector. Empty uses the large tasks model; `0` leaves the BGL LLM worker idle. |
 | `bgl.track.max_age_hours` | 1 to 168 | `24` | Game hours before an observed NPC's position is read again. |
 | `bgl.track.drive_max_age_hours` | 1 to 24 | `1` | The same for a driven NPC. |
 | `bgl.track.hourly` | boolean | `false` | NPC scope only. On, that NPC is read again after at most one game hour. Off uses the age above. On never makes a shorter age longer. |
@@ -67,9 +66,34 @@ Four NPC-only settings default to off. Each one is a separate consent:
 | `bgl.encounter.lethal` | `false` | Death may be authorized for this NPC. |
 | `bgl.encounter.loot` | `false` | The NPC may be authorized to take eligible belongings afterwards. |
 
-They are omitted from the settings catalog and from the NPC editor until a native encounter pairing exists (`published` false on each key in `managers/ConfigManager/ConfigManager.php`). `ConfigManager::effectiveValuesForCharacter()` and `valuesForCharacterNow()` keep the default `false` while they are unpublished. A value in the NPC's Metadata JSON, or written by the settings PATCH, is stored and does not select a candidate, offer a fight, authorize a death, or authorize loot. No separate public setting and no hand-edited config row is required: when `published` becomes true, that NPC's own stored value is the effective one.
+Set these under Background Life in Edit NPC or in the game's NPC settings.
+Existing explicit NPC overrides apply. Both NPCs need Background Life and Combat
+Participation. The attacker also needs Auto Actions and Initiate Combat. The
+worker may offer an attack during a manual run. A scheduled run near the
+player requires a verified pair and only decides whether to fight. It leaves
+ordinary away tasks alone. The worker asks the model to resolve
+only that pair, then observes them again. A proposed death without the victim's
+permission becomes incapacitation. The game applies the injuries directly.
+It never starts an uncontrolled fight. Minor wounds, serious wounds and
+incapacitation cap health at 65%, 35% and 10% without healing. Escape,
+surrender and unhurt leave health alone.
 
-`BglManager::encounterCandidates()` reads those effective values. `workers/BglLife/BglLifeWorker.php` (`encounterOffer`) copies them into the case `BglEncounterAdmission` reads. Admission still only decides consent for the flags in that case. A pass leaves `queued` and `executed` false. An encounter already reserved in `core_bgl_encounter` can still be resumed by `resumeEncounter` in that worker. The calls are `bgl.encounter.observe`, `bgl.encounter.apply` and `bgl.encounter.loot` (`managers/BglManager/BglEncounterBroker.php`). notify-server allows them in `bin/notify-server.php` (`RPC_METHODS`). Loot that is not already reserved is not authorized by a stored `bgl.encounter.loot` value while that setting is unpublished.
+Each NPC must resolve to one stable placed actor. Both must be loaded, within
+4096 units, in the same interior or world, and outside the player's party.
+Protected, essential, child, summoned, quest alias, scene and combat actors
+are excluded. The ledger holds both actors against overlapping scheduled work.
+A winner with Loot Encounters may take plain, unequipped items from a dead,
+incapacitated or surrendered opponent. The game checks the stack before the
+fight and again at transfer. It skips quest items, gold, keys, enchanted items
+and ambiguous stacks. The journal uses confirmed receipts for each participant.
+
+The final observation id is the outcome operation id. The game retains the last
+64 observations for up to six game hours and up to 2048 write receipts per load.
+A retry returns the original receipt. Missing observations and full receipt
+storage refuse new writes. Reload cuts future evidence and closes outstanding
+writes. Unclaimed loot from a previous load cannot be dispatched. If a save
+contains an effect whose receipt never arrived, that effect stays in the save
+and may be absent from history. No compensating grant or removal is attempted.
 
 `BglManager::roster()` returns each NPC with its actors (`plugin`, `refid` as
 in `core_npc_actor`; `plugin` is empty for a runtime `FF` actor, whose refid
@@ -358,7 +382,8 @@ requests a sync if a resolved actor is absent from the plugin roster.
 the slot is `floor(newest gamets / period)`, 8 game hours
 (`bgl.standard.period_hours`) for `standard` NPCs and one game day for
 `daily` ones. Game time must move for a new slot, so a paused game costs
-nothing. A loaded sighting defers scheduled work for up to one game hour.
+nothing. Except for the nearby encounter decision above, a loaded sighting
+defers scheduled work for up to one game hour.
 Before generating, the worker asks `bgl.position.get` for the NPC's actors.
 Every reference must resolve and report `loaded: false`. A timeout, missing
 actor or nearby actor leaves the slot open. This presence check does not

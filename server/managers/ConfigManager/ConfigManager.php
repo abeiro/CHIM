@@ -832,7 +832,7 @@ final class ConfigManager
     public const SCHEDULE_BACKGROUND = 'schedules.background';
     public const SCHEDULE_AUTHOR = 'schedules.author';
     public const SCHEDULE_NOTIFY = 'schedules.notify';
-    // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
+    // Encounter consent. NPC-only and default off.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
     public const BGL_ENCOUNTER_INITIATE = 'bgl.encounter.initiate';
     public const BGL_ENCOUNTER_LETHAL = 'bgl.encounter.lethal';
@@ -849,7 +849,7 @@ final class ConfigManager
     public const BGL_TRADE_MAX_VALUE = 'bgl.trade.max_value';
     public const BGL_TRADE_MAX_PER_DAY = 'bgl.trade.max_per_day';
     public const BGL_ANOMALY_GOLD_DELTA = 'bgl.anomaly.gold_delta';
-    // Relationship evaluation: its switch and its own connector, which falls back to Characters & World, then the default.
+    // Relationship evaluation: its switch and its own connector, which falls back to Large, then Characters & World, then the default.
     public const RELATIONSHIP_EVALUATION_ENABLED = 'relationship.evaluation.enabled';
     public const RELATIONSHIP_EVALUATION_CONNECTOR_ID = 'relationship.evaluation.connector_id';
     // Quest Engine: its switch, its own connector (0 is none, with no fallback) and what may move its quests forward.
@@ -1099,12 +1099,12 @@ final class ConfigManager
         self::LLM_PLAYER_RESPEECH => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Model for player respeech. Inherit to use the Characters & World model.',
+            'description' => 'Model for player respeech. Inherit to use the small tasks model, then the Characters & World model.',
         ],
         self::LLM_PLAYER_AUTO_CHAT => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Model that writes Auto Chat player lines. Inherit to use the Characters & World model.',
+            'description' => 'Model that writes Auto Chat player lines. Inherit to use the small tasks model, then the Characters & World model.',
         ],
         self::PLAYER_AUTO_CHAT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -2275,8 +2275,8 @@ final class ConfigManager
         ],
         self::BGL_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
-            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector Background Life uses; 0 turns its LLM work off.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector Background Life uses. Leave empty to use the large tasks model; 0 turns its LLM work off.',
         ],
         self::BGL_TRACK_MAX_AGE_HOURS => [
             'unit' => 'hours',
@@ -2355,23 +2355,21 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
         ],
-        // Unpublished: definitions() and all() omit these until the game can pair an encounter. Each is its own consent.
-        // A stored NPC value is kept, but effectiveValuesForCharacter() stays at the default until published is true.
         self::BGL_ENCOUNTER_PARTICIPATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC be selected for a Background Life encounter. Off by default. Stored only on the NPC, and not shown until encounter pairing exists.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this NPC to take part in nearby Background Life fights. Both NPCs must opt in.',
         ],
         self::BGL_ENCOUNTER_INITIATE => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC start a Background Life encounter. Off by default. Does not by itself allow participation, death or loot.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this participant to start a fight when Auto Actions is on.',
         ],
         self::BGL_ENCOUNTER_LETHAL => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets a Background Life encounter authorize death for this NPC. Off by default. Does not apply a death.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this participant to die in a fight. Otherwise a lethal injury becomes incapacitation.',
         ],
         self::BGL_ENCOUNTER_LOOT => [
-            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
-            'description' => 'Lets this NPC be authorized to take eligible belongings after a Background Life encounter. Off by default. Does not move items.',
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Allow this winner to take plain, unequipped items from a defeated participant.',
         ],
         self::BGL_HOME => [
             'type' => 'place', 'default' => '', 'scopes' => self::EVERY_SCOPE,
@@ -2415,11 +2413,11 @@ final class ConfigManager
         self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for relationship evaluation. Leave empty to use the Characters & World model, then the default background model.',
+            'description' => 'Connector for relationship evaluation and Build with AI. Leave empty to use the large tasks model, then the Characters & World model, then the default background model.',
         ],
         // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
         self::QUEST_ENGINE_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Turns on the Quest Engine for CHIM quests you activated. Turning it off keeps the chosen connector.',
         ],
         self::QUEST_ENGINE_CONNECTOR_ID => [
@@ -2428,11 +2426,11 @@ final class ConfigManager
             'description' => 'Decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
         ],
         self::QUEST_DIALOGUE_INTENT_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Reads supported dialogue for quest intent with the Quest Engine connector.',
         ],
         self::QUEST_AI_PROGRESSION_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Moves an activated CHIM quest to its next step from supported dialogue. Works only when the Quest Engine and quest dialogue intent are also on.',
         ],
         self::QUEST_PLAYER_ONLY_ADVANCEMENT => [
@@ -2498,8 +2496,8 @@ final class ConfigManager
         ],
         self::MIDDLE_TERM_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
-            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector that updates each NPC\'s recollections; 0 for none.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector that updates each NPC\'s recollections. Leave empty to use the large tasks model; 0 for none.',
         ],
         self::MIDDLE_TERM_MIN_MEMORIES => [
             'unit' => 'count',
@@ -2559,17 +2557,17 @@ final class ConfigManager
             'description' => 'Default connector for the Generate biography action. Leave empty to use the large background model, then the Characters & World model. Authors can pick another in the Generate Biography dialog.',
         ],
         self::QUEST_CREATION_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Allows Generate Draft in the AI Quest Manager.',
         ],
         self::QUEST_CREATION_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Dedicated model for Generate Draft. Choose a connector to allow generation.',
+            'description' => 'Model for Generate Draft. Leave empty to use the large tasks model.',
         ],
         self::BIOGRAPHY_AUTOFILL_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector or the Characters & World model; locked profiles are never filled.',
+            'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector, then the large tasks model, then the Characters & World model; locked profiles are never filled.',
         ],
         self::BIOGRAPHY_AUTOFILL_MIN_LINES => [
             'unit' => 'lines',

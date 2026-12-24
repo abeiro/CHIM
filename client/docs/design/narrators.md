@@ -66,6 +66,14 @@ A claimed press belongs to the narrator alone: whatever happens next, it never f
 
 The request is an ordinary asynchronous `generate` for the selected narrator with a top-level `book_summary: {"rid": <8 hex digits>}` and no `book`, `scene`, `commentary`, `trigger` or `object`. The reply follows the normal private path with centered audio, or the timed text-only output when there is no audio or it is longer than the 30-second limit, and its child applies only after complete output while the load, parent, definition and admission are unchanged. The summary is not a reading item: its answer need not report a reading, its child must keep the parent's `book` reading state exactly, and it never arms `next`. Its failure shows the usual narrator status. When the server refuses a `book` or `book_summary` request with 400 and does not report `narrator_books`, the status says "Update the CHIM server to use this narrator feature." instead of blaming the model or voice; the capability never stops the request, since older servers that handle books lack the flag.
 
+## Updating a dynamic profile
+
+On the Narrators page, open an existing narrator’s Roleplay tab, enable dynamic updates and choose personality, speech style or goals. These choices save immediately per narrator and playthrough. They start off. The automatic NPC biography switch and schedule do not run narrator updates.
+
+In chat, open Scene → Narrator → Edit Narrators. **Update Dynamic Profile** applies only to the active narrator. It asks the background model used for dynamic biographies once, with the narrator’s original character, the selected fields’ last values and recent events the player witnessed. No events, no selected fields or no connector means no generation. A failure keeps the previous profile.
+
+Reopen the editor to see the last generated values below the authored fields. Only enabled fields override the narrator’s own wording in subsequent narration. Saving a new definition starts it with the authored wording. Loading an older checkpoint restores its version. No diary or transcript line is written.
+
 ## Narrator prompt texts
 
 An ordinary narrator definition may also hold seven prompt texts, all optional strings: `prompt_head` (at most 2000 bytes) and `goals` (1000) for the narrator's own turns, `oghma_knowledge_tags` (500) for its Skyrim knowledge, and `welcome_prompt`, `random_prompt`, `bored_prompt` and `quest_comment_prompt` (600 each) for that one cue. The server writes them into the prompt; the plugin only carries them. None has a default: absent stays absent, an empty text is kept and clears the stored one, and an edit that leaves one out keeps the stored value or keeps it absent.

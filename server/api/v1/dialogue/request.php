@@ -2832,6 +2832,10 @@ function processCompanionComment(
         $instruction = null;
         $cancelWhen = null;
         $cancelled = false;
+        // The NPC's own recent unprompted lines, so this one raises another subject. A plugin's line follows its own prompt.
+        $said = $plugin === null
+            ? UnpromptedLine::recentFor($input['playthrough_id'], (int) $input['speaker_character_id'], (int) $input['gamets'])
+            : [];
         if ($bored) {
             $profile = $npc->getPromptProfileTexts();
             $recent = boredLineHistory($input);
@@ -2849,7 +2853,7 @@ function processCompanionComment(
             try {
                 $instruction = NpcBoredInstruction::forConnector($directorId)->instruct(
                     $name, $profile, $request->requestId, $cancelWhen, $recent,
-                    unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId)
+                    unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId), $said
                 );
             } finally {
                 $release?->__invoke();
@@ -2935,6 +2939,9 @@ function processCompanionComment(
         $prompt = $ownSections ? $turnHooks->messages($request->requestId, $prompt) : $turnHooks->prompt($request->requestId, $prompt);
         if (!$current()) {
             return;
+        }
+        if (($saidNote = UnpromptedLine::alreadySaidNote($said)) !== null) {
+            array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $saidNote]]);
         }
         $reprise = null;
         if ($bored && isset($input['bard_performer']) && $config->isOn('bard.autonomous')
@@ -3585,6 +3592,10 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         $turnHooks = new DialogueTurnHooks(TurnKind::QUEST_COMMENT, $input['playthrough_id'], $input['gamets'], $npcId, $name, $input['chain_id'],
             location: is_array($input['location'] ?? null) ? $input['location'] : []);
         $prompt = $turnHooks->prompt($request->requestId, $prompt);
+        $said = UnpromptedLine::recentFor($input['playthrough_id'], $npcId, (int) $input['gamets']);
+        if (($saidNote = UnpromptedLine::alreadySaidNote($said)) !== null) {
+            array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $saidNote]]);
+        }
         // Read one complete line; partial provider updates are never sent to the game.
         $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
         try {

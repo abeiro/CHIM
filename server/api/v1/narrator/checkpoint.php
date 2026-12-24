@@ -45,6 +45,10 @@ try {
     if (!is_array($input) || array_is_list($input)) {
         throw new InvalidArgumentException();
     }
+    if (($input['action'] ?? null) === 'update_profile' && !\Chim\Lib\SameOriginRequest::check($_SERVER, 'narrator-profile')) {
+        sendJsonResponse(403, ['error' => 'Invalid profile request']);
+        return;
+    }
     Database::boot();
     // The player allowed a narrator_spawn_npc: place its drafted character (NarratorNpcActions::spawn()).
     if (($input['action'] ?? null) === NarratorNpcActions::SPAWN_ROUTE_ACTION) {

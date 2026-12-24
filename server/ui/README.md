@@ -950,8 +950,8 @@ Advanced shows plain names (ID, owner such as Core, Companion orders, NPC Plans
 or Narrator, where it is used, outcome, confirmation); the code's own names, the
 game flag and migration IDs sit in a collapsed **Technical** fold.
 A switched-on action that another setting still holds back (`ActionCatalog::needs()`:
-Soulgaze, a music service, the per-NPC Background Life travel and return-home
-settings) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
+Soulgaze, a music service, the per-NPC Background Life return-home
+setting) shows **Not offered yet** or **Needs an NPC setting** and an "Also needs"
 line with a link. When no dedicated model, Small background or action fallback is
 usable, or decisions are switched off (`ActionCatalog::choosing()`), a notice at the
 top says no actions will be chosen. Settings and connector rows are read; no

@@ -76,6 +76,8 @@ namespace chim {
             {"VR.TargetMode", "VR", "TargetMode", 0.0f, 4.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
+            {"Audio.InteriorPlaybackDropoff", "Audio", "InteriorPlaybackDropoff", 25.0f, 200.0f, 1.0f},
+            {"Audio.ExteriorPlaybackDropoff", "Audio", "ExteriorPlaybackDropoff", 25.0f, 200.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
             {"LipSync.Intensity", "LipSync", "Intensity", 0.0f, 5.0f, 0.01f},
             {"Npcs.Humanoids", "Npcs", "Humanoids", 0.0f, 2.0f, 1.0f},
@@ -537,6 +539,10 @@ namespace chim {
                 config.audio.invertHeading = flag(value);
             } else if (section == "audio" && key == "distancescaler") {
                 number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
+            } else if (section == "audio" && key == "interiorplaybackdropoff") {
+                number(key, value, "Audio.InteriorPlaybackDropoff", config.audio.interiorPlaybackDropoff);
+            } else if (section == "audio" && key == "exteriorplaybackdropoff") {
+                number(key, value, "Audio.ExteriorPlaybackDropoff", config.audio.exteriorPlaybackDropoff);
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "duckmusic") {
@@ -796,10 +802,11 @@ namespace chim {
             config.npcNameSettleSeconds, config.listenDistance, config.nearbyDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
                      "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} head_tracking_release_seconds={} mouth_busy_wait_seconds={} "
-                     "lip_resolution_us={} lip_intensity={}",
+                     "lip_resolution_us={} lip_intensity={} interior_dropoff={} exterior_dropoff={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
-            config.audio.vanillaVoiceRestoreSeconds, config.audio.headTrackingReleaseSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
+            config.audio.vanillaVoiceRestoreSeconds, config.audio.headTrackingReleaseSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds,
+            config.lipSync.intensity, config.audio.interiorPlaybackDropoff, config.audio.exteriorPlaybackDropoff);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={} open_mic_key={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,

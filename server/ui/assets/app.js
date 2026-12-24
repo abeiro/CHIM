@@ -2409,6 +2409,8 @@
                     <button type="button" class="npc-rel-player-refresh" data-sent-refresh hidden>Refresh</button></div>
                 <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
                 <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
+                <details class="npc-rel-sent-zero" data-sent-zero hidden><summary data-sent-zero-summary>Zero Feelings</summary>
+                    <div class="npc-rel-sent-bars" data-sent-zero-bars></div></details>
                 <p class="npc-rel-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
                 <p class="npc-rel-sent-settings" data-sent-settings hidden></p>
                 ${reportCap ? `<div class="npc-rel-sent-recalc" data-sent-report-row hidden>
@@ -2835,15 +2837,16 @@
         const loadSentiments = async () => {
             if (!sentimentBox || !current()) return;
             const labelList = sentimentBox.querySelector('[data-sent-labels]'), bars = sentimentBox.querySelector('[data-sent-bars]');
+            const zeroBox = sentimentBox.querySelector('[data-sent-zero]');
             const statusLine = sentimentBox.querySelector('[data-sent-status]'), refreshButton = sentimentBox.querySelector('[data-sent-refresh]');
             const sequence = ++sentimentSequence;
             if (shown === null) {
-                labelList.hidden = true; bars.hidden = true; refreshButton.hidden = true;
+                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; refreshButton.hidden = true;
                 statusLine.textContent = `Choose a save to see the feelings of ${sourceName} toward the player.`;
                 return;
             }
             const playthroughId = shown.playthrough_id;
-            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; }
+            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; }
             sentimentBox.dataset.for = playthroughId;
             sentimentReading = true; refreshButton.hidden = false; refreshButton.setAttribute('aria-disabled', 'true');
             sentimentBox.setAttribute('aria-busy', 'true');
@@ -2862,7 +2865,7 @@
                 drawSentimentSettings(answer);
                 const off = answer.enabled ? '' : ' Sentiment Relationships is off for this NPC, so nothing new is learned and its replies do not use them.';
                 if (answer.status === 'none') {
-                    labelList.hidden = true; bars.hidden = true;
+                    labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true;
                     statusLine.textContent = `${sourceName} has no learned feelings toward the player in this save yet.${off}`;
                     return;
                 }
@@ -2874,7 +2877,8 @@
                     if (Number.isSafeInteger(label.strength)) item.title = `${label.category ?? ''} · strength ${label.strength}`.trim();
                     return item;
                 }));
-                bars.replaceChildren(...SENTIMENT_DIMENSIONS.map(name => {
+                // Feelings at 0 sit in a closed Zero Feelings dropdown, so the bars show only what this NPC feels.
+                const drawRow = name => {
                     const row = document.createElement('div'), title = document.createElement('span'), track = document.createElement('span'), fill = document.createElement('span'), value = document.createElement('span');
                     row.className = 'npc-rel-sent-row'; title.textContent = name; track.className = 'npc-rel-sent-track';
                     fill.className = 'npc-rel-sent-fill'; fill.style.width = `${vector[name]}%`; if (HOSTILE_SENTIMENTS.has(name)) fill.dataset.hostile = '1';
@@ -2882,13 +2886,17 @@
                     track.append(fill); row.append(title, track, value);
                     row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${name} ${vector[name]} of 100`);
                     return row;
-                }));
-                labelList.hidden = false; bars.hidden = false;
+                };
+                const zero = SENTIMENT_DIMENSIONS.filter(name => vector[name] === 0);
+                bars.replaceChildren(...SENTIMENT_DIMENSIONS.filter(name => vector[name] !== 0).map(drawRow));
+                zeroBox.querySelector('[data-sent-zero-bars]').replaceChildren(...zero.map(drawRow));
+                zeroBox.querySelector('[data-sent-zero-summary]').textContent = `Zero Feelings (${zero.length})`;
+                labelList.hidden = false; bars.hidden = zero.length === SENTIMENT_DIMENSIONS.length; zeroBox.hidden = zero.length === 0;
                 const count = Number.isSafeInteger(answer.evaluations) ? answer.evaluations : 0;
                 statusLine.textContent = `Learned from ${count} ${count === 1 ? 'evaluation' : 'evaluations'}; feelings fade when they do not meet.${off}`;
             } catch (error) {
                 if (!still()) return;
-                labelList.hidden = true; bars.hidden = true;
+                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true;
                 const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
                     : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
                 statusLine.textContent = `The feelings toward the player could not be read (${why}). Nothing was changed.`;
@@ -2998,7 +3006,7 @@
                 } else {
                     // The browser blocked the new tab: offer a link the user can open with a click of their own.
                     const link = document.createElement('a');
-                    link.href = url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open the report';
+                    link.href = url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open the Report';
                     status.replaceChildren('The browser blocked the new tab. ', link);
                 }
             } catch (error) {

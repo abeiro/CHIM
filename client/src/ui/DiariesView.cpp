@@ -1,6 +1,8 @@
 // Native Diaries lifecycle and server reads. HTTP callbacks retain their original load, opening and
 // request, so a response cannot populate another save, a later read or a reopened page.
 #include "ui/DiariesView.h"
+#include "audio/AudioManager.h"
+#include "core/Config.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
 #include "ui/BrowserView.h"
@@ -15,12 +17,43 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
+#include <condition_variable>
+#include <functional>
 #include <limits>
+#include <mutex>
+#include <stop_token>
+#include <thread>
 #include <string_view>
 #include <utility>
 
 namespace chim {
     namespace {
+        // One worker for the process, with room for only the most recent selection.
+        struct DiaryPlayer {
+            std::mutex mutex;
+            std::condition_variable wake;
+            std::stop_source cancel;
+            std::function<void()> pending;
+            std::thread worker;
+
+            // The game thread never waits for synthesis or for an audio buffer to finish.
+            void run() {
+                for (;;) {
+                    std::unique_lock lock(mutex);
+                    wake.wait(lock, [this]() { return static_cast<bool>(pending); });
+                    auto job = std::exchange(pending, {});
+                    lock.unlock();
+                    job();
+                }
+            }
+        };
+
+        // Keep the worker alive through process exit to avoid joining during library unload.
+        DiaryPlayer& diaryPlayer() {
+            static auto* player = new DiaryPlayer();
+            return *player;
+        }
+
         constexpr auto READ_PATH = "/api/v1/context/diaries";
         // The kinds of entry the server writes; another value is refused as malformed.
         constexpr std::array<std::string_view, 4> PROVENANCES{"requested", "after_wait", "after_sleep", "background_life"};
@@ -134,6 +167,8 @@ namespace chim {
     }
 
     void DiariesView::readDiarists(std::uint64_t argRequest) {
+        stopEntry();
+        bookEntries.clear();
         request = argRequest;
         const auto origin = session;
         const auto originOpening = opening;
@@ -180,6 +215,8 @@ namespace chim {
     }
 
     void DiariesView::readBook(std::uint64_t argRequest, std::int64_t argCharacter, std::int64_t argOffset) {
+        stopEntry();
+        bookEntries.clear();
         request = argRequest;
         const auto origin = session;
         const auto originOpening = opening;
@@ -216,6 +253,10 @@ namespace chim {
                         entries.push_back({{"id", std::to_string(id)}, {"text", Text::limit(text, MAX_ENTRY_LENGTH)}, {"provenance", provenance},
                             {"date", Text::limit(date, 80)}, {"time", Text::limit(time, 40)}});
                     }
+                    bookAuthor = argCharacter;
+                    for (const auto& entry : entries) {
+                        bookEntries.insert(entry.at("id").get<std::string>());
+                    }
                     const auto book = nlohmann::json{{"character", argCharacter}, {"offset", argOffset}, {"entries", std::move(entries)},
                         {"more", data["more"].get<bool>()}};
                     sendState("ready", "book", book.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
@@ -226,8 +267,111 @@ namespace chim {
         }
     }
 
+    void DiariesView::stopEntry() {
+        // Serialize cancellation with the worker's last check before submitting sound.
+        auto& player = diaryPlayer();
+        std::lock_guard lock(player.mutex);
+        player.pending = {};
+        if (player.cancel.request_stop() && player.worker.joinable()) {
+            const auto id = AudioManager::get(AudioManager::DIARY).stop();
+            spdlog::info("diary_audio_stop request={} mixer={}", request, id);
+        }
+    }
+
+    void DiariesView::playEntry(const std::string& argEntry) {
+        // Bind the job to this selection and load, including UI receipts on the return trip.
+        stopEntry();
+        auto& player = diaryPlayer();
+        std::lock_guard lock(player.mutex);
+        if (!player.worker.joinable()) {
+            try {
+                player.worker = std::thread(&DiaryPlayer::run, &player);
+            } catch (const std::system_error& error) {
+                spdlog::warn("diary_audio_worker_failed code={}", error.code().value());
+                sendState("error", "audio");
+                return;
+            }
+        }
+        player.cancel = std::stop_source();
+        player.pending = [origin = session, page = generation, serial = request, author = bookAuthor, entry = argEntry,
+                          stop = player.cancel.get_token(), volume = Config::get().audio.volume / 100.0f]() {
+            const auto current = [&]() { return !stop.stop_requested() && LoadEpoch::matches(origin) && latestGeneration.load() == page; };
+            const auto report = [=](const char* status) {
+                ViewSupport::onGameThread([=]() {
+                    if (!stop.stop_requested() && isOpen && request == serial && generation == page && LoadEpoch::matches(origin)) {
+                        sendState(status, "audio");
+                    }
+                });
+            };
+            auto& mixer = AudioManager::get(AudioManager::DIARY);
+            auto& owner = diaryPlayer();
+            // Fetch the next section only after the previous buffer has finished under positive gain.
+            for (int part = 0; current() && part < 32; ++part) {
+                if (!mixer.outputReady() || volume <= 0) {
+                    break;
+                }
+                const auto body = nlohmann::json{{"author_kind", "npc"}, {"character_id", author}, {"entry_id", entry},
+                    {"playthrough_id", origin.playthroughId}, {"session_id", origin.sessionId}, {"part", part}};
+                std::string bytes, error;
+                bool more = false;
+                const auto response = ApiClient::get().postDiaryAudio(body.dump(), stop, bytes, more);
+                if (!current()) {
+                    return;
+                }
+                auto wav = response.status == 200 ? WavData::parse(std::move(bytes), error) : nullptr;
+                if (!wav) {
+                    spdlog::warn("diary_audio_read_failed author={} entry={} part={} status={} error={}", author, entry, part, response.status, error);
+                    report(response.status == 429 ? "busy" : "error");
+                    return;
+                }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(wav->durationSeconds() + 3);
+                std::uint64_t line;
+                {
+                    std::lock_guard guard(owner.mutex);
+                    if (!current()) {
+                        return;
+                    }
+                    line = mixer.play(std::move(wav), volume, true);
+                }
+                bool started = false;
+                while (current() && std::chrono::steady_clock::now() < deadline) {
+                    if (!started && mixer.outputStartedId() == line) {
+                        started = true;
+                        spdlog::info("diary_audio_started author={} entry={} part={} mixer={}", author, entry, part, line);
+                        report("playing");
+                    }
+                    if (mixer.appliedId() >= line && mixer.playingId() != line) {
+                        break;
+                    }
+                    std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+                }
+                if (!current() || mixer.outputCompletedId() != line) {
+                    break;
+                }
+                spdlog::info("diary_audio_finished author={} entry={} part={} mixer={}", author, entry, part, line);
+                if (!more) {
+                    // Drop the retained samples without stopping a newer selection.
+                    std::lock_guard guard(owner.mutex);
+                    if (!stop.stop_requested()) {
+                        mixer.stop();
+                        report("ready");
+                    }
+                    return;
+                }
+                report("loading");
+            }
+            std::lock_guard guard(owner.mutex);
+            if (!stop.stop_requested()) {
+                mixer.stop();
+                spdlog::warn("diary_audio_output_failed author={} entry={}", author, entry);
+                report("error");
+            }
+        };
+        player.wake.notify_one();
+    }
+
     void DiariesView::onCommand(std::string argJson, std::uint64_t argGeneration, std::uint64_t argEpoch) {
-        // Close remains available during a load, while reads require the exact ready session.
+        // Close and Stop remain available during a load. New work needs the exact ready session.
         const auto command = nlohmann::json::parse(argJson, nullptr, false);
         if (!isOpen || argGeneration != generation || argGeneration != latestGeneration.load() || !command.is_object() ||
             command.value("opening", nlohmann::json()) != std::to_string(opening)) {
@@ -238,12 +382,33 @@ namespace chim {
             close();
             return;
         }
-        if (argEpoch != session.localEpoch || !LoadEpoch::matches(session) || !api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
-            return;
-        }
         const auto serial = command.value("request", nlohmann::json());
         const auto next = serial.is_string() ? LoadEpoch::parseToken(serial.get<std::string>()) : 0;
         if (next <= request) {
+            return;
+        }
+        if (action == "stop") {
+            stopEntry();
+            request = next;
+            return;
+        }
+        if (argEpoch != session.localEpoch || !LoadEpoch::matches(session) || !api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            return;
+        }
+        if (action == "play") {
+            request = next;
+            std::string entry;
+            if (readText(command, "entry", entry) && bookEntries.contains(entry)) {
+                playEntry(entry);
+            } else {
+                stopEntry();
+                sendState("error", "audio");
+            }
+            return;
+        }
+        if (action == "narratorDiary") {
+            close();
+            BrowserView::openAfterHandoff(BrowserView::Page::NARRATOR_DIARY);
             return;
         }
         if (action == "playerDiary") {
@@ -276,6 +441,8 @@ namespace chim {
 
     void DiariesView::close() {
         // Retire the page receipt before hiding so delayed ready states cannot repopulate its rows.
+        stopEntry();
+        bookEntries.clear();
         sendState("closed");
         ++opening;
         ++request;

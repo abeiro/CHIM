@@ -110,6 +110,8 @@ Narrator naming is not a playback concern: each private narrator is named by its
 | `[Audio] CameraHeading` | `_camera_based_audio` | 0 |
 | `[Audio] InvertHeading` | `_invertheadingstate` | 0 |
 | `[Audio] DistanceScaler` | `_sound_ds` | 2.0 |
+| `[Audio] InteriorPlaybackDropoff` | `_playback_dropoff_inside` | 100 |
+| `[Audio] ExteriorPlaybackDropoff` | `_playback_dropoff_outside` | 100 |
 | `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 1 |
 | `[Audio] DuckMusic` | Lower music during audible foreground speech and bard songs | 1 |
 | `[Audio] Muffle` | Soften spatial NPC lines out of sight or underwater | 1 |
@@ -125,8 +127,14 @@ at most four times a second per speaking NPC. Underwater filtering takes precede
 The new switches apply after restart. Existing explicit menu pause settings take precedence,
 and inventory and book menus keep their existing exceptions.
 
+In **Voice & Audio**, Interior and Exterior Playback Dropoff each range from 25% to 200%.
+Restart the game after editing. The speaker's cell selects the percentage. Beyond the full-volume
+radius set by DistanceScaler, higher values make spatial NPC voices fade faster. At 100% the
+existing curve is unchanged. Direction, muffling and volume settings are independent. Head voices,
+centred playback and DistanceScaler at zero bypass dropoff.
+
 Left for phase 3: navmesh and door-specific muffling,
-`_playback_dropoff_inside/outside` (70 / 70), `_curve_legacy_distance` (merged into DistanceScaler: 0 = no
+`_curve_legacy_distance` (merged into DistanceScaler: 0 = no
 attenuation) and `_bfa_dialogue`.
 
 ## Phases

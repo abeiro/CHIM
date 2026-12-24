@@ -948,7 +948,7 @@ window.ChimSettings = (() => {
         'oghma.routing_connector_id':'Picks the right lore entry when a question matches several. Empty uses the decision model; Off uses built-in matching.',
         'bgl.llm_connector_id':'Model that writes Background Life events. Empty uses the large tasks model; Off stops it.',
         'relationship.evaluation.enabled':'NPCs\' feelings toward others change from conversations. Off pauses changes; existing ones stay.',
-        'relationship.evaluation.connector_id':'Build relationships needs a selection unless Single Model Mode is on.',
+        'relationship.evaluation.connector_id':'Model that updates NPC relationships and runs Build with AI. Empty uses the large tasks model.',
         'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model. Only used when Run CHIM quests is on.',
         'relationships.sentiments.connector_id':'Decision model that scores sentiment relationships in the background. Empty uses the decision model. Off asks no model. Only used for NPCs with Sentiment relationships on.',
         'quest.dialogue_intent.enabled':'Reads supported conversation for what you want to do in a quest. Needed to advance quests from dialogue.',
@@ -1495,14 +1495,16 @@ window.ChimSettings = (() => {
         'profiles.follower_profile_id':'None',
         'vision.connector_id':'Off',
         'diary.connector_id':'Use large tasks model',
+        'bgl.llm_connector_id':'Use large tasks model',
+        'memory.middle_term.llm_connector_id':'Use large tasks model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
         'llm.decisions_connector_id':'Use Small background',
         'llm.character_connector_id':'Use default background model',
         'llm.director_connector_id':'Choose a model',
-        'llm.player_respeech_connector_id':'Not selected',
-        'llm.player_auto_chat_connector_id':'Not selected',
+        'llm.player_respeech_connector_id':'Use small tasks model',
+        'llm.player_auto_chat_connector_id':'Use small tasks model',
         'speech.target_connector_id':'Use decision model',
         'llm.action_fallback_connector_id':'Use Small background',
         'llm.dialogue_fallback_connector_id':'Not set: profiles use their own backup',
@@ -1511,8 +1513,8 @@ window.ChimSettings = (() => {
         'conversations.connector_id':'Use decision model',
         'quest.engine.connector_id':'Use decision model',
         'relationships.sentiments.connector_id':'Use decision model',
-        'relationship.evaluation.connector_id':'Not selected',
-        'biography.generation.connector_id':'Not selected',
+        'relationship.evaluation.connector_id':'Use large tasks model',
+        'biography.generation.connector_id':'Use large tasks model',
         'quest.creation.connector_id':'Use large tasks model',
         'tts.npc_connector_id':'Not selected',
     };
@@ -2042,10 +2044,14 @@ window.ChimSettings = (() => {
                 if (body) { writes--; profilePageControls(); }
             }
         };
-        const options = (choices, value, empty = 'Inherit', emptyValue = '') => {
+        // `off` adds an explicit Off (0) after the empty choice.
+        const options = (choices, value, empty = 'Inherit', emptyValue = '', off = false) => {
             const isEmpty = value === null || value === undefined || String(value) === emptyValue;
-            const missing = !isEmpty && !choices.some((item) => Number(item.id) === Number(value));
-            return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
+            const isOff = off && !isEmpty && Number(value) === 0;
+            const missing = !isEmpty && !isOff && !choices.some((item) => Number(item.id) === Number(value));
+            return `<option value="${emptyValue}"${isEmpty ? ' selected' : ''}>${empty}</option>`
+                + (off ? `<option value="0"${isOff ? ' selected' : ''}>Off</option>` : '')
+                + `${missing ? `<option selected value="${escape(value)}">Missing connector</option>` : ''}` + choices.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(value) && !isEmpty ? ' selected' : ''}>${escape(connectorOption(item))}</option>`).join('');
         };
         const sourceLabel = source => ({
             profile:'Profile override',follower_profile:'Follower profile',npc_profile:'Assigned profile',npc_defaults:'Kept NPC exception',
@@ -2082,9 +2088,9 @@ window.ChimSettings = (() => {
                 }
             }
         };
-        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
-        // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
-        const offAndInherit = (entry) => decisionKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
+        // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, music).
+        // A route that also has no default (Recollections, Background Life, Quest Engine) offers both: empty inherits its fallback and 0 is Off.
+        const offAndInherit = (entry) => zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {
             const item = choices?.find((choice) => Number(choice.id) === Number(value));
@@ -2125,8 +2131,8 @@ window.ChimSettings = (() => {
             const schema = entry.json_schema;
             const attributes = `name="value" id="${id}" aria-describedby="${describedBy}"`;
             if (choices && decisionKeys.has(entry.key)) return `<select ${attributes}>${decisionOptions(entry,choices,value)}</select>`;
-            if (choices) return `<select ${attributes}>${zeroOff.has(entry.key)
-                ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)))}</select>`;
+            if (choices) return `<select ${attributes}>${zeroOff.has(entry.key) && !offAndInherit(entry)
+                ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)),'',offAndInherit(entry))}</select>`;
             if (schema.enum) return `<select ${attributes}>${schema.enum.map((item,index) => `<option value="${escape(item)}"${item === value ? ' selected' : ''}>${escape(schema.enumNames?.[index] || item)}</option>`).join('')}</select>`;
             if (schema.type === 'boolean') return `<input type="checkbox" ${attributes} value="true"${value === true ? ' checked' : ''}>`;
             if (['integer','number'].includes(schema.type)) return `<input ${attributes} type="number"${blankNumbers[entry.key] ? ` placeholder="${escape(blankNumbers[entry.key])}"` : ''} step="${schema.type === 'integer' ? '1' : 'any'}"${schema.minimum !== undefined && schema.minimum !== null ? ` min="${schema.minimum}"` : ''}${schema.maximum !== undefined && schema.maximum !== null ? ` max="${schema.maximum}"` : ''} value="${escape(value)}">`;

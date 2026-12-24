@@ -2530,6 +2530,14 @@ namespace chim {
         // A book summary is heard while the player keeps reading, like a line heard in an item menu.
         snapshot.gamePaused = ui && ui->GameIsPaused() && !ui->IsItemMenuOpen() && !ui->IsMenuOpen(RE::BookMenu::MENU_NAME);
         const auto& mix = Config::get().audio;
+        // Resolve the speaker's cell here so the audio worker only needs a numeric factor.
+        if (mix.spatial && actor != playerCharacter && mix.distanceScaler > 0.0f &&
+            (mix.interiorPlaybackDropoff != 100.0f || mix.exteriorPlaybackDropoff != 100.0f)) {
+            const auto* cell = actor ? actor->GetParentCell() : object->GetParentCell();
+            if (cell) {
+                snapshot.dropoff = (cell->IsInteriorCell() ? mix.interiorPlaybackDropoff : mix.exteriorPlaybackDropoff) / 100.0f;
+            }
+        }
         if (mix.spatial && mix.muffle && actor && actor != playerCharacter &&
             argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
             // Avoid a visibility query on every lip frame. Submersion takes precedence over walls.
@@ -2571,6 +2579,17 @@ namespace chim {
         // Heading rotation puts actors ahead on positive Y. The audio listener faces negative Y.
         placement.y = -(x * std::sin(argSnapshot.heading) + y * std::cos(argSnapshot.heading));
         placement.z = argSnapshot.speakerZ - argSnapshot.listenerZ;
+        // Scale only the distance beyond the full-volume radius. Keep the direction and near voices unchanged.
+        if (argSnapshot.dropoff != 1.0f) {
+            const float radius = Config::get().audio.distanceScaler * AudioManager::UNITS_PER_METRE;
+            const float distance = std::sqrt(x * x + y * y + placement.z * placement.z);
+            if (distance > radius) {
+                const float scale = (radius + (distance - radius) * argSnapshot.dropoff) / distance;
+                placement.x *= scale;
+                placement.y *= scale;
+                placement.z *= scale;
+            }
+        }
         return placement;
     }
 

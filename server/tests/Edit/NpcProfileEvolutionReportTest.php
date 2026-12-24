@@ -167,7 +167,7 @@ final class NpcProfileEvolutionReportTest extends TestCase
             self::fail('An unset middle-term connector should have been refused.');
         } catch (NpcProfileEvolutionRefused $refusal) {
             self::assertSame(NpcProfileEvolutionRefused::NO_CONNECTOR, $refusal->reason);
-            self::assertStringContainsString('No other connector is asked.', $refusal->getMessage());
+            self::assertStringContainsString('neither it nor the large tasks model', $refusal->getMessage());
         }
         self::assertSame([], $transport->requests);
     }

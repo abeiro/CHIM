@@ -24,10 +24,11 @@ namespace chim {
         static constexpr float FALLBACK_DAYS = 2.0f;
 
         // What restockIfDue() did, for the log and the bgl.merchant.get answer.
-        enum class Outcome { RESTOCKED, NOT_DUE, LOADED, MENU_OPEN };
+        enum class Outcome { RESTOCKED, NOT_DUE, LOADED, MENU_OPEN, NO_RESPAWN };
 
-        // Resets argContainer's inventory when its refill is due and nobody can see it: its cell is not
-        // loaded and no inventory menu is open. A loaded cell counts as a refill by the game itself.
+        // Resets argContainer's inventory when the game refills it (Respawn flag), its refill is due and
+        // nobody can see it: its cell is not loaded and no inventory menu is open. A loaded cell counts as a
+        // refill by the game itself, and the first read only starts the count.
         static Outcome restockIfDue(RE::TESObjectREFR& argContainer);
 
         // The name of an outcome as the answer and the log write it.

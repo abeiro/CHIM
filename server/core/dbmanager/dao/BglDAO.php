@@ -1218,10 +1218,32 @@ final class BglDAO
                 'gamets' => (int) $row['gamets'], 'text' => (string) $row['text'], 'status' => (string) $row['state'],
                 'created_at' => self::isoTime($row['created_at']), 'stored_at' => self::microTime($row['created_at'])];
         }
+        // Use only game receipts that survived the save cut, including a witnessed injury from an interrupted fight.
+        foreach ($connection->fetchAllAssociative(
+            "SELECT e.encounter_id, e.initiator_character_id, e.target_character_id, a.canonical_name AS attacker, "
+            . 'b.canonical_name AS defender, MAX(r.gamets) AS gamets, '
+            . "MAX(r.detail) FILTER (WHERE r.kind = 'outcome' AND r.subject_key = e.initiator_character_id::text) AS attack_result, "
+            . "MAX(r.detail) FILTER (WHERE r.kind = 'outcome' AND r.subject_key = e.target_character_id::text) AS defense_result, "
+            . "SUM(CASE WHEN r.kind = 'loot' THEN r.detail::int ELSE 0 END) AS taken "
+            . 'FROM core_bgl_encounter e JOIN core_bgl_encounter_receipt r ON r.encounter_id = e.encounter_id '
+            . 'JOIN core_npc a ON a.character_id = e.initiator_character_id JOIN core_npc b ON b.character_id = e.target_character_id '
+            . "WHERE e.playthrough_id = :playthrough AND r.status = 'applied' "
+            . 'AND (CAST(:character AS INT) IS NULL OR CAST(:character AS INT) IN (e.initiator_character_id, e.target_character_id)) '
+            . 'GROUP BY e.encounter_id, a.canonical_name, b.canonical_name ORDER BY gamets DESC, e.encounter_id DESC LIMIT :limit',
+            $parameters
+        ) as $row) {
+            $entries[] = ['kind' => 'encounter', 'id' => (int) $row['encounter_id'],
+                'character_id' => $characterId ?? (int) $row['initiator_character_id'], 'gamets' => (int) $row['gamets'],
+                'text' => sprintf('%s attacked %s. %s (%s), %s (%s).', $row['attacker'], $row['defender'],
+                    $row['attacker'], str_replace('_', ' ', $row['attack_result'] ?? 'unconfirmed'),
+                    $row['defender'], str_replace('_', ' ', $row['defense_result'] ?? 'unconfirmed'))
+                    . ((int) $row['taken'] > 0 ? ' Items taken: ' . $row['taken'] . '.' : ''),
+                'created_at' => null, 'stored_at' => 0];
+        }
         // IDs of different tables do not compare: within one game time the entries follow the order things happened, newest first
         // like the rest: the inception the run followed, the thought, then what it decided (deals and moves, a chain's in turn),
         // the conversations after it, and the diary and letter written at the end of the answer.
-        $rank = ['inception' => 0, 'thought' => 1, 'deal' => 2, 'move' => 3, 'conversation' => 4, 'diary' => 5, 'letter' => 6];
+        $rank = ['inception' => 0, 'thought' => 1, 'deal' => 2, 'move' => 3, 'conversation' => 4, 'diary' => 5, 'letter' => 6, 'encounter' => 7];
         // Within one game time the real time of storing comes first, to the microsecond: everything one run stores shares its
         // transaction's time, so each NPC's run stays together, and a chain's steps and conversations come after it.
         usort($entries, static fn (array $a, array $b): int => [$b['gamets'], $b['stored_at'], $rank[$b['kind']], $b['id']]

@@ -33,7 +33,7 @@
             throw new Error('The server could not be reached. Check that it is running, then retry.');
         }
         if (!response.ok) {
-            if (data?.error === 'invalid_origin') throw new Error('The server refused this page. Open the page from the server itself and retry.');
+            if (data?.error === 'invalid_origin') throw new Error('The server refused this page. Reload it from the address of the CHIM server and retry.');
             throw new Error(typeof data?.error === 'string' && data.error ? data.error : `The change failed (HTTP ${response.status}).`);
         }
         if (data === null || typeof data !== 'object') throw new Error('The server sent an unreadable reply. Retry.');
@@ -52,7 +52,7 @@
     // The full rating form: score, fixed tags, a note and the line the player wanted instead.
     const openRate = async (scope, item, opener, onChange) => {
         const id = item.log_id;
-        const view = openDetail({title:'Rate reply · Log #' + (validId(id) ? id : ''), loading:'Loading rating…', scope, opener});
+        const view = openDetail({title:'Rate Reply · Log #' + (validId(id) ? id : ''), loading:'Loading rating…', scope, opener});
         try {
             if (!validId(id)) throw new Error('Invalid response link.');
             const data = await api(responses(scope) + '/' + id + '/rating');
@@ -61,12 +61,12 @@
             if (data.log_id !== id || !Array.isArray(rules?.tags)) throw new Error('The returned rating does not match this reply.');
             let stored = data.rating;
             view.status.textContent = 'A rating is stored with this log entry only. It is not sent to a provider and does not change prompts.';
-            const form = panel(view, `<p class="rating-scale">Reply preview (first 400 characters)</p><blockquote class="rating-reply"></blockquote><form class="rating-form">
+            const form = panel(view, `<p class="rating-scale">Reply Preview (first 400 characters)</p><blockquote class="rating-reply"></blockquote><form class="rating-form">
                 <fieldset><legend>Score</legend>${[1,2,3,4,5].map(value => `<label><input type="radio" name="rating" value="${value}" required> ${value}</label>`).join('')}<span class="rating-scale">1 is bad, 5 is good</span></fieldset>
                 <fieldset><legend>Tags (optional)</legend>${rules.tags.map(tag => `<label><input type="checkbox" name="tags" value="${escape(tag)}"> ${escape(tagLabel(tag))}</label>`).join('')}</fieldset>
                 <label>Note (optional)<textarea name="note" rows="3" maxlength="${Number(rules.max_note_length)}"></textarea></label>
-                <label>What it should have said (optional)<textarea name="expected_reply" rows="3" maxlength="${Number(rules.max_expected_reply_length)}"></textarea></label>
-                <div class="event-actions"><button type="submit" class="btn-save">Save rating</button><button type="button" data-remove>Remove rating</button></div></form>`).querySelector('form');
+                <label>What It Should Have Said (optional)<textarea name="expected_reply" rows="3" maxlength="${Number(rules.max_expected_reply_length)}"></textarea></label>
+                <div class="event-actions"><button type="submit" class="btn-save">Save Rating</button><button type="button" data-remove>Remove Rating</button></div></form>`).querySelector('form');
             form.previousElementSibling.textContent = item.response_preview || 'No reply text was recorded.';
             const remove = form.querySelector('[data-remove]');
             const fill = () => {
@@ -148,7 +148,7 @@
     // The recorded request beside its replays. Replays are sent one connector at a time, only when the button is pressed.
     const openCompare = async (scope, item, opener, onChange) => {
         const id = item.replay_of_id ?? item.log_id;
-        const view = openDetail({title:'Compare connectors · Log #' + (validId(id) ? id : ''), loading:'Loading comparison…', scope, opener});
+        const view = openDetail({title:'Compare Connectors · Log #' + (validId(id) ? id : ''), loading:'Loading comparison…', scope, opener});
         try {
             if (!validId(id)) throw new Error('Invalid response link.');
             const [data, connectors] = await Promise.all([api(responses(scope) + '/' + id + '/replays'), api('/llm-connector?limit=200&order=id')]);
@@ -158,10 +158,10 @@
             // Replays name the connector; its ID is only the submitted value.
             const replayName = (cid) => { const item = connectors.items.find(entry => Number(entry.id) === cid); return item ? (item.label || (item.driver ? 'Unnamed · ' + item.driver : 'Unnamed connector')) : 'the chosen connector'; };
             view.status.textContent = 'Each replay sends the recorded prompt to the chosen connector once and costs one provider call. A replay is only stored in the request log: nothing is sent to the game and no game state changes.';
-            const tools = panel(view, `<form class="rating-form"><fieldset><legend>Replay on</legend>${connectors.items.length
+            const tools = panel(view, `<form class="rating-form"><fieldset><legend>Replay On</legend>${connectors.items.length
                 ? connectors.items.map(connector => `<label><input type="checkbox" name="connector" value="${escape(connector.id)}"> ${escape(connector.label || (connector.driver ? 'Unnamed · ' + connector.driver : 'Unnamed connector'))} · ${escape(connector.model || 'no model')}</label>`).join('')
                 : 'No LLM connector is configured.'}</fieldset>
-                <div class="event-actions"><button type="submit" title="Sends the recorded prompt once to each selected connector.">Replay on selected connectors (1 provider call each)</button><span class="rating-scale" data-left></span></div></form><div class="rating-compare"></div>`);
+                <div class="event-actions"><button type="submit" title="Sends the recorded prompt once to each selected connector.">Replay On Selected Connectors (1 provider call each)</button><span class="rating-scale" data-left></span></div></form><div class="rating-compare"></div>`);
             const form = tools.querySelector('form');
             const grid = tools.querySelector('.rating-compare');
             const left = tools.querySelector('[data-left]');
@@ -208,7 +208,7 @@
     // Send the recorded prompt and raw reply with the player's question, only after an explicit submit.
     const openExplain = async (scope, item, opener, global = false) => {
         const id = item.log_id;
-        const view = openDetail({title:'Explain response · Log #' + (validId(id) ? id : ''), loading:'Loading connectors…', scope, opener});
+        const view = openDetail({title:'Explain Response · Log #' + (validId(id) ? id : ''), loading:'Loading connectors…', scope, opener});
         try {
             if (!validId(id)) throw new Error('Invalid response link.');
             const connectors = await api('/llm-connector?limit=200&order=id');
@@ -221,8 +221,8 @@
             view.status.textContent = 'One provider call sends the recorded prompt, raw response and your question to the selected connector. The request and explanation are stored in the local LLM log, not sent to the game. Closing this dialog does not stop a request.';
             const form = panel(view, `<form class="rating-form">
                 <label>Question<textarea name="question" rows="4" maxlength="2000" required></textarea></label>
-                <label>Analysis connector<select name="connector" required><option value="">Choose a connector</option>${options}</select></label>
-                <div class="event-actions"><button type="submit" class="btn-save">Ask about this response (1 provider call)</button></div>
+                <label>Analysis Connector<select name="connector" required><option value="">Choose a connector</option>${options}</select></label>
+                <div class="event-actions"><button type="submit" class="btn-save">Ask About This Response (1 provider call)</button></div>
                 </form>`).querySelector('form');
             form.elements.question.focus();
             form.addEventListener('submit', async event => {
@@ -267,7 +267,7 @@
 
     // Counts and averages per connector, model and purpose; changing the period reads again.
     const openSummary = (scope, opener) => {
-        const view = openDetail({title:'Rating summary', loading:'Loading summary…', scope, opener});
+        const view = openDetail({title:'Rating Summary', loading:'Loading summary…', scope, opener});
         const tools = panel(view, `<form class="rating-form"><label>Period<select name="days"><option value="">All time</option>${[1,7,30,90].map(days => `<option value="${days}">Last ${days} day${days === 1 ? '' : 's'}</option>`).join('')}</select></label></form><div class="table-container" tabindex="0" role="region" aria-label="Rating summary"></div>`);
         const table = tools.querySelector('.table-container');
         // Only the latest period read may change the page; an older answer arriving late is dropped.
@@ -300,7 +300,7 @@
 
     // The stored text about what is rated well and badly; writing a new one is a separate, explicit provider call.
     const openInsight = async (scope, opener) => {
-        const view = openDetail({title:'What I rate well and badly', loading:'Loading stored summary…', scope, opener});
+        const view = openDetail({title:'What I Rate Well and Badly', loading:'Loading stored summary…', scope, opener});
         const show = (data, written = false) => {
             view.status.className = '';
             view.body.textContent = data.insight?.text ?? '';
@@ -315,11 +315,11 @@
             show(stored);
             const write = document.createElement('button');
             write.type = 'button';
-            write.textContent = 'Summarise now (1 provider call)';
+            write.textContent = 'Summarise Now (1 provider call)';
             write.title = 'Sends your best and worst rated replies, with your tags and notes, to the Characters & World connector or the default background connector.';
             const copy = document.createElement('button');
             copy.type = 'button';
-            copy.textContent = 'Copy text';
+            copy.textContent = 'Copy Text';
             view.actions.prepend(write, copy);
             copy.addEventListener('click', async () => {
                 if (!view.body.textContent) return;
