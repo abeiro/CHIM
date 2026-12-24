@@ -121,6 +121,9 @@ The built-in server address is `http://127.0.0.1:8100/chim`. For a separate serv
 CHIM 4 is a new mod. Disable or remove CHIM (Legacy) / AIAgent first, and never merge CHIM 4 into its folder.
 
 Choose one appearance. Classic is recommended.
+The other appearances are named after the interface mod each is made to fit: SkyUI, Nordic UI, Dear Diary Paper,
+Dear Diary Dark Mode, Untarnished UI and Edge UI. They are CHIM's own styles; CHIM is not affiliated with those mods
+and needs none of them.
 A separate mod that overrides `PrismaUI/views/CHIM/theme/override.css` can take precedence.
 The optional **VR Controls** step installs the Spell Wheel VR preset for Skyrim VR. It is off by default.
 

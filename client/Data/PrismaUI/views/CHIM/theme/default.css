@@ -46,7 +46,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     --chim-text: #e9e5dc;
     --chim-text-strong: #f6f2e9;
     --chim-text-muted: #a9a7a0;
-    --chim-text-dim: #75746f;
+    --chim-text-dim: #8a8880;
     --chim-accent: #dfbe86;
     --chim-enabled: #a6caa4;
     --chim-enabled-border: #657d64;
@@ -198,6 +198,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 
 /* Controls the pages let follow their text. */
 #focus-chatbox-shell .focus-chatbox-title,
+#chim-interact .interact-picker-search,
 #narrator-panel .narrator-form input,
 #narrator-panel .narrator-form textarea,
 #utilities-modal .breadcrumb-btn,
@@ -229,6 +230,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 #chim-chatbox,
 #narrator-panel,
 #master-modal,
+#startup,
 #utilities-modal,
 #chim-confirmation .confirmation-panel,
 #chim-diaries-panel,
@@ -343,6 +345,11 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 
 #focus-chatbox-shell .chatbox-targets-list::-webkit-scrollbar-thumb {
     background: var(--chim-frame);
+}
+
+/* The Scene and Advanced drawers' thin bar ignores the page's orange scrollbar thumb and draws bright. */
+#focus-chatbox-shell .chat-drawer-body {
+    scrollbar-color: var(--chim-frame) var(--chim-surface-sunken);
 }
 
 #focus-chatbox-shell .chatbox-target-item {
@@ -596,7 +603,8 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     border-color: var(--chim-frame-bright);
 }
 
-#narrator-panel .profile-menu-select {
+#narrator-panel .profile-menu-select,
+#profile-dialog #profile-panel .profile-menu-select {
     border-color: var(--chim-frame);
     border-radius: 3px;
     background-color: var(--chim-surface-raised);
@@ -606,12 +614,14 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-text-strong);
 }
 
-#narrator-panel .profile-menu-select:hover:not(:disabled) {
+#narrator-panel .profile-menu-select:hover:not(:disabled),
+#profile-dialog #profile-panel .profile-menu-select:hover:not(:disabled) {
     background-color: var(--chim-surface-raised-hover);
     border-color: var(--chim-frame-bright);
 }
 
-#narrator-panel .profile-menu-select option {
+#narrator-panel .profile-menu-select option,
+#profile-dialog #profile-panel .profile-menu-select option {
     background: var(--chim-option-fill);
     color: var(--chim-text-strong);
 }
@@ -1357,6 +1367,12 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     box-shadow: 0 0 0 4px var(--chim-focus-halo);
 }
 
+/* Settings and the NPC editor style no scrollbar: tint the engine's bright default one. It inherits. */
+#settings-shell,
+#editor-modal {
+    scrollbar-color: var(--chim-frame) var(--chim-surface-sunken);
+}
+
 /*
  * ===== Server browser (browser.html): local frame only =====
  * The server page inside the frame is remote content: no theme rule reaches it.
@@ -1778,7 +1794,11 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 #bgl-panel .bgl-roster tr.is-selected td { background: var(--chim-primary-fill); }
 #bgl-panel .bgl-roster tr:hover td { background: var(--chim-wash); }
 #bgl-panel .bgl-state-badge.bgl-own { color: var(--chim-enabled); border-color: var(--chim-enabled-border); }
-#settings-shell input[type="checkbox"], #editor-modal input[type="checkbox"] { accent-color: var(--chim-accent); }
+/* A dark colour scheme keeps an unticked box from drawing as a bright white square on the panels. */
+#settings-shell input[type="checkbox"], #editor-modal input[type="checkbox"] { accent-color: var(--chim-accent); color-scheme: dark; }
+/* An override that is off dims only its control; the "Global: 0.85" note says which value is in use. */
+:is(#settings-shell, #editor-modal) .override-field.disabled .field { opacity: 1; }
+:is(#settings-shell, #editor-modal) .override-field.disabled .field > :not(.override-inherited) { opacity: .48; }
 
 /* Keep artwork references in the theme directory, including Interact. */
 #chim-interact .interact-panel {

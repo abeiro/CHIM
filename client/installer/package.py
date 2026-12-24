@@ -9,14 +9,22 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 INSTALLER = Path(__file__).resolve().parent
 OVERRIDE = "PrismaUI/views/CHIM/theme/override.css"
+# Folder key: (FOMOD label, description). Each palette is CHIM's own style, labelled by the interface it is made to sit beside.
 THEMES = {
-    "Classic": "Original CHIM styling with three columns, dark panels and gold accents.",
-    "Silver": "Two columns with compact rows, condensed lettering and silver highlights.",
-    "Frosthold": "Three columns with angular borders, cold steel and bold labels.",
-    "Parchment": "An open journal with two columns, red ink and a light chat panel. Other tools use dark leather.",
-    "Candlelight": "Two columns of amber lettering on a dark journal page.",
-    "Glass": "Four columns of icons over labels on a translucent charcoal panel.",
-    "Gilded": "Three columns with diamond icons and fine gold rules.",
+    "Classic": ("Classic", "CHIM's own look: dark panels, a thin silver frame and gold accents in three columns. "
+                           "Pick this for the default Skyrim menus or if you are not sure."),
+    "Silver": ("SkyUI", "Matches the SkyUI look: two columns of compact rows, condensed lettering and silver highlights. "
+                        "Pick this if you use SkyUI with its default skin."),
+    "Frosthold": ("Nordic UI", "Matches the Nordic UI look: three columns of angular steel-framed buttons with bold capitals. "
+                               "Pick this if you use Nordic UI."),
+    "Parchment": ("Dear Diary Paper", "Matches the Dear Diary Paper look: an open journal page with red ink in two columns. "
+                                      "Pick this if you use Dear Diary Paper."),
+    "Candlelight": ("Dear Diary Dark Mode", "Matches the Dear Diary Dark Mode look: amber lettering on a dark journal page "
+                                            "in two columns. Pick this if you use Dear Diary Dark Mode."),
+    "Glass": ("Untarnished UI", "Matches the Untarnished UI look: four columns of icons over labels on a flat translucent "
+                                "panel. Pick this if you use Untarnished UI."),
+    "Gilded": ("Edge UI", "Matches the Edge UI look: three columns with diamond icons and fine gold rules. "
+                          "Pick this if you use Edge UI."),
 }
 # The optional Spell Wheel VR preset ships from client/optional, outside the Core folder.
 SPELL_WHEEL_VR = INSTALLER.parent / "optional/Spell Wheel VR/SKSE/Plugins/SpellWheelVR_CustomKeypress_CHIM.ini"
@@ -110,7 +118,7 @@ def package(core: Path, archive: Path, version: str) -> None:
 
             output.write(SPELL_WHEEL_VR, f"Optional/SpellWheelVR/SKSE/Plugins/{SPELL_WHEEL_VR.name}")
 
-            for name, description in THEMES.items():
+            for name, (label, description) in THEMES.items():
                 preview = f"fomod/previews/{name}.jpg"
                 source = f"Themes/{name}/override.css"
                 output.write(INSTALLER / "previews" / f"{name}.jpg", preview)
@@ -120,7 +128,10 @@ def package(core: Path, archive: Path, version: str) -> None:
                     palette = (INSTALLER / "themes" / f"{name}.css").read_bytes()
                     output.writestr(source, shared + b"\n" + palette)
 
-                choice = ET.SubElement(theme_choices, "plugin", name=name)
+                if name != "Classic":
+                    description += (f" This is CHIM's own style, made to fit {label}. CHIM is not affiliated with {label}, "
+                                    f"which is not included or required.")
+                choice = ET.SubElement(theme_choices, "plugin", name=label)
                 ET.SubElement(choice, "description").text = description
                 ET.SubElement(choice, "image", path=preview)
                 files = ET.SubElement(choice, "files")
