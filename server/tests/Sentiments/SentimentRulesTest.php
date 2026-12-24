@@ -11,6 +11,7 @@ use Chim\Lib\PlayerName;
 use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentReport;
 use Chim\Managers\SentimentManager\SentimentRules;
 use Chim\Managers\SentimentManager\SentimentSources;
 use Chim\Managers\WorldManager\WorldManager;
@@ -24,6 +25,25 @@ final class SentimentRulesTest extends TestCase
     protected function tearDown(): void
     {
         PlayerName::set('');
+    }
+
+    /** fade(): the feelings at the last evaluation and now, the time between and the share of Fade Time; 0 never fades. */
+    public function testFadeSinceLastInteraction(): void
+    {
+        $state = ['anchor' => ['vector' => ['Trust' => 60, 'Fear' => 20] + SentimentClassifier::zeroVector(), 'gamets' => 10 * self::DAY], 'evidence' => []];
+        $fade = SentimentReport::fade($state, 40 * self::DAY + intdiv(self::DAY, 2), new SentimentParameters());
+        self::assertSame([60, 40, '30 days 12 hours', 34, 90.0], [$fade['last']['vector']['Trust'], $fade['now']['vector']['Trust'], $fade['elapsed'],
+            $fade['faded_percent'], $fade['fade_days']]);
+        self::assertSame(0, SentimentReport::fade($state, 5 * self::DAY, new SentimentParameters())['elapsed_gamets'], 'never before the last interaction');
+        self::assertSame(100, SentimentReport::fade($state, 500 * self::DAY, new SentimentParameters())['faded_percent']);
+        self::assertNull(SentimentReport::fade(['anchor' => null], self::DAY, new SentimentParameters()));
+        self::assertSame(['0 hours', '1 day', '2 days 1 hour'], [SentimentReport::duration(0), SentimentReport::duration(self::DAY), SentimentReport::duration(2 * self::DAY + intdiv(self::DAY, 24))]);
+
+        $kept = SentimentReport::fade($state, 400 * self::DAY, new SentimentParameters(fadeGamets: 0));
+        self::assertSame([60, 0], [$kept['now']['vector']['Trust'], $kept['faded_percent']]);
+        $entry = ['npc' => 'Lydia', 'id' => 7, 'vector' => $kept['now']['vector'], 'labels' => [], 'evaluations' => 3, 'timeline' => [], 'stopped' => null,
+            'settings' => [], 'fade' => $kept];
+        self::assertStringContainsString('Fade Time is off', SentimentReport::html([$entry], 'Varek', []));
     }
 
     /** The multiplier is 4 / sqrt(n + 1), never below 0.9, and a score of 2 changes nothing. */

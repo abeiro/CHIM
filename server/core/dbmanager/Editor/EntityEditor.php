@@ -740,6 +740,7 @@ final class EntityEditor
             'evaluations' => 0,
             'updated_gamets' => null,
             'history' => [],
+            'fade' => null,
         ];
         $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0), $parameters);
         if ($current === null) {
@@ -757,7 +758,27 @@ final class EntityEditor
             'evaluations' => $current['evaluations'],
             'updated_gamets' => $current['updated_gamets'],
             'history' => array_slice($history, 1, 12),
+            'fade' => self::sentimentFadeAnswer($current['fade']),
         ] + $answer;
+    }
+
+    /**
+     * The fade part of the player-sentiments answer: the feelings at the last interaction and now, with the game
+     * time between them and the share of the Fade Time it used.
+     *
+     * @param array<string, mixed>|null $fade SentimentReport::fade()
+     * @return array<string, mixed>|null
+     */
+    private static function sentimentFadeAnswer(?array $fade): ?array
+    {
+        if ($fade === null) {
+            return null;
+        }
+        $point = static fn (array $at): array => ['gamets' => $at['gamets'], 'vector' => $at['vector'],
+            'labels' => array_map(static fn (array $label): array => array_intersect_key($label, array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $at['labels'])];
+
+        return ['last' => $point($fade['last']), 'now' => $point($fade['now']), 'elapsed_gamets' => $fade['elapsed_gamets'],
+            'elapsed' => $fade['elapsed'], 'faded_percent' => $fade['faded_percent'], 'fade_days' => $fade['fade_days']];
     }
 
     /**
@@ -858,7 +879,7 @@ final class EntityEditor
         $budget = $ask ? SentimentWorker::remainingBudget($config) : null;
         $limit = $ask ? min(self::REPORT_MAX_REQUESTS, $budget ?? self::REPORT_MAX_REQUESTS) : null;
         $entry = SentimentReport::replay($playthroughId, $source, $evaluator, SentimentParameters::forCharacter($config, $source),
-            SentimentRecalculation::startState($playthroughId, $source), null, $limit);
+            SentimentRecalculation::startState($playthroughId, $source), null, $limit, null, null, ContextEventDAO::findLatestGamets($playthroughId));
         $notes = ["Save {$playthroughId}. Model: {$driver->getModel()}. Replayed from where the history of this relationship starts, with the current settings: "
             . 'with unchanged settings it ends where the learned feelings are.'];
         $notes[] = $ask
