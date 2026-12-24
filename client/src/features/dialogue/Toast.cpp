@@ -7,9 +7,11 @@
 
 #include "features/dialogue/Toast.h"
 #include "skyrim/GameTask.h"
+#include "features/dialogue/ConsumeItem.h"
 #include "features/dialogue/DirectorSceneActions.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ActionEvents.h"
@@ -806,8 +808,8 @@ namespace chim {
     }
 
     void Toast::drinkCarried(RE::Actor& argActor, std::int64_t argMessageId) {
-        // Game thread. The toast drinks one carried drink when the NPC has one. Having none is fine:
-        // the animation alone is the toast. Quest items and poison are never drunk.
+        // Game thread. The toast drinks one carried drink when the NPC has one and shows the Consume HUD
+        // line for it. Having none is fine: the animation alone is the toast. Quest items and poison are never drunk.
         auto inventory = argActor.GetInventory([](RE::TESBoundObject& argObject) {
             const auto* item = argObject.As<RE::AlchemyItem>();
             return item && DrinkAnimation::isDrink(*item);
@@ -823,6 +825,12 @@ namespace chim {
                 accepted);
             if (accepted) {
                 ActionEvents::onNpcConsumed(&argActor, drink);
+                // The Consume HUD line, so a drink the toast used up does not look missing later.
+                const auto* display = entry->GetDisplayName();
+                const auto notice = ConsumeItem::noticeFor(argActor, display && *display ? Text::from(display) : Text::from(drink->GetName()));
+                if (!notice.empty()) {
+                    RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                }
             }
             return;
         }
