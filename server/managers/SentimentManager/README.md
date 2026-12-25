@@ -1,7 +1,8 @@
 # SentimentManager: sentiments
 
-CHIM's sentiment system, ported from the sentiments proof of concept and on by default. Phase 1 covers
-**NPC → player** only; sentiments between NPCs (Phase 2) are not built yet.
+CHIM's sentiment system, ported from the sentiments proof of concept and on by default. Phase 1 learns
+**NPC → player** only. Between NPCs, only the start feelings from the NPCs' bio seeds are stored (see
+[Bio seeds](#bio-seeds-npc--npc-start)); learning between NPCs (Phase 2) is not built yet.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt
@@ -51,6 +52,7 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
 | `SentimentManager` | Reads the current feelings for the prompt and the editor; the backfill start. |
 | `SentimentRecalculation` | Estimates and queues a recalculation. |
+| `SentimentSeeds` | Writes the NPC → NPC start states from bio seeds (`core_npc.sentiments`). |
 | `SentimentReport` | Replays one NPC's history step by step and renders the detailed HTML report (script and editor). |
 | `workers/Sentiments/SentimentWorker` | The `sentiments` background worker. |
 
@@ -86,6 +88,30 @@ An NPC never evaluated starts where `backfill` says. With `days` or `now` the wo
 with a zero vector and the cursor on the newest event at or before the start (`ContextEventDAO::findLatestEventAtOrBefore()`);
 `state.start` keeps that point for recalculations.
 
+## Bio seeds: NPC → NPC start
+
+An NPC's bio seed (`core_npc.sentiments`, a `chim-sentiment-seed-1` document checked by
+`NpcProfileValues::validateSentimentSeed()`) holds its authored start feelings toward other named NPCs. It never
+names the player, so NPC → player feelings still start empty and are only learned. The bundled bios, CSV imports
+and biography templates fill it.
+
+`SentimentSeeds` turns each seed target into an NPC → NPC row (`target_kind = 'npc'`) of `core_npc_sentiment_snapshot`:
+
+- **Used:** the 17-feeling vector, unchanged, as the engine anchor; the Context or History evidence records,
+  unchanged and without a game time (so they never fade); the labels the classifier gives them with the NPC's
+  thresholds; the relation text, the target's name and a digest of the target (in `state.seed`). Interactions start at 0.
+- **Not used:** the note, best and worst texts (they stay in the seed), and every target whose name is not the
+  canonical name of exactly one other NPC (compared without case): unknown, ambiguous and self names start nothing.
+
+It runs when an NPC is registered (`npc.add`), in the active save, for the NPC's own seed and for every seed that
+names it, while `sentiments.enabled` is on for the seed's NPC. A seed-only row is replaced when its target changes in
+the seed and removed when the target leaves it. A snapshot must name a cursor, so the rows sit on the save's oldest
+event: loading an older save keeps them, and a save with no event yet gets them at the next registration. Nothing
+learns between NPCs yet, so seeded feelings do not fade or change, and they are not in the dialogue prompt.
+
+The NPC → player worker, prompt, report and recalculation read and write only `target_kind = 'player'` rows, so they
+never see these.
+
 ## Storage
 
 - `core_npc_sentiment_snapshot` (release baseline, mapped read-only by
@@ -93,7 +119,7 @@ with a zero vector and the cursor on the newest event at or before the start (`C
   worker run that moved a pair, with the engine state, the vector, the labels and the cursor. The newest 50 rows of
   a pair are kept. `cursor_event_id` and `cursor_diary_id` cascade: a load that deletes newer events removes the
   snapshots built on them and the worker resumes from the newest surviving one. `target_kind` / `target_character_id`
-  are ready for NPC → NPC.
+  are also used by the seeded NPC → NPC rows.
 - `core_npc_sentiment_recalculation` (release baseline, mapped read-only by
   `AbstractNpcSentimentRecalculation`, owned by `NpcSentimentRecalculationDAO`): one pending recalculation per pair,
   with its own engine state and progress. Its cursor columns are `ON DELETE SET NULL`: when a load removes them the
@@ -130,7 +156,9 @@ earlier vectors, plus `fade` (`SentimentReport::fade()`): the vector and labels 
 interaction, with the player present) and now (the newest event of the save), the game time between them, the
 share of the NPC's Fade Time it used (`faded_percent`) and `fade_days`. The card draws a faded feeling as a pale bar
 of its old value behind the current one with "old→now", and a line with the time apart, the percentage and the old
-labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Sentiments. The switch is
+labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Sentiments. The same answer's
+`toward_npcs` (each other NPC's newest row: target, relation, seeded, evaluations, vector and labels without evidence
+text) is shown below it as **Feelings Toward Others (Seeded)**. The switch is
 **Sentiments** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
 is **Sentiments Model** with the other decision connectors.
 
@@ -176,7 +204,8 @@ snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp
    `SentimentSources` already keeps the listener of each line; the engine state is per pair, so the unit becomes
    (source, target). Mentions of NPCs in diaries need a stricter match than the POC's regex (full names, aliases
    from `core_npc_actor`, no short names).
-2. **Vanilla seed.** The first time an NPC speaks to another NPC (typically in Multichat) the server asks the game,
+2. **Vanilla seed.** Bio seeds already start the NPC → NPC rows (see Bio seeds); learning would continue
+   from them, from their cursor on the save's oldest event. The first time an NPC speaks to another NPC (typically in Multichat) the server asks the game,
    through `GameRpc`, for `GetRelationshipRank`, `GetFactionRank` of shared factions, `HasFamilyRelationship`,
    `HasAssociation` (spouse, courting, sibling) and whether one is the other's follower, and turns them into a start
    vector and evidence (for example rank 4 "Lover" → Love 60, Affection 50; rank 1 "Friend" → Affection 30, Trust 25;

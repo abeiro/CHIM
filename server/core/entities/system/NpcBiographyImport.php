@@ -20,8 +20,9 @@
  * when every line is an explicit "* text" bullet, as active goals with ids
  * taken from their text
  * (NpcProfileValues::parseCatalogGoals()); other goals text is reported as
- * unusual_catalog_value and never filled. Stock sentiments (core_npc.sentiments) are seeds the
- * sentiment engine does not read yet.
+ * unusual_catalog_value and never filled. Stock sentiments (core_npc.sentiments) are seeds: when the
+ * NPC is registered, SentimentSeeds starts its NPC -> NPC sentiments from them in the active save. NPC -> NPC
+ * learning comes later, and they never start feelings toward the player.
  * Voice filters, race, gender, translations and an NPC's own notes are not
  * imported, and an NPC's Custom text (core_npc_custom) is never read or
  * written.

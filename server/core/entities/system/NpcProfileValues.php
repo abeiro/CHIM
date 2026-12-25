@@ -18,7 +18,7 @@
  * second store (withoutBackgroundLifeGoals()). Every rule here works on plain
  * values and never touches the database. A sentiment seed (core_npc.sentiments)
  * holds an NPC's authored start feelings towards other named NPCs
- * (validateSentimentSeed()); the sentiment engine does not read it yet.
+ * (validateSentimentSeed()); SentimentSeeds turns it into the NPC's NPC -> NPC start state in each save.
  */
 declare(strict_types=1);
 

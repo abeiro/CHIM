@@ -877,7 +877,8 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
 The feelings one NPC learned toward the player in one playthrough are read at
 `/edit/playthrough/{playthrough_id}/sentiments/{source}/player`,
 with a detailed report at `.../player-report` and a recalculation at
-`.../player-recalculation`. See
+`.../player-recalculation`. The same answer's `toward_npcs` lists the NPC's feelings toward other NPCs, so far only
+those started from its bio seed. See
 [`managers/SentimentManager/README.md`](../../../managers/SentimentManager/README.md).
 Any other path under `sentiments` is `404`.
 

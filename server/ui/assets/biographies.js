@@ -35,7 +35,7 @@
         npc_static_bio:['Background','Where they come from and what shaped them.','textarea',4],
         appearance:['Appearance','How they look: build, face, clothing, anything distinctive.','textarea',3],
         personality:['Personality','Their traits, habits and temper.','textarea',3],
-        sentiments:['Sentiments','Starting feelings toward other NPCs, as <code>chim-sentiment-seed-1</code> JSON. Stored with the NPC; not used in dialogue yet.','textarea',3],
+        sentiments:['Sentiments','Starting feelings toward other NPCs, as <code>chim-sentiment-seed-1</code> JSON. Stored with the NPC; in each save they start its feelings toward those NPCs. Learning between NPCs comes later.','textarea',3],
         occupation:['Occupation','Their job or role.','textarea',2],
         skills:['Skills','What they are good at. Added to their background as expertise.','textarea',2],
         speechstyle:['Speech style','How they talk: vocabulary, accent, mannerisms.','textarea',2],
@@ -208,7 +208,7 @@
             if (!present.length) continue;
             const section = element('section','bio-profile-group');
             section.append(element('h3','',group));
-            if (group === 'Sentiments') section.append(element('small','bio-profile-hint','Starting feelings toward other NPCs, with each target\'s strongest feelings. Stored with the NPC; not used in dialogue yet.'));
+            if (group === 'Sentiments') section.append(element('small','bio-profile-hint','Starting feelings toward other NPCs, with each target\'s strongest feelings. Stored with the NPC; in each save they start its feelings toward those NPCs. Learning between NPCs comes later.'));
             for (const key of present) {
                 const field = element('div','profile-field');
                 if (keys.length > 1) field.append(element('h4','',profileLabels[key]));
