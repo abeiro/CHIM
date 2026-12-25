@@ -2,7 +2,7 @@
 
 Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, choose the item from the list, type a name and a short bio, optionally pick a voice or tick **Private**, then press **Make this an NPC**. The list offers the aimed item first, then up to 24 named items within about 15 m that pass the same binding rules, nearest first; items already object NPCs are left out. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
 
-An object NPC is public, like any NPC, unless it is made **Private** (see below). It replaces the retired talking objects, private narrator definitions bound to an item.
+An object NPC is public, like any NPC, unless it is made **Private** (see below).
 
 ## Talking to it
 
@@ -115,5 +115,5 @@ A reply addressed to an object is watched until its first line ends or 120 secon
 - It cannot be a group-conversation member, so it never answers in Rechat while a group conversation is on.
 - NPCs do not turn their heads to an object they speak to; they face the player.
 - Any container change of the object's base, even of another copy, ends a Rechat exchange it is part of (the same rule as its direct reply).
-- Retired talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
+- Binding by base type or stack is not supported, and an item given to an NPC is not followed.
 - The name cannot be changed.

@@ -451,7 +451,6 @@ retried from that dialog; check the saved profile list first.
 This is an initial settings adapter, not full legacy parity. Preset and
 provider-test dialogs are not ported here; profile deletion has its own
 guarded confirmation (see [evidence](evidence/profile-delete.md)).
-The [port ledger](PORTING.md) tracks all remaining slices and backend gaps.
 See [settings evidence](evidence/settings.md) for checks and acceptance limits.
 
 ## Shared keys and connector readiness

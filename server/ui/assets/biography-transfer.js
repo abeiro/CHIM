@@ -60,11 +60,14 @@ window.ChimBiographyTransfer = (() => {
         if (!candidates.length) throw new Error('CSV needs at least a name and core description, with valid quoting.');
         const {rows,delimiter,legacy} = candidates[0];
         const header = rows[0].some(value=>value.trim().toLowerCase() === 'npc_name');
-        let names = [...DONOR_COLUMNS,'tts_filter_preset'];
+        let names;
         if (header) {
             names = rows.shift().map(name=>name.trim().toLowerCase());
             if (new Set(names).size !== names.length || names.some(name=>![...COLUMNS,'relationships','tts_filter_preset'].includes(name))) throw new Error('CSV has an unknown or repeated column.');
         }
+        rows.forEach((row,index)=>{ rows[index] = row.map(window.ChimConnectorCSV.unprefix); });
+        // Without a header, column 7 is CHIM sentiment seed JSON when any row starts it with '{', else donor relationships text.
+        if (!header) names = [...(rows.some(row=>(row[6] ?? '').trim().startsWith('{')) ? COLUMNS : DONOR_COLUMNS),'tts_filter_preset'];
         checkRows(rows);
         if (!rows.length) throw new Error('CSV has no biography rows.');
         const seen = new Set();
@@ -77,10 +80,10 @@ window.ChimBiographyTransfer = (() => {
             const fields = {};
             for (const [key,value] of Object.entries(source)) if (key !== 'npc_name' && key !== 'relationships') fields[key] = value === '' ? null : value;
             if (fields.goals !== null && fields.goals !== undefined) {
-                const lines = fields.goals.split(/\r?\n/);
+                // A line that does not start a new '* ' bullet continues the goal before it, so goal line breaks survive.
                 let texts;
-                if (lines.every(line=>line.startsWith('* '))) texts = lines.map(line=>line.slice(2));
-                else if (lines.length === 1) texts = lines;
+                if (fields.goals.startsWith('* ')) texts = fields.goals.split(/\r?\n(?=\* )/).map(line=>line.slice(2));
+                else if (!/[\r\n]/.test(fields.goals)) texts = [fields.goals];
                 else throw new Error('Goals in CSV row ' + (index+1) + ' need one plain goal or explicit * bullets. Use native JSON to preserve structured goals.');
                 fields.goals = texts.map(text=>({id:goalId(),text,status:'active'}));
             }
@@ -94,7 +97,7 @@ window.ChimBiographyTransfer = (() => {
     }
     function encodeCsv(items) {
         checkRows(items);
-        const cell = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
+        const cell = window.ChimConnectorCSV.cell;
         const rows = items.map(item=>COLUMNS.map(column=>{
             if (column === 'npc_name') return item.name;
             const value = item.fields?.[column];

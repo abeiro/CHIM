@@ -1,6 +1,6 @@
 # World observations: location and weather sent by the plugin
 
-Status: implemented 2026-11-05 on `codex/client-world-observations-20261105`. Locally built (Release `chim`); not tested in game. The server does not yet check or use the new keys and rejects unnamed location events (see "Server gates").
+Status: implemented 2026-11-05. Locally built (Release `chim`); not tested in game. The server does not yet check or use the new keys and rejects unnamed location events (see "Server gates").
 
 `skyrim/WorldObservation` reads where the player is. `ContextEvents::locationJson` turns that reading into JSON. Both the `location` context event and the `location` object of `dialogue.request` use this same reader and JSON, so the two always describe a place the same way.
 

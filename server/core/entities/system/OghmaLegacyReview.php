@@ -26,18 +26,18 @@ final class OghmaLegacyReview
         }
         $raw = $body['document'];
         if (!mb_check_encoding($raw, 'UTF-8') || str_contains($raw, "\0")) {
-            throw new InvalidArgumentException('Legacy documents must be UTF-8 without NUL characters.');
+            throw new InvalidArgumentException('Files to convert must be UTF-8 without NUL characters.');
         }
         $raw = preg_replace('/\A\xEF\xBB\xBF/', '', $raw);
         $decoded = $body['format'] === 'csv' ? self::csvRows($raw) : json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
         if ($body['format'] === 'json' && $decoded !== json_decode($raw, true, 64, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING)) {
-            throw new InvalidArgumentException('Legacy integers must fit 64 bits; larger identifiers must be JSON strings.');
+            throw new InvalidArgumentException('Integers must fit 64 bits; larger identifiers must be JSON strings.');
         }
         $pending = [$decoded];
         while ($pending !== []) {
             $value = array_pop($pending);
             if (is_string($value) && str_contains($value, "\0")) {
-                throw new InvalidArgumentException('Legacy documents cannot contain NUL characters.');
+                throw new InvalidArgumentException('Files to convert cannot contain NUL characters.');
             }
             if (is_array($value)) {
                 foreach ($value as $key => $child) {
@@ -48,7 +48,7 @@ final class OghmaLegacyReview
         }
         $rows = is_array($decoded) && !array_is_list($decoded) ? ($decoded['rows'] ?? null) : $decoded;
         if (!is_array($rows) || !array_is_list($rows) || count($rows) > 20000) {
-            throw new InvalidArgumentException('Legacy documents must contain a list of at most 20000 rows.');
+            throw new InvalidArgumentException('Files to convert must contain a list of at most 20000 rows.');
         }
         unset($decoded, $raw, $body);
         $package = self::catalogOperation(static fn (): array => OghmaImporter::loadPackage(OghmaImporter::BUNDLED_PACKAGE));
@@ -72,8 +72,14 @@ final class OghmaLegacyReview
         }
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         // Keep all rows in native sorting so duplicate topics retain its all-duplicates review rule.
-        $sorted = self::catalogOperation(static fn (): array => OghmaImporter::reviewLegacy(json_encode($rows, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), OghmaImporter::BUNDLED_PACKAGE, $now));
+        $legacyJson = json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
         unset($rows, $factory);
+        // CSV rows repeat their header keys, so a valid file can still grow past the native reader's limit.
+        if (strlen($legacyJson) > OghmaImporter::MAX_LEGACY_BYTES) {
+            throw new InvalidArgumentException('The converted rows are larger than 64 MiB. Split the file and convert each part. No data was written.');
+        }
+        $sorted = self::catalogOperation(static fn (): array => OghmaImporter::reviewLegacy($legacyJson, OghmaImporter::BUNDLED_PACKAGE, $now));
+        unset($legacyJson);
         $blockedTopics = [];
         foreach ($blocked as $entry) {
             $blockedTopics[$entry['topic']] = array_values(array_unique([...($blockedTopics[$entry['topic']] ?? []), ...$entry['reasons']]));
@@ -122,7 +128,7 @@ final class OghmaLegacyReview
         try {
             return $operation();
         } catch (InvalidArgumentException|ErrorException) {
-            throw new InvalidArgumentException('The bundled Oghma package or complete legacy conversion failed validation. No data was written.');
+            throw new InvalidArgumentException('The bundled Oghma package or complete conversion failed validation. No data was written.');
         } finally {
             restore_error_handler();
         }
@@ -148,31 +154,31 @@ final class OghmaLegacyReview
             } elseif ($char === '"' && $state === 0) {
                 $state = 2;
             } elseif ($state === 3 || $char === '"') {
-                throw new InvalidArgumentException('Legacy CSV has malformed quoting.');
+                throw new InvalidArgumentException('The CSV has malformed quoting.');
             } else {
                 $state = 1;
             }
         }
         if ($state === 2) {
-            throw new InvalidArgumentException('Legacy CSV has an unclosed quoted field.');
+            throw new InvalidArgumentException('The CSV has an unclosed quoted field.');
         }
         $stream = fopen('php://temp/maxmemory:1048576', 'w+');
         if ($stream === false) {
-            throw new InvalidArgumentException('The legacy CSV could not be read.');
+            throw new InvalidArgumentException('The CSV could not be read.');
         }
         try {
             if (fwrite($stream, $raw) !== strlen($raw) || !rewind($stream)) {
-                throw new InvalidArgumentException('The complete legacy CSV could not be read.');
+                throw new InvalidArgumentException('The complete CSV could not be read.');
             }
             $header = fgetcsv($stream, 0, ',', '"', '');
             $required = ['topic', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic'];
             $allowed = [...$required, 'aliases', 'tags', 'category', 'retrieval_phrases'];
             if (!is_array($header)) {
-                throw new InvalidArgumentException('Legacy CSV needs named column headers.');
+                throw new InvalidArgumentException('The CSV needs named column headers.');
             }
             $header = array_map(static fn (?string $field): string => strtolower(trim($field ?? '')), $header);
             if (count(array_unique($header)) !== count($header) || array_diff($required, $header) !== [] || array_diff($header, $allowed) !== []) {
-                throw new InvalidArgumentException('Legacy CSV needs unique supported column names and all five topic/text/knowledge columns. Positional or unknown columns are not guessed.');
+                throw new InvalidArgumentException('The CSV needs unique supported column names and all five topic/text/knowledge columns. Positional or unknown columns are not guessed.');
             }
             $rows = [];
             while (($cells = fgetcsv($stream, 0, ',', '"', '')) !== false) {
@@ -180,7 +186,7 @@ final class OghmaLegacyReview
                     continue;
                 }
                 if (count($cells) !== count($header) || count($rows) >= 20000) {
-                    throw new InvalidArgumentException('Legacy CSV must have at most 20000 complete rows matching its header.');
+                    throw new InvalidArgumentException('The CSV must have at most 20000 complete rows matching its header.');
                 }
                 $rows[] = array_combine($header, $cells);
             }

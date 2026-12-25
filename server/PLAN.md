@@ -118,8 +118,7 @@ All database access must go through `core/dbmanager`. Persistent entities should
 Tables named `core_*` use the Doctrine mapped Abstract entity, business entity
 and DAO approach. Specialized tables outside that approach use another name.
 The prefix describes persistence ownership, not simply membership in CHIM.
-See [the database architecture](core/dbmanager/PLAN.MD) and
-[the existing-exception alignment plan](core/dbmanager/CORE-ENTITY-ALIGNMENT.md).
+See [the database architecture](core/dbmanager/PLAN.MD).
 Existing exceptions require explicit data-preserving changes; this rule does
 not authorize automatic renames or schema updates.
 

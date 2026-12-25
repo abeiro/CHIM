@@ -44,9 +44,19 @@ window.ChimConnectorCSV = (() => {
         }
         return rows;
     }
+    // Spreadsheets run a cell that starts like a formula, so exports prefix one apostrophe (also before an
+    // existing one, but not before a plain number) and imports remove exactly one from each data cell.
+    const formula = /^(?:'|[\t\r\n]|[\s\uFEFF]*[=+@-])/, number = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+    function cell(value) {
+        value = String(value ?? '');
+        if (formula.test(value) && !number.test(value)) value = "'" + value;
+        return '"' + value.replaceAll('"','""') + '"';
+    }
+    const unprefix = value => value.startsWith("'") ? value.slice(1) : value;
     function decode(text,schema,legacyEscapes = false) {
+        let parsed = false;
         try {
-            const rows = parse(text,legacyEscapes);
+            const rows = parse(text,legacyEscapes); parsed = true;
             if (rows.length !== 2) throw new Error('Each CSV file must contain a header and one connector row.');
             const names = rows[0].map(name => name.trim().toLowerCase());
             if (new Set(names).size !== names.length || names.some(name => !name) || rows[1].length !== names.length) throw new Error('CSV headers or column counts are invalid.');
@@ -56,7 +66,7 @@ window.ChimConnectorCSV = (() => {
                 if (name === 'id') continue;
                 const field = fields.get(name);
                 if (!field) throw new Error('Unsupported CSV column: ' + name);
-                let value = rows[1][index];
+                let value = unprefix(rows[1][index]);
                 const empty = field.type === 'string' ? value === '' : value.trim() === '';
                 if (empty && field.nullable) value = null;
                 else if (empty && !field.required_on_create) continue;
@@ -78,13 +88,13 @@ window.ChimConnectorCSV = (() => {
             return Object.fromEntries(values);
         } catch (error) {
             // The donor's default CSV writer also leaves backslash-escaped quotes inside JSON.
-            if (!legacyEscapes) return decode(text,schema,true);
-            throw error;
+            if (legacyEscapes) throw error;
+            // When both readings fail, report the standard one's error unless that reading could not parse the file.
+            try { return decode(text,schema,true); } catch (legacyError) { throw parsed ? error : legacyError; }
         }
     }
     function encode(item,schema) {
         const fields = ['id',...schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only).map(field => field.name)];
-        const cell = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
         return fields.map(cell).join(',') + '\r\n' + fields.map(name => cell(typeof item[name] === 'object' && item[name] !== null ? JSON.stringify(item[name]) : item[name])).join(',') + '\r\n';
     }
     // Donor editor-row Export: downloads the saved connector (not the draft) as a donor-format CSV.
@@ -175,5 +185,5 @@ window.ChimConnectorCSV = (() => {
             },{once:true}); input.click();
         });
     }
-    return {bind,bindExport,parse,decode,encode};
+    return {bind,bindExport,parse,decode,encode,cell,unprefix};
 })();

@@ -95,11 +95,11 @@ prints one JSON line per considered placement or unmatched key, and a summary. O
   role), a 17-feeling vector, Context or History evidence and the relation, note,
   best and worst text. It is stored in `core_npc.sentiments` and shown read only;
   when the NPC is registered it starts the NPC's NPC -> NPC sentiments in the
-  active save (`SentimentSeeds`, see `managers/SentimentManager/README.md`). `tools/sentiment-seeds/convert.php`
-  made it from the earlier relationships text by fixed rules, with every feeling
-  and evidence strength rounded to a multiple of 5. An NPC whose relationships
-  named no one gets an empty `targets` object. Names in the JSON cannot identify
-  directed character pairs in a specific playthrough. An NPC's Custom text
+  active save (`SentimentSeeds`, see `managers/SentimentManager/README.md`). It was
+  made by fixed rules from the stock biographies, with every feeling and evidence
+  strength rounded to a multiple of 5. An NPC whose biography named no one gets an
+  empty `targets` object. Names in the JSON cannot identify directed character pairs
+  in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
 
 ### Importing a CSV

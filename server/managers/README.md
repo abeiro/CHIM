@@ -42,7 +42,7 @@ Current managers include:
 | [`PluginManager`](./PluginManager/) | Loads server plugins from `plugins/`, runs their hooks and manages their lifecycle. |
 | [`GameRpc`](./GameRpc/) | Calls the running game and waits for its answer, through notify-server's `/rpc`. |
 | [`MessageHandler`](./MessageHandler/) | Queues, completes, notifies, and delivers outbound DLL messages. |
-| [`Narrator`](./Narrator/) | Private narrator checkpoints, replies and voice, including the objects a player addresses: welcome, random, bored and quest lines (a declined trigger answers `skipped`), books, Smart Wait, `cancel` and `retire`; the request fields are described in `NarratorCheckpoints.php`. `NarratorAuthoring` is the offline Narrators page (every ordinary setting, retire) applied by `sync_authored`. |
+| [`Narrator`](./Narrator/) | Private narrator checkpoints, replies and voice: welcome, random, bored and quest lines (a declined trigger answers `skipped`), books, Smart Wait, `cancel` and `retire`; the request fields are described in `NarratorCheckpoints.php`. `NarratorAuthoring` is the offline Narrators page (every ordinary setting, retire) applied by `sync_authored`. |
 | [`NpcRegistration`](./NpcRegistration/) | Registers runtime NPC references and maintains their stable links. |
 | [`ReferenceResolver`](./ReferenceResolver/) | Resolves runtime IDs into stable application references. |
 | [`SaveState`](./SaveState/) | Keeps NPC state and dialogue work consistent with save/load timelines. |

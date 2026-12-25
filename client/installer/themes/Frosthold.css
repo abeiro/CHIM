@@ -376,7 +376,7 @@
 
 #settings-shell .toggle-field, #settings-shell .context-bucket, #settings-shell .override-field, #settings-shell .profile-action-box,
 #settings-shell .profile-card:not(.active), #settings-shell .npc-card, #editor-modal .toggle-card, #editor-modal .history-section,
-#editor-modal .npc-action-card, #editor-modal .metadata-readonly, #editor-modal .history-event, #editor-modal .relation-direction {
+#editor-modal .npc-action-card, #editor-modal .metadata-readonly, #editor-modal .history-event, #editor-modal .side-tab-head {
     border-color: #2f3e4a;
     background: #121c24e6;
 }

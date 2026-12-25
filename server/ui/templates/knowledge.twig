@@ -93,20 +93,20 @@
             </div>
             <p>Native import accepts chim-oghma-custom version 1 JSON, up to 5,000 rows and 16 MiB. Imported entries are listed as <strong>Custom</strong>. Differing saved rows are never overwritten.</p>
             <details class="header-note" id="legacy">
-                <summary>Convert a legacy Oghma CSV or JSON file</summary>
-                <p>Review legacy JSON or named-column CSV without changing saved data. Compatible appended text and added knowledge tags can become native additions. Rewrites, unknown topics and metadata changes stay in a separate review file.</p>
+                <summary>Convert an older CHIM (Legacy) Oghma CSV or JSON file</summary>
+                <p>Review older CHIM (Legacy) JSON or named-column CSV without changing saved data. Compatible appended text and added knowledge tags can become native additions. Rewrites, unknown topics and metadata changes stay in a separate review file.</p>
                 <label for="oghma-legacy-format">File format:</label>
-                <select id="oghma-legacy-format" data-legacy-format><option value="json">Legacy JSON</option><option value="csv">Named-column CSV</option></select>
-                <label for="oghma-legacy-file">Legacy file (up to 64 MiB):</label>
+                <select id="oghma-legacy-format" data-legacy-format><option value="json">Older CHIM (Legacy) JSON</option><option value="csv">Named-column CSV</option></select>
+                <label for="oghma-legacy-file">File to convert (up to 64 MiB):</label>
                 <input type="file" id="oghma-legacy-file" accept=".json,.csv,application/json,text/csv" data-legacy-file>
-                <div class="button-group"><button type="button" class="action-button upload-csv" data-legacy-convert disabled>Review Legacy Conversion</button></div>
+                <div class="button-group"><button type="button" class="action-button upload-csv" data-legacy-convert disabled>Review Conversion</button></div>
                 <p>UTF-8 only, up to 20,000 rows. CSV needs all five topic/text/knowledge columns. Conversion does not import anything; keep your original file.</p>
             </details>
             {% else %}
             <p class="oghma-upload-label">Upload your entries:</p>
             <div class="button-group">
                 <a class="action-button upload-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin#import">Upload JSON</a>
-                <a class="action-button download-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin&amp;legacy=1#legacy">Convert Legacy CSV</a>
+                <a class="action-button download-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin&amp;legacy=1#legacy">Convert Older CSV</a>
             </div>
             <p>Uploaded entries are listed as <strong>Custom</strong>, and entries you type here as <strong>Manual</strong>, beside the <strong>Stock</strong> catalog. Editing a stock topic adds your text after the stock article, which never changes.</p>
             <details class="header-note">
