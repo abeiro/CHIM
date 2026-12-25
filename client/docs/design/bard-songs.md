@@ -1,6 +1,6 @@
 # Bard songs
 
-Status: design draft (2026-12-11). Nothing is built yet.
+Status: design draft (2026-12-11). Bard performances have since shipped; see `server/managers/Bard/README.md`.
 
 A bard NPC sings a whole song in game: the voice comes from its position, its mouth follows the
 lyrics, the lyrics show as subtitles, and the NPCs around it remember the performance. Songs and
@@ -11,7 +11,7 @@ CHIM plugin; the CHIM client and server provide the playback, lip sync and stora
 
 ### CHIM 3 `MusicManager`
 
-`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin\MusicManager.*` (about 860 lines) did a first version:
+The CHIM (Legacy) `Plugin/MusicManager.*` (about 860 lines) did a first version:
 
 - Downloaded `/music/<song>.json` and `/music/<song>.wav` with WinHTTP.
 - The JSON held `alignments` (start, end, transcribed text, matched lyrics, relative power, sentiment,

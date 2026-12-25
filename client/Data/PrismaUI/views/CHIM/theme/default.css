@@ -1259,8 +1259,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 
 #settings-shell .top-tab:hover,
 #settings-shell .sub-tab:hover,
-#settings-shell .profile-card:hover,
-#editor-modal .relation-candidate:hover:enabled {
+#settings-shell .profile-card:hover {
     border-color: var(--chim-frame-bright);
     background: var(--chim-surface-raised-hover);
 }
@@ -1269,8 +1268,7 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
 #settings-shell .top-tab.active,
 #settings-shell .sub-tab.active,
 #settings-shell .profile-card.active,
-#editor-modal .editor-tab.active,
-#editor-modal .relation-candidate.active {
+#editor-modal .editor-tab.active {
     border-color: var(--chim-toggle-on-border);
     background: var(--chim-toggle-on-fill);
     box-shadow: none;
@@ -1844,7 +1842,7 @@ label, button:not(:has(*)):not([role="option"], [data-id], [data-value]) {
 /* Help, dialogue, names, dates, game item names and editable values retain their original spelling. */
 :is(input, textarea, select, code, kbd, .field-note, .save-note, .status-line, .npc-card-name,
     .scene-name, .diaries-author-name, .bgl-name, #editor-title, #npc-wheel-name,
-    #chim-diaries-panel .diary-day, #diaries-book-title, .interact-chip, .relation-candidate, .mcm-key.capturing),
+    #chim-diaries-panel .diary-day, #diaries-book-title, .interact-chip, .mcm-key.capturing),
 :is(label, button, summary, h1, h2, h3) :where(small, p, .muted, .hint, .description) {
     text-transform: none;
 }

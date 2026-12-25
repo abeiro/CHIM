@@ -1318,7 +1318,7 @@ final class PromptManager
      *
      * Each core section, with the plugin sections that follow it, is one user section. The system message keeps only
      * STANDARD_SYSTEM_SECTIONS themselves; plugin sections after them open the user sections. <character> comes first,
-     * then the profile sections that stood before it (relationships to inventory), then the rest in their order
+     * then the profile sections that stood before it (player background to inventory), then the rest in their order
      * (world to points of interest, the context guidance last).
      *
      * @param array<int|string, string> $system The sections by tag, plugin sections as "plugin:<name>", formatted.

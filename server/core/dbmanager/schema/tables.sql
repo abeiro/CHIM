@@ -1771,13 +1771,12 @@ ALTER SEQUENCE core_narrator_npc_action_id_seq OWNED BY core_narrator_npc_action
 -- next
 CREATE TABLE core_narrator_observed (
     playthrough_id uuid NOT NULL,
-    objects jsonb NOT NULL,
     applied jsonb NOT NULL,
     parent_token uuid,
     target_id uuid,
     observed_session uuid,
     selected_id uuid,
-    CONSTRAINT core_narrator_observed_types CHECK (((jsonb_typeof(objects) = 'array'::text) AND (jsonb_typeof(applied) = 'object'::text)))
+    CONSTRAINT core_narrator_observed_types CHECK ((jsonb_typeof(applied) = 'object'::text))
 );
 
 -- next

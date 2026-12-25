@@ -37,6 +37,12 @@ final class GesturePack
             case 'preview':
                 $rows = self::parse($value);
                 $existing = array_column(self::clips(), null, 'id');
+                $removed = [];
+                foreach ($existing as $id => $clip) {
+                    if ($clip['mod'] === reset($rows)['mod'] && !isset($rows[$id])) {
+                        $removed[] = ['id' => $clip['id'], 'name' => $clip['name'], 'category' => $clip['category']];
+                    }
+                }
                 foreach ($rows as $id => &$row) {
                     if (isset($existing[$id]) && $existing[$id]['mod'] !== $row['mod']) {
                         throw EditError::conflict('An animation ID already belongs to another mod.');
@@ -46,7 +52,8 @@ final class GesturePack
                 }
                 unset($row);
 
-                return ['rows' => array_values($rows)];
+                // Import replaces this mod's clips, so list the ones it would remove too.
+                return ['rows' => array_values($rows), 'removed' => $removed];
             case 'preset':
                 if (!in_array($value, self::presets(), true)) {
                     throw EditError::notFound('Unknown preset.');

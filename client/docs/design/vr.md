@@ -29,7 +29,7 @@ can run on VR are listed below with their VR status.
 | Player voice for menu choices | Refused on VR | Installed | `DialogueMenu` table slot 0x01 holding SE ID 50613. Read offline: slot 0x01 holds 0x1408A1870, the VR address of 50613. `MenuTopicManager` (514959) is in the VR database. |
 | Pick up item | Not offered on VR | Offered | The nearby-item scan, which leaves out what the player holds (below). |
 | Take held item | Not offered on VR | Offered when HIGGS is installed | The object in a VR hand (below). |
-| Aimed-at reference (NPC keys, chat target, status HUD, NPC and settings pages, narrator objects, Interact, spell targets) | Left controller only | Right controller, then headset, then left controller | `skyrim/Crosshair` (below). |
+| Aimed-at reference (NPC keys, chat target, status HUD, NPC and settings pages, Item NPCs, Interact, spell targets) | Left controller only | Right controller, then headset, then left controller | `skyrim/Crosshair` (below). |
 
 ### The held object on VR
 

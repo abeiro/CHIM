@@ -18,7 +18,7 @@ use InvalidArgumentException;
 /**
  * Writes the dialogue prompt one NPC would get now, with unsaved Global settings, for the Context settings page.
  *
- * Nothing is written and no model is called. The NPC's stored data (profile, relationships, memories, lore, rumors,
+ * Nothing is written and no model is called. The NPC's stored data (profile, memories, lore, rumors,
  * history) is rendered by the same ContextManager and PromptManager as a reply. What only the game knows at the
  * moment of a line (the people, creatures and items around, the party, the doors, what the NPC sees, its inventory
  * and the offered actions) is taken from the NPC's last real dialogue prompt in the request log, as sent then.

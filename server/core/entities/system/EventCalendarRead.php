@@ -143,8 +143,10 @@ final class EventCalendarRead
         try {
             if (@fwrite($stream, "\xEF\xBB\xBF") !== 3) throw new RuntimeException('The export could not be written.');
             // Prefix formula-like cells and existing apostrophes so removing one prefix restores the original.
+            // Plain numbers, such as a negative gamets, stay as they are.
             $cell = static function (string $value): string {
                 if (preg_match('//u', $value) !== 1) throw new RuntimeException('An export field is not UTF-8.');
+                if (preg_match('/\A-?\d+(?:\.\d+)?\z/', $value) === 1) return $value;
                 return preg_match("/\A(?:'|[\t\r\n]|[\s\x{FEFF}]*[=+@-])/u", $value) === 1 ? "'" . $value : $value;
             };
             $columns = ['playthrough_id', 'clock', 'range', 'range_value', 'selection', 'label_source', 'event_id', 'event_type',

@@ -4,7 +4,7 @@ Doctrine Installation
 These steps install and validate Doctrine ORM for CHIM. Run all
 commands from the project root:
 
-    cd /var/www/html/chim
+    cd /opt/chim
 
 
 1. Requirements

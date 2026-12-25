@@ -93,20 +93,20 @@
             </div>
             <p>Native import accepts chim-oghma-custom version 1 JSON, up to 5,000 rows and 16 MiB. Imported entries are listed as <strong>Custom</strong>. Differing saved rows are never overwritten.</p>
             <details class="header-note" id="legacy">
-                <summary>Convert a legacy Oghma CSV or JSON file</summary>
-                <p>Review legacy JSON or named-column CSV without changing saved data. Compatible appended text and added knowledge tags can become native additions. Rewrites, unknown topics and metadata changes stay in a separate review file.</p>
+                <summary>Convert an older CHIM (Legacy) Oghma CSV or JSON file</summary>
+                <p>Review older CHIM (Legacy) JSON or named-column CSV without changing saved data. Compatible appended text and added knowledge tags can become native additions. Rewrites, unknown topics and metadata changes stay in a separate review file.</p>
                 <label for="oghma-legacy-format">File format:</label>
-                <select id="oghma-legacy-format" data-legacy-format><option value="json">Legacy JSON</option><option value="csv">Named-column CSV</option></select>
-                <label for="oghma-legacy-file">Legacy file (up to 64 MiB):</label>
+                <select id="oghma-legacy-format" data-legacy-format><option value="json">Older CHIM (Legacy) JSON</option><option value="csv">Named-column CSV</option></select>
+                <label for="oghma-legacy-file">File to convert (up to 64 MiB):</label>
                 <input type="file" id="oghma-legacy-file" accept=".json,.csv,application/json,text/csv" data-legacy-file>
-                <div class="button-group"><button type="button" class="action-button upload-csv" data-legacy-convert disabled>Review Legacy Conversion</button></div>
+                <div class="button-group"><button type="button" class="action-button upload-csv" data-legacy-convert disabled>Review Conversion</button></div>
                 <p>UTF-8 only, up to 20,000 rows. CSV needs all five topic/text/knowledge columns. Conversion does not import anything; keep your original file.</p>
             </details>
             {% else %}
             <p class="oghma-upload-label">Upload your entries:</p>
             <div class="button-group">
                 <a class="action-button upload-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin#import">Upload JSON</a>
-                <a class="action-button download-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin&amp;legacy=1#legacy">Convert Legacy CSV</a>
+                <a class="action-button download-csv" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=authored-admin&amp;legacy=1#legacy">Convert Older CSV</a>
             </div>
             <p>Uploaded entries are listed as <strong>Custom</strong>, and entries you type here as <strong>Manual</strong>, beside the <strong>Stock</strong> catalog. Editing a stock topic adds your text after the stock article, which never changes.</p>
             <details class="header-note">
@@ -153,7 +153,7 @@
             <details class="batch-upload">
             <summary><h2 id="gp-how-title">How It Works</h2></summary>
             <ul class="oghma-gp-how">
-                <li><strong>Who knows whom.</strong> Named NPCs who talk to each other, travel in your party or form a strong relationship learn each other's names: first the basic level of each other's article, then the advanced level after a few game days.</li>
+                <li><strong>Who knows whom.</strong> Named NPCs who talk to each other or travel in your party learn each other's names: first the basic level of each other's article, then the advanced level after a few game days.</li>
                 <li><strong>Facts.</strong> Deaths and witnessed crimes are written into the articles of the people and places involved. Only the NPCs who saw it know at first.</li>
                 <li><strong>Lore, books and places.</strong> Hearing a place or lore named, or a book read aloud while they travel with you, teaches NPCs about it. Followers joining or leaving you, and (when turned on) places you find, are written into articles too.</li>
                 <li><strong>Background Life.</strong> Off-screen fights and letters between named NPCs count as meeting, and fights are written into the fighters' articles.</li>

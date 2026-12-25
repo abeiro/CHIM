@@ -70,10 +70,10 @@
     const profileName = (profile) => (typeof profile.label === 'string' && profile.label.trim() ? profile.label.trim() : 'Profile #' + profile.id);
 
     const build = () => {
-        const dialog = el('dialog', {class: 'npc-rel-dialog npc-bulk-dialog', 'aria-labelledby': 'npc-bulk-title', 'data-npc-bulk-dialog': ''});
+        const dialog = el('dialog', {class: 'npc-edit-dialog npc-bulk-dialog', 'aria-labelledby': 'npc-bulk-title', 'data-npc-bulk-dialog': ''});
         dialog.innerHTML = `
             <div class="chim-dialog-head"><h3 id="npc-bulk-title" tabindex="-1">Bulk Tools</h3><button type="button" class="chim-dialog-close" aria-label="Close" data-npc-bulk-x>&times;</button></div>
-            <p class="npc-rel-dialog-note">Change many NPCs at once. Each change is previewed first and applies only to the NPCs listed there.</p>
+            <p class="npc-edit-dialog-note">Change many NPCs at once. Each change is previewed first and applies only to the NPCs listed there.</p>
             <fieldset class="npc-bulk-operations">
                 <legend>Operation</legend>
                 <label class="npc-bulk-option"><input type="radio" name="npc-bulk-operation" value="switch_profile" checked><span>Switch profile</span></label>
@@ -84,7 +84,7 @@
                 <label>From profile<select id="npc-bulk-from" data-npc-bulk-from disabled><option>Loading profiles…</option></select></label>
                 <span class="npc-bulk-arrow" aria-hidden="true">→</span>
                 <label>To profile<select id="npc-bulk-to" data-npc-bulk-to disabled><option>Loading profiles…</option></select></label>
-                <label class="npc-rel-dialog-check"><input type="checkbox" data-npc-bulk-locked> <span>Also move locked NPCs</span></label>
+                <label class="npc-edit-dialog-check"><input type="checkbox" data-npc-bulk-locked> <span>Also move locked NPCs</span></label>
             </div>
             <p class="npc-bulk-help" data-npc-bulk-help></p>
             <section class="npc-bulk-review" data-npc-bulk-review aria-labelledby="npc-bulk-review-title" hidden>
@@ -95,12 +95,12 @@
                     <input id="npc-bulk-word" type="text" autocomplete="off" spellcheck="false" data-npc-bulk-word>
                 </div>
             </section>
-            <p class="npc-rel-build-status" data-npc-bulk-status role="status" aria-live="polite"></p>
-            <p class="npc-rel-dialog-error" data-npc-bulk-error role="alert" tabindex="-1" hidden></p>
-            <div class="npc-rel-dialog-actions">
-                <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Cancel</button>
-                <button type="button" class="npc-rel-secondary" data-npc-bulk-preview>Preview</button>
-                <button type="button" class="npc-rel-save" data-npc-bulk-apply hidden disabled>Apply</button>
+            <p class="npc-edit-build-status" data-npc-bulk-status role="status" aria-live="polite"></p>
+            <p class="npc-edit-dialog-error" data-npc-bulk-error role="alert" tabindex="-1" hidden></p>
+            <div class="npc-edit-dialog-actions">
+                <button type="button" class="npc-edit-cancel" data-npc-bulk-close>Cancel</button>
+                <button type="button" class="npc-edit-secondary" data-npc-bulk-preview>Preview</button>
+                <button type="button" class="npc-edit-save" data-npc-bulk-apply hidden disabled>Apply</button>
             </div>`;
         document.body.append(dialog);
         const find = (selector) => dialog.querySelector(selector);

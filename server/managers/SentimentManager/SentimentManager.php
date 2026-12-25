@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Reads the sentiment relationships for the dialogue prompt and the NPC editor.
+ * Reads the sentiments for the dialogue prompt and the NPC editor.
  *
- * Only NPCs with relationships.sentiments.enabled (Global, profile or NPC; on by default) get a prompt block.
+ * Only NPCs with sentiments.enabled (Global, profile or NPC; on by default) get a prompt block.
  * The vector and labels come from the newest snapshot, faded to the game time of the request, so the block is
  * right even when the worker has not run for a while. Nothing here asks a model or writes.
  */
@@ -35,12 +35,12 @@ final class SentimentManager
     }
 
     /**
-     * Tells whether the sentiment relationships apply to an NPC, from one fresh database read (a long-running worker
+     * Tells whether the sentiments apply to an NPC, from one fresh database read (a long-running worker
      * sees a switch changed in the UI at once).
      */
     public static function enabledFor(ConfigManager $config, int $characterId): bool
     {
-        return ($config->valuesForCharacterNow($characterId, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED)[ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED] ?? false) === true;
+        return ($config->valuesForCharacterNow($characterId, ConfigManager::SENTIMENTS_ENABLED)[ConfigManager::SENTIMENTS_ENABLED] ?? false) === true;
     }
 
     /**
@@ -90,7 +90,7 @@ final class SentimentManager
      */
     public static function backfillStart(ConfigManager $config, string $playthroughId): ?array
     {
-        $mode = $config->get(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL);
+        $mode = $config->get(ConfigManager::SENTIMENTS_BACKFILL);
         if ($mode !== 'days' && $mode !== 'now') {
             return null;
         }
@@ -101,7 +101,7 @@ final class SentimentManager
         if ($mode === 'now') {
             return ContextEventDAO::findLatestEventAtOrBefore($playthroughId, null);
         }
-        $days = $config->get(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS);
+        $days = $config->get(ConfigManager::SENTIMENTS_BACKFILL_DAYS);
         $from = $latest - (int) round((is_int($days) || is_float($days) ? (float) $days : 30.0) * WorldManager::GAMETS_PER_DAY);
 
         return ContextEventDAO::findLatestEventAtOrBefore($playthroughId, $from);

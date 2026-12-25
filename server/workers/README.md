@@ -520,7 +520,7 @@ the NPC's events since `event_gamets` through `ContextManager::recentHistory()`
 `biography.dynamic.max_event_tokens`, 4000; furniture, drawn or sheathed
 weapons and hidden menu topics are left out),
 how it feels about the player now (`SentimentManager::promptBlock()`, the
-sentiment block dialogue uses; left out when Sentiment Relationships is off for
+sentiment block dialogue uses; left out when Sentiments is off for
 the NPC or nothing was learned yet) and the previous recent developments.
 
 **A new text replaces the old one whole.** It describes who the NPC is today,
@@ -594,14 +594,14 @@ update" (`api/v1/editing/README.md`). "Update profile now" writes the wake
 signal `cache/worker-wake/dynamic-biography`, which the supervisor turns into
 an immediate run (`WorkerWake`, `WorkerScheduler::wake()`).
 
-## Sentiment relationships (trial)
+## Sentiments (trial)
 
-The `sentiments` worker learns, for NPCs with `relationships.sentiments.enabled`, a 17-feeling vector toward the
+The `sentiments` worker learns, for NPCs with `sentiments.enabled`, a 17-feeling vector toward the
 player from their dialogue chains, diaries, thoughts, combat starts and trades. A unit is one NPC; it makes at
-most `relationships.sentiments.evaluations_per_pass` (20) model requests per run with the decision connector
-(`relationships.sentiments.connector_id`, else the Decisions connector; idle without one), behind a temporary reply
+most `sentiments.evaluations_per_pass` (20) model requests per run with the decision connector
+(`sentiments.connector_id`, else the Decisions connector; idle without one), behind a temporary reply
 cache, and appends a snapshot only while its worker-control capture still holds. All its requests share
-`relationships.sentiments.requests_per_hour` (200); when they are used up it reports idle
+`sentiments.requests_per_hour` (200); when they are used up it reports idle
 `hourly_request_budget_used`. Pending recalculations (`core_npc_sentiment_recalculation`) run before ordinary units. NPCs take turns: the least recently advanced (or never evaluated) NPC goes first, so one NPC's
 long backlog does not hold the others back. See
 [SentimentManager](../managers/SentimentManager/README.md).

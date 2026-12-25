@@ -5,8 +5,8 @@
  *
  * A schedule is found only with its exact owner: the playthrough UUID and the
  * character it was written for; another owner reads as not_found. Rows are
- * not part of saves (loading an older save keeps them, as it keeps authored
- * relationships), have no foreign keys and are never deleted. Writes of one
+ * not part of saves (loading an older save keeps them), have no foreign keys
+ * and are never deleted. Writes of one
  * character made through this DAO are serialized by an advisory lock, so two
  * edits cannot both pass the overlap and count checks; they take no row lock
  * on the playthrough, the NPC or the location, and so never wait for a save

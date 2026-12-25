@@ -4,8 +4,7 @@
  * Resolves and prepares immutable narrator checkpoints.
  *
  * `generate` and `reply` name the speaking entry in `narrator_id`. `history` is always the selected narrator's.
- * Entries an older version bound to an item (with `object`) are dropped when a checkpoint is read
- * (NarratorDAO), and a request carrying `object` is refused.
+ * A request carrying `object` is refused.
  *
  * The player may talk privately to an ordinary narrator that is in the manifest but not selected. `input` and
  * `generate` then name it in `narrator_id` and add `addressed: true`; nothing else may carry `addressed`, and the
@@ -294,7 +293,7 @@ final class NarratorCheckpoints
             || array_key_exists('addressed', $input))) {
             throw new InvalidArgumentException();
         }
-        // Talking objects were retired: no entry is bound to an item any more.
+        // A narrator entry is never bound to an item.
         if (array_key_exists('object', $input)) {
             throw new InvalidArgumentException();
         }

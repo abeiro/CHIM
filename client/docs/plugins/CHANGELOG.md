@@ -81,7 +81,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
-  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), `plugin.settings.changed`
+  `diary.published`, `npc.plan.finished`, `npc.saved`), `plugin.settings.changed`
   for the plugin's own settings, and filters `speech.transcript`,
   `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
   subtitle, voice, history and memories all use the new text).
@@ -90,7 +90,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   fragments and `filter()` on `dialogue.context.sections`, `dialogue.prompt.messages` and
   `dialogue.reply.text` name the kinds they run for; background kinds only when named.
 - Services: `core()` readers and writers (NPCs with appearance, speech style, factions and last known
-  inventory, party, the player with hold bounties, memories including `remove()`, relationships, world
+  inventory, party, the player with hold bounties, memories including `remove()`, world
   with Civil War holds, spoken lines, books, quests, diaries, NPC profile texts, event hides and notes, Oghma topics
   (`core()->oghma()`), your own automations (`core()->automations()`), every Global setting and NPC or profile setting
   overrides (`core()->config()`), NPC fields (`core()->npcEditor()`), NPC tasks, authored quests, event deletes, memory

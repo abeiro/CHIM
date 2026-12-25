@@ -3,8 +3,8 @@
 /**
  * Maps core_npc_sentiment_snapshot: the sentiment vector, labels and engine state of one directed pair.
  *
- * The sentiments worker appends a row after each run that read new events for a pair; the newest surviving row is
- * the current state. NpcSentimentDAO writes and reads the rows with DBAL; the mapping is read-only and declares
+ * The sentiments worker appends a row after each run that read new events for a pair, and SentimentSeeds writes the
+ * NPC -> NPC start rows from bio seeds; the newest surviving row is the current state. NpcSentimentDAO writes and reads the rows with DBAL; the mapping is read-only and declares
  * columns only, so the foreign keys (ON DELETE CASCADE from the cursor event and diary) and the CHECKs stay owned
  * by the release baseline in core/dbmanager/schema, which test schemas run.
  */

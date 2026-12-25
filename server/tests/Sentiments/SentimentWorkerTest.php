@@ -65,8 +65,8 @@ final class SentimentWorkerTest extends TestCase
         $this->chain('c3', 3000, [[null, $this->lydia, 'Thank you.'], [$this->lydia, null, 'Always, my Thane.']]);
         self::assertSame(2, $this->worker()->pendingUnits(), 'on by default');
 
-        $this->database->setNpcSetting($this->faendal, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         self::assertSame(1, $this->worker()->pendingUnits());
         $report = $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(1, $report->unitsDone, implode('; ', $report->toArray(0)['errors'] ?? []));
@@ -102,12 +102,12 @@ final class SentimentWorkerTest extends TestCase
         $block = SentimentManager::promptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 3000, 'Lydia', 'Varek');
         self::assertStringContainsString('Transactional', (string) $block);
         self::assertStringNotContainsString('trust', (string) $block, 'feelings under 15 are left out');
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
         self::assertNull(SentimentManager::promptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 3000, 'Lydia', 'Varek'));
 
         // The editor shows the same state, without evidence text.
-        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readRelationshipPlayerSentiments('playthrough',
-            [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH], []);
+        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
         self::assertSame(['learned', false, 14], [$answer['status'], $answer['enabled'], $answer['vector']['Trust']]);
         self::assertArrayNotHasKey('evidence', $answer['labels'][0] ?? []);
     }
@@ -115,7 +115,7 @@ final class SentimentWorkerTest extends TestCase
     /** A chain still being spoken waits; a load that removes the events also removes the snapshots built on them. */
     public function testUnsettledChainWaitsAndLoadRewinds(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
         $this->chain('c2', 5000, [[$this->lydia, null, 'Still talking.']], 10);
         $this->worker()->run(new WorkerLimits(5, 60));
@@ -136,7 +136,7 @@ final class SentimentWorkerTest extends TestCase
     public function testUnitsTakeTurns(): void
     {
         foreach ([$this->lydia, $this->faendal] as $npc) {
-            $this->database->setNpcSetting($npc, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+            $this->database->setNpcSetting($npc, ConfigManager::SENTIMENTS_ENABLED, true);
         }
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
         $this->chain('c2', 1100, [[$this->faendal, null, 'Hello there.']]);
@@ -151,10 +151,10 @@ final class SentimentWorkerTest extends TestCase
     /** An NPC's own reaction strength and prompt floor change what it learns and says; Global fade 0 keeps feelings. */
     public function testSettingsChangeTheLearning(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH, 8.0);
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING, 0);
-        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_FADE_DAYS, 0.0);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_REACTION_STRENGTH, 8.0);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, 0);
+        (new ConfigManager())->set(ConfigManager::SENTIMENTS_FADE_DAYS, 0.0);
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(16, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust'], 'round(2 * 8)');
@@ -162,8 +162,8 @@ final class SentimentWorkerTest extends TestCase
         $block = (string) SentimentManager::promptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $far, 'Lydia', 'Varek');
         self::assertStringContainsString('trust 16/100', $block, 'no fade, and the floor of 0 names it');
 
-        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readRelationshipPlayerSentiments('playthrough',
-            [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH], []);
+        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
         self::assertSame(['reaction_strength' => 8.0, 'min_reaction' => 0.9, 'fade_days' => 0.0, 'prompt_min_feeling' => 0, 'prompt_feelings' => 5], $answer['settings']);
         self::assertNull($answer['recalculation']);
     }
@@ -171,13 +171,13 @@ final class SentimentWorkerTest extends TestCase
     /** The worker stops at the requests of one pass and at the hourly budget; cached answers cost nothing. */
     public function testPassAndHourlyBudget(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'One.']]);
         $this->chain('c2', 2000, [[$this->lydia, null, 'Two.']]);
         $this->chain('c3', 3000, [[$this->lydia, null, 'Three.']]);
         $config = new ConfigManager();
-        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS, 1);
-        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR, 2);
+        $config->set(ConfigManager::SENTIMENTS_EVALUATIONS_PER_PASS, 1);
+        $config->set(ConfigManager::SENTIMENTS_REQUESTS_PER_HOUR, 2);
         $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(1, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['evaluations']);
         $this->worker()->run(new WorkerLimits(5, 60));
@@ -186,15 +186,15 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame('hourly_request_budget_used', $report['reason'] ?? null);
         self::assertCount(2, $this->transport->bodies);
         self::assertSame(0, SentimentWorker::remainingBudget($config));
-        $config->set(ConfigManager::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR, 0);
+        $config->set(ConfigManager::SENTIMENTS_REQUESTS_PER_HOUR, 0);
         self::assertNull(SentimentWorker::remainingBudget($config), '0 sets no limit');
     }
 
     /** Backfill "from now on": the start is stored at once and earlier history is never read. */
     public function testBackfillFromNow(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
-        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL, 'now');
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
+        (new ConfigManager())->set(ConfigManager::SENTIMENTS_BACKFILL, 'now');
         $this->chain('c1', 1000, [[$this->lydia, null, 'Before.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         $start = NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia);
@@ -206,8 +206,8 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame('After.', $this->transport->bodies[0]['state']['dialogue']);
 
         // Last days: an NPC first seen later starts at the newest event at or before the window.
-        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL, 'days');
-        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS, 1.0);
+        (new ConfigManager())->set(ConfigManager::SENTIMENTS_BACKFILL, 'days');
+        (new ConfigManager())->set(ConfigManager::SENTIMENTS_BACKFILL_DAYS, 1.0);
         $this->chain('c3', 2000 + 3 * WorldManager::GAMETS_PER_DAY, [[$this->faendal, null, 'Much later.']]);
         self::assertSame(2000, SentimentManager::backfillStart(new ConfigManager(), WorkerDatabase::PLAYTHROUGH)['gamets']);
     }
@@ -215,16 +215,16 @@ final class SentimentWorkerTest extends TestCase
     /** A recalculation replays the history with the current settings from the cache and then replaces the snapshots. */
     public function testRecalculation(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
         $this->chain('c2', 2000, [[$this->lydia, null, 'Again.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(14, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust']);
         self::assertCount(2, $this->transport->bodies);
 
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH, 8.0);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_REACTION_STRENGTH, 8.0);
         $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
-        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH];
+        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::SENTIMENTS_RECALCULATION_PATH];
         $estimate = $editor->sentimentsRecalculation('playthrough', $key, 'GET', []);
         self::assertSame([2, true, null], [$estimate['estimated_evaluations'], $estimate['complete'], $estimate['recalculation']]);
         try {
@@ -237,7 +237,7 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame(1, $this->worker()->pendingUnits());
         self::assertSame(14, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Trust'], 'the old state answers meanwhile');
 
-        (new ConfigManager())->set(ConfigManager::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS, 1);
+        (new ConfigManager())->set(ConfigManager::SENTIMENTS_EVALUATIONS_PER_PASS, 1);
         $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'), 'all cached: one pass replays everything');
         self::assertCount(2, $this->transport->bodies, 'settings do not change the questions, so nothing new is asked');
@@ -260,12 +260,12 @@ final class SentimentWorkerTest extends TestCase
     /** The detailed report is free from the cache, escapes the text and stops where the cache ends; asking fills the gap. */
     public function testDetailedReport(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met, <b>Thane</b> & friend.']]);
         $this->chain('c2', 2000, [[$this->lydia, null, 'Again.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
-        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH];
+        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::SENTIMENTS_REPORT_PATH];
         try {
             $editor->sentimentsReport('playthrough', $key, 'GET', []);
             self::fail('a connector without a key is refused clearly');
@@ -305,14 +305,14 @@ final class SentimentWorkerTest extends TestCase
     /** The card and the report show the feelings at the last interaction beside the faded ones now (newest event of the save). */
     public function testFadeSinceLastInteraction(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'Well met.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         $later = 1000 + 45 * WorldManager::GAMETS_PER_DAY;
         $this->chain('c2', $later, [[$this->faendal, $this->faendal, 'Alone in the woods.']]);
         $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
-        $answer = $editor->readRelationshipPlayerSentiments('playthrough',
-            [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia, EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH], []);
+        $answer = $editor->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
         $fade = $answer['fade'];
         self::assertSame([1000, $later, 45 * WorldManager::GAMETS_PER_DAY, '45 days', 50, 90.0],
             [$fade['last']['gamets'], $fade['now']['gamets'], $fade['elapsed_gamets'], $fade['elapsed'], $fade['faded_percent'], $fade['fade_days']]);
@@ -323,8 +323,8 @@ final class SentimentWorkerTest extends TestCase
         $badge = $editor->create('api-badge', ['label' => 'Test', 'api_key' => 'sk-or-v1-test'])['id'];
         $this->database->connection->executeStatement('UPDATE core_llm_connector SET api_badge_id = ?', [$badge]);
         \Chim\Core\DbManager\Database::getEntityManager()->clear();
-        $report = $editor->sentimentsReport('playthrough', [WorkerDatabase::PLAYTHROUGH, EntityEditor::RELATIONSHIPS_PATH, (string) $this->lydia,
-            EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH], 'GET', []);
+        $report = $editor->sentimentsReport('playthrough', [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia,
+            EntityEditor::SENTIMENTS_REPORT_PATH], 'GET', []);
         self::assertSame(0, $report['uncached']);
         self::assertStringContainsString('Fading Since The Last Interaction', $report['html']);
         self::assertStringContainsString('45 days later', $report['html']);
@@ -346,7 +346,7 @@ final class SentimentWorkerTest extends TestCase
     /** A hostile attack on the player is one combat decision: Foe evidence and the hostile feelings. */
     public function testHostileCombat(): void
     {
-        $this->database->setNpcSetting($this->lydia, ConfigManager::RELATIONSHIP_SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
         $this->chain('c1', 1000, [[$this->lydia, null, 'You will pay for that!']]);
         ContextEvent::record(WorkerDatabase::PLAYTHROUGH, 'npc.action', 1100, 0, null,
             [['character_id' => $this->lydia, 'role' => 'actor'], ['player' => true, 'role' => 'target']], null, [], ['action' => 'combat_start'], [],

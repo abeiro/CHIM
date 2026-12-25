@@ -15,7 +15,7 @@ use InvalidArgumentException;
 final class GameEventRecordedEvent implements DeferredEvent
 {
     /**
-     * @param int $eventId The id of the stored event in core_context_events.
+     * @param int $eventId The id of the stored event in core_context_event.
      * @param string $eventType The event type, such as "dialogue" or "death".
      * @param list<array<string, mixed>> $charactersPresent Who took part, as stored: character_id or player, role, rid.
      * @param array<string, mixed> $payload The event's own fields, as stored.

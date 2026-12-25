@@ -234,7 +234,7 @@
 #editor-modal .toggle-card,
 #editor-modal .history-section,
 #editor-modal .npc-action-card,
-#editor-modal .relation-direction,
+#editor-modal .side-tab-head,
 #editor-modal .metadata-readonly {
     border-color: var(--chim-frame-dim);
     background-color: var(--chim-panel-soft);

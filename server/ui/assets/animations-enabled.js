@@ -177,18 +177,26 @@
             if (action === 'upload' || action === 'preset') {
                 clearReview();
                 if (action === 'upload' && !file) throw new Error('Choose a CSV file first.');
-                if (action === 'upload' && file.size > 65536) throw new Error('Choose a CSV up to 64 KiB.');
+                // A valid 128-row pack is at most about 68 KB, and about 83 KB once JSON-escaped (backslashes in clip
+                // paths, quotes, line breaks). 96 KiB fits any accepted pack and stays under the 128 KiB request body.
+                if (action === 'upload' && file.size > 98304) throw new Error('Choose a CSV up to 96 KiB.');
                 const csv = action === 'upload' ? await file.text() : (await transfer('preset', preset.value)).csv;
-                const {rows} = await transfer('preview', csv);
+                const {rows, removed} = await transfer('preview', csv);
                 for (const row of rows) {
                     const item = document.createElement('li');
                     item.textContent = [row.update ? 'Update' : 'Add', row.name, row.id, row.category, row.gender,
                         row.enabled ? 'enabled' : 'disabled', row.animation].join(' · ');
                     review.querySelector('ol').append(item);
                 }
+                for (const row of removed) {
+                    const item = document.createElement('li');
+                    item.textContent = ['Remove', row.name, row.id, row.category].join(' · ');
+                    review.querySelector('ol').append(item);
+                }
                 reviewedCsv = csv;
                 review.hidden = false;
-                status.textContent = rows[0].mod + ' · ' + rows.length + ' animations to review.';
+                status.textContent = rows[0].mod + ' · ' + rows.length + ' animations to review'
+                    + (removed.length ? ', ' + removed.length + ' to remove.' : '.');
                 return;
             }
             if (action === 'patch') {

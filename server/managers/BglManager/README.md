@@ -868,8 +868,8 @@ that its open orders name or that it is staying beside (a find in the same
 place). `bgl.merchant.get` answers the merchant's vendor faction and the items
 and gold of its merchant container; an NPC without one is left out. The game
 refills that container first when its vendor refill is due, since Skyrim
-itself only does that when the container's cell loads (CHIM
-`client/docs/design/bgl-economy.md`, "Restock"). A merchant whose gold is less than
+itself only does that when the container's cell loads
+(`client/docs/design/bgl-economy.md`, "Restock"). A merchant whose gold is less than
 the sale price of anything the NPC carries is marked "too little to buy
 anything ... carries". The
 prompt lists `Merchants here` with up to 25 goods each, the ones whose names

@@ -991,8 +991,7 @@ namespace chim {
         } else if (action == "browserHome") {
             // The server home page opens in the in-game browser, like the other server pages.
             handOff("browser_home", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
-        } else if (action == "serverPlugins") {
-            // The Plugins button opens the native Plugins window; the action keeps its original name.
+        } else if (action == "plugins") {
             handOff("plugins", []() { PluginsView::openFromMenu(); });
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });

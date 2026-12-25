@@ -183,7 +183,7 @@ A new game is noticed at its first save or load, so send `save/created` (or
 `Playthrough::copyNpcRuntime()` returns a version 2 copy of one playthrough:
 its NPC runtime, retained NPC history and save points, the rows of every
 `PlaythroughDAO::COPY_TABLES` table (events, memories, diaries, private
-thoughts, dynamic profiles, relationships, task and schedule progress and
+thoughts, dynamic profiles, task and schedule progress and
 marks, AI quests, milestones, vanilla quest decisions, Oghma, Background Life,
 narrator checkpoints and transcripts, places visited, character creation and
 plugin data) and the player's background, speech style and appearance. Rows

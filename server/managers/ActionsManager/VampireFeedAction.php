@@ -65,7 +65,7 @@ final class VampireFeedAction
         'awake' => 'awake and not helpless; the feed is refused',
     ];
 
-    /** Reason codes the game reports on a receipt, shared with the plugin's VampireFeed and its ActionReceipts allowlist. */
+    /** Reason codes the game reports on a receipt, shared with the client VampireFeed and its ActionReceipts allowlist. */
     public const RECEIPT_REASONS = [
         'applied' => ['fed'],
         'refused' => ['binding_mismatch', 'actors_unavailable', 'target_unavailable', 'actor_not_eligible', 'busy'],

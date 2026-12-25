@@ -1,6 +1,6 @@
 # Plan: more context events for the CHIM server
 
-Status: group 1 implemented 2026-10-28 in `features/context/ActionEvents` (builds; not tested in game). Proposal written 2026-10-28. Source: the old plugin's `Plugin.cpp` (`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin`),
+Status: group 1 implemented 2026-10-28 in `features/context/ActionEvents` (builds; not tested in game). Proposal written 2026-10-28. Source: the old plugin's `Plugin.cpp` (CHIM (Legacy) `Plugin/`),
 which listens to 30 game events and sends them as text lines (`death|ts|gamets|...`). The new plugin
 sends them as `POST /api/v1/context/event` with the ContextManager contract.
 
@@ -255,5 +255,5 @@ the player that are dead in that save, so a revival is never reported twice and 
 
 ## Answered questions
 
-1. Server code: CHIM on absws, `/var/www/html/chim/managers/ContextManager/` (read by a session there).
+1. Server code: `server/managers/ContextManager/`.
 2. Action names: free text, so lowercase `snake_case` names are fine.
