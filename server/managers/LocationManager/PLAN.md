@@ -57,7 +57,7 @@ The ContextManager keeps not resolving locations itself (see
 
 ## What the previous plugin did
 
-Reference: CHIM (Legacy), branch `unstable`, `Plugin/Papyrus.cpp`.
+Reference: `Dwemer-Dynamics/CHIM`, branch `unstable`, `Plugin/Papyrus.cpp`.
 
 ### Location marker lookups
 
