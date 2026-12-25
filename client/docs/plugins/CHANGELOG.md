@@ -123,7 +123,7 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `CHIM_Ready`, `CHIM_PluginRemoved` and a sync's `CHIM_PluginsReady` come before it.
 - C++ `ChimApiV1` table (message `CHI1`) with the same functions, by `RE::` pointer or by form id.
   `GetApiVersion()` returns 1.
-- `CHIM_Ready` carries the game client id `chim4` in `strArg`.
+- `CHIM_Ready` carries the game client id `chim` in `strArg`.
 
 ### Tooling
 

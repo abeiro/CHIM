@@ -169,7 +169,7 @@ final class BountyFollowUpTest extends TestCase
         $this->assertNull(BountyFollowUp::capabilityOrigin([
             'type' => 'dialogue.request',
             'dialogue' => ['text' => 'Hello.', 'input_mode' => 'standard', 'speaker_rid' => '00000014'],
-            'routing' => ['target_mode' => 'direct', 'listener_rid' => self::OWNER, 'source' => 'chim4_nearest_npc'],
+            'routing' => ['target_mode' => 'direct', 'listener_rid' => self::OWNER, 'source' => 'chim_nearest_npc'],
             'chain_id' => self::CHAIN,
             'session_id' => self::SESSION,
             'playthrough_id' => self::PLAYTHROUGH,
@@ -218,7 +218,7 @@ final class BountyFollowUpTest extends TestCase
             'playthrough_id' => '44444444-4444-4444-8444-444444444444',
         ]), $this->now, 'bounty_added'));
         $this->assertFalse(BountyFollowUp::boundAction($this->observe($added, 'bounty_added', [
-            'routing' => ['target_mode' => 'direct', 'listener_rid' => 'FF000099', 'source' => 'chim4_nearest_npc'],
+            'routing' => ['target_mode' => 'direct', 'listener_rid' => 'FF000099', 'source' => 'chim_nearest_npc'],
         ]), $this->now, 'bounty_added'));
         $this->assertFalse(BountyFollowUp::boundAction(
             $this->observe($added, 'bounty_added'),
@@ -409,7 +409,7 @@ final class BountyFollowUpTest extends TestCase
             'routing' => [
                 'target_mode' => 'direct',
                 'listener_rid' => self::OWNER,
-                'source' => 'chim4_nearest_npc',
+                'source' => 'chim_nearest_npc',
             ],
         ];
         foreach ($overrides as $key => $value) {
@@ -460,7 +460,7 @@ final class BountyFollowUpTest extends TestCase
             'routing' => [
                 'target_mode' => 'direct',
                 'listener_rid' => $owner,
-                'source' => 'chim4_nearest_npc',
+                'source' => 'chim_nearest_npc',
             ],
             'location' => ['cell_rid' => '00012345'],
             'actors' => ['present' => [['rid' => $owner]]],

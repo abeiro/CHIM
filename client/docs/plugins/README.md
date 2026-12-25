@@ -198,7 +198,7 @@ Names chim derives from the id, such as the database schema `plugin_<snake id>` 
 | Word | Meaning |
 |---|---|
 | CHIM | The Skyrim mod: `chim.dll`, its ESP, scripts and in-game windows. |
-| Game client | The mod in the game that talks to chim. CHIM's `chim.dll` is `chim4`. |
+| Game client | The mod in the game that talks to chim. CHIM's `chim.dll` is `chim`. |
 | `chim.dll` | CHIM's SKSE plugin. It hosts `CHIM_API` and talks to the server. |
 | chim | The CHIM server, where server halves run. |
 | rid | An actor's in-game reference id. The server API uses chim character ids instead. |

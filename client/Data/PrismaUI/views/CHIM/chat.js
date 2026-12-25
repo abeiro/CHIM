@@ -302,7 +302,7 @@
     });
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
-    var POSITION_STORAGE_KEY = 'chim4_chat_position';
+    var POSITION_STORAGE_KEY = 'chim_chat_position';
     var POSITIONS = ['top', 'center', 'bottom'];
     var directorChip = document.getElementById('chat-director-chip');
     // Halt asks for a second press within this time; the first press only arms it.
@@ -373,12 +373,12 @@
         scene: {
             panel: document.getElementById('chat-scene-drawer'),
             opener: document.getElementById('chat-scene-toggle'),
-            storageKey: 'chim4_chat_drawer_scene'
+            storageKey: 'chim_chat_drawer_scene'
         },
         advanced: {
             panel: document.getElementById('chat-advanced-drawer'),
             opener: document.getElementById('chat-advanced-toggle'),
-            storageKey: 'chim4_chat_drawer_advanced'
+            storageKey: 'chim_chat_drawer_advanced'
         }
     };
     // The Recent Context panel and the idle viewer it lives in while the chat is closed.

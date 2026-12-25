@@ -43,7 +43,7 @@ done             status cache, notices (dialog, HUD or log), CHIM_PluginsReady (
   [file list and folder hash](layout.md#file-list-and-folder-hash). File hashes are cached in
   `chim_plugin_hashes.json` in the SKSE log folder.
 - The sync request also sends `game_api` and `game_api_level`, plus `game` (the game key, `skyrim`)
-  and `host` (the game client id, `chim4`). A request without them counts as `skyrim` and `chim4`.
+  and `host` (the game client id, `chim`). A request without them counts as `skyrim` and `chim`.
 - A `game` chim does not serve refuses the whole sync with HTTP 409, error `wrong_game`. The game
   shows the failed-sync line.
 - A folder with a scan problem is reported, not uploaded. A copy already running keeps running.

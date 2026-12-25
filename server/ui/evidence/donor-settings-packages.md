@@ -61,7 +61,7 @@ This shared command is the 32nd distinct file in the focused 41-file
 command-support trace series. That count does not certify all operations in
 these files or finish the overall donor audit.
 
-`settings-transfer.js` accepts CHIM4-settings/version 1 with globals or profiles
+`settings-transfer.js` accepts CHIM-settings/version 1 with globals or profiles
 scope. Native globals import applies to visible drafts before explicit Save;
 profile import creates a new profile with explicit connector mappings. Its
 256-KiB file bound, credential exclusions and inheritance semantics remain.

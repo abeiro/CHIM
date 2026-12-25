@@ -17,7 +17,7 @@
  * type dialogue.request, dialogue.input_mode action_result, dialogue.observation exactly
  * bounty_added or bounty_paid, action_message_id the same message, and the same chain_id,
  * session_id, playthrough_id, and routing.listener_rid as that receipt. The speaker is the player.
- * routing.target_mode is direct and routing.source is chim4_nearest_npc. No rechat fields.
+ * routing.target_mode is direct and routing.source is chim_nearest_npc. No rechat fields.
  * The observation is a reason token. This server replaces it with text from the stored typed result.
  * The text never says an item was taken. PayBountyAction::CONFISCATE_STOLEN_ITEMS is not evidence.
  *
@@ -395,7 +395,7 @@ final class BountyFollowUp
         $dialogue = $input['dialogue'] ?? null;
         $routing = $input['routing'] ?? null;
         if (!is_array($dialogue) || !is_array($routing) || ($routing['target_mode'] ?? null) !== 'direct'
-            || ($routing['source'] ?? null) !== 'chim4_nearest_npc'
+            || ($routing['source'] ?? null) !== 'chim_nearest_npc'
             || ($dialogue['input_mode'] ?? null) !== InspectAction::INPUT_MODE
             || array_key_exists('text', $dialogue)) {
             return null;
