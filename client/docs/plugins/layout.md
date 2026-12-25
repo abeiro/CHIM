@@ -107,7 +107,7 @@ view is where the user sees it. A patch for someone else's plugin should be its 
   "entry": "MyMod\\MyModPlugin",
   "autoload": {"psr-4": {"MyMod\\": "src/"}},
   "hooks": ["dialogue.context.sections"],
-  "settings": {"prompt_line": {"type": "string", "default": "", "label": "Line added to NPC prompts"}},
+  "settings": {"prompt_line": {"type": "string", "default": "", "label": "Line Added To NPC Prompts"}},
   "page": {"title": "My Mod", "url": "web/index.php"}
 }
 ```
@@ -143,6 +143,7 @@ General rules:
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
 | `npc_tab` | no | [Below](#npc_tab). |
+| `ingame_page` | no | [Below](#ingame_page). |
 | `load_script` | no | [Below](#load_script). |
 | `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
@@ -206,17 +207,55 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 |---|---|
 | `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `decision_connector`, `tts_connector`, `stt_connector`, `vision_connector` or `secret` |
 | `default` | Required, of that type. A connector setting takes a connector id, `0` for the Global connector of its kind. An `enum` default is one of its `options`. |
-| `label`, `description` | Shown in the settings form, as for [content action settings](actions.md#settings). |
-| `options` | For `enum`: the allowed values. |
+| `label` | At most 60 characters, in Title Case ("Remember Blessings For (Game Hours)"). Default: the name in Title Case. |
+| `description` | At most 300 characters, written as a sentence. Shown beside the setting. |
+| `group` | The form section, at most 40 characters, in Title Case. Sections follow the order of their first setting. Default `General`. |
+| `options` | For `enum`: the allowed values, 1 to 200 unique strings of at most 40 characters. |
+| `option_labels` | For `enum`: the label shown for an option, by option, at most 60 characters each. Every key must be in `options`. Options without one show as they are. |
 | `min`, `max` | For `integer` and `number`: the lowest and highest value, numbers of that type. The default must be in range; the form and the server refuse a value outside it. |
+| `step` | For `integer` and `number`: the step of the form's control, above 0, a whole number for `integer`. Saves do not enforce it. |
+| `max_length` | For `string`, `text` and `secret`: the longest value, 1 to 8000 characters. Default 500, 8000 and 4096. |
+| `visible_if` | `{"setting": "<name>", "equals": <value>}` or `{"setting": "<name>", "in": [<values>]}`: show the setting only while another `boolean` or `enum` setting has that value. The other setting cannot be this one or have its own `visible_if`. A hidden setting keeps its value and is still checked on save. |
+| `ingame` | `false` leaves the setting out of the in-game form only, for long text best edited in a browser. Default `true`. |
+| `renamed_from` | Up to 8 old names of this setting, no longer declared. A value saved under an old name moves to the new name once, when it still fits; then the old key is dropped. |
 
-Users change settings on the plugin's page, in chim's settings form
-([server-api.md](server-api.md#pages)). PHP reads them with `$context->setting($name)`. The game reads
-them with `CHIM_API.GetPluginSetting`.
+Users change settings in the in-game Plugins window and on Server Plugins. Both use the same form
+from the server ([below](#the-settings-form-api)). PHP reads them with `$context->setting($name)`.
+The game reads them with `CHIM_API.GetPluginSetting`. When a save changes a value, the plugin hears
+`plugin.settings.changed` ([server-api.md](server-api.md#hooks)).
 
-A `secret` setting, such as an API key, needs `"default": ""`. It never leaves the server: the admin
-API shows only whether it is set, the game reads `""`, and the form shows a password field where an
-empty field keeps the saved value.
+A `secret` setting, such as an API key, needs `"default": ""`. It never leaves the server: the form
+shows only whether it is set (`is_set`), the game reads `""`, and the form shows a password field
+where an empty field keeps the saved value.
+
+Saved values of settings a plugin no longer declares are removed when it is installed or upgraded,
+and when chim rebuilds its plugin registry.
+
+`pack` and `link` ([author-kit.md](author-kit.md#pack)) warn when a `label`, `group` or option label is
+not in Title Case. The plugin still loads.
+
+#### The settings form API
+
+Every route works from any machine that reaches the server, so the game PC and the server can be
+different machines.
+
+- `GET /api/v1/plugins?fields=summary`: a short entry per plugin for the in-game Plugins window:
+  `id`, `name`, `version`, `state`, `enabled`, `image`, `has_settings`, `page`, `ingame_page` and
+  `problem`.
+- `GET /api/v1/plugins/<id>/settings?for=web|game`: `{plugin, sections, connectors}`. Each section
+  is `{title, settings}`. Each setting carries `key`, `type`, `label`, `description`, `value`,
+  `default`, `visible_if`, `ingame` and the rules of its type (`min`, `max`, `step`, `max_length`,
+  `options` as `{value, label}`, `connector_kind`). A secret has `value: null` and `is_set`.
+  `connectors` lists the choices for each connector kind the plugin uses. `for=game` leaves out
+  `ingame: false` settings.
+- `PATCH /api/v1/plugins/<id>/settings`: a JSON object of only the settings to change. `null` resets
+  one to its default and clears a secret. Nothing is saved unless every value passes; otherwise the
+  answer is 400 `{"error", "fields": {"<name>": "<message>"}}`. A 200 answer is the form, as GET
+  gives it, plus `changed`: the settings whose value changed.
+- `PATCH` settings and `POST` scan, enable, disable and uninstall need `Content-Type:
+  application/json`, `X-Chim-Request: plugins` and an `Origin` (or `Referer`) equal to the address
+  the request went to. Otherwise the answer is 403 `{"error": "invalid_origin"}`. This stops other
+  web sites, not other machines. `bin/plugins.php` needs none of this.
 
 ### event_types
 
@@ -324,6 +363,32 @@ the open NPC. Use it for per-NPC data your plugin keeps, such as its `npcData()`
 The page always sits in chim's page shell, without menus or page head, and gets the NPC as
 `?character_id=<id>`. It saves through your own routes, never the editor's Save. How to write it:
 [server-api.md](server-api.md#npc-editor-tab).
+
+### ingame_page
+
+An `.html` file in the plugin's `ingame/` folder, such as `"ingame/index.html"`. The in-game Plugins
+window shows it for the plugin instead of the settings form. The game loads it from the plugin's mod
+folder; the server only checks that it is there and stays inside `ingame/`.
+
+The page runs in a sandboxed frame inside the window. It reaches CHIM only through
+`window.chimPlugin`, which CHIM's `plugin_bridge.js` adds. Include it with a path relative to your
+page, for example from `ingame/index.html`:
+
+```html
+<script src="../../../../PrismaUI/views/CHIM/plugin_bridge.js"></script>
+```
+
+Every call returns a Promise and acts only for your plugin:
+
+| Call | Answer |
+|---|---|
+| `getSettings()` | The settings form as the window draws it, `{plugin, sections, connectors}`, or `null`. A secret has `isSet` and no value. |
+| `saveSettings(values)` | Saves `{name: value}` of the changed settings; `null` resets one and clears a secret. `{outcome, error, fields, form}`: `outcome` is `saved`, `refused` (`fields` has a message per setting), `unknown`, `not_sent`, `busy` or `invalid`. |
+| `callRoute(method, path, {query, body})` | Calls one of your routes with the rules of `CHIM_API.CallRoute`: `{httpStatus, routeStatus, body}`, `httpStatus` 0 when no answer came. |
+| `back()` / `close()` | Returns to the plugin list / closes the window. |
+
+Saves and route calls go through the game's own connection to the CHIM server, so the page works
+when the server runs on another machine. Text entry uses the keyboard.
 
 ### load_script
 

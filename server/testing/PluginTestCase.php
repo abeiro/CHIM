@@ -42,6 +42,7 @@ use Chim\Managers\PluginManager\DeliveryOutcome;
 use Chim\Managers\PluginManager\PluginFailures;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\PluginSettings;
 use Chim\Managers\PluginManager\ManifestReader;
 use Chim\Workers\WorkerLimits;
 use Chim\Workers\WorkerReport;
@@ -92,17 +93,15 @@ abstract class PluginTestCase extends TestCase
      * Reads a plugin folder with chim's manifest checks and loads it on a fresh host, with optional setting values.
      *
      * The folder is the plugin folder itself (the one holding plugin.json, named after the id). Values in
-     * $settings must be declared settings of the right type; the others keep their defaults.
+     * $settings must be declared settings with values PluginSettings accepts; the others keep their defaults.
      *
      * @param array<string, mixed> $settings
      */
     protected function loadPlugin(string $folder, array $settings = []): void
     {
         $manifest = (new ManifestReader())->read($folder);
-        foreach ($settings as $name => $value) {
-            if (!isset($manifest->settings[$name]) || !ManifestReader::matchesType($value, $manifest->settings[$name])) {
-                self::fail("'{$name}' is not a setting of '{$manifest->id}', or the value has the wrong type.");
-            }
+        foreach (PluginSettings::validate($manifest->settings, $settings) as $name => $problem) {
+            self::fail("'{$name}' is not a setting of '{$manifest->id}', or its value is refused: {$problem}");
         }
 
         // The real registry, compiled to a temporary file; cooldowns are dropped because they read the database.

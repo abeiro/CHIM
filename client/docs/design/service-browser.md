@@ -1,9 +1,9 @@
 # Server browser
 
 This slice supplies a local browser shell for a fixed set of the configured
-server's existing pages: Home, the Roleplay page for Background Life and Server Plugins. Those are
+server's existing pages: Home, the Roleplay page for Background Life and a plugin's own web page. Those are
 the server's own pages, not native CHIM windows
-(Diaries is a native page, `DiariesView`); the packaged debugger is not offered. Background Life
+(Diaries and Plugins are native pages, `DiariesView` and `PluginsView`); the packaged debugger is not offered. Background Life
 has a native page too (`docs/design/background-life.md`); its Open on server and
 History links open the server's page here.
 
@@ -17,7 +17,7 @@ the configured HTTP base, as chim routes it in `ui/public/index.php`:
 | `HOME` | `/ui/` | CHIM menu > Server Home |
 | `BACKGROUND_LIFE` | `/ui/?section=roleplay&tab=backgroundlife` | Background Life page > Open on server |
 | `BACKGROUND_LIFE_HISTORY` | `/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history` | Background Life page > History > Open history on server |
-| `SERVER_PLUGINS` | `/ui/configuration?tab=serverplugins` | CHIM menu > Server Plugins |
+| `PLUGIN_PAGE` | `/ui/plugin/<id>/web/<file>?chim_embed=1` | Plugins window > Open <page title> (`openPluginPage`; the path is the server's own `page.path` from its plugin list, checked by `isPluginPagePath`) |
 
 `openFromMenu(page)` first takes focus from the CHIM menu. `openAfterHandoff(page)`
 is for a window that already closed itself after checking that it owned the

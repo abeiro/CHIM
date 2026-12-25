@@ -14,6 +14,7 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\SettingsInvalidException;
 use Chim\Managers\PluginManager\PluginSchemas;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Tests\Plugins\Support\FixtureLog;
@@ -308,10 +309,12 @@ final class PluginDataTest extends TestCase
         try {
             $this->manager->changeSettings('ledger', ['currency' => 'dollar', 'missing' => 1, 'limit' => '5']);
             self::fail('Bad settings must be refused.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertStringContainsString("'missing' is not a setting", $exception->getMessage());
-            self::assertStringContainsString("'currency' must be of type enum (one of septim, gold)", $exception->getMessage());
-            self::assertStringContainsString("'limit' must be of type integer", $exception->getMessage());
+        } catch (SettingsInvalidException $exception) {
+            self::assertSame([
+                'currency' => 'Must be one of: septim, gold.',
+                'missing' => 'This plugin has no setting with this name.',
+                'limit' => 'Must be a whole number.',
+            ], $exception->fields);
         }
 
         $description = $this->manager->describe('ledger');

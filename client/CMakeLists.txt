@@ -383,6 +383,7 @@ add_commonlibsse_plugin(
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/DiariesView.cpp src/ui/DiariesView.h
+		src/ui/PluginsView.cpp src/ui/PluginsView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h

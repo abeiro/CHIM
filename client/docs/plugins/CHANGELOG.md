@@ -14,6 +14,10 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 
 - `SetAnimationBusy` and `SetLocked` let a mod stop CHIM's animations on an NPC, or stop it talking,
   while the mod's own scene runs.
+- `GetPluginSettingInt`, `GetPluginSettingFloat` and `GetPluginSettingBool` (C++ `pluginSettingInt`,
+  `pluginSettingFloat` and `pluginSettingBool`) read a plugin setting as its type, with a default.
+- Mod event `CHIM_Plugin_<snake id>_SettingsChanged` (C++ push `SettingsChanged`) names the settings a
+  save changed. Only CHIM sends it.
 
 ### Manifest
 
@@ -31,6 +35,15 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `tts_connector`, `stt_connector` and `vision_connector`), `event_types` with an optional
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
 - `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
+- `ingame_page`: an `.html` page in `ingame/` that the in-game Plugins window shows instead of the
+  settings form.
+- Setting fields `group`, `option_labels`, `step`, `max_length`, `visible_if`, `ingame` and
+  `renamed_from`. `label` is at most 60 characters, `description` at most 300, and `enum` options are
+  at most 200 strings of at most 40 characters. `pack` and `link` warn when a label is not in Title
+  Case.
+- One settings form for the game and Server Plugins: `GET` and `PATCH /api/v1/plugins/<id>/settings`
+  with sections, rules, connector choices, per-field errors and `null` to reset; secrets are
+  write-only ([layout.md](layout.md#the-settings-form-api)).
 
 ### Content without PHP
 
@@ -65,7 +78,8 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
 - One way per job ([server-api.md](server-api.md#one-way-per-job)): `promptSection()`, actions,
   routes, workers, a page, settings, stores, deferred events and filters.
 - Hooks for dialogue, events, turns, actions, saves and chim's own happenings (`memory.recorded`,
-  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), and filters `speech.transcript`,
+  `diary.published`, `relationship.settled`, `npc.plan.finished`, `npc.saved`), `plugin.settings.changed`
+  for the plugin's own settings, and filters `speech.transcript`,
   `dialogue.reply.checked`, `tts.voice` and `dialogue.reply.text` (rewrite each NPC and narrator reply line once:
   subtitle, voice, history and memories all use the new text).
 - Turn kinds ([server-api.md](server-api.md#turn-kinds)) on every AI turn, including the background

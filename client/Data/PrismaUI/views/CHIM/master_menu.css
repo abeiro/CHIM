@@ -55,17 +55,59 @@
     border-top: 1px solid var(--chim-frame-dim, #ffffff32);
 }
 #hud-layout .group-title { margin: 0; padding: 0; border: 0; }
-#hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The HUD Layout title is the fold's button: it reads as the heading, with a chevron that turns down when open. */
+#hud-layout-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 2px 4px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+#hud-layout-toggle::after {
+    content: '';
+    width: 0.4em;
+    height: 0.4em;
+    border-right: 2px solid var(--chim-accent, #dfbe86);
+    border-bottom: 2px solid var(--chim-accent, #dfbe86);
+    transform: rotate(-45deg);
+}
+#hud-layout-toggle[aria-expanded="true"]::after { transform: translateY(-0.15em) rotate(45deg); }
+#hud-layout-toggle:hover { color: var(--chim-accent, #dfbe86); }
+#hud-layout-toggle:focus-visible { outline: none; border-color: var(--chim-focus, #ffffff); }
+#hud-layout-body:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+#hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--chim-text, #e9e5dc); }
+/* Same themed select as Item NPC: theme colours, no browser arrow, an accent chevron in its own box. */
 #hud-layout select {
+    -webkit-appearance: none;
+    appearance: none;
     width: auto;
-    padding: 6px 8px;
+    min-width: 11em;
+    padding: 6px 2.6rem 6px 8px;
     color: var(--chim-text, #e9e5dc);
-    background: var(--chim-surface-strong, #060709);
     border: 1px solid var(--chim-frame, #acb0b6);
     border-radius: 3px;
     font: inherit;
+    cursor: pointer;
+    background-color: var(--chim-surface, rgba(7, 8, 10, 0.86));
+    background-image:
+        linear-gradient(45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
+        linear-gradient(var(--chim-frame, #acb0b6), var(--chim-frame, #acb0b6));
+    background-position: right 1.125rem center, right .75rem center, right 2.25rem center;
+    background-size: .375rem .375rem, .375rem .375rem, 1px 55%;
+    background-repeat: no-repeat;
 }
-#hud-layout select:focus { outline: 2px solid var(--chim-accent, #dfbe86); }
+#hud-layout select:hover:enabled { border-color: var(--chim-accent, #dfbe86); }
+#hud-layout select:focus-visible { outline: 2px solid var(--chim-focus, #ffffff); outline-offset: 1px; }
 .prisma-panels-layout {
     display: grid;
     grid-template-columns: repeat(clamp(2, var(--chim-menu-columns, 3), 4), minmax(0, 1fr));
@@ -489,7 +531,7 @@
 }
 #npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--chim-accent, #dfbe86); color: var(--chim-accent, #dfbe86); outline: none; }
 
-/* Settings sits as a gear beside the close button, in the header's right column. */
+/* Player and Settings sit as text buttons beside the close button, in the header's right column. */
 #master-modal .menu-header-actions { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; gap: 8px; }
 #master-modal .menu-gear {
     --gear-size: clamp(26px, var(--chim-close-size, 28px), 36px);
@@ -505,6 +547,5 @@
     border-radius: 3px;
     cursor: pointer;
 }
-#master-modal #player-button, #master-modal #narrators-button { width: auto; padding: 0 10px; font: inherit; }
-#master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+#master-modal #player-button, #master-modal #settings-button { width: auto; padding: 0 10px; font: inherit; }
 #master-modal .menu-gear:hover, #master-modal .menu-gear:focus-visible { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); outline: none; }
