@@ -1,3 +1,5 @@
+NPC biographies are adapted in part from The Unofficial Elder Scrolls Pages (https://en.uesp.net), licensed CC BY-SA 2.5.
+
 Donor: Dwemer-Dynamics/HerikaServer commit 5fe38b770ac5f0c989d24ae2e2e24ac758e35351
 Donor table: public.bio_templates as a fresh install leaves it (no user rows;
 bio_templates_custom is not included). Sources, applied in this order:

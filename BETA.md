@@ -1,4 +1,8 @@
-# CHIM Public Beta
+# CHIM 4.0.0 Beta Release
+
+> **Requires a new save.** CHIM is a new mod, not an update of CHIM (Legacy). Disable or remove
+> CHIM (Legacy) / AIAgent first. Saves from CHIM (Legacy) or earlier CHIM betas are not supported.
+> Start a new game with a new, empty CHIM database.
 
 ## What This Is
 
@@ -8,32 +12,58 @@
 
 ## Requirements
 
-### Server
-
-- Debian 13 (trixie) with PHP 8.4. Debian 12 (PHP 8.2) is too old.
-- PostgreSQL with the pgvector extension.
-- Apache 2.4.
-- Full steps: [server/install.txt](server/install.txt).
-
 ### Game
 
-- Skyrim SE/AE 1.6.1170 (flat screen) is the tested runtime.
-- Skyrim VR 1.4.15 loads, but is untested in this beta.
-- SKSE (SKSEVR on VR).
-- Address Library for SKSE Plugins (the VR Address Library on VR).
-- Magelight UI 1.9.2 or newer, or PrismaUI. CHIM prefers Magelight UI.
-- SkyUI, for the CHIM MCM.
-- VR only, optional: HIGGS, for held objects.
+| Requirement | Required or Optional | What it does |
+|---|---|---|
+| Skyrim SE/AE 1.6.1170 | Required | The tested game version. Other versions are not supported. |
+| SKSE64 (for 1.6.1170) | Required | Loads the CHIM plugin. |
+| Address Library for SKSE Plugins | Required | Lets the plugin find game code. |
+| Magelight UI 1.9.2+ **or** PrismaUI | Required (one of the two) | Draws every CHIM window. Without one, no CHIM window opens. Magelight UI is preferred: 1.10+ adds screen-reader support, 1.11+ adds the mod launcher, and only Magelight shows the loading-screen and main-menu panels. |
+| SkyUI | Required | Shows the CHIM MCM. Every setting is also in CHIM Settings in game. |
+| Phantasm | Optional | Automatic player and NPC portraits and outfit cards. |
+| Better Facial Animations | Optional | Better facial animation (off by default, flat screen only). |
+| DCMF | Optional | Line emotions on faces (off by default). Remove mfgfix.dll if you use it. |
+| Animation Injector | Optional | Named gestures. |
+| PapyrusUtil SE | Optional | Holds the NPC still during the vampire feed action. |
 
-## Before You Install
+### Skyrim VR (Loads, Untested)
 
-- Disable or remove CHIM (Legacy) / AIAgent. Both MCMs are named CHIM and some files clash.
-- Install CHIM as a new mod. Never merge it into a legacy mod folder.
+| Requirement | Required or Optional | What it does |
+|---|---|---|
+| Skyrim VR 1.4.15 | Required for VR | The VR game version. |
+| SKSEVR | Required for VR | Loads the CHIM plugin. |
+| VR Address Library | Required for VR | Lets the plugin find game code. |
+| HIGGS | Optional | Take a held item, Wave to Greet. |
+| VRIK | Optional | Gesture actions. |
+| Spell Wheel VR + the "Spell Wheel VR Preset (VR Only)" installer option | Optional | CHIM actions on the spell wheel. |
 
-## Server Install
+### Server
 
-- Manual for now. Follow [server/install.txt](server/install.txt).
-- DwemerDistro support comes later.
+| Requirement | Required or Optional | What it does |
+|---|---|---|
+| DwemerDistro, with CHIM on the Beta branch | Required (or a manual server) | Installs and runs the CHIM server. |
+| Manual server: Debian 13, PHP 8.4+, PostgreSQL + pgvector, Apache 2.4+, Composer, ffmpeg | Required only without DwemerDistro | See [server/install.txt](server/install.txt). |
+| OpenRouter API key | Required | All default dialogue, background, decision and vision models use OpenRouter. No key, no NPC dialogue. |
+| MiniMe v2 | Optional | Better memory recall. Without it, recall uses text search. |
+| Text to speech (audio.cpp/PocketTTS by default, or xtts, OmniVoice, Inworld, Cartesia, Deepgram) | Optional | NPC voices. Without it, replies show as timed text with lip sync. |
+| Speech to text (Parakeet by default, or LocalWhisper, Deepgram, Inworld, OpenAI) | Optional | Push-to-talk and open mic. Typed chat works without it. |
+| ACE-Step | Optional | Bard songs. |
+
+## Install
+
+1. Install or update DwemerDistro, then pick **CHIM** on the **Beta** branch in the launcher.
+2. Disable or remove CHIM (Legacy) / AIAgent in your mod manager. Both MCMs are named CHIM and some
+   files clash.
+3. Install the CHIM ZIP as a new mod with MO2 or Vortex, and choose a theme. Never merge it into a
+   legacy mod folder.
+4. Start a new game.
+5. If the server runs on another machine, set ApiUrl in CHIM Settings (see below).
+
+### Manual Server Install
+
+Use this instead of step 1 if you do not use DwemerDistro. Follow
+[server/install.txt](server/install.txt) on a Debian 13 server.
 
 ## Settings File
 
@@ -62,12 +92,14 @@ a trusted network, bound and firewalled in the web server (see section 9 of
 
 ## Updates
 
-- There are no in-app updates during the beta.
 - Back up the database first.
-- Install the new game ZIP and the new server files by hand.
+- DwemerDistro: update CHIM from the launcher. It stays on the Beta branch and updates the
+  database for you.
+- Manual server: install the new server files by hand, then run `php bin/migrate.php` from the
+  server folder.
+- Game: install the new game ZIP over the CHIM mod.
 - Coming from an earlier beta that installed `chim.ini` inside the CHIM mod folder? Move that
   file into its own mod (or MO2's Overwrite folder) first, so the update cannot replace it.
-- Run `php bin/migrate.php` from the server folder.
 
 ## Known Issues
 
@@ -81,7 +113,8 @@ Ask in the Dwemer Dynamics Discord: https://discord.gg/NDn9qud2ug
 ## Uninstall or Roll Back
 
 1. Disable the CHIM mod in MO2 or Vortex.
-2. Stop the CHIM server services.
+2. Stop or uninstall CHIM in the DwemerDistro launcher (or stop the CHIM server services on a
+   manual server).
 3. Restore your database backup if needed.
 4. Re-enable CHIM (Legacy) if you want it back.
 

@@ -10,6 +10,12 @@ ApiUrl automatically. The examples use the default game endpoint. If Apache
 listens on port 80 without a port forward, omit :8100 in the examples and
 set ApiUrl=http://server-host/chim instead.
 
+DwemerDistro installs and updates CHIM for you: its launcher runs
+bin/distro-deploy.sh, which does sections 2 to 7 and installs
+examples/services/chim-init as /etc/init.d/chim for the notification server
+and the worker supervisor. Follow this document for a server without
+DwemerDistro.
+
 1. Requirements
 ---------------
 
@@ -29,10 +35,16 @@ Install the following software:
 - Apache 2.4 or newer
 - Composer
 - PostgreSQL with the pgvector extension
+- ffmpeg, which converts the voice samples the game exports to WAV
+  (without it, voice-sample export fails)
 
 On Debian or Ubuntu, the PHP extensions can be installed with:
 
     sudo apt install php-cli php-pgsql php-gd php-curl php-mbstring php-zip php-intl php-xml
+
+and ffmpeg with:
+
+    sudo apt install ffmpeg
 
 
 2. Install PHP dependencies

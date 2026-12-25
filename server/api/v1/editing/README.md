@@ -2338,7 +2338,8 @@ for workers run outside the supervisor (cron), and `db.unavailable` when an API 
 dies on a lost database connection. The `notify-server` and `worker-supervisor` runtime
 views read `notify-server.out` and `worker-supervisor.out`. The runtime views read the
 folder of PHP's `error_log` when it is an absolute `php-errors.log` path, else
-`/opt/chim-runtime/log` (`RuntimeLogRecord::directory()`), so a second runtime on one
+`/opt/chim-runtime/log`, or the installation's `log/` folder when that folder is absent, as on a
+DwemerDistro install (`RuntimeLogRecord::directory()`), so a second runtime on one
 machine reads its own logs. The plugin Logs view reads the same folder.
 
 Use `?source=server&id=<id>` to trace an entire correlation ID in one journal

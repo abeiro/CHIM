@@ -64,7 +64,8 @@ final class AssistantTools
     private const LOG_TOOLS = ['overview', 'read_log', 'trace_id', 'recent_llm_requests', 'llm_request'];
     private const VERBS = ['restart', 'start', 'stop'];
     // The CHIM server's own stack: stopping or restarting it from a CHIM turn would kill that turn mid-way.
-    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim4'];
+    // chim4 is the id an older Core still uses for CHIM.
+    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim', 'chim4'];
     private const WRITE_KEYWORDS = ['insert', 'update', 'delete', 'with', 'merge'];
     private const MAX_SQL_CHARS = 8000;
     private const MAX_QUERY_ROWS = 100;
@@ -1250,7 +1251,7 @@ final class AssistantTools
             return [];
         }
         // chim is not a Core status product (its logs are); it reports through chim_server instead.
-        if (!is_string($product) || $product === 'chim4' || !in_array($product, DistroCli::PRODUCTS, true)) {
+        if (!is_string($product) || $product === 'chim' || !in_array($product, DistroCli::PRODUCTS, true)) {
             throw new InvalidArgumentException('product must be one of ' . implode(', ', DistroCli::PRODUCTS) . '.');
         }
 

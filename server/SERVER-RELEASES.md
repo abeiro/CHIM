@@ -13,12 +13,12 @@ Recreate them: an empty database, then `php bin/migrate.php`.
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub
-Releases feed for `RANGROO/CHIM_4`. It selects the highest newer stable SemVer
+Releases feed for `Dwemer-Dynamics/CHIM`. It selects the highest newer stable SemVer
 and requires an immutable release with one `chim-server.tar.gz` asset and
 GitHub SHA-256 metadata. Apply also verifies the GitHub release attestation.
-A branch, loose tag or prerelease is never an update candidate. The private
-repository requires a GitHub CLI login with read
-access. The host operator account owns that credential.
+A branch, loose tag or prerelease is never an update candidate. The repository
+is public. The updater still reads it through the GitHub CLI, so the host needs
+`gh` signed in to github.com. The host operator account owns that login.
 
 Before stable discovery can offer a release, the release owner must enable
 release immutability, publish a `vMAJOR.MINOR.PATCH` release and attach the

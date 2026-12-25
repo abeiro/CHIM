@@ -30,7 +30,7 @@ final class PluginScaffold
     // The parts "--with" accepts, in the order the manifest lists what they add.
     public const PARTS = ['section', 'action', 'page', 'npc_tab', 'event', 'worker', 'papyrus'];
 
-    public const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
+    public const SCHEMA_URL = 'https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json';
     // Where the server half sits inside a game mod, as the game syncs it (the same folder for every game).
     private const PLUGINS_PATH = 'CHIM/Plugins';
 

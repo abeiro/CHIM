@@ -1,6 +1,6 @@
 # Automatic NPC diaries after waiting
 
-A completed and uninterrupted wait can request a diary from each eligible party NPC. The game ([CHIM #99](https://github.com/RANGROO/CHIM_4/pull/99)) sends the wait to `POST /api/v1/context/event` as a `time.skip` with `cause: "wait"`, `interrupted: false`, the elapsed game `hours`, the party's runtime IDs, its own UUID for the wait (`request_id`) and the load's `session_id`.
+A completed and uninterrupted wait can request a diary from each eligible party NPC. The game sends the wait to `POST /api/v1/context/event` as a `time.skip` with `cause: "wait"`, `interrupted: false`, the elapsed game `hours`, the party's runtime IDs, its own UUID for the wait (`request_id`) and the load's `session_id`.
 
 ## Ingress
 

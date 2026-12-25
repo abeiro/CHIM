@@ -89,5 +89,7 @@ service they stand for.
 | `resources/oghma/npcs/` and `resources/oghma/updates/` | Generated for CHIM from a read-only xEdit dump of the official Skyrim plugins and the biographies above (`manifest.json`, `tools/oghma-npcs/README.md`) | Project licence |
 | `resources/gestures/*.csv` | CHIM lists of animation files from other mods, named in each row. The animations are not shipped | Project licence |
 
+NPC biographies are adapted in part from The Unofficial Elder Scrolls Pages (https://en.uesp.net), licensed CC BY-SA 2.5.
+
 Names, places and lore in the data come from The Elder Scrolls V: Skyrim, which belongs to Bethesda Softworks /
 ZeniMax Media.

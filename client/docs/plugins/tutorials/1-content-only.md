@@ -33,7 +33,7 @@ CampRest/                              your mod, anywhere on Windows, such as C:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "camp-rest",
   "name": "Camp Rest",
   "version": "1.0.0",
