@@ -2428,14 +2428,7 @@
         if (pending) {
             queryPending();
         }
-        if (data.narrators) {
-            // Opening the editor never changes who answers the next message.
-            narratorWasActive = !!(narratorState && narratorState.active);
-            setDrawerOpen('scene', true);
-            showTargetTab(targetTabs[1], true);
-        } else {
-            input.focus();
-        }
+        input.focus();
     };
 
     // Fill the addressed object's saved history without changing focus, the target or a typed draft.

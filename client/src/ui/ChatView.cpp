@@ -828,13 +828,13 @@ namespace chim {
         open();
     }
 
-    bool ChatView::openFromMenu(bool argNarrators) {
+    bool ChatView::openFromMenu() {
         // The menu closes first, so two CHIM windows never hold the keyboard together. If the chat then
         // cannot open, the game simply goes on: the menu is not brought back.
         if (isOpen || !MasterMenuView::releaseFocus()) {
             return false;
         }
-        open(argNarrators);
+        open();
         return true;
     }
 
@@ -1233,7 +1233,7 @@ namespace chim {
                                                  .dump());
     }
 
-    void ChatView::open(bool argNarrators) {
+    void ChatView::open() {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
         if (!prisma || !view) {
@@ -1261,7 +1261,7 @@ namespace chim {
         clear.dispatch();
         // Only a real opening notes who is looked at; the chat's own refreshes keep that choice.
         DialogueRequests::noteChatOpening();
-        prepareOpening(argNarrators);
+        prepareOpening();
         if (!api(prisma)->Focus(view, true, false)) {
             close();
             spdlog::warn("chat_open_failed reason=focus_refused");
@@ -1277,7 +1277,7 @@ namespace chim {
         }
     }
 
-    void ChatView::prepareOpening(bool argNarrators) {
+    void ChatView::prepareOpening() {
         // The token tells the page which load its draft belongs to: the newest local epoch, confirmed or
         // not, so a draft survives a temporary suspension of the same load and every real load (even
         // between two unconfirmed ones) clears it. It never makes a send acceptable: readiness is checked
@@ -1313,7 +1313,7 @@ namespace chim {
         std::string targetRid;
         const auto label = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
         const auto playerImage = AutoPortraits::get().playerImage();
-        nlohmann::json target{{"playerPortrait", playerImage.empty() ? "" : BrowserView::portraitUrl({{"portrait_image_id", playerImage}}, {})}, {"narrators", argNarrators}, {"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
+        nlohmann::json target{{"playerPortrait", playerImage.empty() ? "" : BrowserView::portraitUrl({{"portrait_image_id", playerImage}}, {})}, {"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
                              {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},

@@ -109,7 +109,7 @@
     justify-self: start;
 }
 
-/* The connection line sits under the title, clear of the Player, Narrators, Settings and Close buttons. */
+/* The connection line sits under the title, clear of the Player, Settings and Close buttons. */
 #master-modal .master-menu-server {
     grid-column: 1/3;
     grid-row: 2;

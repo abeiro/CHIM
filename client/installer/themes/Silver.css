@@ -268,7 +268,7 @@
 #settings-shell .profile-sidebar, #settings-shell .profile-editor-toolbar, #settings-shell #globals-page .preset-bar,
 #settings-shell #profiles-page .profile-preset-row, #settings-shell .npc-card, #settings-shell .unsaved-dialog,
 #editor-modal .toggle-card, #editor-modal .npc-action-card, #editor-modal .metadata-readonly,
-#editor-modal .history-section, #editor-modal .history-event, #editor-modal .relation-direction {
+#editor-modal .history-section, #editor-modal .history-event, #editor-modal .side-tab-head {
     border-radius: 0;
 }
 
