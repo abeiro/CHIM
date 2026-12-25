@@ -24,8 +24,9 @@ and the two front ends:
    (`api/v1/assistant/tool.php`), with CHIM's Core token in `X-DwemerDistro-Token`. The tool runs at once
    through `AssistantTools::step`; the turn's game action and console commands are kept in the turn's `data`.
 
-`server_logs` stays a CHIM tool: Core's `ddistro_read` reads CHIM's log files (`log_source chim`), but
-not its request traces or LLM request logs. Core needs `ddistro_api callback chim --port 8100 --path
+`server_logs` stays a CHIM tool: Core's `ddistro_read` reads CHIM's log files (`product chim`), but
+not its request traces or LLM request logs. A DwemerDistro install of the `chim` product registers the
+`chim` client and its tool callback. A manual install needs `ddistro_api callback chim --port 8100 --path
 /chim/api/v1/assistant/tool` once (root). A DwemerDistro whose Core cannot take CHIM's tools shows the
 Update DwemerDistro state in the widget.
 
