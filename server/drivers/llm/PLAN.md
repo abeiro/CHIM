@@ -333,7 +333,9 @@ options set their own `provider`, the request is sent as usual.
   Losing legs are usually not billed when closed before they answer, but some
   providers bill the prompt anyway; on NanoGPT, choosing a provider bills
   pay-as-you-go outside a subscription.
-- OpenRouter connectors created from the service tile start with Turbo on.
+- Turbo is off by default: the connectors the server installs and new ones
+  created from the service tile start with it off; the user turns it on per
+  connector.
 
 ## 7. Request and response models
 

@@ -22,7 +22,7 @@ $groups = [];
 foreach ($checks as $check) {
     $groups[$check['group']][] = $check;
 }
-$labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerStatus::ERROR => 'Error'];
+$labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerStatus::NOTICE => 'Notice', ServerStatus::ERROR => 'Error'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -39,7 +39,7 @@ $labels = [ServerStatus::OK => 'OK', ServerStatus::PENDING => 'Pending', ServerS
         td { padding: .45rem .5rem; border-top: 1px solid var(--line); vertical-align: top; }
         td.name { width: 30%; font-weight: 600; }
         td.state { width: 5.5rem; font-weight: 700; }
-        .ok { color: var(--ok); } .pending { color: var(--pending); } .error { color: var(--error); }
+        .ok { color: var(--ok); } .pending, .notice { color: var(--pending); } .error { color: var(--error); }
         .fix { display: block; margin-top: .2rem; font-family: ui-monospace, monospace; font-size: .85rem; opacity: .85; }
         button.fix-action { margin-top: .4rem; padding: .3rem .8rem; font: inherit; font-size: .9rem; cursor: pointer; }
         .action-error { display: block; margin-top: .3rem; color: var(--error); font-size: .85rem; }

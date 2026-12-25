@@ -55,6 +55,11 @@ ApiUrl=http://<server LAN IP>:8100/chim
 
 Open the server UI from any browser at `http://<server LAN IP>:8100/chim/ui/`.
 
+Anyone who can reach port 8100 has full control of CHIM. They can change any setting, use the API
+keys saved in it and install server plugins, which run code on the server. Expose the port only on
+a trusted network, bound and firewalled in the web server (see section 9 of
+[server/install.txt](server/install.txt)).
+
 ## Updates
 
 - There are no in-app updates during the beta.
