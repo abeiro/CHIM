@@ -169,7 +169,7 @@ the final line is the one with `index + 1 == count`.
 
 The whole reply is cut after it is validated, instead of while it arrives,
 when a plugin uses `dialogue.reply.parsed` (not run for Rechat
-follow-ups) or `dialogue.listener.resolved`, when relationships or a journal
-reading apply, when Rechat is active without `rechat_streaming`, when
+follow-ups) or `dialogue.listener.resolved`, when a journal
+reading applies, when Rechat is active without `rechat_streaming`, when
 `action` starts a book, a sale or (in single-call mode) a companion order, or
 when the model did not write those fields before the message.

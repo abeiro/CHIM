@@ -2367,7 +2367,7 @@ every follow-up line and address to the NPC it answers. The server strips a
 client or plugin `rechat_strict`. Both default to the behaviour above; see
 [ConfigManager, Dialogue](../../../managers/ConfigManager/README.md#dialogue). In a group conversation (section 19) only roster members are
 candidates. Child prompts are built like ordinary dialogue prompts for the
-selected NPC (profile, biography, world at the root's location, relationships,
+selected NPC (profile, biography, world at the root's location,
 knowledge, memories and the conversation history it witnessed), with a turn
 that quotes the exact delivered parent speech (see
 [PromptManager, "Rechat follow-ups"](../../../managers/PromptManager/README.md#rechat-follow-ups)),
@@ -3483,7 +3483,7 @@ biography, or inventory is accepted from the Director.
 
 Each NPC then plays its part (`DirectorScenePerformance`). In plan order, the
 speaker's own dialogue model gets the full prompt of an unprompted line
-(`unpromptedLinePrompt()`: profile, memories, relationships and history), with
+(`unpromptedLinePrompt()`: profile, memories and history), with
 the instruction, who is present and what was already said in the scene as its
 turn. Its answer becomes the line's `text`; the instruction is not stored, sent
 to the game or put in the history. The request log shows one

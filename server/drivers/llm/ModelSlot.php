@@ -80,7 +80,7 @@ final class ModelSlot
         return isset(self::$held[self::key((string) $connector->getUrl(), (string) $connector->getModel())]);
     }
 
-    /** Reserve before charging a diary, relationship or background picture attempt. */
+    /** Reserve before charging a diary or background picture attempt. */
     public static function reserve(LlmConnector|IttConnector $connector): ?self
     {
         if (!self::enabled()) {

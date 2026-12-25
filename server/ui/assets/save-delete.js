@@ -182,7 +182,7 @@
             el('div', {className: 'modal-body'},
                 el('div', {id: 'sd-dialog-body'},
                     el('p', {}, 'Deleting ', el('strong', {text: title}), ' removes ', el('strong', {text: `${loses(save)}, ${plural(save.save_points, 'save point', 'save points')}`}),
-                        ' and everything else stored for it: NPC states, timelines, relationships, quests and Background Life.'),
+                        ' and everything else stored for it: NPC states, timelines, sentiments, quests and Background Life.'),
                     el('p', {className: 'pt-copy-warning', text: 'A database backup is made first. Restoring it from Control Panel › Database brings back the whole database as it was, not only this save. The save you are playing now is not changed.'}),
                     el('p', {}, el('label', {for: inputId, className: 'sd-confirm-label'}, 'Type ', el('strong', {className: named(save) ? null : 'mono', text: confirmText}), ' to confirm')),
                     input),

@@ -2878,8 +2878,8 @@ function processCompanionComment(
             }
         } elseif ($eventFact !== null) {
             // A game event comment gets the whole dialogue prompt, as a bored line does: the profile as dialogue shows it
-            // (recent developments included), the relationship with the player, middle-term memory and the ordinary
-            // history, with the event in place of a player's line.
+            // (recent developments included), middle-term memory and the ordinary history, with the event in place
+            // of a player's line.
             $rules = $overheard
                 ? 'Only one brief sentence, at most 20 words, spoken aloud. No actions. '
                     . PromptWording::owned('npc_overheard_comment') . ' '
@@ -3077,7 +3077,7 @@ function processCompanionComment(
 }
 
 /**
- * Writes the full prompt of one speech-only line nobody asked the NPC for: the profile, memories, relationships and
+ * Writes the full prompt of one speech-only line nobody asked the NPC for: the profile, memories and
  * history an ordinary reply has, with $turn in place of a player's line. The context sections hook has already run.
  *
  * @param array<string, mixed> $input The playthrough, chain and game times, and the scene the game observed, if any.
@@ -5827,7 +5827,7 @@ function processDialogue(
             }
         }
         $prompt = withObservationsAfterHistory($prompt, $observationMessages, $rendered['messages'], ($rendered['historyMode'] ?? null) !== 'compact');
-        // Sentiment relationships (trial): the labels and strongest feelings an enabled NPC learned toward the player.
+        // Sentiments (trial): the labels and strongest feelings an enabled NPC learned toward the player.
         // Private and ephemeral: the block is never stored in the dialogue history.
         if ($listener !== null && $listener->isResolved() && $npcId !== null && $speaker->rid === RuntimeId::PLAYER
             && $bookContext === null && $observation === null && $prompt !== [] && is_numeric($input['gamets'] ?? null)

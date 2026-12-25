@@ -27,15 +27,15 @@ final class LlmRequestLogBrowserTest extends TestCase
     public function testListsGlobalRequestsByPurposeWithPayloadFreeRows(): void
     {
         $this->fixture->addReply(ReplyLogFixture::PLAYTHROUGH, 'Timeline reply.');
-        $workerId = $this->addRequest('worker.relationships', 'Worker result.');
+        $workerId = $this->addRequest('worker.sentiments', 'Worker result.');
         $this->addRequest(null, 'Unlabelled result.');
 
         self::assertSame(
-            ['purposes' => ['dialogue', 'worker.relationships'], 'has_unlabelled' => true],
+            ['purposes' => ['dialogue', 'worker.sentiments'], 'has_unlabelled' => true],
             LlmRequestLogBrowser::purposeOptions()
         );
 
-        $filtered = LlmRequestLogBrowser::page(['purpose' => 'worker.relationships', 'limit' => '10']);
+        $filtered = LlmRequestLogBrowser::page(['purpose' => 'worker.sentiments', 'limit' => '10']);
         self::assertSame(1, $filtered['total']);
         self::assertSame($workerId, $filtered['items'][0]['log_id']);
         self::assertSame(7, $filtered['items'][0]['connector_id']);
@@ -54,7 +54,7 @@ final class LlmRequestLogBrowserTest extends TestCase
         foreach ([
             ['limit' => '201'],
             ['purpose' => ''],
-            ['purpose' => 'worker.relationships', 'unlabelled' => '1'],
+            ['purpose' => 'worker.sentiments', 'unlabelled' => '1'],
             ['status' => 'failed'],
         ] as $query) {
             try {

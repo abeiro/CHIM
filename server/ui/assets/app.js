@@ -1118,7 +1118,7 @@
     let settingsDirty = () => false;
     let profileRecordDirty = () => false;
     let npcRecordDirty = () => false;
-    // Edit NPC > Relationships > Recent Middle Term Memory: an unsaved memory draft, or a memory save sent or of unknown outcome.
+    // Edit NPC > History > Recent Middle Term Memory: an unsaved memory draft, or a memory save sent or of unknown outcome.
     let npcMemoryDirty = () => false;
     let npcMemoryHeld = () => false;
 
@@ -1783,53 +1783,53 @@
         return /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= max ? Number(value) : null;
     };
 
-    // Edit NPC > Relationships: the sentiment Feelings Toward The Player of this NPC in one playthrough (the active one
+    // Edit NPC > Sentiments: the Feelings Toward The Player of this NPC in one playthrough (the active one
     // when there is one). Read-only, apart from Recalculate and Detailed Report. Nothing is read until the tab is shown.
-    const renderNpcRelationships = (npc, container, token) => {
-        const entity = state.entities.find(entry => entry.name === 'playthrough' && entry.relationships);
-        const limits = entity?.relationships;
-        // Feelings Toward The Player (sentiment relationships): only when the schema announces the read-only
-        // GET .../relationships/{source}/player-sentiments.
-        const sentimentCap = limits?.path === 'relationships' && limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
-            && limits.player_sentiments.path === 'player-sentiments';
+    const renderNpcSentiments = (npc, container, token) => {
+        const entity = state.entities.find(entry => entry.name === 'playthrough' && entry.sentiments);
+        const limits = entity?.sentiments;
+        // Feelings Toward The Player (sentiments): only when the schema announces the read-only
+        // GET .../sentiments/{source}/player.
+        const sentimentCap = limits?.path === 'sentiments' && limits.player_sentiments?.method === 'GET' && limits.player_sentiments.writes === false
+            && limits.player_sentiments.path === 'player';
         const sourceId = sentimentCap ? parseCharacterId(String(npc.character_id), 2147483647) : null;
         if (sourceId === null) {
             container.innerHTML = '<p role="status">Feelings toward the player are unavailable for this record.</p>';
             return;
         }
-        // Recalculate: only when the schema announces .../player-sentiments-recalculation (GET estimate, POST queue, DELETE cancel) and its marker.
-        const recalcCap = sentimentCap && limits.sentiments_recalculation?.path === 'player-sentiments-recalculation'
+        // Recalculate: only when the schema announces .../player-recalculation (GET estimate, POST queue, DELETE cancel) and its marker.
+        const recalcCap = sentimentCap && limits.sentiments_recalculation?.path === 'player-recalculation'
             && typeof limits.sentiments_recalculation.marker === 'string' && limits.sentiments_recalculation.marker !== '' ? limits.sentiments_recalculation : null;
-        // Detailed Report: only when the schema announces .../player-sentiments-report (GET from the cache, POST also asks the model) and its marker.
-        const reportCap = sentimentCap && limits.sentiments_report?.path === 'player-sentiments-report'
+        // Detailed Report: only when the schema announces .../player-report (GET from the cache, POST also asks the model) and its marker.
+        const reportCap = sentimentCap && limits.sentiments_report?.path === 'player-report'
             && typeof limits.sentiments_report.marker === 'string' && limits.sentiments_report.marker !== '' ? limits.sentiments_report : null;
         const sourceName = typeof npc.canonical_name === 'string' && npc.canonical_name !== '' ? npc.canonical_name : `NPC #${sourceId}`;
-        const uid = `npc-rel-${sourceId}`;
-        container.innerHTML = `<section class="npc-rel-panel" aria-labelledby="${uid}-heading">
-            <h2 id="${uid}-heading" class="npc-rel-title">Relationships</h2>
-            <div class="npc-rel-scope"><span data-scope>Save: not chosen</span><span data-playthrough-status role="status"></span>
+        const uid = `npc-sent-${sourceId}`;
+        container.innerHTML = `<section class="npc-sent-panel" aria-labelledby="${uid}-heading">
+            <h2 id="${uid}-heading" class="npc-sent-title">Sentiments</h2>
+            <div class="npc-sent-scope"><span data-scope>Save: not chosen</span><span data-playthrough-status role="status"></span>
                 <details data-playthrough-choices><summary>Switch Save</summary>
                     <label>Saves<select data-playthrough-list><option value="">Choose a save</option></select></label>
                     <div class="pagination"><button type="button" class="secondary" data-previous disabled>Previous</button><span data-range role="status">Open to load 50 saves.</span><button type="button" class="secondary" data-next disabled>Next</button><button type="button" class="secondary" data-refresh>Refresh choices</button></div>
                     <label>Save ID<input data-playthrough-id autocomplete="off" spellcheck="false"></label>
                     <button type="button" data-open-playthrough>Show Feelings</button>
                 </details></div>
-            <section class="npc-rel-player npc-rel-sentiments" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
-                <div class="npc-rel-player-head"><div>
+            <section class="npc-sent-player npc-sent-feelings" data-player-sentiments aria-labelledby="${uid}-sent-title" aria-describedby="${uid}-sent-note">
+                <div class="npc-sent-player-head"><div>
                     <h3 id="${uid}-sent-title">Feelings Toward The Player</h3>
-                    <p class="npc-rel-player-note" id="${uid}-sent-note">The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the relationship labels they give. Learned in the background while Sentiment Relationships is on for this NPC or its profile. Read-only.</p></div>
-                    <button type="button" class="npc-rel-player-refresh" data-sent-refresh hidden>Refresh</button></div>
-                <ul class="npc-rel-sent-labels" data-sent-labels hidden></ul>
-                <div class="npc-rel-sent-bars" data-sent-bars hidden></div>
-                <details class="npc-rel-sent-zero" data-sent-zero hidden><summary data-sent-zero-summary>Zero Feelings</summary>
-                    <div class="npc-rel-sent-bars" data-sent-zero-bars></div></details>
-                <p class="npc-rel-sent-fade" data-sent-fade hidden></p>
-                <p class="npc-rel-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
-                <p class="npc-rel-sent-settings" data-sent-settings hidden></p>
-                ${reportCap ? `<div class="npc-rel-sent-recalc" data-sent-report-row hidden>
+                    <p class="npc-sent-player-note" id="${uid}-sent-note">The 17 feelings ${escapeHtml(sourceName)} learned toward the player in this save, and the sentiment labels they give. Learned in the background while Sentiments is on for this NPC or its profile. Read-only.</p></div>
+                    <button type="button" class="npc-sent-player-refresh" data-sent-refresh hidden>Refresh</button></div>
+                <ul class="npc-sent-labels" data-sent-labels hidden></ul>
+                <div class="npc-sent-bars" data-sent-bars hidden></div>
+                <details class="npc-sent-zero" data-sent-zero hidden><summary data-sent-zero-summary>Zero Feelings</summary>
+                    <div class="npc-sent-bars" data-sent-zero-bars></div></details>
+                <p class="npc-sent-fade" data-sent-fade hidden></p>
+                <p class="npc-sent-player-status" data-sent-status role="status" aria-live="polite">Choose a save to see the feelings of ${escapeHtml(sourceName)} toward the player.</p>
+                <p class="npc-sent-settings" data-sent-settings hidden></p>
+                ${reportCap ? `<div class="npc-sent-recalc" data-sent-report-row hidden>
                     <button type="button" class="secondary" data-sent-report>Detailed Report</button>
                     <span data-sent-report-status role="status" aria-live="polite"></span></div>` : ''}
-                ${recalcCap ? `<div class="npc-rel-sent-recalc" data-sent-recalc-row hidden>
+                ${recalcCap ? `<div class="npc-sent-recalc" data-sent-recalc-row hidden>
                     <button type="button" class="secondary" data-sent-recalc>Recalculate</button>
                     <button type="button" class="secondary" data-sent-recalc-cancel hidden>Cancel Recalculation</button>
                     <span data-sent-recalc-status role="status" aria-live="polite"></span></div>` : ''}
@@ -1855,7 +1855,7 @@
             const chars = [...text];
             return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
         };
-        // Feelings Toward The Player. GET (no-store) .../relationships/{source}/player-sentiments answers {playthrough_id,
+        // Feelings Toward The Player. GET (no-store) .../sentiments/{source}/player answers {playthrough_id,
         // source_character_id, enabled, status (learned or none), vector (17 feelings 0-100), labels (type, category,
         // strength, displayName), evaluations, updated_gamets, history, fade (last interaction and now)}, trusted only for the playthrough shown and this NPC.
         // Read with the other panels when the playthrough shown changes and on Refresh. It never writes.
@@ -1882,7 +1882,7 @@
             statusLine.textContent = 'Reading the feelings…';
             const still = () => current() && sequence === sentimentSequence && shown?.playthrough_id === playthroughId;
             try {
-                const answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments`,
+                const answer = await request(`/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/player`,
                     { cache: 'no-store', signal: AbortSignal.timeout(15000) });
                 if (!still()) return;
                 const vector = answer?.vector;
@@ -1892,7 +1892,7 @@
                             && Array.isArray(answer.labels)));
                 if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
                 drawSentimentSettings(answer);
-                const off = answer.enabled ? '' : ' Sentiment Relationships is off for this NPC, so nothing new is learned and its replies do not use them.';
+                const off = answer.enabled ? '' : ' Sentiments is off for this NPC, so nothing new is learned and its replies do not use them.';
                 if (answer.status === 'none') {
                     labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true;
                     statusLine.textContent = `${sourceName} has no learned feelings toward the player in this save yet.${off}`;
@@ -1900,7 +1900,7 @@
                 }
                 labelList.replaceChildren(...(answer.labels.length ? answer.labels : [null]).map(label => {
                     const item = document.createElement('li');
-                    if (label === null) { item.textContent = 'No relationship label yet'; item.dataset.empty = '1'; return item; }
+                    if (label === null) { item.textContent = 'No sentiment label yet'; item.dataset.empty = '1'; return item; }
                     const name = typeof label.displayName === 'string' ? label.displayName : String(label.type ?? '');
                     item.textContent = name === label.type || typeof label.type !== 'string' ? name : `${name} (${label.type})`;
                     if (Number.isSafeInteger(label.strength)) item.title = `${label.category ?? ''} · strength ${label.strength}`.trim();
@@ -1916,13 +1916,13 @@
                 // Feelings at 0 now and at the last interaction sit in a closed Zero Feelings dropdown, so the bars show only what this NPC feels or felt.
                 const drawRow = name => {
                     const row = document.createElement('div'), title = document.createElement('span'), track = document.createElement('span'), fill = document.createElement('span'), value = document.createElement('span');
-                    row.className = 'npc-rel-sent-row'; title.textContent = name; track.className = 'npc-rel-sent-track';
-                    fill.className = 'npc-rel-sent-fill'; fill.style.width = `${vector[name]}%`; if (HOSTILE_SENTIMENTS.has(name)) fill.dataset.hostile = '1';
-                    value.className = 'npc-rel-sent-value'; value.textContent = String(vector[name]);
+                    row.className = 'npc-sent-row'; title.textContent = name; track.className = 'npc-sent-track';
+                    fill.className = 'npc-sent-fill'; fill.style.width = `${vector[name]}%`; if (HOSTILE_SENTIMENTS.has(name)) fill.dataset.hostile = '1';
+                    value.className = 'npc-sent-value'; value.textContent = String(vector[name]);
                     const before = was(name);
                     if (before !== null) {
                         const ghost = document.createElement('span');
-                        ghost.className = 'npc-rel-sent-was'; ghost.style.width = `${before}%`; if (HOSTILE_SENTIMENTS.has(name)) ghost.dataset.hostile = '1';
+                        ghost.className = 'npc-sent-was'; ghost.style.width = `${before}%`; if (HOSTILE_SENTIMENTS.has(name)) ghost.dataset.hostile = '1';
                         track.append(ghost); row.dataset.faded = '1'; value.textContent = `${before}→${vector[name]}`;
                     }
                     track.append(fill); row.append(title, track, value);
@@ -1990,7 +1990,7 @@
             }
         }
         let sentimentRecalcBusy = false;
-        const recalcPath = () => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments-recalculation`;
+        const recalcPath = () => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-recalculation`;
         const recalcHeaders = recalcCap ? { ...markedHeaders, 'X-Chim-Request': recalcCap.marker } : null;
         const recalcAct = async (work) => {
             if (sentimentRecalcBusy || !shown) return;
@@ -2029,7 +2029,7 @@
         sentimentBox?.querySelector('[data-sent-report]')?.addEventListener('click', async () => {
             if (sentimentReportBusy || !shown) return;
             const status = sentimentBox.querySelector('[data-sent-report-status]');
-            const path = `${apiBase}/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-sentiments-report`;
+            const path = `${apiBase}/${encodeURIComponent(entity.name)}/${encodeURIComponent(shown.playthrough_id)}/${encodeURIComponent(limits.path)}/${sourceId}/player-report`;
             const tab = window.open('', '_blank');
             if (tab) tab.document.title = 'Sentiment Report';
             const fetchReport = async (options) => {
@@ -3019,7 +3019,7 @@ ${escapeHtml(value)}</textarea>`;
         const withSettings = editing && ['profile', 'npc'].includes(entity.name);
         const withSettingsPanel = withSettings && entity.name !== 'npc';
         const npcInfoReads = editing && entity.name === 'npc';
-        // The NPC's sentiment seeds are not a form field: npc-editor.js shows them read only on the Relationships tab.
+        // The NPC's sentiment seeds are not a form field: npc-editor.js shows them read only on the Sentiments tab.
         const fields = visibleFields(entity).filter((field) => (mode !== 'create' || field.writable_on_create)
             && !(withBackground && entity.background.columns.includes(field.name))
             && !(field.name === 'id' && namedRecordEntities.includes(entity.name) && !isEditable(field))
@@ -3079,7 +3079,7 @@ ${escapeHtml(value)}</textarea>`;
             </form>`}
             ${withBackground && !playerView ? '</details>' : ''}
             ${playerView && !withBackground ? '<div id="player-quests-container"></div><div id="player-books-container"></div>' + playerVoiceSection + playerGameSection : ''}
-            ${editing && entity.name === 'npc' ? '<div id="npc-relationships-container"></div>' : ''}`;
+            ${editing && entity.name === 'npc' ? '<div id="npc-sentiments-container"></div>' : ''}`;
         // The NPC's saved summary reads its provenance from the existing settings and voice preview GETs.
         let npcSummary = null;
         if (withSettingsPanel) renderSettings(`/${entity.name}/${recordKey}/settings`, page.querySelector('#settings-container'), token, null, profileSettings, {});
@@ -3155,7 +3155,7 @@ ${escapeHtml(value)}</textarea>`;
                 });
             });
         }
-        if (editing && entity.name === 'npc' && npcEditor) renderNpcRelationships(item,page.querySelector('#npc-relationships-container'),token);
+        if (editing && entity.name === 'npc' && npcEditor) renderNpcSentiments(item,page.querySelector('#npc-sentiments-container'),token);
         let npcProfilePicker = null;
         const assignedProfile = mode !== 'view' && entity.name === 'npc' && writableFields.some(field => field.name === 'profile_id')
             ? page.querySelector('#record-form [name="profile_id"]') : null;

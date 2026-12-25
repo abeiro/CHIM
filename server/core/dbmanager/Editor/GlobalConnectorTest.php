@@ -115,7 +115,7 @@ final class GlobalConnectorTest
         ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID => 'Scene Classification',
         ConfigManager::TURN_CONNECTOR => 'Conversation Turns',
         ConfigManager::QUEST_ENGINE_CONNECTOR_ID => 'Quest Progress',
-        ConfigManager::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => 'Sentiment Relationships',
+        ConfigManager::SENTIMENTS_CONNECTOR_ID => 'Sentiments',
     ];
 
     /**

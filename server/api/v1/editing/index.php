@@ -67,8 +67,8 @@
  * - DELETE /edit/playthrough/{playthrough_id}/memory-digests/{character_id} removes only that latest key
  *          from {"expected_gamets", "expected_text"}. Same-origin JSON with the same marker.
  * - GET    /edit/playthrough/{playthrough_id}/memory-evidence/{memory_id}  reads stored origin and exact memory.recall rows.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments
- *          reads the sentiment relationship (trial) of that source NPC toward the player: enabled,
+ * - GET    /edit/playthrough/{playthrough_id}/sentiments/{source}/player
+ *          reads the sentiments (trial) of that source NPC toward the player: enabled,
  *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
  *          to 12 earlier vectors) or none. No query parameters. Answers are never cached.
  * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
@@ -1106,20 +1106,20 @@ try {
     }
 
     // An NPC's sentiments toward the player in a playthrough.
-    if (count($editKey) >= 2 && $editKey[1] === EntityEditor::RELATIONSHIPS_PATH && $editor->hasRelationships($editEntity)) {
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
-            handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
+    if (count($editKey) >= 2 && $editKey[1] === EntityEditor::SENTIMENTS_PATH && $editor->hasSentiments($editEntity)) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::PLAYER_SENTIMENTS_PATH) {
+            handlePlayerSentiments($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::SENTIMENTS_REPORT_PATH) {
             handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::SENTIMENTS_RECALCULATION_PATH) {
             handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        throw EditError::notFound('Only the player sentiments of an NPC are addressed under ' . EntityEditor::RELATIONSHIPS_PATH . '.');
+        throw EditError::notFound('Only the player sentiments of an NPC are addressed under ' . EntityEditor::SENTIMENTS_PATH . '.');
     }
 
     // Roleplay's global request views use a bounded metadata projection; full payloads are read only on demand.
@@ -1285,22 +1285,22 @@ try {
 }
 
 /**
- * Reads the sentiment relationship (trial) of one source NPC toward the player, without caching.
+ * Reads the sentiments (trial) of one source NPC toward the player, without caching.
  *
  * GET only, no query parameters. A database failure is logged by exception class only.
  *
  * @param list<string> $key
  */
-function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
+function handlePlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
 {
     header('Cache-Control: no-store');
     requireEditMethod($method, ['GET']);
     try {
-        $answer = $editor->readRelationshipPlayerSentiments($entity, $key, $_GET);
+        $answer = $editor->readPlayerSentiments($entity, $key, $_GET);
     } catch (EditError $exception) {
         throw $exception;
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_sentiments_failed (' . $exception::class . ')');
+        Logger::log(Logger::ERROR, 'EditApi', 'player_sentiments_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The sentiments toward the player could not be read.']);
         return;
     }
@@ -1312,7 +1312,7 @@ function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity
  * Answers the detailed sentiment report of one NPC toward the player as an HTML page (never cached).
  *
  * GET reads only the reply cache and asks no model. POST {"confirm": true} also asks the model for missing answers
- * and must be same-origin with X-Chim-Request relationship-sentiments-report, checked before the body is read.
+ * and must be same-origin with X-Chim-Request sentiments-report, checked before the body is read.
  * X-Chim-Sentiment-Uncached tells how many evaluations the report could not include (with "+" when at least).
  * The page is self-contained, escapes every text and runs no script. A failure is logged by exception class only.
  *
@@ -1354,10 +1354,10 @@ function handleSentimentsReport(EntityEditor $editor, string $entity, string $me
 }
 
 /**
- * Estimates, queues or cancels the recalculation of one NPC's sentiment relationship toward the player.
+ * Estimates, queues or cancels the recalculation of the sentiments of one NPC toward the player.
  *
  * GET needs no marker and asks no model. POST ({"confirm": true}) and DELETE must be same-origin with
- * X-Chim-Request relationship-sentiments-recalculation, checked before the body is read. Answers are never
+ * X-Chim-Request sentiments-recalculation, checked before the body is read. Answers are never
  * cached. A database failure is logged by exception class only.
  *
  * @param list<string> $key
