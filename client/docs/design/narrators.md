@@ -28,7 +28,7 @@ The client records player input before requesting a reply. A narrator reply adva
 
 The server uses its configured language, speech recognition and text-to-speech providers. The reply uses the selected narrator's definition and history, plus the authored player background. Typed replies can include a small set of scene facts when the game can safely read them. Push-to-talk uses the definition, history and authored background. Explicit scene commentary requires a current scene. Narrator content stays outside NPC dialogue and memory.
 
-Answers to `generate` and `reply` name the speaking entry in `narrator_id`. Answers about a narrator talked to without being selected, and `resolve` with `addressed_id`, add `addressed_id` and `addressed_history` (at most 32 lines); `history` is always the selected narrator's. Talking objects (definitions bound to an item) were retired: the server drops their entries when it reads a checkpoint and refuses `object` in a request. An item that should talk is an Item NPC (`object-npcs.md`).
+Answers to `generate` and `reply` name the speaking entry in `narrator_id`. Answers about a narrator talked to without being selected, and `resolve` with `addressed_id`, add `addressed_id` and `addressed_history` (at most 32 lines); `history` is always the selected narrator's. Talking objects (definitions bound to an item) were retired: a request carrying `object` is refused. An item that should talk is an Item NPC (`object-npcs.md`).
 
 ## Welcome on load
 

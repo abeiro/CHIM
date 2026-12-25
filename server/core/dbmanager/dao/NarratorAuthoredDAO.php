@@ -168,16 +168,15 @@ final class NarratorAuthoredDAO
      * Replaces the confirmed state of this playthrough with the one just witnessed.
      *
      * The map may be empty. That still records that a sync confirmed the parent.
-     * The caller passes the parent it read, not a child it is about to write. The objects column of retired
-     * talking objects is kept and always written empty.
+     * The caller passes the parent it read, not a child it is about to write.
      *
      * @param array<string, int> $applied
      */
     public function rememberConfirmed(array $applied, ?string $selected = null): void
     {
         $this->db->executeStatement(
-            "INSERT INTO core_narrator_observed (playthrough_id, objects, applied, selected_id) VALUES (?, '[]'::jsonb, ?::jsonb, ?) "
-            . 'ON CONFLICT (playthrough_id) DO UPDATE SET objects = EXCLUDED.objects, applied = EXCLUDED.applied, selected_id = EXCLUDED.selected_id',
+            'INSERT INTO core_narrator_observed (playthrough_id, applied, selected_id) VALUES (?, ?::jsonb, ?) '
+            . 'ON CONFLICT (playthrough_id) DO UPDATE SET applied = EXCLUDED.applied, selected_id = EXCLUDED.selected_id',
             [$this->playthrough, self::encodeApplied($applied), $selected]
         );
     }
