@@ -14,6 +14,8 @@ FormList Property BlessingSpells Auto
 Function OnChimGameLoaded() Global
     ShrineBlessingsChim handler = (Game.GetFormFromFile(0x00000D62, "ShrineBlessings.esp") as Quest).GetAliasById(0) as ShrineBlessingsChim
     handler.RegisterForModEvent("CHIM_PluginsReady", "OnChimPluginsReady")
+    ; CHIM sends it after a save changed this plugin's settings, on Server Plugins or in the in-game Plugins window.
+    handler.RegisterForModEvent("CHIM_Plugin_shrine_blessings_SettingsChanged", "OnChimSettingsChanged")
 EndFunction
 
 ; After each later sync, logs when the server half stopped running, so a broken install is easy to spot.
@@ -21,6 +23,11 @@ Event OnChimPluginsReady(String eventName, String strArg, Float numArg, Form sen
     If !CHIM_API.IsPluginEnabled("shrine-blessings", "1.0.0")
         Debug.Trace("[ShrineBlessings] server plugin not enabled, status " + CHIM_API.GetPluginStatus("shrine-blessings"))
     EndIf
+EndEvent
+
+; strArg = the changed setting names, comma-joined; numArg = how many changed. The new values are already readable.
+Event OnChimSettingsChanged(String eventName, String strArg, Float numArg, Form sender)
+    Debug.Trace("[ShrineBlessings] settings changed: " + strArg + "; comment_on_prayer = " + CHIM_API.GetPluginSettingBool("shrine-blessings", "comment_on_prayer", True))
 EndEvent
 
 ; A shrine blessing landed on the player: record the prayer and ask a nearby NPC to react.
@@ -39,9 +46,10 @@ Event OnMagicEffectApply(ObjectReference akCaster, MagicEffect akEffect)
     roles[0] = "worshipper"
     CHIM_API.SendContextEvent("plugin.shrine-blessings.prayed", actors, roles, "{\"text\":\"The player prayed at a shrine of " + deity + ".\",\"deity\":\"" + deity + "\"}")
 
-    ; The server half answers in plugin.turn.requested with one short line, or skips it.
+    ; The server half answers in plugin.turn.requested with one short line, or skips it. With "Comment On Prayers"
+    ; off there is no turn to ask for.
     Actor witness = Game.FindClosestActorFromRef(player, 1024.0)
-    If witness && witness != player
+    If witness && witness != player && CHIM_API.GetPluginSettingBool("shrine-blessings", "comment_on_prayer", True)
         CHIM_API.RequestTurn(witness, "plugin.shrine-blessings.prayed", "{\"deity\":\"" + deity + "\"}", False)
     EndIf
 EndEvent

@@ -71,7 +71,9 @@ bridge.
 | Change chim's data: NPC profiles, memories, event hides and notes, a few chim switches | PHP `core()` writers | [server-api.md](server-api.md#change-chims-data) |
 | Your own data on an NPC, saved with the game | PHP `npcData()` / `setNpcData()` | [server-api.md](server-api.md#data) |
 | Oghma lore your plugin writes while it runs | PHP `core()->oghma()` | [server-api.md](server-api.md#change-chims-data) |
-| A settings page the player opens from Server Plugins | Manifest `settings` and `page`, with chim's settings form | [server-api.md](server-api.md#pages), [Tutorial 2](tutorials/2-php-and-papyrus.md#5-the-settings-page) |
+| Settings the player changes on Server Plugins and in the in-game Plugins window | Manifest `settings`: one declaration draws both forms | [layout.md](layout.md#one-declaration-two-forms), [game-api.md](game-api.md#read-a-setting) |
+| A page of your own on Server Plugins | Manifest `page` | [server-api.md](server-api.md#pages), [Tutorial 2](tutorials/2-php-and-papyrus.md#5-the-plugin-page) |
+| A page of your own in the in-game Plugins window | Manifest `ingame_page` and `window.chimPlugin` | [layout.md](layout.md#ingame_page), [shrine-blessings](examples/shrine-blessings/README.md) |
 | A tab in the NPC editor, with per-NPC data | Manifest `npc_tab`, your own routes and `npcData()` | [server-api.md](server-api.md#npc-editor-tab), [author-kit.md](author-kit.md#call-your-routes-from-a-page), [Tutorial 2](tutorials/2-php-and-papyrus.md#6-the-npc-editor-tab) |
 | Rewrite NPC reply lines: translation, censoring, a speech style | PHP `dialogue.reply.text` filter | [server-api.md](server-api.md#rewrite-reply-lines), [Tutorial 3](tutorials/3-translation.md) |
 | Tell CHIM what happened in your mod, and start automations from it | Manifest `event_types` plus `CHIM_API.SendContextEvent`, and an `event` trigger | [game-api.md](game-api.md#events-and-turns), [Tutorial 1](tutorials/1-content-only.md#6-the-papyrus-bridge) |

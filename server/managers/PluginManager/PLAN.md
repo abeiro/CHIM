@@ -34,11 +34,12 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    `plugin_` tables through checked SQL migrations and a plugin
    EntityManager, settings changed through `/api/v1/plugins` (which also
    lists, enables, disables, upgrades and uninstalls) and the CLI, uninstall
-   with or without data. Not yet: `per_profile` and `per_npc` setting values
-   (the manifest accepts the flags; only the global value is used), and the
-   UI screens themselves. The released plugin API has neither flag: a plugin
+   with or without data. Settings are global only: the manifest has no
+   `per_profile` or `per_npc` flag and refuses unknown setting fields. A plugin
    keeps per-NPC choices in its own `npcData()` and lets the user edit them in
-   its manifest `npc_tab`, a tab of its own in the core NPC editor.
+   its manifest `npc_tab`, a tab of its own in the core NPC editor. One
+   settings form (`PluginSettings::form()`) is drawn on Server Plugins and in
+   the in-game Plugins window.
 5. **First port** — done, then removed from the repo: `plugins/time-awareness` (3.0.0), the port of the
    old `ext/time_awareness`, keeps the first and last talk with the player in
    each NPC's `plugins_data` entry (so it follows saves), records talks on

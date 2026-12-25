@@ -31,6 +31,7 @@ my-mod/
   src/               PHP classes, PSR-4, named in "autoload"
   migrations/        NNNN_name.sql, with optional NNNN_name.down.sql
   web/               the plugin's page and its files, served at /ui/plugin/<id>/web/
+  ingame/            optional: the page the in-game Plugins window shows ("ingame_page")
   assets/            images and content files, served read-only at /ui/plugin/<id>/assets/
   vendor/            optional Composer packages, mapped in "autoload"
   README.md          optional; chim's admin API returns it
@@ -219,14 +220,65 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 | `ingame` | `false` leaves the setting out of the in-game form only, for long text best edited in a browser. Default `true`. |
 | `renamed_from` | Up to 8 old names of this setting, no longer declared. A value saved under an old name moves to the new name once, when it still fits; then the old key is dropped. |
 
-Users change settings in the in-game Plugins window and on Server Plugins. Both use the same form
-from the server ([below](#the-settings-form-api)). PHP reads them with `$context->setting($name)`.
-The game reads them with `CHIM_API.GetPluginSetting`. When a save changes a value, the plugin hears
-`plugin.settings.changed` ([server-api.md](server-api.md#hooks)).
+#### One declaration, two forms
 
-A `secret` setting, such as an API key, needs `"default": ""`. It never leaves the server: the form
-shows only whether it is set (`is_set`), the game reads `""`, and the form shows a password field
-where an empty field keeps the saved value.
+The `settings` in `plugin.json` are the only place you declare settings. The server lays them out once
+([below](#the-settings-form-api)), and two places draw that layout:
+
+- **Server Plugins** (`<ApiUrl>/ui/configuration?tab=serverplugins`): the **Settings** section of the
+  plugin's card.
+- **The in-game Plugins window** (CHIM menu > **Plugins**): **Settings** on the plugin's row. A plugin
+  with an [`ingame_page`](#ingame_page) shows **Open** instead, and its own page replaces this form in
+  game only.
+
+Your `web/` page needs no settings form. It is for your plugin's own UI.
+
+```json
+"settings": {
+  "mode": {"type": "enum", "default": "calm", "options": ["calm", "loud"],
+    "option_labels": {"calm": "Calm", "loud": "Loud"}, "label": "Reply Mode", "group": "Replies"},
+  "volume": {"type": "integer", "default": 5, "min": 0, "max": 10, "step": 1, "label": "Volume",
+    "group": "Replies", "visible_if": {"setting": "mode", "equals": "loud"}},
+  "notes": {"type": "text", "default": "", "max_length": 2000, "label": "Extra Notes",
+    "description": "Added to every reply prompt.", "ingame": false},
+  "api_key": {"type": "secret", "default": "", "label": "Service API Key", "group": "Service"},
+  "reply_style": {"type": "string", "default": "short", "label": "Reply Style", "renamed_from": ["style"]}
+}
+```
+
+Server Plugins shows the sections **Replies**, **General** (the settings without `group`) and
+**Service**, in that order. The game leaves out `notes` (`ingame: false`), so its **General** starts at
+**Reply Style** and comes last: **Replies**, **Service**, **General**.
+
+| Setting | Server Plugins | In-game Plugins window |
+|---|---|---|
+| `mode` | A list showing **Calm** and **Loud** | The same list |
+| `volume` | A number field with "From 0 to 10, in steps of 1.", shown only while `mode` is `loud` | A slider from 0 to 10 (it has `min`, `max` and `step`), shown only while `mode` is `loud` |
+| `notes` | A text box of up to 2,000 characters, with its description | Not shown (`ingame: false`) |
+| `api_key` | A password field with **Set** or **Not Set** and a **Clear** button | A password field with **Saved** or **Not Set** and a **Clear** button |
+| `reply_style` | A text field. A value saved under `style` shows here | The same |
+
+Both forms:
+
+- show each `description` as help;
+- send only the settings you changed;
+- show the server's message under each refused setting (a per-field error), and save nothing then;
+- reset to the default: **Reset To Default** on the web, **Default** per setting and **Reset All To
+  Defaults** in game. They send `null`, so the default applies again, including a later new default.
+
+**Secrets are write-only**, on the web and in game. A `secret` setting, such as an API key, needs
+`"default": ""`. The server never sends a secret's value back,
+only whether one is saved (`is_set`). Typing a value replaces it; **Clear** sends `null`. The game
+never receives secrets, so `GetPluginSetting` reads `""` and the typed reads return their default.
+Only PHP reads them, with `$context->setting($name)`.
+
+**Two machines:** the in-game window saves over the game's own connection to the CHIM server, the
+same one it already uses. It works when the server runs on another PC, a VM or WSL reached by its
+LAN address.
+
+How to read a setting in PHP, Papyrus and C++, and hear its change:
+[game-api.md](game-api.md#plugin-status-and-settings). In PHP a save fires
+`plugin.settings.changed` ([server-api.md](server-api.md#hooks)).
 
 Saved values of settings a plugin no longer declares are removed when it is installed or upgraded,
 and when chim rebuilds its plugin registry.
@@ -240,8 +292,8 @@ Every route works from any machine that reaches the server, so the game PC and t
 different machines.
 
 - `GET /api/v1/plugins?fields=summary`: a short entry per plugin for the in-game Plugins window:
-  `id`, `name`, `version`, `state`, `enabled`, `image`, `has_settings`, `page`, `ingame_page` and
-  `problem`.
+  `id`, `name`, `version`, `state`, `state_reason`, `enabled`, `image`, `has_settings` (the in-game
+  form has a setting), `has_web_page`, `page`, `has_ingame_page`, `ingame_page` and `problem`.
 - `GET /api/v1/plugins/<id>/settings?for=web|game`: `{plugin, sections, connectors}`. Each section
   is `{title, settings}`. Each setting carries `key`, `type`, `label`, `description`, `value`,
   `default`, `visible_if`, `ingame` and the rules of its type (`min`, `max`, `step`, `max_length`,
@@ -338,7 +390,9 @@ joined by hyphens). `{}` keeps the defaults.
 
 ### page
 
-The plugin's one page. Server Plugins opens it with **Open**.
+The plugin's one page, for its own UI. Server Plugins opens it with **Open**. In game, the Plugins
+window's **Open <title> ↗** closes the window and opens it in the server browser while the plugin is
+enabled. Settings belong in the manifest `settings`, not on this page.
 
 | Field | Rule |
 |---|---|
@@ -367,8 +421,11 @@ The page always sits in chim's page shell, without menus or page head, and gets 
 ### ingame_page
 
 An `.html` file in the plugin's `ingame/` folder, such as `"ingame/index.html"`. The in-game Plugins
-window shows it for the plugin instead of the settings form. The game loads it from the plugin's mod
-folder; the server only checks that it is there and stays inside `ingame/`.
+window shows it for the plugin instead of the settings form: the plugin's row says **Open** instead of
+**Settings**. Server Plugins still shows the settings form. The game loads the page from
+`Data/CHIM/Plugins/<id>/ingame/` in your mod. The server only checks, in its uploaded copy, that the
+file is there and stays inside `ingame/`. Use it when the plain form is not enough, for example to
+show your own data next to the settings.
 
 The page runs in a sandboxed frame inside the window. It reaches CHIM only through
 `window.chimPlugin`, which CHIM's `plugin_bridge.js` adds. Include it with a path relative to your
@@ -378,11 +435,15 @@ page, for example from `ingame/index.html`:
 <script src="../../../../PrismaUI/views/CHIM/plugin_bridge.js"></script>
 ```
 
-Every call returns a Promise and acts only for your plugin:
+In this frame `window.chimPlugin` is the bridge below. On a `web/` page the same name holds
+`api_base` instead ([author-kit.md](author-kit.md#call-your-routes-from-a-page)).
+
+Every call returns a Promise and acts only for your plugin. A call that gets no answer in 60 seconds
+resolves with `null`:
 
 | Call | Answer |
 |---|---|
-| `getSettings()` | The settings form as the window draws it, `{plugin, sections, connectors}`, or `null`. A secret has `isSet` and no value. |
+| `getSettings()` | The in-game settings form as the window draws it, `{plugin, sections, connectors}`, or `null`. Each setting has `key`, `type`, `label`, `description`, `value` and `default`, plus `min`, `max`, `step`, `maxLength`, `options` (`{value, label}`), `connectorKind` and `visibleIf` (`{setting, in}`) where they apply. A secret has `isSet` and no value. |
 | `saveSettings(values)` | Saves `{name: value}` of the changed settings; `null` resets one and clears a secret. `{outcome, error, fields, form}`: `outcome` is `saved`, `refused` (`fields` has a message per setting), `unknown`, `not_sent`, `busy` or `invalid`. |
 | `callRoute(method, path, {query, body})` | Calls one of your routes with the rules of `CHIM_API.CallRoute`: `{httpStatus, routeStatus, body}`, `httpStatus` 0 when no answer came. |
 | `back()` / `close()` | Returns to the plugin list / closes the window. |

@@ -413,7 +413,7 @@ Speakers are character ids or `GameService::NARRATOR`.
 | `director($instruction, $characterIds)` | A scene among 1 to 6 NPCs; returns its id, or null when no usable Director model is chosen or the plugin is over its rate |
 | `interrupt($target = 'all')` | Stops speech now: `all`, the narrator or one NPC |
 | `giveLetter($from, GameService::PLAYER, $title, $body, ['delivery' => 'hand'])` | A readable letter; `$from` is an NPC or `GameService::COURIER` |
-| `sendModEvent($name, $json, $num, ['delay_seconds' => n])` | Mod event `CHIM_Plugin_<snake id>_<name>` to Papyrus and C++ listeners; `$json` (at most 4 KiB) becomes `strArg` and `$num` `numArg` |
+| `sendModEvent($name, $json, $num, ['delay_seconds' => n])` | Mod event `CHIM_Plugin_<snake id>_<name>` to Papyrus and C++ listeners; `$json` (at most 4 KiB) becomes `strArg` and `$num` `numArg`. The game refuses `<name>` `SettingsChanged`, which only CHIM sends |
 | `runAction(...)` | [Above](#actions) |
 | `beginOverride(...)`, `endOverride($scopeId)` | [Below](#overrides) |
 
@@ -841,11 +841,15 @@ are sent as they are.
 - With frame `shell` (default) print a fragment. chim puts it inside its page shell, under the
   page head with your title.
 - With frame `none` print the whole document. Print `$web->navBar()` for chim's top bar.
-- **Settings form:** add
-  `<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>` and
-  `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
-  shows connector pickers and password fields, and saves through chim
-  ([the settings form API](layout.md#the-settings-form-api)).
+- **Settings:** the page is for your plugin's own UI. Do not draw a settings form on it. chim draws
+  your manifest `settings` on Server Plugins and in the in-game Plugins window
+  ([one declaration, two forms](layout.md#one-declaration-two-forms)).
+- **chim's plugin write routes:** a page that calls `PATCH /api/v1/plugins/<id>/settings` or `POST
+  /api/v1/plugins/scan`, `/<id>/enable`, `/disable` or `/uninstall` must send `Content-Type:
+  application/json`, `X-Chim-Request: plugins` and an `Origin` (or `Referer`) equal to the address the
+  request went to. A browser sends that `Origin` for a `fetch()` from a page of the same server.
+  Without them the answer is 403 `{"error": "invalid_origin"}`. This works from any machine that
+  reaches the server; it only stops other web sites. Your own routes (below) need none of this.
 - Escape everything you print. The scaffold's `web/index.php` is a working starting point.
 
 ## NPC editor tab

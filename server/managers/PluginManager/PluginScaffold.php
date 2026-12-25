@@ -10,7 +10,8 @@
  * manifest entries and one working handler, so the result loads as it is, and nothing more: a section-only plugin
  * is a manifest and an entry class. The notes table (migrations/) and its save.loaded cleanup come only with the
  * parts that keep notes (event, page, worker). The page part is the plugin's one page, served from web/ inside
- * chim's page shell, with the settings form. The npc_tab part is the plugin's tab in the NPC editor: web/npc.php loads
+ * chim's page shell, for its own UI: Server Plugins and the in-game Plugins window draw the settings from the
+ * manifest. Setting labels and groups are in Title Case, so "pack" prints no label warnings. The npc_tab part is the plugin's tab in the NPC editor: web/npc.php loads
  * and saves a per-NPC note through the plugin's own routes. Nothing is written into chim's own plugins/ folder or the
  * plugin store.
  */
@@ -172,7 +173,8 @@ final class PluginScaffold
             $settings['prompt_line'] = [
                 'type' => 'string',
                 'default' => "TODO: one line every NPC prompt shows for {$this->name}.",
-                'label' => 'Line added to NPC prompts',
+                'label' => 'Line Added To NPC Prompts',
+                'group' => 'Prompts',
             ];
         }
         if ($this->has('papyrus')) {
@@ -206,7 +208,7 @@ final class PluginScaffold
             ]];
         }
         if ($this->has('worker')) {
-            $settings['keep_days'] = ['type' => 'integer', 'default' => 30, 'label' => 'Keep notes for (real days)'];
+            $settings['keep_days'] = ['type' => 'integer', 'default' => 30, 'label' => 'Keep Notes For (Real Days)', 'group' => 'Notes'];
             $extra['workers'] = ["{$this->id}-tidy" => ['interval_seconds' => 3600]];
         }
 
@@ -337,7 +339,7 @@ final class PluginScaffold
             'section' => '- Adds a `{{SNAKE}}` section to every NPC prompt with `promptSection()`: the `prompt_line` setting'
                 . ($this->keepsNotes() ? ' and the newest notes.' : '.'),
             'action' => '- Offers NPCs the `{{ACTION}}` action' . ($this->has('papyrus') ? ', which runs in the game (`{{PASCAL}}Chim.OnChimAction`).' : '.'),
-            'page' => '- Shows its page from `web/index.php` inside chim\'s page shell (Server Plugins → Open), with a Settings form, and answers `GET /api/v1/plugin/{{ID}}/notes`.',
+            'page' => '- Shows its page from `web/index.php` inside chim\'s page shell (Server Plugins → Open) and answers `GET /api/v1/plugin/{{ID}}/notes`.',
             'npc_tab' => '- Adds a `{{NAME}}` tab to chim\'s NPC editor (`web/npc.php`), which loads and saves a note per NPC through `GET` and `PUT /api/v1/plugin/{{ID}}/npc/<character id>`.',
             'event' => '- Records the `plugin.{{ID}}.noticed` context event as a note.',
             'worker' => '- Runs the `{{ID}}-tidy` worker every hour to delete notes older than `keep_days`.',
@@ -688,8 +690,9 @@ SQL;
  *
  * chim runs this file with $web (PluginWebRequest) and $context (the plugin's context, as its routes get),
  * and puts what it prints inside its page shell, under the page head, because the manifest "page" has the frame
- * "shell". It keeps a message in globalStore() from a form POST, lists the newest notes, answers ?format=json with
- * JSON, and shows the settings form. TODO: replace it with your page.
+ * "shell". It keeps a message in globalStore() from a form POST, lists the newest notes and answers ?format=json with
+ * JSON. The plugin's settings are not drawn here: Server Plugins and the in-game Plugins window draw them from
+ * plugin.json. TODO: replace it with your page.
  */
 declare(strict_types=1);
 
@@ -737,10 +740,7 @@ $h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UT
         <?php endif; ?>
         </tbody>
     </table>
-    <!-- The settings form for plugin.json's "settings"; chim's script builds it and saves through the settings route. -->
-    <section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>
 </section>
-<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>
 
 PHP;
 
