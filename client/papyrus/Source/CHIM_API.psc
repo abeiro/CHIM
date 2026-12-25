@@ -14,7 +14,7 @@ Int Function GetApiVersion() Global Native
 Int Function GetApiLevel() Global Native
 
 ; Mod event CHIM_Ready comes once per load or new game, when these natives accept calls: strArg = the game client
-; id, "chim4" for CHIM; numArg = 1, the interface number.
+; id, "chim" for CHIM; numArg = 1, the interface number.
 
 ; ----- Events and turns -----
 

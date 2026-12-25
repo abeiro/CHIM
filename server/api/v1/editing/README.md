@@ -1494,7 +1494,7 @@ most 60 characters, and unique without regard to case; at most 500 are stored.
   connectors are kept. The answer reports `changed`, `settings_updated` and the
   `kept` profile keys that are newer than the preset.
 - GET `/profile-settings-preset/{id}/export` returns `{filename, document}` in format
-  `chim4-profile-settings-preset` version 1.
+  `chim-profile-settings-preset` version 1.
 - POST `/profile-settings-preset/import` with `{document}` (file under 256 KB; request body at most 257 KiB) stores it as "Name (Imported)",
   "(Imported 2)" … and applies nothing.
 

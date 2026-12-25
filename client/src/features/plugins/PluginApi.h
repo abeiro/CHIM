@@ -36,7 +36,7 @@ namespace chim {
         // Which game and which game client this is. The plugin sync sends both, and CHIM_Ready carries HOST_ID in strArg,
         // so the server and other mods can tell games and game clients apart (game-api.md, sync.md).
         static constexpr auto GAME_ID = "skyrim";
-        static constexpr auto HOST_ID = "chim4";
+        static constexpr auto HOST_ID = "chim";
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";

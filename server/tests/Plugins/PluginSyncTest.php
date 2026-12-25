@@ -166,7 +166,7 @@ final class PluginSyncTest extends TestCase
         } catch (PluginSyncException $exception) {
             self::assertSame([409, 'wrong_game'], [$exception->status, $exception->error]);
         }
-        self::assertSame([], $this->sync->sync($this->request([]) + ['game' => 'skyrim', 'host' => 'chim4'])['need']);
+        self::assertSame([], $this->sync->sync($this->request([]) + ['game' => 'skyrim', 'host' => 'chim'])['need']);
     }
 
     public function testAnAssistantDraftChecksRunsInPlaceOutlivesASyncAndExports(): void

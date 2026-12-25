@@ -2688,7 +2688,7 @@ that sends this field. Roll back the client first.
 ### Guard bounty
 
 A client may attach a private `guard_bounty` object to a direct standard or
-voice turn from player RID `00000014` with routing source `chim4_nearest_npc`.
+voice turn from player RID `00000014` with routing source `chim_nearest_npc`.
 It supplies `is_guard: true`, `player_rid`, `owner_rid`, `session_id`,
 `chain_id`, `gamets`, `gametm`, and `total`. A known total is a nonnegative
 32-bit integer and requires `faction_rid` and `faction_plugin`. Null total

@@ -30,7 +30,7 @@ use InvalidArgumentException;
 
 final class ProfileSettingsPreset
 {
-    public const FORMAT = 'chim4-profile-settings-preset';
+    public const FORMAT = 'chim-profile-settings-preset';
     public const DONOR_FORMAT = 'chim-profile-settings-preset';
     public const VERSION = 1;
     public const MAX_NAME_LENGTH = 60;

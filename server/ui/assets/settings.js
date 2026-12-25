@@ -335,7 +335,7 @@ window.ChimProfilePresets = (() => {
             try {
                 const result = await api(PATH + '/' + preset.id + '/export');
                 if (!current()) return;
-                if (result?.document?.format !== 'chim4-profile-settings-preset' || typeof result.filename !== 'string') throw new Error('Export was empty');
+                if (result?.document?.format !== 'chim-profile-settings-preset' || typeof result.filename !== 'string') throw new Error('Export was empty');
                 const url = URL.createObjectURL(new Blob([JSON.stringify(result.document, null, 2)], {type: 'application/json'}));
                 const link = document.createElement('a');
                 link.href = url;

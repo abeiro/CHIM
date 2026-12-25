@@ -731,7 +731,7 @@ final class ActionReceiptTest extends TestCase
             'routing' => [
                 'target_mode' => 'direct',
                 'listener_rid' => self::OWNER,
-                'source' => 'chim4_nearest_npc',
+                'source' => 'chim_nearest_npc',
             ],
             'location' => ['cell_rid' => '00012345'],
             'actors' => ['present' => [['rid' => self::OWNER]]],

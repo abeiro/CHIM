@@ -118,7 +118,7 @@ settings. See "Settings file" below.
 
 The built-in server address is `http://127.0.0.1:8100/chim`. For a separate server, set `[Connection] ApiUrl` to its published address in CHIM Settings in game or in `chim.ini`.
 
-CHIM 4 is a new mod. Disable or remove CHIM (Legacy) / AIAgent first, and never merge CHIM 4 into its folder.
+CHIM is a new mod. Disable or remove CHIM (Legacy) / AIAgent first, and never merge CHIM into its folder.
 
 Choose one appearance. Classic is recommended.
 The other appearances are named after the interface mod each is made to fit: SkyUI, Nordic UI, Dear Diary Paper,
@@ -143,9 +143,9 @@ When the game starts, before the settings are read:
 
 Where the file lives:
 
-- MO2: a new file lands in MO2's **Overwrite** folder, outside the CHIM 4 mod, so reinstalling or
+- MO2: a new file lands in MO2's **Overwrite** folder, outside the CHIM mod, so reinstalling or
   updating the mod keeps it. To keep it tidy, move it into its own mod, for example
-  **CHIM 4 Settings**, at `SKSE/Plugins/chim.ini`.
+  **CHIM Settings**, at `SKSE/Plugins/chim.ini`.
 - Vortex or manual installs: `Data/SKSE/Plugins/chim.ini` in the game folder.
 
 The CHIM MCM and CHIM Settings in game write their changes to the same file.

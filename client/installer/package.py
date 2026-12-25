@@ -28,12 +28,12 @@ THEMES = {
 }
 # The optional Spell Wheel VR preset ships from client/optional, outside the Core folder.
 SPELL_WHEEL_VR = INSTALLER.parent / "optional/Spell Wheel VR/SKSE/Plugins/SpellWheelVR_CustomKeypress_CHIM.ini"
-LEGACY_NOTE = "Disable or remove CHIM (Legacy) / AIAgent first. Install CHIM 4 as a new mod, never into a CHIM (Legacy) folder."
+LEGACY_NOTE = "Disable or remove CHIM (Legacy) / AIAgent first. Install CHIM as a new mod, never into a CHIM (Legacy) folder."
 # chim.ini is left out so a reinstall or update in a mod manager never replaces the player's settings.
 SETTINGS_NOTE = (
     "CHIM writes its settings file, SKSE/Plugins/chim.ini, the first time the game starts, and adds new settings "
     "after an update without changing yours. In MO2 it appears in the Overwrite folder; you can move it into its "
-    "own mod, such as CHIM 4 Settings. Set the server address (ApiUrl) in CHIM Settings in game or in chim.ini."
+    "own mod, such as CHIM Settings. Set the server address (ApiUrl) in CHIM Settings in game or in chim.ini."
 )
 
 
@@ -74,15 +74,15 @@ def package(core: Path, archive: Path, version: str) -> None:
         raise FileNotFoundError(f"Missing Spell Wheel VR preset: {SPELL_WHEEL_VR}")
 
     info = ET.Element("fomod")
-    ET.SubElement(info, "Name").text = "CHIM 4"
+    ET.SubElement(info, "Name").text = "CHIM"
     ET.SubElement(info, "Author").text = "Dwemer Dynamics"
     ET.SubElement(info, "Version").text = version
     ET.SubElement(info, "Description").text = (
-        f"CHIM 4 is a new mod, not an update of CHIM (Legacy). {LEGACY_NOTE} {SETTINGS_NOTE} "
+        f"CHIM is a new mod, not an update of CHIM (Legacy). {LEGACY_NOTE} {SETTINGS_NOTE} "
         "Licensed under GPL-3.0. See LICENSE."
     )
     config = ET.Element("config")
-    ET.SubElement(config, "moduleName").text = "CHIM 4"
+    ET.SubElement(config, "moduleName").text = "CHIM"
     files = ET.SubElement(config, "requiredInstallFiles")
     ET.SubElement(files, "folder", source="Core", destination="")
     steps = ET.SubElement(config, "installSteps", order="Explicit")

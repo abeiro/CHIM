@@ -13,8 +13,8 @@
  * - GET   /plugins?fields=summary      {"plugins": [...]}: a short entry per installed plugin for the in-game Plugins
  *                                         window (PluginManager::summaries()), without README, tables or settings.
  * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
- * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
- *                                         default) or chim-plugin (topic=chim, legacy CHIM plugins, not compatible with CHIM 4),
+ * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim, the
+ *                                         default) or chim-plugin (topic=legacy, CHIM (Legacy) plugins, not compatible with CHIM),
  *                                         each cached for six hours; nothing is downloaded or installed. Each entry
  *                                         has "latest": its newest GitHub release tag, or null.
  * - GET   /plugins/releases            {"releases": {"owner/repo": tag or null}}: the newest GitHub release tag of
@@ -88,8 +88,8 @@ const PLUGINS_ACTIONS = ['enable', 'disable', 'upgrade', 'uninstall'];
 // The X-Chim-Request value of the settings, scan, enable, disable and uninstall writes (SameOriginRequest).
 const PLUGINS_MARKER = 'plugins';
 const PLUGINS_MARKED_ACTIONS = ['enable', 'disable', 'uninstall'];
-// Plugin browser lists by ?topic= value => GitHub topic; each has its own cache file, plugin-catalog-<key>.json.
-const PLUGINS_CATALOG_TOPICS = ['chim4' => 'chim4-plugin', 'chim' => 'chim-plugin'];
+// Plugin browser lists by ?topic= value => GitHub topic; each has its own cache file, plugin-catalog-<GitHub topic>.json.
+const PLUGINS_CATALOG_TOPICS = ['chim' => 'chim4-plugin', 'legacy' => 'chim-plugin'];
 const PLUGINS_CATALOG_DIR = __DIR__ . '/../../cache';
 const PLUGINS_CATALOG_TTL = 21600;
 const PLUGINS_CATALOG_RETRY = 300;
@@ -120,7 +120,7 @@ try {
         }
     } elseif ($pluginId === 'catalog' && $pluginAction === null) {
         if (allowsPluginsMethod($pluginMethod, ['GET'])) {
-            $topic = $_GET['topic'] ?? 'chim4';
+            $topic = $_GET['topic'] ?? 'chim';
             if (!is_string($topic) || !isset(PLUGINS_CATALOG_TOPICS[$topic])) {
                 throw new InvalidArgumentException('"topic" must be ' . implode(' or ', array_keys(PLUGINS_CATALOG_TOPICS)) . '.');
             }
@@ -487,10 +487,10 @@ function sendPluginImage(PluginManager $manager, string $id): void
 
 /**
  * Returns one plugin browser list: public, unarchived GitHub repositories with the topic of $topic
- * (PLUGINS_CATALOG_TOPICS), as CHIM (Legacy) listed chim-plugin. Legacy chim-plugin repositories do not work with CHIM 4.
+ * (PLUGINS_CATALOG_TOPICS), as CHIM (Legacy) listed chim-plugin. Legacy chim-plugin repositories do not work with CHIM.
  *
  * Each entry has "image": the repository's own GitHub social preview picture, or null when it has none (GitHub's
- * generated cards are not used). Each list is cached in cache/plugin-catalog-<topic>.json for six hours. A failed
+ * generated cards are not used). Each list is cached in cache/plugin-catalog-<GitHub topic>.json for six hours. A failed
  * GitHub search keeps the last list and is retried after five minutes, so opening the page never waits on GitHub
  * more than once per retry window. Every answer adds "latest" to each entry from pluginsLatestReleases(), which
  * keeps its own six-hour cache per repository.
@@ -499,7 +499,7 @@ function sendPluginImage(PluginManager $manager, string $id): void
  */
 function pluginsCatalog(string $topic): array
 {
-    $cacheFile = PLUGINS_CATALOG_DIR . '/plugin-catalog-' . $topic . '.json';
+    $cacheFile = PLUGINS_CATALOG_DIR . '/plugin-catalog-' . PLUGINS_CATALOG_TOPICS[$topic] . '.json';
     $cached = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
     $cache = is_array($cached) && is_array($cached['plugins'] ?? null)
         ? $cached + ['fetched_at' => 0, 'attempted_at' => 0, 'error' => null]

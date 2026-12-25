@@ -35,7 +35,7 @@ its game half is an ESP, Papyrus scripts or an SKSE DLL ([layout.md](layout.md#t
 | Hear chim's happenings | `game_events` mod events | [layout.md](layout.md#game_events), [game-api.md](game-api.md#mod-events) |
 | An SKSE DLL instead of Papyrus | `ChimApiV1`, by `RE::Actor*` or by form id | [game-api.md](game-api.md#c-api) |
 
-`CHIM_Ready` carries the game client id `chim4` in `strArg`, so a script can tell CHIM apart from
+`CHIM_Ready` carries the game client id `chim` in `strArg`, so a script can tell CHIM apart from
 other game clients.
 
 ## Player confirmation
