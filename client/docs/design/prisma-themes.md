@@ -25,8 +25,8 @@ as `default.css` does, so it never reaches another page:
 
 | Page | Root IDs |
 | --- | --- |
-| CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer) |
-| CHIM menu (`master_menu.html`) | `#master-modal`, `#npc-wheel` (the NPC wheel a tap of the menu key opens; it takes its colours and fonts from the tokens, so a pack usually needs no rules for it) |
+| CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer), `#profile-dialog` (the NPC profile popup, outside the window) |
+| CHIM menu (`master_menu.html`) | `#master-modal`, `#startup` (the Connection window shown when the server is not reached), `#npc-wheel` (the NPC wheel a tap of the menu key opens; it takes its colours and fonts from the tokens, so a pack usually needs no rules for it) |
 | Utilities (`utilities.html`) | `#utilities-modal`, `#utilities-modal-help-tip` (compact help tip) |
 | Interact (`interact.html`) | `#chim-interact` |
 | Confirmation (`confirmation.html`) | `#chim-confirmation` |
