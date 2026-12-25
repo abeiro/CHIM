@@ -1,0 +1,70 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          chim
+# Required-Start:    $remote_fs $network postgresql
+# Required-Stop:     $remote_fs $network
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: CHIM notify-server and worker supervisor
+### END INIT INFO
+# chim-distro-init: bin/distro-deploy.sh installs this file as /etc/init.d/chim on a DwemerDistro.
+# It runs the two long-running CHIM processes from /opt/chim as www-data:
+#   notify-server      WebSocket 127.0.0.1:8101 (Apache proxies /chim/ws), internal HTTP 127.0.0.1:8102
+#   worker-supervisor  the background workers
+# Apache and PostgreSQL are DwemerDistro's shared services; this script never starts or stops them.
+# status returns 0 while both run and 3 when either is stopped. Output goes to /opt/chim/log/<name>.out.
+
+ROOT=/opt/chim
+RUN=/run/chim
+USER=www-data
+PHP="$(readlink -f /usr/bin/php)"
+SERVICES="notify-server worker-supervisor"
+
+start_one() {
+    start-stop-daemon --start --quiet --oknodo --background --make-pidfile --pidfile "$RUN/$1.pid" \
+        --chuid "$USER:$USER" --chdir "$ROOT" --output "$ROOT/log/$1.out" \
+        --exec "$PHP" -- "$ROOT/bin/$1.php"
+}
+
+# The supervisor stops after the worker run in progress (up to its --max-seconds, 120 s).
+stop_one() {
+    start-stop-daemon --stop --quiet --oknodo --retry TERM/130/KILL/5 --remove-pidfile \
+        --pidfile "$RUN/$1.pid" --exec "$PHP"
+}
+
+running() {
+    start-stop-daemon --status --pidfile "$RUN/$1.pid" --exec "$PHP"
+}
+
+case "${1:-}" in
+    start)
+        install -d -m 0755 "$RUN"
+        for name in $SERVICES; do
+            start_one "$name" || { echo "$name failed to start; see $ROOT/log/$name.out" >&2; exit 1; }
+        done
+        ;;
+    stop)
+        for name in $SERVICES; do
+            stop_one "$name" || { echo "$name did not stop" >&2; exit 1; }
+        done
+        ;;
+    restart|force-reload)
+        "$0" stop && "$0" start
+        ;;
+    status)
+        state=0
+        for name in $SERVICES; do
+            if running "$name"; then
+                echo "$name: running"
+            else
+                echo "$name: stopped"
+                state=3
+            fi
+        done
+        exit "$state"
+        ;;
+    *)
+        echo "Usage: service chim {start|stop|restart|status}" >&2
+        exit 2
+        ;;
+esac
