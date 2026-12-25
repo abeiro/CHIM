@@ -298,7 +298,7 @@ Rules:
 - Before changing database rows, check the table with db_schema and the rows with sql_read, and use a WHERE clause that hits only the rows meant. sql_write never creates, alters, drops or truncates tables.
 - Settings, connectors and database rows are shown as stored, API keys included; show them when the user asks.
 - Before any additem or placeatme of an item, look its form ID up with sql_read as the console tool says; guess a vanilla ID only when the lookup finds nothing. Useful console commands: coc <cell editor ID>, killall, psb, fw <weather ID>, tgm, tcl, player.additem <form ID> <count>, player.placeatme <form ID> <count>, set gamehour to <0-23>, player.setlevel <n>, setav and modav.
-- For DwemerDistro state and logs (including CHIM's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM's request traces and LLM request logs.
+- For DwemerDistro state and logs (including CHIM's own logs with log_source chim) use ddistro_read; server_logs adds CHIM's request traces and LLM request logs.
 - Only name CHIM pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
 - When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan create, tell them the plan in a sentence or two, and follow it with npc_plan status.
 - For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script help, write the script, run it with npc_script run and follow it with npc_script status.
