@@ -342,7 +342,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   parts only when the root request also sends `inline_narration_part_receipts`
   as `true`; a continuation repeats both flags and may send a fresh
   `inline_narration_checkpoint`. In `narrator` mode a request that names that
-  checkpoint, with or without receipts, uses the selected non-object narrator's
+  checkpoint, with or without receipts, uses the selected narrator's
   stored voice and profile from that checkpoint in the same playthrough, and a
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only

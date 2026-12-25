@@ -1,14 +1,14 @@
 # AGENT.md: documentation index
 
 Where to find each document in this repository. Start with `README.md`,
-`PLAN.md` and `.github/copilot-instructions.md`, then read the document of the
+`PLAN.md` and the architecture, build and code rules below, then read the document of the
 component you work on.
 
 ## Project-wide
 
 - [`README.md`](./README.md): **Overview.** What CHIM is, its design principles, links to all docs and recent changes.
 - [`PLAN.md`](./PLAN.md): **Architecture plan.** Components, request/response flow via notify-server, persistence rules and directory layout.
-- [`.github/copilot-instructions.md`](./.github/copilot-instructions.md): **Coding guidelines.** Architecture summary, how to test and lint, and the code conventions.
+- [Architecture](#architecture), [Build, test and lint](#build-test-and-lint) and [Code conventions](#code-conventions) below: **Coding guidelines.** Architecture summary, how to test and lint, and the code conventions.
 
 ## Core, API and UI
 
@@ -70,6 +70,43 @@ component you work on.
 - [`managers/SaveState/README.md`](./managers/SaveState/README.md): **SaveState contract.** What the DLL sends so NPC data follows saves and loads on one timeline.
 - [`managers/SaveState/PLAN.md`](./managers/SaveState/PLAN.md): **SaveState plan.** Save points, NPC history, restoring on load, retention and status.
 - [`managers/WorldManager/README.md`](./managers/WorldManager/README.md): **WorldManager.** Location, game date/time and crosshair item for the prompt; hold and weather pending.
+
+## Architecture
+
+- `index.php` is the web front controller; `/api/v1` requests are dispatched by `api/index.php`.
+- `core/dbmanager/Database.php` is the only place that creates the shared Doctrine `EntityManager` and configures DAOs. Application code works through business entities in `core/entities/system/`; mapped base entities live in `core/entities/base/`, and repository bridges live in `core/dbmanager/dao/`. Register new DAOs in `Database::DAOS`. Use Doctrine Migrations under `core/dbmanager/migrations` for schema changes.
+- `drivers/llm/` and `drivers/tts/` isolate provider implementations behind driver interfaces and wrappers. The wrappers select drivers from connector configuration and accept transport interfaces for tests. Preserve the streaming lifecycle (`open`, `process`, `close`) where applicable; do not add provider-specific logic to shared API or entity code.
+- `bin/notify-server.php` is a separate long-running process providing the WebSocket listener and internal HTTP notification endpoint. The application may be served beneath a path such as `/chim/`; do not assume it is hosted at the web root. It must also work when the browser and the game are on another machine than the server (see below).
+
+## Build, test and lint
+
+- Install PHP dependencies with `composer install`.
+- Run one suite with `vendor/bin/phpunit --testsuite llm` (suites are listed in `phpunit.xml`), or one
+  file with `vendor/bin/phpunit tests/Llm/LLMWrapperTest.php`; narrow further with `--filter testMethodName`.
+- `composer.json` defines no build or lint command. Check a changed PHP file with `php -l path/to/file.php`.
+- Most suites use in-memory SQLite and fake HTTP transports, so they never call live AI providers. The
+  tests that need PostgreSQL use their own test database; see [`tests/README.md`](./tests/README.md).
+
+## Code conventions
+
+- Follow `coding-standards.txt`: PSR-12 formatting, four spaces, explicit visibility, PascalCase classes,
+  camelCase methods and variables, and UPPER_SNAKE_CASE constants.
+- New PHP files use `declare(strict_types=1);`, a `Chim\...` namespace in its Composer PSR-4 location,
+  and practical parameter and return types.
+- Source files begin with a brief purpose comment, and every method has at least one intent-focused
+  comment line.
+- Keep persistence in `core/dbmanager/Database.php` and its configured DAOs (register new ones in
+  `Database::DAOS`); do not open independent database connections or call DAOs from outside
+  `core/entities` and `core/dbmanager`.
+- Log through `Chim\Lib\Logger` with a stable classifier named after the class or API area that logs
+  (`DialogueApi` only in `api/v1/dialogue`); do not borrow another area's name. Levels: ERROR (failed), WARN (degraded but handled), INFO
+  (once per meaningful operation such as a save, load or registration), DEBUG (per message, call, tick
+  or item). The level comes from `CHIM_LOG_LEVEL` or `log_level` in `config/config.inc.php`.
+- Never swallow an exception silently. When a failure is deliberately survived, call
+  `Chim\Lib\SoftFailure::log($classifier, '<what>', $exception)`: failed game calls go to DEBUG, anything
+  else to WARN. Uncaught API exceptions are logged by `Chim\Lib\UncaughtErrors`.
+- Keep provider-specific behaviour in its driver under `drivers/`. Treat configuration errors
+  explicitly; wrappers do not silently fall back when a driver or connector is invalid.
 
 ## Multi-machine setups: never limit a feature to this machine
 

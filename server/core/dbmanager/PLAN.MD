@@ -49,8 +49,7 @@ are not new domain entities. Preserve their established names and data; do not
 rename or remap them merely to satisfy this rule.
 
 This is the approved target architecture, not a claim that every existing
-table already complies. Existing exceptions and their data-preserving alignment
-plan are tracked in [CORE-ENTITY-ALIGNMENT.md](CORE-ENTITY-ALIGNMENT.md).
+table already complies.
 
 The current implementation uses this pattern for:
 
@@ -74,7 +73,7 @@ The current implementation uses this pattern for:
 - `core/entities/base/AbstractGestureVariant.php` (global vanilla gesture catalog, read-only DAO, see `core/entities/GESTURE_CATALOG.md`)
 - `core/entities/base/AbstractNarrator{Definition,Transcript,Checkpoint,Generation}.php`:
   read-only mappings (`readOnly: true`, scalar columns, no associations).
-  Their DAOs keep every write in DBAL; see `CORE-ENTITY-ALIGNMENT.md`.
+  Their DAOs keep every write in DBAL.
 
 The corresponding application-facing classes are in
 `core/entities/system`, and their Doctrine repository bridges are in

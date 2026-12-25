@@ -1727,9 +1727,10 @@ native contract; JSON is used for null-preserving backups. See
 ## Animation packs and switches
 
 `POST /gesture-variants/packs` uses the same access and header checks as the switches.
-Send `{action,value}`. Use `preview` with a CSV string to review changes,
-`preset` with a shipped filename for its CSV, `import` with one CSV string,
-`export` or `remove` with a mod name, or `patch` with an empty string for the
+Send `{action,value}`. Use `preview` with a CSV string to review changes
+(`rows`, plus `removed`: the clips of that mod an import would delete),
+`preset` with a shipped filename for its CSV, `import` with one CSV string
+(it replaces that mod's clips), `export` or `remove` with a mod name, or `patch` with an empty string for the
 combined base64 ZIP. Custom switches use `custom:<id>`.
 
 `PATCH /gesture-variants/enabled` accepts `{key,enabled}` with a boolean
@@ -2160,7 +2161,8 @@ Each data row carries timeline, clock, range/value, selection and label provenan
 IDs and game times are exact strings in the CSV; import numeric identifiers as
 text in spreadsheets. Formula-like cells (including leading whitespace before
 `=`, `+`, `-`, `@`), leading tabs/newlines and existing leading apostrophes receive
-one extra apostrophe. Remove exactly one leading apostrophe to recover the
+one extra apostrophe. Plain numbers (`-?digits[.digits]`), such as negative game times,
+are written unchanged. Remove exactly one leading apostrophe to recover the
 original cell. JSON participant values are preserved inside their JSON cell.
 
 One own read-only snapshot supplies scope, count, complete rows and labels. It

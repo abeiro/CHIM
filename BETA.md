@@ -71,7 +71,6 @@ a trusted network, bound and firewalled in the web server (see section 9 of
 
 ## Known Issues
 
-- The old relationship pairs were removed. Sentiments replace them. See [server/managers/SentimentManager/README.md](server/managers/SentimentManager/README.md).
 - Skyrim VR is untested.
 - CHIM does not detect a CHIM (Legacy) install yet. Remove it yourself.
 
