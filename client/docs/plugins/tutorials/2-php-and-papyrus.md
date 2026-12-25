@@ -5,7 +5,7 @@ model picks the style and how long they play. You get:
 
 - an action with typed arguments: a `style` from a list and a `duration` in seconds;
 - a Papyrus handler that reads those arguments in game;
-- a settings page;
+- a setting the player changes on Server Plugins and in game, and a page of your own;
 - a **Tunes** tab in CHIM's NPC editor that loads and saves per-NPC data through your own routes;
 - an `npc.saved` handler that reacts to the user's NPC edits without looping.
 
@@ -31,7 +31,7 @@ tavern-tunes/
     plugin.json
     src/TavernTunesPlugin.php
     src/PlayTuneAction.php
-    web/index.php            the settings page
+    web/index.php            the plugin's page
     web/npc.php              the Tunes tab
   Scripts/Source/TavernTunesChim.psc
   TavernTunes.esp            made in the Creation Kit
@@ -53,7 +53,8 @@ tavern-tunes/
   "autoload": {"psr-4": {"TavernTunes\\": "src/"}},
   "hooks": ["dialogue.context.sections", "plugin.action.completed", "npc.saved"],
   "settings": {
-    "announce": {"type": "boolean", "default": true, "label": "Show a notification when a tune starts"}
+    "announce": {"type": "boolean", "default": true, "label": "Show A Notification When A Tune Starts",
+      "group": "Tunes"}
   },
   "actions": {
     "PlayTune": {
@@ -70,6 +71,9 @@ tavern-tunes/
 - `hooks` lists every hook the code uses. `action()` uses `dialogue.context.sections`. `pack` fails
   when one is missing.
 - `actions.PlayTune.game.script` names the Papyrus script whose `OnChimAction` runs the action.
+- `settings` is the only place the setting is declared. chim draws it on the plugin's Server Plugins
+  card and in the in-game Plugins window, in a **Tunes** section. Labels and groups are in Title Case,
+  or `pack` warns.
 - `page` is the page **Open** shows on Server Plugins. `npc_tab` is the tab in the NPC editor.
 
 ## 3. The action
@@ -257,7 +261,7 @@ back to you. Two plugins can still answer each other's saves, so:
 - write only when the value really changes;
 - keep your own data in `setNpcData()`: it does not send `npc.saved`.
 
-## 5. The settings page
+## 5. The plugin page
 
 `web/index.php`:
 
@@ -265,23 +269,18 @@ back to you. Two plugins can still answer each other's saves, so:
 <?php
 
 /**
- * Tavern Tunes's settings page (Server Plugins → Open). chim's settings script builds the form from plugin.json.
+ * Tavern Tunes's page (Server Plugins → Open). The settings are not here: chim draws them from plugin.json.
  */
 declare(strict_types=1);
-
-use Chim\Managers\PluginManager\Api\PluginWebRequest;
-
-/** @var PluginWebRequest $web */
-
-$h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 ?>
 <p>Mark the NPCs who can play on the <strong>Tunes</strong> tab of the NPC editor.</p>
-<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>
-<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>
+<p>Change <strong>Show A Notification When A Tune Starts</strong> on this plugin's card, or in game in
+<strong>Plugins</strong> from the CHIM menu.</p>
 ```
 
-The `data-chim-settings` section becomes a form for every `settings` entry in `plugin.json`, and
-saves through chim. Server Plugins shows the same settings on the plugin's card.
+The page is for your own UI. It needs no settings form: chim draws every `settings` entry of
+`plugin.json` on the plugin's Server Plugins card and in the in-game Plugins window, from the same
+declaration ([layout.md](../layout.md#one-declaration-two-forms)).
 
 ## 6. The NPC editor tab
 
@@ -410,7 +409,8 @@ From Windows PowerShell in `C:\Mods\tavern-tunes`:
 2. Tick the mod and `TavernTunes.esp` in MO2. Start Skyrim through SKSE.
 3. CHIM uploads the plugin on connect. Open **Settings > Tools > Server Plugins**
    (`<ApiUrl>/ui/configuration?tab=serverplugins`). The card should say **Enabled**; switch it on if
-   you turned it off. **Open** shows your settings page.
+   you turned it off. **Settings** on the card shows the setting; **Open** shows your page. In game,
+   **Plugins** in the CHIM menu shows the same setting.
 4. Ask an NPC who plays for a sad song.
 
 ## 10. Logs

@@ -143,7 +143,7 @@
       }
     },
     "settings": {
-      "description": "Settings the user changes in the Plugins window in game and on Server Plugins, in declaration order. chim adds include_<name> for each event type unless you declare it.",
+      "description": "Settings the user changes in the Plugins window in game and on Server Plugins: one declaration draws both forms, in declaration order. Secrets are write-only in both. chim adds include_<name> for each event type unless you declare it.",
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
       "additionalProperties": {"$ref": "#/$defs/setting"}
@@ -197,7 +197,7 @@
       "items": {"enum": ["memory", "diary", "plan"]}
     },
     "page": {
-      "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder.",
+      "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder. It is for the plugin's own UI; chim draws the settings form itself.",
       "type": "object",
       "additionalProperties": false,
       "required": ["title"],
@@ -222,7 +222,7 @@
       }
     },
     "ingame_page": {
-      "description": "An .html page in the plugin's ingame/ folder that the in-game Plugins window shows for the plugin instead of its settings form. The game loads it from the plugin's mod folder.",
+      "description": "An .html page in the plugin's ingame/ folder that the in-game Plugins window shows for the plugin instead of its settings form. The game loads it from the plugin's mod folder; it reaches CHIM through window.chimPlugin from plugin_bridge.js.",
       "type": "string",
       "pattern": "^ingame/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.html?$"
     },

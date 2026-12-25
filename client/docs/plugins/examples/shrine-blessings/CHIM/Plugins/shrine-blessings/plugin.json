@@ -30,12 +30,19 @@
     "comment_on_prayer": {
       "type": "boolean",
       "default": true,
-      "label": "A nearby NPC comments on a prayer"
+      "label": "Comment On Prayers",
+      "description": "A nearby NPC says a line when the player prays at a shrine.",
+      "group": "Prayers"
     },
     "remember_hours": {
       "type": "integer",
       "default": 72,
-      "label": "Remember blessings for (game hours)"
+      "min": 1,
+      "max": 720,
+      "step": 1,
+      "label": "Remember Blessings For (Game Hours)",
+      "description": "How long NPC prompts mention a blessing after it was given.",
+      "group": "Memory"
     }
   },
 
@@ -60,5 +67,6 @@
     }
   },
 
-  "page": {"title": "Blessings", "url": "web/index.php", "icon": "✨"}
+  "page": {"title": "Blessings", "url": "web/index.php", "icon": "✨"},
+  "ingame_page": "ingame/index.html"
 }

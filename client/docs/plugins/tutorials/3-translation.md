@@ -34,11 +34,11 @@ does for players), or delete it.
   "autoload": {"psr-4": {"ReplyLanguage\\": "src/"}},
   "hooks": ["dialogue.context.sections", "dialogue.reply.text"],
   "settings": {
-    "language": {"type": "string", "default": "German", "label": "Language NPCs answer in"},
+    "language": {"type": "string", "default": "German", "label": "Language NPCs Answer In"},
     "word_fixes": {
       "type": "text",
       "default": "Whiterun=Weißlauf\nRiften=Rifton",
-      "label": "Word fixes",
+      "label": "Word Fixes",
       "description": "One per line: wrong=right. Applied to every spoken line, whole words, any case."
     }
   }
@@ -46,7 +46,8 @@ does for players), or delete it.
 ```
 
 `promptSection()` uses `dialogue.context.sections`; the filter uses `dialogue.reply.text`. The player
-changes both settings on the plugin's card in **Settings > Tools > Server Plugins**.
+changes both settings on the plugin's card in **Settings > Tools > Server Plugins**, or in game in
+**Plugins** from the CHIM menu. Labels are in Title Case, or `pack` warns.
 
 ## 3. The entry class
 

@@ -81,12 +81,24 @@ installed and updated lines go to chim.dll's log only.
   in the SKSE log folder. The removals it already announced are in `chim_plugins_removed.json` there.
 - Status changes outside a sync (the user turns a plugin off, chim switches one off) arrive as a
   `plugins.status` push. The game shows a line only for `failed`.
+- A settings save, on Server Plugins or in the in-game Plugins window, pushes the enabled plugin's new
+  values (never secrets) the same way. The game then sends `CHIM_Plugin_<snake id>_SettingsChanged`
+  ([game-api.md](game-api.md#hear-a-settings-change)).
 
 ### Server Plugins
 
 The Server Plugins page in chim lists every plugin with its version, state, source (`Game mod`,
 `Bundled`, `Dev (linked folder)`), last error and the problems the game reported for its folder. A
-folder that never installed gets a "Not installed" card. **Open** shows the plugin's page.
+folder that never installed gets a "Not installed" card. **Open** shows the plugin's page, and
+**Settings** its settings form.
+
+### The in-game Plugins window
+
+**Plugins** in the CHIM menu lists the same plugins with their state. A player can switch one on or
+off, change its settings (**Settings**), open its own in-game page (**Open**, for an
+[`ingame_page`](layout.md#ingame_page)) or open its web page in the server browser. Every request
+goes over the game's own connection to the CHIM server, so it works when the server is on another
+machine.
 
 ## States and reasons
 
@@ -121,8 +133,8 @@ Every reason, where it can appear, the label under the state on Server Plugins a
 | `user` | `user_disabled` | Switched off by you (not shown on the card) | none | The user turned it off. Sticky: sync never turns it on. |
 | `absent` | `disabled` | Mod not installed | none | Not in the last sync. Install the mod again; it comes back with its data. |
 | `unlinked` | `disabled` | Unlinked; waiting for the game mod | none | Dev mode ended and no other copy took over. Link again or install the mod. |
-| `auto_disabled` | `failed` | Switched off after errors | `<name> was switched off after repeated errors - see Settings > Server Plugins` | 5 failures in 10 minutes. Fix the last error, then turn it on. |
-| `bad_manifest` | `failed` | Bad manifest | `<name> could not be installed - see Settings > Server Plugins` | `plugin.json` refused; every problem is listed. Fix the manifest. |
+| `auto_disabled` | `failed` | Switched off after errors | `<name> was switched off after repeated errors - see Plugins in the CHIM menu` | 5 failures in 10 minutes. Fix the last error, then turn it on. |
+| `bad_manifest` | `failed` | Bad manifest | `<name> could not be installed - see Plugins in the CHIM menu` | `plugin.json` refused; every problem is listed. Fix the manifest. |
 | `bad_layout` | `failed` | Bad folder layout | as `bad_manifest` | A bad path, or paths that differ only in case ([layout.md](layout.md#limits)). |
 | `too_large` | `failed` | Too large | as `bad_manifest` | Over a [limit](layout.md#limits). |
 | `upload_failed` | `failed` | Upload failed | as `bad_manifest` | The upload stopped. Restart Skyrim to try again. |
@@ -140,7 +152,7 @@ Every reason, where it can appear, the label under the state on Server Plugins a
 
 A reason not in this table shows on Server Plugins as its code. In the game, any other `incompatible`
 reason shows `<name> — Incompatible with this server.`, any other `failed` one `<name> could not be
-installed - see Settings > Server Plugins`, and `missing_game_file` without names `<name> — Missing
+installed - see Plugins in the CHIM menu`, and `missing_game_file` without names `<name> — Missing
 required mod.`
 
 ## Same id from two places

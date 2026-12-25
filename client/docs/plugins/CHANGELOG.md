@@ -36,14 +36,17 @@ The core is shaped for other games later ([other-games.md](other-games.md)).
   `text_template`, PHP `actions`, `workers`, one `page`, `load_script`, `game_events` and `image`.
 - `npc_tab`: a plugin's own tab in the core NPC editor, a `web/` page shown for the open NPC.
 - `ingame_page`: an `.html` page in `ingame/` that the in-game Plugins window shows instead of the
-  settings form.
+  settings form. It reaches CHIM through `window.chimPlugin` from `plugin_bridge.js`: `getSettings`,
+  `saveSettings`, `callRoute`, `back` and `close`, over the game's own server connection.
 - Setting fields `group`, `option_labels`, `step`, `max_length`, `visible_if`, `ingame` and
   `renamed_from`. `label` is at most 60 characters, `description` at most 300, and `enum` options are
   at most 200 strings of at most 40 characters. `pack` and `link` warn when a label is not in Title
   Case.
 - One settings form for the game and Server Plugins: `GET` and `PATCH /api/v1/plugins/<id>/settings`
   with sections, rules, connector choices, per-field errors and `null` to reset; secrets are
-  write-only ([layout.md](layout.md#the-settings-form-api)).
+  write-only ([layout.md](layout.md#the-settings-form-api)). A plugin's `web/` page no longer
+  needs a settings form; the skeleton's `web/index.php` has none. `PATCH` settings and `POST` scan,
+  enable, disable and uninstall need `X-Chim-Request: plugins` and a same-origin `Origin`.
 
 ### Content without PHP
 
