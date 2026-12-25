@@ -70,7 +70,8 @@
  * - GET    /edit/playthrough/{playthrough_id}/sentiments/{source}/player
  *          reads the sentiments (trial) of that source NPC toward the player: enabled,
  *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
- *          to 12 earlier vectors) or none. No query parameters. Answers are never cached.
+ *          to 12 earlier vectors) or none, and toward_npcs (its feelings toward other NPCs seeded from
+ *          its bio). No query parameters. Answers are never cached.
  * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
  *          connector for that chat mode; null uses the mode's connector.
  * - PATCH  /edit/gesture-variants/enabled                stores your on/off choice for one animation variant.

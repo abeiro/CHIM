@@ -94,7 +94,8 @@ prints one JSON line per considered placement or unmatched key, and a summary. O
   for each named NPC (kind `npc`; never a group, faction, place, god or unnamed
   role), a 17-feeling vector, Context or History evidence and the relation, note,
   best and worst text. It is stored in `core_npc.sentiments` and shown read only;
-  the sentiment engine does not read it yet. `tools/sentiment-seeds/convert.php`
+  when the NPC is registered it starts the NPC's NPC -> NPC sentiments in the
+  active save (`SentimentSeeds`, see `managers/SentimentManager/README.md`). `tools/sentiment-seeds/convert.php`
   made it from the earlier relationships text by fixed rules, with every feeling
   and evidence strength rounded to a multiple of 5. An NPC whose relationships
   named no one gets an empty `targets` object. Names in the JSON cannot identify

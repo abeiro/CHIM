@@ -1833,6 +1833,11 @@
                     <button type="button" class="secondary" data-sent-recalc>Recalculate</button>
                     <button type="button" class="secondary" data-sent-recalc-cancel hidden>Cancel Recalculation</button>
                     <span data-sent-recalc-status role="status" aria-live="polite"></span></div>` : ''}
+            </section>
+            <section class="npc-sent-player npc-sent-others" data-sent-others aria-labelledby="${uid}-others-title" hidden>
+                <h3 id="${uid}-others-title">Feelings Toward Others (Seeded)</h3>
+                <p class="npc-sent-player-note">The feelings ${escapeHtml(sourceName)} starts with toward other NPCs in this save, from its biography's sentiments. Learning between NPCs comes later, so they do not change or fade yet. Read-only.</p>
+                <ul class="npc-sent-others-list" data-sent-others-list></ul>
             </section></section>`;
         const find = selector => container.querySelector(selector);
         const details = find('[data-playthrough-choices]'), list = find('[data-playthrough-list]');
@@ -1870,12 +1875,13 @@
             const statusLine = sentimentBox.querySelector('[data-sent-status]'), refreshButton = sentimentBox.querySelector('[data-sent-refresh]');
             const sequence = ++sentimentSequence;
             if (shown === null) {
+                drawSeededOthers(null);
                 labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; refreshButton.hidden = true;
                 statusLine.textContent = `Choose a save to see the feelings of ${sourceName} toward the player.`;
                 return;
             }
             const playthroughId = shown.playthrough_id;
-            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; }
+            if (sentimentBox.dataset.for !== playthroughId) { labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; drawSeededOthers(null); }
             sentimentBox.dataset.for = playthroughId;
             sentimentReading = true; refreshButton.hidden = false; refreshButton.setAttribute('aria-disabled', 'true');
             sentimentBox.setAttribute('aria-busy', 'true');
@@ -1892,6 +1898,7 @@
                             && Array.isArray(answer.labels)));
                 if (!valid) throw new Error('the answer was for another save or NPC, or could not be read');
                 drawSentimentSettings(answer);
+                drawSeededOthers(answer.toward_npcs);
                 const off = answer.enabled ? '' : ' Sentiments is off for this NPC, so nothing new is learned and its replies do not use them.';
                 if (answer.status === 'none') {
                     labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true;
@@ -1954,7 +1961,7 @@
                 statusLine.textContent = `Learned from ${count} ${count === 1 ? 'evaluation' : 'evaluations'}; feelings fade when they do not meet.${off}`;
             } catch (error) {
                 if (!still()) return;
-                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true;
+                labelList.hidden = true; bars.hidden = true; zeroBox.hidden = true; fadeLine.hidden = true; drawSeededOthers(null);
                 const why = error?.name === 'TimeoutError' ? 'no answer in time' : error?.name === 'AbortError' || error instanceof TypeError ? 'the connection failed'
                     : historyText(String(error?.message ?? ''), 200) ?? 'no readable answer';
                 statusLine.textContent = `The feelings toward the player could not be read (${why}). Nothing was changed.`;
@@ -1962,6 +1969,24 @@
                 if (sequence === sentimentSequence) { sentimentReading = false; refreshButton.removeAttribute('aria-disabled'); sentimentBox.removeAttribute('aria-busy'); }
             }
         };
+        // Feelings Toward Others (Seeded): toward_npcs of the same answer, one line per other NPC with its relation, its
+        // strongest feelings and its labels. Hidden when there is none.
+        function drawSeededOthers(others) {
+            const box = find('[data-sent-others]');
+            const rows = Array.isArray(others) ? others.filter(row => Number.isSafeInteger(row?.target_character_id) && row.vector && typeof row.vector === 'object'
+                && SENTIMENT_DIMENSIONS.every(name => Number.isSafeInteger(row.vector[name]) && row.vector[name] >= 0 && row.vector[name] <= 100)) : [];
+            box.querySelector('[data-sent-others-list]').replaceChildren(...rows.map(row => {
+                const item = document.createElement('li'), name = document.createElement('strong');
+                name.textContent = historyText(row.target_name, 128) ?? `NPC #${row.target_character_id}`;
+                const feelings = SENTIMENT_DIMENSIONS.filter(feeling => row.vector[feeling] > 0).sort((left, right) => row.vector[right] - row.vector[left])
+                    .slice(0, 3).map(feeling => `${feeling} ${row.vector[feeling]}`);
+                const labels = (Array.isArray(row.labels) ? row.labels : []).map(label => typeof label?.displayName === 'string' ? label.displayName : null).filter(Boolean);
+                const parts = [historyText(row.relation, 200), feelings.length ? feelings.join(', ') : 'no feelings above 0', labels.join(', ')].filter(Boolean);
+                item.append(name, ` · ${parts.join(' · ')}`);
+                return item;
+            }));
+            box.hidden = rows.length === 0;
+        }
         sentimentBox?.querySelector('[data-sent-refresh]').addEventListener('click', () => { if (!sentimentReading) loadSentiments(); });
         // Effective settings: the numbers this NPC uses now (its own, else its profile's, else Global), from the read above.
         // A pending recalculation shows its progress; Recalculate asks for the estimate first and queues only after a confirmation.

@@ -74,6 +74,7 @@ use Chim\Core\Entities\System\SaveLabel;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
 use Chim\Managers\SentimentManager\SentimentRecalculation;
@@ -463,7 +464,8 @@ final class EntityEditor
      * parameters are refused. The answer says whether the feature is on for the NPC (enabled), and with status
      * learned the 17-dimension vector and the labels at the playthrough's newest game time, the evaluation count,
      * the game time of the last snapshot and up to 12 earlier vectors (history, newest first). Label evidence text
-     * is never returned. Status none means no snapshot yet. A missing source NPC is 404 not_found.
+     * is never returned. Status none means no snapshot yet. toward_npcs lists the NPC's feelings toward other NPCs
+     * (seeded from its bio, whatever the status). A missing source NPC is 404 not_found.
      *
      * @param list<string> $key
      * @param array<string, mixed> $query
@@ -508,6 +510,7 @@ final class EntityEditor
             'updated_gamets' => null,
             'history' => [],
             'fade' => null,
+            'toward_npcs' => self::seededTowardNpcs($playthroughId, $source),
         ];
         $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0), $parameters);
         if ($current === null) {
@@ -527,6 +530,26 @@ final class EntityEditor
             'history' => array_slice($history, 1, 12),
             'fade' => self::sentimentFadeAnswer($current['fade']),
         ] + $answer;
+    }
+
+    /**
+     * The NPC -> NPC part of the player sentiments answer: each other NPC's newest row (so far only seeded from the
+     * bio, SentimentSeeds), with the target, its relation, the vector and the labels without evidence text.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function seededTowardNpcs(string $playthroughId, int $source): array
+    {
+        return array_map(static fn (array $row): array => [
+            'target_character_id' => $row['target_character_id'],
+            'target_name' => $row['target_name'],
+            'relation' => is_string($row['state']['seed']['relation'] ?? null) ? $row['state']['seed']['relation'] : null,
+            'seeded' => is_array($row['state']['seed'] ?? null),
+            'evaluations' => $row['evaluations'],
+            // In the classifier's order, as the player vector: jsonb keeps its own key order.
+            'vector' => array_map(static fn (string $dimension): int => (int) ($row['vector'][$dimension] ?? 0), array_combine(SentimentClassifier::DIMENSIONS, SentimentClassifier::DIMENSIONS)),
+            'labels' => array_map(static fn (array $label): array => array_intersect_key($label, array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $row['labels']),
+        ], NpcSentiment::latestTowardNpcs($playthroughId, $source));
     }
 
     /**
