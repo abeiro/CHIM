@@ -26,6 +26,7 @@
 #include "features/plugins/ChimCppApi.h"
 #include "features/plugins/PluginApi.h"
 #include "features/plugins/PluginSync.h"
+#include "features/imports/AutoImportSync.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/plugins/NpcOverrides.h"
 #include "features/books/BookReads.h"
@@ -1007,6 +1008,8 @@ namespace chim {
                 GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
+                // Loose Data/CHIM/ CSV and JSON packs are scanned on a background thread too.
+                AutoImportSync::get().startScan();
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();

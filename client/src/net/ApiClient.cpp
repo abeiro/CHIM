@@ -556,6 +556,18 @@ namespace chim {
             16 * 1024);
     }
 
+    ApiResponse ApiClient::postAutoImportSync(const std::string& argBody, std::stop_token argStop) const {
+        // Sends the scanned Data/CHIM/ hash list and reads which filenames the server wants uploaded.
+        return postBinary("/api/v1/imports/sync", argBody, "application/json", argStop, {},
+            std::chrono::seconds(AUTO_IMPORT_SYNC_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
+    ApiResponse ApiClient::postAutoImportFile(const std::string& argPath, const std::string& argBytes, const char* argMime,
+        std::stop_token argStop) const {
+        // Uploads one bounded CSV or JSON file and reads the compact JSON summary answer.
+        return postBinary(argPath, argBytes, argMime, argStop, {}, std::chrono::seconds(AUTO_IMPORT_UPLOAD_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
         std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut,
         std::string* argAudio, bool* argMore) const {
