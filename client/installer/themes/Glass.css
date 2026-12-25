@@ -257,7 +257,7 @@
     color: var(--chim-text-dim);
 }
 
-#editor-modal .editor-actions {
+#editor-modal .editor-actions, #settings-shell .plugins-footer {
     border-top-color: var(--chim-frame-dim);
     background: var(--chim-backdrop-band);
 }

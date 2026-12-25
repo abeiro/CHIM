@@ -447,7 +447,7 @@
     font-weight: 400;
 }
 
-#editor-modal .editor-actions, #editor-modal .editor-header {
+#editor-modal .editor-actions, #editor-modal .editor-header, #settings-shell .plugins-footer {
     border-color: var(--chim-frame-dim);
     background: var(--chim-backdrop-band);
 }

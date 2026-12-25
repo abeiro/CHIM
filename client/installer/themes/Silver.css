@@ -258,7 +258,7 @@
     background: var(--chim-panel-soft);
 }
 
-#editor-modal .editor-actions {
+#editor-modal .editor-actions, #settings-shell .plugins-footer {
     border-top-color: #e4e4e4b3;
     background: var(--chim-backdrop-band);
 }

@@ -456,7 +456,7 @@
 }
 
 #settings-shell .toolbar,
-#editor-modal .editor-actions {
+#editor-modal .editor-actions, #settings-shell .plugins-footer {
     border-color: var(--chim-frame-dim);
     background: var(--chim-backdrop-band);
 }

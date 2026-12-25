@@ -338,7 +338,7 @@
     background-color: #160f0a;
 }
 
-#editor-modal .editor-actions {
+#editor-modal .editor-actions, #settings-shell .plugins-footer {
     border-top-color: var(--chim-frame-dim);
     background: #1a120bf5;
 }
