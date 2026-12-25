@@ -335,7 +335,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   are Global only.
   All three settings use the generic settings routes. An inactive or invalid
   mode, a non-boolean effective flag, or a failed read keeps single speech lines.
-  Journal, relationship, book, observation and scene turns are never changed.
+  Journal, book, observation and scene turns are never changed.
   A direct request without `inline_narration_parts`, or with anything but `true`,
   still uses the single-speech payload without presentation parts.
   In Off mode known-emote removal does not depend on that flag. Rechat uses

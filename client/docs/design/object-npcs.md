@@ -28,7 +28,7 @@ The choice is made at creation. After that the server owns it: see "Settings" be
 
 ## Settings
 
-The NPC editor shows an **Item** tab for an object NPC (`metadata.kind` `object`), and hides Relationships, Background Life and Schedules, which never apply to an item. The tab has two switches, saved with the NPC like any field:
+The NPC editor shows an **Item** tab for an object NPC (`metadata.kind` `object`), and hides Sentiments, Background Life and Schedules, which never apply to an item; History shows no Recollections. The Item tab has two switches, saved with the NPC like any field:
 
 - **Private** (`metadata.private`): see above.
 - **Talk while carried** (`metadata.talk_while_carried`, absent means on). When off, a carried object is not present: it is not listed, never answers and never hears from the player's inventory. It talks again once it lies in the world.

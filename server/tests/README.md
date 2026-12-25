@@ -126,7 +126,7 @@ comment lists the scenario keys.
 | `tts-request-example.php` | yes | | yes | | | | audio file |
 
 ¹ Not with `--no-llm`. ² Not with `--dry-run`. ³ Not with `--dry-run`; answers already in the cache are not asked again.
-⁴ No dialogue event: memories, history and relationships never see the lines. `--dry-run` needs nothing but PHP.
+⁴ No dialogue event: memories, history and sentiments never see the lines. `--dry-run` needs nothing but PHP.
 
 ### expression-lines.php
 
@@ -149,7 +149,7 @@ their resolved expressions.
 php tests/sentiments-recalculate.php --from="Lydia" --to=player --limit=0
 ```
 
-Recalculates the sentiment relationships (trial) of one NPC, or of every NPC that talked with the player, from
+Recalculates the sentiments (trial) of one NPC, or of every NPC that talked with the player, from
 the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
 reading, player name, decision connector and each NPC's sentiment settings (printed first) as the `sentiments` worker. It prints each evaluated item with the
 feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and

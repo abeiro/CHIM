@@ -4,7 +4,7 @@
  * Names the NPC profile fields an editor version may keep, and compares them.
  *
  * Identity, actor links, voice, profile assignment, settings, the
- * sentiment seeds, playthrough relationship rows, plugin state and
+ * sentiment seeds, plugin state and
  * other metadata are not in this list. sentiments is never snapshotted
  * or restored.
  * Game-save copies in core_npc_history are a different record and are never

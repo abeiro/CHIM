@@ -71,9 +71,6 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | POST | `/edit/save-name` | Sets the player's name for a save. Body: `playthrough_id` and `save_name` (trimmed, at most 80 characters, no control characters; `""` clears it). Active and inactive saves; writes only `save_name`. Local, same-origin (`save-name`). |
 | GET | `/edit/playthrough/{playthrough_id}/background` | Reads a playthrough's player background. |
 | PUT | `/edit/playthrough/{playthrough_id}/background` | Replaces it. Body: `background` and `expected_revision`. |
-| GET | `/edit/playthrough/{playthrough_id}/relationships/{source}` | Pages stored outgoing rows (`limit`, `offset`). |
-| GET | `/edit/playthrough/{playthrough_id}/relationships/{source}/{target}` | Reads how one NPC sees another. |
-| PUT | `/edit/playthrough/{playthrough_id}/relationships/{source}/{target}` | Replaces it. Body: the six fields and `expected_revision`. |
 | GET, POST, PUT | `/edit/npc-schedules/{playthrough_id}/{character_id}[/{schedule_id}\|/occurrences]` | NPC schedules, local and same-origin only; see `managers/ScheduleManager/README.md`. |
 | GET | `/edit/npc/{character_id}/profile-revisions` | Lists retained previous NPC profile edits and the current revision witness. |
 | POST | `/edit/npc/{character_id}/profile-revisions` | Restores one previous profile. Body: `revision_id`, `expected_revision` and `expected_profile_hash`. |
@@ -309,9 +306,9 @@ Each entity description holds:
   length in characters (Unicode code points) of the background and of the
   player speech style, the name of the background's audience value, and the
   record columns that hold them. `operations` stays `list` and `read`.
-- `relationships`, only on `playthrough`: the sub-path (`relationships`) and the
+- `sentiments`, only on `playthrough`: the sub-path (`sentiments`) and the
   read-only `player_sentiments`, `sentiments_report` and `sentiments_recalculation`
-  routes of Sentiment Relationships (see "NPC sentiments toward the player" below).
+  routes of Sentiments (see "NPC sentiments toward the player" below).
 - `voice_filter`, only on `npc`: `{"field": "voicefilter",
   "alias": "voice_filter_preset", "default": "none", "options": [...]}`,
   where each option is the `id`, `label` and `description` of a voice filter
@@ -583,7 +580,7 @@ The roster can identify a goal target. It does not establish a relationship.
 Generated biography, personality and speech style cannot introduce a cast
 member by full or given name unless the prompt or fixed biography names
 them. This check cannot infer every implied tie. Lock established history
-in the biography. Importing a profile does not create relationship records.
+in the biography.
 
 Locked public text (`npc_static_bio`, `goal`, `personality`, `speechstyle`)
 is supplied to the model as context. A reply that tries to set a locked
@@ -611,7 +608,7 @@ NPC. Missing or null values keep the underlying record defaults. Skills become
 Backstory expertise, and structured goals get new IDs. Older goal text must
 be a bullet list or a single line to convert. The imported NPC has no actor
 link. Profile assignment, settings, dynamic biography, private text,
-relationships, metadata, memories and game state stay outside this operation.
+sentiments, metadata, memories and game state stay outside this operation.
 
 ### NPC bulk tools
 
@@ -658,7 +655,7 @@ The legacy `relationships` profile text is not one of those fields. A version
 never stores it, never returns it and never writes it back. Name, favorite,
 lock, voice, voice filter, profile assignment, dynamic profile, metadata and
 settings, extended data, plugin data, custom text, retired skills, actor
-links and playthrough relationship rows are not copied and are not restored.
+links and playthrough sentiments are not copied and are not restored.
 Goals still go through `NpcProfileValues::validateGoals()`, so a legacy goals
 string is not written over a structured list.
 
@@ -749,7 +746,7 @@ first and the current profile last. Each field is trimmed and cut at 2000
 characters. A pair with both fields empty is dropped. A later pair whose
 biography and personality both match an earlier pair is dropped. The NPC's
 name is used only in the last instruction, cut at 200 characters. No other
-profile field, setting, private note, relationship or history row is sent.
+profile field, setting, private note, sentiment or history row is sent.
 
 Fewer than two remaining pairs answers `409` with `reason`
 `insufficient_versions` and does not call a provider. The report uses
@@ -878,11 +875,11 @@ generic `POST`, `PATCH` and `DELETE` on `playthrough` still answer `405`.
 ### NPC sentiments toward the player
 
 The feelings one NPC learned toward the player in one playthrough are read at
-`/edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments`,
-with a detailed report at `.../player-sentiments-report` and a recalculation at
-`.../player-sentiments-recalculation`. See
+`/edit/playthrough/{playthrough_id}/sentiments/{source}/player`,
+with a detailed report at `.../player-report` and a recalculation at
+`.../player-recalculation`. See
 [`managers/SentimentManager/README.md`](../../../managers/SentimentManager/README.md).
-Any other path under `relationships` is `404`.
+Any other path under `sentiments` is `404`.
 
 ### Oghma knowledge
 
@@ -1260,7 +1257,7 @@ Simple or Reduced, 32K and more any size. `models` also reads LM Studio's `/api/
 also sends the dialogue's `json_schema` response format and reports `strict_json`; a new local
 connector gets `json_schema` 1 only when that probe passed. Saving with the local provider also
 writes: `conversations.generations` 1, `bgl.llm_enabled` false, `bgl.auto_enroll.enabled` false,
-`relationships.sentiments.enabled` false, `oghma.gameplay.rumors.scanner.enabled` false,
+`sentiments.enabled` false, `oghma.gameplay.rumors.scanner.enabled` false,
 `memory.middle_term.min_memories` 20, `dialogue.event_comments.chance` 25,
 `dialogue.unprompted.max_per_10_minutes` 2, `dialogue.interjections.chance` 5 and
 `llm.dialogue_first_text_seconds` 45, under the same Keep rule. Choosing another provider later
@@ -1270,7 +1267,7 @@ The Single Model Mode checkbox defaults on for local and custom models and off f
 The optional boolean `single_model` goes to both the plan and apply actions. Applying it sets
 `llm.single_model_mode` globally. If omitted, the saved switch stays unchanged. In this mode the
 local preset keeps existing choices for Background Life generation, automatic enrolment,
-Sentiment Relationships and rumor scanning, including an explicit Off. Quickstart disables
+Sentiments and rumor scanning, including an explicit Off. Quickstart disables
 Turbo races while the switch is on.
 
 Turbo (OpenRouter and NanoGPT only) sets `turbo` on the Standard and Powerful connectors. Small and

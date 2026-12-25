@@ -809,7 +809,7 @@ final class DynamicBiographyWorker implements WorkerInterface
     /**
      * Returns how the NPC feels about the player at the game time, as the dialogue prompt says it, or null.
      *
-     * Null when sentiment relationships are off for the NPC, nothing was learned yet or the read failed.
+     * Null when sentiments are off for the NPC, nothing was learned yet or the read failed.
      */
     private function playerAttitude(string $playthroughId, int $characterId, int $gamets, string $name): ?string
     {

@@ -259,7 +259,7 @@ final class GroupWillingness {
             }
         }
         if (!$selection->excludes('attitude_to_player')) {
-            // The feelings the companion learned toward the player, when sentiment relationships are on for it.
+            // The feelings the companion learned toward the player, when sentiments are on for it.
             // A failed read leaves them out, as in the dialogue prompt.
             try {
                 $context['attitude_to_player'] = SentimentManager::promptBlock(

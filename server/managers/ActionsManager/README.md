@@ -112,7 +112,7 @@ The plan request is saved in `core_llm_request_log` (purpose
 The plan and the willingness request always ask the decision model first, even with `llm.action_fallback_always` on:
 that switch is for choosing an action, and the chat connector only retries a group decision the decision model could not give.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
-The decision model sees their profiles, player relationships and recalled memories together, keyed
+The decision model sees their profiles, feelings toward the player and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
 and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.
 The configured chat fallback can retry a failed decision request once for the whole group within the
@@ -171,8 +171,8 @@ line 71, `cooldown_seconds` 300, the same number as
 and Sit do not wait. The choice is left off the list while its own hold is running.
 One read covers both offered holds. Publication claims that order's row under the
 playthrough dialogue lock. The payload shape stays the existing `companion_order` verb
-bound to the line, NPC and character. In single-step mode, including a relationship reply
-and the direct line that opens Rechat, a late loss removes only `companion_order` and the
+bound to the line, NPC and character. In single-step mode, including
+the direct line that opens Rechat, a late loss removes only `companion_order` and the
 speech still goes out. Director sends its usual no-action result. In two-step mode the
 reserved `dialogue.action` is not sent. A cancelled line, a failed publication, a
 direction-only line and a result with no order do not start the hold. A receipt does not

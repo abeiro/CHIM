@@ -72,8 +72,7 @@ The current implementation uses this pattern for:
 - `core/entities/base/AbstractPlugin.php` (installed server plugins, see `managers/PluginManager/README.md`)
 - `core/entities/base/AbstractBook.php` (books the player reads, see `managers/BookManager/README.md`)
 - `core/entities/base/AbstractGestureVariant.php` (global vanilla gesture catalog, read-only DAO, see `core/entities/GESTURE_CATALOG.md`)
-- `core/entities/base/AbstractRelationship{Checkpoint,Session,OutputProof,Batch}.php`
-  and `AbstractNarrator{Definition,Transcript,Checkpoint,Generation}.php`:
+- `core/entities/base/AbstractNarrator{Definition,Transcript,Checkpoint,Generation}.php`:
   read-only mappings (`readOnly: true`, scalar columns, no associations).
   Their DAOs keep every write in DBAL; see `CORE-ENTITY-ALIGNMENT.md`.
 

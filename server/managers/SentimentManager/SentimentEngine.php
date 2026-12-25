@@ -49,7 +49,7 @@ final class SentimentEngine
 
     /**
      * The state of a pair that has never been evaluated, reading from the beginning or after a start event
-     * (Sentiment Relationships backfill: the last days, or from now).
+     * (Sentiments backfill: the last days, or from now).
      *
      * @param array{id: int, gamets: int, gametm: int}|null $start
      * @return array<string, mixed>
