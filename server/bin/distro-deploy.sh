@@ -38,7 +38,7 @@ site=chim.conf
 ports_conf=/etc/apache2/ports.conf
 
 for command in a2enmod a2ensite apache2ctl composer curl git install openssl php psql rsync runuser sed \
-    service ss start-stop-daemon; do
+    service setpriv setsid ss; do
     command -v "${command}" >/dev/null || fail "Missing required command: ${command}"
 done
 php -r 'exit(PHP_VERSION_ID >= 80401 ? 0 : 1);' \
@@ -132,7 +132,9 @@ runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -d "${database_name}" \
 
 # Apache: ports.conf owns the Listen line (Core removes it with the site on uninstall).
 a2enmod rewrite proxy proxy_http proxy_wstunnel >/dev/null
+# PHP's log goes to log/php-errors.log beside the notify-server and worker output, where Server Logs reads it.
 sed -e '/^# Listen on every address/,/^Listen[[:space:]]/d' -e '/^Listen[[:space:]]/d' -e "s/<VirtualHost \*:8100>/<VirtualHost *:${http_port}>/" \
+    -e "/^<VirtualHost /a\\    <IfModule php_module>\\n        php_admin_value error_log ${deployed_root}/log/php-errors.log\\n    </IfModule>" \
     "${deployed_root}/examples/apache/chim-site.conf" > "/etc/apache2/sites-available/${site}"
 chmod 0644 "/etc/apache2/sites-available/${site}"
 sed -i -E "/^Listen[[:space:]]+((127\\.0\\.0\\.1|0\\.0\\.0\\.0):)?${http_port}$/d" "${ports_conf}"
@@ -148,6 +150,8 @@ if [[ -e /etc/init.d/chim ]] && ! grep -q '^# chim-distro-init' /etc/init.d/chim
     echo "Kept the earlier /etc/init.d/chim as ${secrets_dir}/init.d-chim.before-distro." >&2
 fi
 install -m 0755 "${deployed_root}/examples/services/chim-init" /etc/init.d/chim
+sed "s#/opt/chim-runtime/log/#${deployed_root}/log/#g" "${deployed_root}/examples/services/chim-logrotate" > /etc/logrotate.d/chim
+chmod 0644 /etc/logrotate.d/chim
 command -v update-rc.d >/dev/null && update-rc.d chim defaults >/dev/null
 service chim start
 sleep 1
