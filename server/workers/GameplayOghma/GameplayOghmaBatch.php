@@ -173,7 +173,7 @@ final class GameplayOghmaBatch
                 $this->severity->legendaryLore);
         }
         OghmaGameplayDAO::saveState($this->playthroughId, $state);
-        $this->written['events'] = count($events) + count($milestones) + count($changes) + count($fights) + count($letters);
+        $this->written['events'] = count($events) + count($milestones) + count($fights) + count($letters);
 
         return $this->written['events'] > 0;
     }

@@ -859,13 +859,13 @@ function chimFrameDialog(dialog, {foot = null, cancel = null} = {}) {
                         if (tag) tag.hidden = true;
                         setControl(name,'0');
                     }
-                    // A new OpenRouter connector starts with Turbo on, like the OpenRouter connectors the server installs.
+                    // A new connector starts with Turbo off, like the connectors the server installs.
                     const turboBox = form.querySelector('[data-flag="turbo"]');
                     if (!currentId && turboBox) {
-                        turboBox.checked = definition.id === 'openrouter';
+                        turboBox.checked = false;
                         const tag = turboBox.closest('label').querySelector('[data-flag-tag]');
                         if (tag) tag.hidden = true;
-                        setControl('turbo',definition.id === 'openrouter' ? '1' : '0');
+                        setControl('turbo','0');
                     }
                     const label = form.elements.namedItem('label');
                     if (!currentId && label && (label.value === '' || label.value === autoLabel)) { autoLabel = definition.name; setControl('label',definition.name); }

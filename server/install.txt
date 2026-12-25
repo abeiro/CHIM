@@ -22,13 +22,17 @@ Install the following software:
 - PHP 8.4 or newer
 - PHP PDO and PostgreSQL extensions
 - PHP GD extension with JPEG, PNG and WebP support for gallery appearance picture conversion
+- PHP curl, mbstring and zip extensions, and intl for accent-insensitive place names
+- PHP XML extensions (dom, xmlwriter), needed by the test packages a plain
+  composer install adds
+- PHP pcntl and posix for the command-line PHP (built into Debian's php-cli)
 - Apache 2.4 or newer
 - Composer
 - PostgreSQL with the pgvector extension
 
 On Debian or Ubuntu, the PHP extensions can be installed with:
 
-    sudo apt install php-cli php-pgsql php-gd
+    sudo apt install php-cli php-pgsql php-gd php-curl php-mbstring php-zip php-intl php-xml
 
 
 2. Install PHP dependencies
@@ -204,8 +208,9 @@ at a time; stop it with Ctrl+C or SIGTERM.
 6. Stamp the build and verify the installation
 -----------------------------------------------
 
-Before live use, record which revision of the code is installed. No
-packaging script does this yet. From the project directory run:
+Before live use, record which revision of the code is installed. A release
+archive already carries this stamp (see SERVER-RELEASES.md); a Git checkout
+needs this step. From the project directory run:
 
     cd /opt/chim
     rev="$(git rev-parse --short=12 HEAD)" && [ -n "$rev" ] \
@@ -339,8 +344,13 @@ Open the UI from any browser that can reach the server:
     http://<server LAN IP>:8100/chim/ui/
 
 CHIM itself does not limit pages to localhost. Every page and route
-answers any browser that can reach Apache. Cross-site requests are still
-refused by the same-origin checks.
+answers any browser that can reach Apache. Same-origin checks refuse
+cross-site requests on some routes, but not on every write route.
+
+Anyone who can reach port 8100 has full control of CHIM. They can change
+any setting, use the API keys saved in it and install server plugins,
+which run code on the server. Expose the port only on a trusted network,
+bound and firewalled in the web server as below.
 
 To keep a server off a network, protect it in Apache or the host firewall:
 

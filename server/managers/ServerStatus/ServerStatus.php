@@ -36,6 +36,8 @@ final class ServerStatus
 {
     public const OK = 'ok';
     public const PENDING = 'pending';
+    // Advice only: the page shows it, but it does not keep the server from being ready.
+    public const NOTICE = 'notice';
     public const ERROR = 'error';
 
     private const MINIMUM_PHP_VERSION = '8.4.0';
@@ -108,14 +110,14 @@ final class ServerStatus
     }
 
     /**
-     * Tells whether every check in a list passed.
+     * Tells whether every check in a list passed; a notice counts as passed.
      *
      * @param list<array{status: string}> $checks
      */
     public static function allPassed(array $checks): bool
     {
         foreach ($checks as $check) {
-            if ($check['status'] !== self::OK) {
+            if ($check['status'] !== self::OK && $check['status'] !== self::NOTICE) {
                 return false;
             }
         }
@@ -263,6 +265,8 @@ final class ServerStatus
     /**
      * Checks that the name of the player's character is configured; without it events keep the word "Player".
      *
+     * An unset name is only a notice, so a fresh install still opens the UI.
+     *
      * @param array<string, mixed> $config
      */
     private function checkPlayerName(array $config): void
@@ -271,7 +275,7 @@ final class ServerStatus
         $this->add(
             'Setup',
             'Player name',
-            $name !== '' ? self::OK : self::PENDING,
+            $name !== '' ? self::OK : self::NOTICE,
             $name !== '' ? "Set to {$name}." : 'player_name is not set in config/config.inc.php, so events call the player "Player".',
             $name !== '' ? '' : "Set 'player_name' in config/config.inc.php to the name of your character."
         );
