@@ -344,8 +344,8 @@ Open the UI from any browser that can reach the server:
     http://<server LAN IP>:8100/chim/ui/
 
 CHIM itself does not limit pages to localhost. Every page and route
-answers any browser that can reach Apache. Cross-site requests are still
-refused by the same-origin checks.
+answers any browser that can reach Apache. Same-origin checks refuse
+cross-site requests on some routes, but not on every write route.
 
 Anyone who can reach port 8100 has full control of CHIM. They can change
 any setting, use the API keys saved in it and install server plugins,
