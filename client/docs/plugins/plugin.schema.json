@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
+  "$id": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "title": "CHIM plugin manifest (plugin.json)",
   "description": "The manifest of a CHIM server plugin, plugin API 1. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace and is present when hooks, actions or workers are, and that a declared include_<event> setting is a boolean.",
   "type": "object",

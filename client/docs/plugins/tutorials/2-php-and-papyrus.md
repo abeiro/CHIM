@@ -42,7 +42,7 @@ tavern-tunes/
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "tavern-tunes",
   "name": "Tavern Tunes",
   "version": "0.1.0",

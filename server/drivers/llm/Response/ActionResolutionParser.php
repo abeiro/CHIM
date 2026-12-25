@@ -63,7 +63,7 @@ final class ActionResolutionParser extends ResponseParser
     public function finish(): array
     {
         $fields = parent::finish();
-        // CHIM_4 #704: some chat connectors return a single attack target under arguments.
+        // Some chat connectors return a single attack target under arguments.
         // Keep the frozen actor lookup and player confirmation in the usual action path.
         if ($fields['action'] === 'attack' && array_key_exists('arguments', $fields)) {
             $arguments = $fields['arguments'];

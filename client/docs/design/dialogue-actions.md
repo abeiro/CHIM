@@ -1421,7 +1421,7 @@ Confirm runs one `CHIM_Helpers` function, which reports once through `CHIM_Funct
 | surrender | `CombatSurrender` | the NPC is out of combat after `StopCombat` (`surrendered`) | Aggression |
 
 A brawl is Skyrim's own: `CombatBrawl` calls `FavorDialogueScript.Brawl` on `DialogueFavorGeneric` (0x5A6DC),
-which sends the FavorBrawlEvent story event that starts `DGIntimidateQuest`, as in Dwemer-Dynamics/CHIM PR 172.
+which sends the FavorBrawlEvent story event that starts `DGIntimidateQuest`, as in CHIM (Legacy) PR 172.
 The quest keeps it unarmed and without bounty, turns it into a real fight when the player uses a weapon or magic
 (stage 150), and ends it when either side bleeds out (stage 15: the NPC, 180: the player). The helper then logs
 `brawl_player_won`, `brawl_npc_won`, `brawl_escalated`, `brawl_ended` or `brawl_timeout` (10 minutes) after the

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "shrine-blessings",
   "name": "Shrine Blessings for CHIM",
   "version": "1.0.0",
