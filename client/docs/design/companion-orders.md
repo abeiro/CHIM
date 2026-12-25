@@ -322,7 +322,7 @@ An active follower resuming its own package needs no CHIM order slot. Dead, comm
 
 ### Reset key
 
-`[Npcs] ResetKey` (default 75, Numpad 4; 0 turns it off) ends everything CHIM holds on the NPC
+`[Npcs] ResetKey` (no key by default; for example 75, Numpad 4) ends everything CHIM holds on the NPC
 under the crosshair: Cancel reply is applied first (the open offer and any order not yet
 applied are dropped), then on the next player update every slot whose order, pending change,
 alias or package names that NPC is released (`player_reset`) or, when nothing is active,

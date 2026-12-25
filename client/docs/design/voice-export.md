@@ -8,7 +8,7 @@ Server side: `POST /api/v1/tts/voice-sample` in chim (`api/v1/tts/README.md`).
 TTS providers that clone a voice from a sample (PocketTTS through audio.cpp) need a WAV of each game voice.
 Without it audio.cpp answers HTTP 500 for voices such as `femalenord`. The previous CHIM plugin had
 `sendAllVoices` (Plugin/Papyrus.cpp) for this; it is migrated here and started from a new PrismaUI window,
-**Utilities**, separate from the chat (`[Utilities] ToggleKey`, default 80 = Numpad 2).
+**Utilities**, separate from the chat (`[Utilities] ToggleKey`, no key by default; for example 80 = Numpad 2).
 
 ## What the export does
 
