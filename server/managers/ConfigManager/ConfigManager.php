@@ -356,8 +356,6 @@ final class ConfigManager
     private const RETIRED_PROMPT_SECTIONS = [
         // Merged into quest_journal.
         'active_quests',
-        // The authored relationships section, removed with the relationship scores.
-        'relationships',
     ];
     /**
      * The optional prompt sections and fields that may be left out, with what each holds.

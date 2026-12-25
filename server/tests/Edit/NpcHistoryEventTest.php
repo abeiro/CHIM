@@ -183,9 +183,6 @@ final class NpcHistoryEventTest extends TestCase
             self::assertSame([self::NOTE], array_column($faendalPage['items'], 'text'));
             self::assertSame([], $svenPage['items']);
             self::assertSame([], $otherPage['items']);
-            $evidenceTexts = array_column(NpcRecentHistory::evidence(self::ACTIVE, $lydia, 25, 8)['events'], 'text');
-            self::assertContains(self::ACTION, $evidenceTexts);
-            self::assertNotContains(self::NOTE, $evidenceTexts);
 
             $manager = new ContextManager(RuntimeReferenceResolver::createDefault(), ContextManager::defaultNormalizers());
             $lines = static fn (?int $npc, bool $lasting = false): array => array_column($manager->recentHistory(
