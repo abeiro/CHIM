@@ -590,12 +590,38 @@ was near although its reply said yes. A Rechat continuation (`dialogue.rechat`, 
 follow-up turn) is not the player's words and resolves no action this way
 (`DialogueActions::resolverRuns()`).
 
-When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
-short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
-to in words, such as "I'll sit". This uses the dedicated model or Small background.
+When a two-step reply names no action but orders, toast or consume were offered, `ActionResolver::agreedOrder()`
+asks one short question: which order (sit, follow, wait, sleep, a way in or out, toast, or eating or
+drinking one carried item) the player's line asks for and the reply agrees to in words, such as "I'll sit",
+"Aye, to the Naked Dragon!" or "I'll have the mead". Each carried food, drink or potion whose name no other
+offered form shares is one option (`ConsumeAction::agreedOrders()`, at most 8), and the chosen one is sent with
+its base id as `action_item`, checked like a named consume. This uses the dedicated model or Small background.
 The explicit two-step Actions backup only applies to named actions here.
-A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
-answer sends nothing.
+A clear answer is sent like a named action: sit at 0.65, follow, wait, sleep and an entrance at 0.9, toast at
+0.7 and a carried item at 0.75. The toast and consume floors were set on 87 logged drink and toast lines
+(2026-12-24): no line that asked for neither reached them. "Let's drink" splits the weight between the
+carried drinks, so their sum is compared with the consume floor and the likeliest one is drunk, also when the
+decision model's own floor rejected the split choice. No answer within 2.5 seconds or an unsure answer sends nothing.
+
+The game offers no toast to a seated NPC (`rechat_toast_not_offered reason=seated`). When the listener's scene
+observation says `posture: sitting`, consume is offered and it carries a drink, a toast it agrees to or is ordered
+becomes drinking one carried drink: the rescue offers one "toast or drink" option (`ConsumeAction::TOAST_ORDER`),
+and a resolved or directed `toast` becomes consume. The drink is the one the line or reply names, else the first
+whose last word it says ("the mead"), else the first carried drink (`ConsumeAction::toastDrink()`). Food and
+potions are never a toast, and without a drink nothing happens.
+
+When several offered items fit a request, the decision model is told to choose the likeliest one (`ITEM_RULE`,
+`REFERENCE_RULE`). A choice the model splits between items of one action and one target, under the decision floor,
+still takes the likeliest item when the items together weigh at least 0.6 and more than none
+(`ActionResolver::likeliestItem()`). Between people a split or weak choice is still none.
+
+A Cheat Mode line (`dialogue.compliance: obey`) is an order. Its decision questions say so: the player typed a
+direction this NPC carries out now, so the action it names is chosen even when the reply does not mention it. When
+the reply names no action, the direction itself is the intent ("toast", "consume wine"). A direction that is exactly
+the name of an offered action or of a grouped mode, ignoring case, punctuation, underscores and spaces ("toast",
+"trade", "accept gift", "receive gift"), is that action without a question when it has one option; an action that
+needs an item or a target still asks for it among its own options only. Any other direction asks the full question,
+which may still answer none.
 
 In Single Model Mode, an ordinary two-step reply can finish speaking before a named action is
 resolved on the shared model. The action has its own cancellable queue entry. Turns where
