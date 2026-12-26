@@ -791,8 +791,16 @@ A drink is food whose consumption sound is `ITMPotionUse` (`0x000B6435`, used by
 drink), or food with a keyword whose EditorID contains `drink` or `alcohol`. Its inventory row carries
 `consume_kind: "drink"`. One base split over several extra lists (an owned bottle beside plain ones)
 is one drink: the plugin drinks a plain copy first, then the first extra list. It is no longer refused
-as `ambiguous_stack`. After an applied drink the NPC plays the stock drink idle: `ChairDrinkingStart`
-(`0x00065D07`) when seated, `IdleDrinkPotion` (`0x000D33B0`) when standing. `IdleStop_Loose` follows
+as `ambiguous_stack`. Nor is a stack with copies the NPC got from a leveled list of its base container
+(`ExtraLeveledItem`, `InventoryEntryData::IsLeveled()`): before 2026-12-26 that refused a plain carried Ale as
+`ambiguous_stack` ("More than one item matches", server log 16558). Only a base that is itself a leveled list
+(LVLI) is refused. A toast's carried drink follows the same rule. The notice "[CHIM] <NPC> consumes <item>." goes
+to the HUD and, while the CHIM chat window is open, also to its log as a system line (`ConsumeItem::showNotice()`,
+`consume_hud ... chat_open=`): the window covers the HUD notices, and a follow-up drink on 2026-12-26 was applied while
+the player typed and its notice was not seen. After an applied drink the NPC plays the stock drink idle: `ChairDrinkingStart`
+(`0x00065D07`) when seated, `IdleDrinkPotion` (`0x000D33B0`) when standing. An NPC on the ground seat marker
+(`0x000C4EFD`, "Sit Down", the one the Sit order places) plays none (`drink_idle_skipped reason=ground_seat`): the chair
+loop was accepted there and showed nothing. `IdleStop_Loose` follows
 after ten seconds seated or six standing, while that idle is still the actor's own. Food and potions
 play no idle. Not verified in game.
 ## Toast
