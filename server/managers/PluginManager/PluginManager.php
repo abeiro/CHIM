@@ -40,8 +40,10 @@ use Chim\Managers\PluginManager\Api\Core\NpcEditor;
 use Chim\Managers\PluginManager\Api\Core\NpcProfiles;
 use Chim\Managers\PluginManager\Api\Core\ProfileWriter;
 use Chim\Managers\PluginManager\Api\Core\PromptEditor;
+use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\InstallablePlugin;
+use Chim\Managers\PluginManager\Api\Payload\SettingsChangedEvent;
 use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -185,11 +187,15 @@ final class PluginManager implements PluginFailures
             self::DEFAULT_PLUGINS_DIRECTORY,
             self::DEFAULT_REGISTRY_FILE,
             storeDirectory: is_string($store) && $store !== '' ? $store : self::DEFAULT_STORE_DIRECTORY,
-            // Status changes outside a sync reach the game's status cache at once; saved settings ride along.
-            statusPush: static function (array $status, array $settings = []): void {
+            // Status changes outside a sync reach the game's status cache at once; saved settings ride along, with
+            // the names of the settings a save changed.
+            statusPush: static function (array $status, array $settings = [], array $changed = []): void {
                 $message = ['type' => 'plugins.status', 'status' => $status];
                 if ($settings !== []) {
                     $message['settings'] = $settings;
+                }
+                if ($changed !== []) {
+                    $message['changed'] = $changed;
                 }
                 HttpMessageNotifier::fromConfig(require self::CONFIG_FILE)->push($message);
             },
@@ -201,10 +207,13 @@ final class PluginManager implements PluginFailures
      * Pushes a plugin's new status to the game on its socket ({"type": "plugins.status", "status": {id: status}}).
      *
      * With $withSettings the push also carries {"settings": {id: values}}, which the game puts in place of the
-     * plugin's old values, as a sync answer does. A game that is not connected, or a notify-server that is
-     * down, only logs: the next sync answers the status and settings anyway.
+     * plugin's old values, as a sync answer does. After a save, $changed adds {"changed": {id: [names]}}: the settings
+     * whose value the save changed, secret ones included (by name only). A game that is not connected, or a
+     * notify-server that is down, only logs: the next sync answers the status and settings anyway.
+     *
+     * @param list<string> $changed
      */
-    private function announceStatus(string $id, bool $withSettings = false): void
+    private function announceStatus(string $id, bool $withSettings = false, array $changed = []): void
     {
         if ($this->statusPush === null) {
             return;
@@ -214,7 +223,7 @@ final class PluginManager implements PluginFailures
             if ($row !== null) {
                 // "Secret" settings never reach the game, here as in the sync answer.
                 $settings = $withSettings ? [$id => (object) $this->publicSettingsOf($id)] : [];
-                ($this->statusPush)([$id => PluginStatus::of($row)], $settings);
+                ($this->statusPush)([$id => PluginStatus::of($row)], $settings, $changed === [] ? [] : [$id => $changed]);
             }
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'Plugins', "Status of '{$id}' not pushed to the game: " . $exception->getMessage());
@@ -482,6 +491,7 @@ final class PluginManager implements PluginFailures
             }
             Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
             Plugin::changeCopy($id, $source, $folderHash, $storePath, $now);
+            $this->migrateSettings($manifest, $row->getSettings());
             if ($row->isUserDisabled()) {
                 // An error of an earlier refused copy no longer applies to the copy now installed.
                 Plugin::resetFailures($id, $now);
@@ -742,6 +752,7 @@ final class PluginManager implements PluginFailures
                     $now = self::now();
                     Plugin::changeVersion($id, $manifest->name, $manifest->version, $now);
                     Plugin::changeState($id, PluginState::Disabled->value, null, $now);
+                    $this->migrateSettings($manifest, $row->getSettings());
                 });
             });
             $this->rebuildRegistry();
@@ -751,49 +762,76 @@ final class PluginManager implements PluginFailures
     /**
      * Saves new values for some of a plugin's settings and returns every setting.
      *
-     * Each name must be declared in plugin.json and each value must have
-     * the declared type. Values left out keep what was saved before. An
-     * enabled plugin sees the new values from the next request on, and
-     * the game gets them at once in a status push.
+     * The same as saveSettings(), for callers that want the values rather than the changed names.
      *
      * @param array<string, mixed> $values
      * @return array<string, mixed> Every setting, as settingsOf() returns it.
-     * @throws InvalidArgumentException When the plugin, a name or a value is not acceptable.
+     * @throws InvalidArgumentException When the plugin is unknown; SettingsInvalidException when a name or value is not acceptable.
      */
     public function changeSettings(string $id, array $values): array
     {
-        return self::withSyncLock(function () use ($id, $values): array {
-            $row = $this->row($id);
-            $manifest = $this->readManifest($id);
-            $problems = [];
-            foreach ($values as $name => $value) {
-                $setting = $manifest->settings[$name] ?? null;
-                if ($setting === null) {
-                    $problems[] = "'{$name}' is not a setting of '{$id}'.";
-                } elseif (!ManifestReader::matchesType($value, $setting)) {
-                    $problems[] = "'{$name}' must be of type {$setting['type']}"
-                        . (isset($setting['options']) ? ' (one of ' . implode(', ', array_map('strval', $setting['options'])) . ')' : '')
-                        . (isset($setting['min']) ? " from {$setting['min']}" : '') . (isset($setting['max']) ? " up to {$setting['max']}" : '') . '.';
-                }
-            }
-            if ($problems !== []) {
-                throw new InvalidArgumentException(implode(' ', $problems));
-            }
+        $this->saveSettings($id, $values);
 
-            $saved = array_merge($row->getSettings(), $values);
-            Plugin::changeSettings($id, $saved, self::now());
-            if ($row->getState() === PluginState::Enabled->value) {
-                $this->rebuildRegistry();
-                $this->announceStatus($id, true);
-            }
-
-            return $this->settingsOf($id);
-        });
+        return $this->settingsOf($id);
     }
 
+    /**
+     * Saves new values for some of a plugin's settings and returns the names of the settings whose value changed.
+     *
+     * Each name must be declared in plugin.json and each value must pass PluginSettings::problem(); null resets a
+     * setting to its default (for a secret: clears it). Nothing is saved unless every value passes. Values left out
+     * keep what was saved before. An enabled plugin sees the new values from the next request on; when values
+     * changed, the plugin's plugin.settings.changed handlers run at once, and the game gets the values and the changed
+     * names in a status push.
+     *
+     * @param array<array-key, mixed> $values
+     * @return list<string> The changed settings, in manifest order.
+     * @throws InvalidArgumentException When the plugin is unknown; SettingsInvalidException when a name or value is not acceptable.
+     */
+    public function saveSettings(string $id, array $values): array
+    {
+        $saved = self::withSyncLock(function () use ($id, $values): array {
+            $row = $this->row($id);
+            $manifest = $this->readManifest($id);
+            $fields = PluginSettings::validate($manifest->settings, $values);
+            if ($fields !== []) {
+                throw new SettingsInvalidException($fields);
+            }
+
+            $before = PluginSettings::effective($manifest->settings, $row->getSettings());
+            [$next, $changed] = PluginSettings::apply($manifest->settings, $row->getSettings(), $values);
+            Plugin::changeSettings($id, $next, self::now());
+            $enabled = $row->getState() === PluginState::Enabled->value;
+            if ($changed !== [] && $enabled) {
+                $this->rebuildRegistry();
+                $this->announceStatus($id, true, $changed);
+            }
+            // Secret values never travel in the event; their names do.
+            $shown = array_diff_key(array_flip($changed), array_flip($manifest->secretSettings()));
+
+            return [
+                'changed' => $changed,
+                'notify' => $changed !== [] && $enabled,
+                'old' => array_intersect_key($before, $shown),
+                'new' => array_intersect_key(PluginSettings::effective($manifest->settings, $next), $shown),
+            ];
+        });
+        if ($saved['notify']) {
+            // The handlers run after the lock is released, against the registry just written, so setting() returns
+            // the new values; a failing handler counts against the plugin but never undoes the save.
+            try {
+                (new PluginHost(PluginRegistry::load($this->registryFile), $this->pluginsDirectory, $this, queue: new DatabaseEventQueue()))
+                    ->notifyFor($id, Hooks::PLUGIN_SETTINGS_CHANGED, new SettingsChangedEvent($saved['changed'], $saved['old'], $saved['new']));
+            } catch (Throwable $exception) {
+                Logger::log(Logger::ERROR, 'Plugins', "plugin.settings.changed not delivered to '{$id}': " . $exception::class . ': ' . $exception->getMessage());
+            }
+        }
+
+        return $saved['changed'];
+    }
 
     /**
-     * Returns the value of every declared setting: the saved one, or the default.
+     * Returns the value of every declared setting: the saved one, or the default (PluginSettings::effective()).
      *
      * Saved values of settings the manifest no longer declares are left out;
      * without a readable manifest only the saved values are returned.
@@ -808,14 +846,115 @@ final class PluginManager implements PluginFailures
         if ($manifest === null) {
             return $saved;
         }
-        $settings = $manifest->defaultSettings();
-        foreach ($saved as $name => $value) {
-            if (array_key_exists($name, $settings) && ManifestReader::matchesType($value, $manifest->settings[$name])) {
-                $settings[$name] = $value;
-            }
+
+        return PluginSettings::effective($manifest->settings, $saved);
+    }
+
+    /**
+     * Returns one plugin's settings form: the plugin's header and its settings in sections (PluginSettings::form()).
+     *
+     * With $forGame the settings declared "ingame": false are left out. "image" is the picture's path below the
+     * server root (api/v1/plugins/<id>/image), or null; "page" is the plugin's web page with its "path" below /ui/.
+     *
+     * @return array{plugin: array<string, mixed>, sections: list<array{title: string, settings: list<array<string, mixed>>}>}
+     * @throws InvalidArgumentException When the plugin is unknown or its manifest cannot be read.
+     */
+    public function settingsForm(string $id, bool $forGame): array
+    {
+        $row = $this->row($id);
+        try {
+            $manifest = $this->readManifest($id);
+        } catch (InvalidManifestException $exception) {
+            throw new InvalidArgumentException("Plugin '{$id}' has an invalid manifest: " . implode(' ', $exception->problems));
         }
 
-        return $settings;
+        return [
+            'plugin' => $this->summaryOf($row, $manifest),
+            'sections' => PluginSettings::form($manifest->settings, $row->getSettings(), $forGame),
+        ];
+    }
+
+    /**
+     * Describes every installed plugin briefly, ordered by id, for the in-game Plugins window.
+     *
+     * Each entry is summaryOf(): far smaller than describeAll(), with no README, tables or settings.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function summaries(): array
+    {
+        $shown = array_filter(Plugin::findAll(), static fn (Plugin $row): bool => $row->getVersion() !== '0.0.0'
+            || $row->getStateReason() !== 'absent');
+
+        return array_values(array_map(fn (Plugin $row): array => $this->summaryOf($row, $this->manifest($row->getId())), $shown));
+    }
+
+    /**
+     * Describes one plugin briefly: who it is, its state, its picture and which of its pages and forms exist.
+     *
+     * "has_settings" tells whether the in-game form has any setting; "ingame_page" is the path of its in-game page
+     * inside the plugin's mod folder, which the game loads itself. "problem" is why it does not run, or null.
+     *
+     * @return array<string, mixed>
+     */
+    private function summaryOf(Plugin $row, ?PluginManifest $manifest): array
+    {
+        $id = $row->getId();
+        $state = $row->getState();
+        $problemStates = [PluginState::Invalid->value, PluginState::Incompatible->value, PluginState::AutoDisabled->value,
+            PluginState::Missing->value, PluginState::NeedsUpgrade->value];
+        $inGame = array_filter($manifest?->settings ?? [], static fn (array $setting): bool => ($setting['ingame'] ?? true) !== false);
+
+        return [
+            'id' => $id,
+            'name' => $row->getName(),
+            'version' => $row->getVersion(),
+            'state' => $state,
+            'state_reason' => $row->getStateReason(),
+            'enabled' => $state === PluginState::Enabled->value,
+            'image' => $manifest?->image === null ? null : 'api/v1/plugins/' . rawurlencode($id) . '/image',
+            'has_settings' => $inGame !== [],
+            'has_web_page' => $manifest?->page !== null,
+            'page' => $manifest?->page === null ? null : [
+                'title' => $manifest->page['title'],
+                'icon' => $manifest->page['icon'],
+                'frame' => $manifest->page['frame'],
+                'path' => "plugin/{$id}/web/{$manifest->page['url']}",
+            ],
+            'has_ingame_page' => $manifest?->ingamePage !== null,
+            'ingame_page' => $manifest?->ingamePage,
+            'problem' => in_array($state, $problemStates, true)
+                ? mb_substr($row->getLastError() ?? '', 0, 300) ?: $state
+                : null,
+        ];
+    }
+
+    /**
+     * Saves a plugin's settings cleaned by PluginSettings::migrate(): renamed keys moved, undeclared ones dropped.
+     *
+     * Writes only when something changed, and logs each rename once (the old key is gone afterwards). Returns the
+     * saved values as they are now.
+     *
+     * @param array<string, mixed> $saved
+     * @return array<string, mixed>
+     */
+    private function migrateSettings(PluginManifest $manifest, array $saved): array
+    {
+        [$migrated, $moves] = PluginSettings::migrate($manifest->settings, $saved);
+        if ($migrated === $saved) {
+            return $saved;
+        }
+        Plugin::changeSettings($manifest->id, $migrated, self::now());
+        foreach ($moves as [$old, $new]) {
+            Logger::log(Logger::INFO, 'Plugins', "{$manifest->id}: setting {$old} renamed to {$new}.");
+        }
+        $dropped = array_diff(array_keys($saved), array_keys($migrated), array_column($moves, 0));
+        if ($dropped !== []) {
+            Logger::log(Logger::INFO, 'Plugins', "{$manifest->id}: saved values of settings it no longer declares removed: "
+                . implode(', ', $dropped) . '.');
+        }
+
+        return $migrated;
     }
 
     /**
@@ -1088,7 +1227,7 @@ final class PluginManager implements PluginFailures
                 if ($row->getState() === PluginState::Enabled->value) {
                     try {
                         $manifests[$row->getId()] = $this->reader->read($this->folderOf($row), $row->getId());
-                        $settings[$row->getId()] = $row->getSettings();
+                        $settings[$row->getId()] = $this->migrateSettings($manifests[$row->getId()], $row->getSettings());
                     } catch (InvalidManifestException $exception) {
                         Plugin::changeState($row->getId(), PluginState::Invalid->value, implode(' ', $exception->problems), self::now());
                         $row = $this->row($row->getId());
@@ -1486,17 +1625,11 @@ final class PluginManager implements PluginFailures
      */
     private function contextFor(PluginManifest $manifest, array $saved): HostContext
     {
-        $settings = $manifest->defaultSettings();
-        foreach ($saved as $name => $value) {
-            if (array_key_exists($name, $settings)) {
-                $settings[$name] = $value;
-            }
-        }
-
+        // A saved value that no longer fits falls back to the default, so it never blocks an install or upgrade.
         return new HostContext(
             $manifest->id,
             $manifest->version,
-            $settings,
+            PluginSettings::effective($manifest->settings, $saved),
             settingTypes: array_map(static fn (array $declaration): string => (string) ($declaration['type'] ?? ''), $manifest->settings),
             actions: $manifest->actions
         );

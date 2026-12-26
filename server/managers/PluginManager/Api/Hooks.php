@@ -25,7 +25,6 @@ use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
-use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 
 final class Hooks
@@ -62,12 +61,11 @@ final class Hooks
     // A dialogue line was really heard: the player's own line, or an NPC line the game reported as played
     // (also when interrupted part way). game.event.recorded fires earlier, when the line is stored before playback.
     public const DIALOGUE_LINE_SPOKEN = 'dialogue.line.spoken';
-    // Core's own happenings. Memories stored, a diary entry written, a relationship change the game applied
+    // Core's own happenings. Memories stored, a diary entry written
     // and an NPC plan that ended (deferred); the speech transcript, the validated reply's plugin fields and the reply
     // voice (filters).
     public const MEMORY_RECORDED = 'memory.recorded';
     public const DIARY_PUBLISHED = 'diary.published';
-    public const RELATIONSHIP_SETTLED = 'relationship.settled';
     public const NPC_PLAN_FINISHED = 'npc.plan.finished';
     public const SPEECH_TRANSCRIPT = 'speech.transcript';
     public const DIALOGUE_REPLY_CHECKED = 'dialogue.reply.checked';
@@ -76,6 +74,8 @@ final class Hooks
     public const DIALOGUE_REPLY_TEXT = 'dialogue.reply.text';
     // An NPC record was saved (the NPC editor, the edit API, MCP or profiles()->update()) and some of its fields changed.
     public const NPC_SAVED = 'npc.saved';
+    // Some of the plugin's own settings were saved with new values; only the plugin that owns them hears it.
+    public const PLUGIN_SETTINGS_CHANGED = 'plugin.settings.changed';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -100,13 +100,13 @@ final class Hooks
         self::DIALOGUE_LINE_SPOKEN => self::DEFERRED_EVENT,
         self::MEMORY_RECORDED => self::DEFERRED_EVENT,
         self::DIARY_PUBLISHED => self::DEFERRED_EVENT,
-        self::RELATIONSHIP_SETTLED => self::DEFERRED_EVENT,
         self::NPC_PLAN_FINISHED => self::DEFERRED_EVENT,
         self::SPEECH_TRANSCRIPT => self::FILTER,
         self::DIALOGUE_REPLY_CHECKED => self::FILTER,
         self::TTS_VOICE => self::FILTER,
         self::DIALOGUE_REPLY_TEXT => self::FILTER,
         self::NPC_SAVED => self::DEFERRED_EVENT,
+        self::PLUGIN_SETTINGS_CHANGED => self::EVENT,
     ];
 
     // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.
@@ -124,7 +124,6 @@ final class Hooks
         self::DIALOGUE_LINE_SPOKEN => GameEventRecordedEvent::class,
         self::MEMORY_RECORDED => MemoryRecordedEvent::class,
         self::DIARY_PUBLISHED => DiaryPublishedEvent::class,
-        self::RELATIONSHIP_SETTLED => RelationshipSettledEvent::class,
         self::NPC_PLAN_FINISHED => NpcPlanFinishedEvent::class,
         self::NPC_SAVED => NpcSavedEvent::class,
     ];

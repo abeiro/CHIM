@@ -38,7 +38,7 @@ refuses an existing folder.
 | (always) | `plugin.json`, the entry class, `assets/cover.png`, `README.md` and `build.ps1` |
 | `section` | A prompt section with `promptSection()`: the `prompt_line` setting and the newest notes |
 | `action` | An action NPCs may pick, with a 60-second cooldown |
-| `page` | The plugin's page, `web/index.php` in chim's page shell, with the settings form and a `GET notes` route |
+| `page` | The plugin's page, `web/index.php` in chim's page shell, for its own UI, and a `GET notes` route. Its settings show on Server Plugins and in game, not on the page |
 | `npc_tab` | A tab in chim's NPC editor, `web/npc.php`, that loads and saves a note per NPC through `GET` and `PUT npc/{characterId}` routes into `npcData()` ([calling routes from a page](#call-your-routes-from-a-page)) |
 | `event` | Event type `noticed`, stored as a note in `game.event.recorded` |
 | `worker` | Worker `<id>-tidy`, every hour, deleting old notes |
@@ -75,6 +75,10 @@ php bin/plugins.php pack /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
   does not declare. ... add "<hook>" to "hooks" in plugin.json.` A hook listed but never used is only a
   warning: chim prepares its value for nothing. `"warnings": []` means they match. `link` reports both
   as warnings.
+- **Label check:** a setting `label`, `group` or option label with a word in lower case is a warning,
+  such as `Setting "remember_hours" label "Remember blessings for (game hours)" is not in Title Case;
+  capitalize each word, such as "Remember Blessings For (Game Hours)".` It never fails `pack`. The
+  skeleton and [shrine-blessings](examples/shrine-blessings/README.md) print none.
 
 Compare the folder hash with the game's log line `plugin_scanned … folder_hash=` to see whether the
 game has your latest files.
@@ -102,7 +106,7 @@ What reloads while linked:
 | A `.php` file in `src/` or `web/`, or another `web/` file | On the next request |
 | `plugin.json`, or a new file in `migrations/` | On the next request: chim links the folder again (new migrations, then `upgrade()`) |
 | A content file under `assets/`: lore, bios, world rules, content actions, prompt fragments and their `.md` files, narrators, scripts, triggers, asks and their prompts | Only after `php bin/plugins.php rebuild` (or `link` again). chim reads them once, when it links. The rebuild also brings the active playthrough's triggers up to date. |
-| A setting, on Server Plugins or your page | At once |
+| A setting, on Server Plugins or in the in-game Plugins window | At once |
 | A `.psc` script | After you compile it and load a save |
 
 A prompt fragment whose wording the player changed in the Prompts Manager keeps that wording until
@@ -114,7 +118,8 @@ A page or NPC tab in `web/` calls its own routes ([server-api.md](server-api.md#
 `fetch()`. The rules:
 
 - **The URL base** is `$web->apiBase`, such as `/chim/api/v1/plugin/my-mod/`. In a script it is also
-  `window.chimPlugin.api_base`, which chim's page shell sets. It is a path, not an address, so the
+  `window.chimPlugin.api_base`, which chim's page shell sets. (An in-game page has a different
+  `window.chimPlugin`, the bridge in [layout.md](layout.md#ingame_page).) It is a path, not an address, so the
   browser calls the server it already reached. The page then works from the game PC, a second PC or
   a phone on the same network. Never write `localhost` or `127.0.0.1` into a page.
 - **No special headers.** Plugin routes take no `X-Chim-Request` marker and make no same-origin check.
@@ -266,7 +271,7 @@ No new harness is needed. In order of cost:
 ## Schema in your editor
 
 The scaffold writes
-`"$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json"`.
+`"$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json"`.
 The repository is private for now, so that address answers 404 without access. Point your editor at the
 copy the mod ships instead. In VS Code `settings.json`:
 

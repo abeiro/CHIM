@@ -183,7 +183,7 @@ A new game is noticed at its first save or load, so send `save/created` (or
 `Playthrough::copyNpcRuntime()` returns a version 2 copy of one playthrough:
 its NPC runtime, retained NPC history and save points, the rows of every
 `PlaythroughDAO::COPY_TABLES` table (events, memories, diaries, private
-thoughts, dynamic profiles, relationships, task and schedule progress and
+thoughts, dynamic profiles, task and schedule progress and
 marks, AI quests, milestones, vanilla quest decisions, Oghma, Background Life,
 narrator checkpoints and transcripts, places visited, character creation and
 plugin data) and the player's background, speech style and appearance. Rows
@@ -200,63 +200,6 @@ copied row whose parent is gone, such as an NPC deleted since, refuses the
 whole restore. Load a game save after restoring to project the copied runtime.
 Global settings, shared authored NPC fields, task and schedule definitions and
 actor links stay as stored. The copy does not include the Skyrim save itself.
-
-### Relationship checkpoint and retention (2026-11-25)
-
-A native client with directed relationships may add `relationship_checkpoint`
-to `save/loaded`: `{"version": 1, "state": "missing"}` or
-`{"version": 1, "state": "present", "token": "<uuid>"}`, the token kept in
-its version 1 co-save. With a `session_id` and an available checkpoint of the
-same playthrough, the answer carries a grant:
-
-```json
-"relationship_checkpoint": { "version": 1, "playthrough_id": "…", "session_id": "…", "token": "<saved token or null>", "grant": "<uuid>" }
-```
-
-Otherwise it carries `{"version": 1, "reason": ...}` (`unqualified_checkpoint`,
-`checkpoint_unavailable`, `session_checkpoint_mismatch`) and the NPC load is
-unchanged. Without the field there is no `relationship_checkpoint` in the answer.
-
-A client that can apply a retained checkpoint also sends the top-level
-boolean `"relationship_retention": true` beside the unchanged
-`relationship_checkpoint`. An older server ignores it. Any other sent value
-makes the relationship request `unqualified_checkpoint`; the NPC load still
-runs. The co-save and the checkpoint object stay version 1.
-
-`token` is always the token the save sent. Only when the global setting
-`relationships.never_clear_data` is on, the request is qualified and carries
-the marker, and the playthrough's retained checkpoint is a different, valid
-checkpoint of the same playthrough, the grant adds
-`"retained_token": "<uuid>"`. The client then applies that checkpoint instead
-of the saved one, and echoes it as the applied token. A missing
-`retained_token` means "apply the saved token". The client accepts
-`retained_token` only as a UUID inside a grant whose playthrough, session and
-grant match its own load.
-
-The retained checkpoint is `core_playthrough.relationship_retained_token`:
-
-- A confirmed offer (the native echo that applies it) moves it to that
-  checkpoint, whatever the setting.
-- With the setting off, a qualified load moves it to the saved token; a save
-  without a checkpoint (`missing`) clears it.
-- With the setting on, a load without the marker gets the saved token and
-  leaves the pointer alone. With the marker and no valid pointer, the saved
-  token is applied and becomes the pointer.
-- With the setting on and the marker, a saved token equal to the current
-  grant's exposed offer of the same playthrough, whose parent is still the
-  pointer, is a save made after talking: that newer token is applied and
-  becomes the pointer before the grant is replaced.
-- Nothing else is chosen: no other offer, game time, playthrough, or
-  malformed or unavailable token.
-
-The pointer survives revocation and switching playthroughs, and checkpoints
-are immutable. Only the learned checkpoint is retained: authored
-relationships, their baseline revisions and locks always apply as currently
-edited. A repeated `save/loaded` with the same `session_id` must carry the
-same token and marker; it gets the first answer and the same grant, never a
-new choice. The private fields are removed from the request before the
-`api.request` hook (and from a request the hook rewrites), and the answer's
-`relationship_checkpoint` is hidden from `api.request` and `api.response`.
 
 ### Session ID (2026-11-06)
 

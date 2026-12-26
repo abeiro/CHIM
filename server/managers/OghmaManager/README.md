@@ -197,7 +197,7 @@ keeps the topics built-in matching already chose.
   spoke to the admitted, resolved NPC of the current accepted request. It
   fails closed: a turn with a private reading or capability (spells, effects,
   bounty, skills, journal, factions, nearby items, descriptions-only
-  inventory, a relationship attitude), offered companion orders, a confirmed
+  inventory), offered companion orders, a confirmed
   sale or two-step actions, a book, Soulgaze or action observation, Rechat
   (root or follow-up), a line an NPC speaks and an unresolved listener all keep
   native retrieval. Current Quest briefings and Quest Topics are added after
@@ -744,9 +744,6 @@ witnesses saw, and news spreading through the holds. Its rows live in
   `core_oghma_gameplay_contact`.
 - **Party.** Two NPCs in your party on `party_days` game days know each other
   well (advanced).
-- **Relationship.** A settled relationship change between two NPCs with
-  |affinity| ≥ `relationship_affinity`, or any type but neutral, makes it
-  advanced.
 - **Deaths.** `killed` / `died` of an NPC with an article writes "<victim> was
   killed by <killer> at <place>." on the victim's article, "<killer> killed
   <victim> at <place>." on the killer's and a place line on the place's
@@ -796,7 +793,7 @@ gameplay names per article level (past it only basic-to-advanced moves),
 and 20 text appends read per article.
 
 **How it runs.** The `gameplay-oghma` worker (supervisor-run, no model or
-network) reads the context events, death milestones, relationship changes, Background
+network) reads the context events, death milestones, Background
 Life fights and letters after the playthrough's cursors (`core_oghma_gameplay_state`) in batches of
 `worker.batch`, inside one database-only transaction that holds the active
 playthrough. A line still pending holds the cursor for ten minutes. A row
@@ -956,7 +953,7 @@ written again.
 **Settings** (`oghma.gameplay.*`, global unless noted): `enabled` (on; the
 worker, the death watch and gameplay rows in prompts), `shadow` (off; records
 but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
-`knows.party_days` (3), `knows.relationship_affinity` (50), `knows.bgl_counts`,
+`knows.party_days` (3), `knows.bgl_counts`,
 `knows.max_names_per_level`
 (64), `facts.deaths`, `facts.crime_murder`, `facts.crime_assault`,
 `facts.crime_theft`, `facts.crime_pickpocket`, `facts.place_articles`,

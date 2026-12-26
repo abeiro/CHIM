@@ -148,9 +148,8 @@ final class NpcTaskDAO
      * the current timeline. Destinations, withdrawn and completed tasks, other
      * NPCs and other playthroughs give nothing. One statement with no lock,
      * transaction or write of its own: the caller runs it while the turn is
-     * still current. Like RelationshipConfig::readForPrompt(), it is field
-     * projection, not permission: choosing the turn and the listener stays
-     * with the caller. The texts are not escaped.
+     * still current. It is field projection, not permission: choosing the
+     * turn and the listener stays with the caller. The texts are not escaped.
      *
      * @return list<string>
      * @throws InvalidArgumentException When an ID is invalid.
@@ -227,7 +226,7 @@ final class NpcTaskDAO
     /**
      * Creates a task for an NPC of a known playthrough, under the ID the client chose.
      *
-     * The playthrough need not be the active one: like a relationship, a task
+     * The playthrough need not be the active one: a task
      * is authored data of that playthrough. The owner must be a registered
      * NPC, and a destination must resolve now to exactly one named game
      * location (see resolveDestination()). Sending the same creation again

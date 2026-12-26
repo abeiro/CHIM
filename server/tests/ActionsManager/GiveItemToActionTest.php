@@ -274,7 +274,7 @@ final class GiveItemToActionTest extends TestCase
             ],
             'routing' => [
                 'target_mode' => 'direct',
-                'source' => 'chim4_nearest_npc',
+                'source' => 'chim_nearest_npc',
                 'listener_rid' => self::OWNER,
                 'listener_name' => 'Aela',
             ],

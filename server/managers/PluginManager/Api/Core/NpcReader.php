@@ -50,8 +50,7 @@ final class NpcReader
      * none is stored; appearance and speechStyle are the fields profiles()->update() writes), plugin
      * and basePlugin (the plugin of the placed reference and of the NPC's base record, the mod it comes from; null
      * when the game never sent them), tasks (the open reminder tasks the NPC holds in the active playthrough, oldest
-     * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chim stores no
-     * relationship tier label and no in-game AI package task, so neither is given.
+     * first). chim stores no in-game AI package task, so none is given.
      *
      * isChild is true when the race the game sent at registration is a child race by the game's profile
      * (GameProfile::isChildRace(); in Skyrim its editor ID holds "Child"), false for another race, and null when the
@@ -63,7 +62,7 @@ final class NpcReader
      * @return array{characterId: int, name: string, rid: string|null, race: string|null, gender: string|null,
      *     isFollower: bool, isDead: bool, profileId: int|null, bio: string, personality: string, occupation: string,
      *     appearance: string, speechStyle: string, skills: string, plugin: string|null, basePlugin: string|null, tasks: list<string>,
-     *     relationshipToPlayer: array{affinity: int, type: string}|null, isChild: bool|null,
+     *     isChild: bool|null,
      *     isEssential: bool|null}|null
      */
     public function get(int $characterId): ?array
@@ -90,7 +89,6 @@ final class NpcReader
         $texts = $npc->getProfileTexts();
         $bio = $texts['bio'] ?? '';
         $tasks = $playthrough === null ? [] : NpcTaskDAO::remindersForPrompt($playthrough['id'], $characterId);
-        $toPlayer = $this->core->relationship()->get($characterId, CoreService::PLAYER);
 
         return [
             'characterId' => $characterId,
@@ -110,7 +108,6 @@ final class NpcReader
             'plugin' => $actor?->getPlugin(),
             'basePlugin' => $actor?->getBasePlugin(),
             'tasks' => $tasks,
-            'relationshipToPlayer' => $toPlayer === null ? null : ['affinity' => $toPlayer['affinity'], 'type' => $toPlayer['type']],
             'isChild' => ActorIdentity::isChildRace($actor?->getRace()),
             'isEssential' => $actor?->isEssential(),
         ];

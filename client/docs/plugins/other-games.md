@@ -9,7 +9,7 @@ implemented yet.
 | Word | Meaning |
 |---|---|
 | Game | The game a plugin is made for, by key: `skyrim`, `fallout4`. Plugins list theirs in `games`. |
-| Game client | The mod in the game that talks to chim. CHIM's `chim.dll` is `chim4`. |
+| Game client | The mod in the game that talks to chim. CHIM's `chim.dll` is `chim`. |
 | Game profile | chim's constants for one game (`GameProfile` on the server). |
 
 ## What is game-neutral

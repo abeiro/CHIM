@@ -109,11 +109,6 @@ final class IndividualMemoryBankTest extends TestCase
             'UPDATE core_context_event SET location_id = CASE WHEN gamets < 1100 THEN 11 ELSE 12 END'
         );
         $this->database->addLine(900000, $this->lydia, 'CUTOFF WORD after the closed windows', [$this->faendal]);
-        $this->database->connection->executeStatement(
-            'INSERT INTO core_relationship_config (playthrough_id, source_character_id, target_character_id, '
-            . 'baseline_affinity, private_notes, revision, created_at, updated_at) VALUES (?, ?, ?, 70, ?, 1, NOW(), NOW())',
-            [WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal, 'PRIVATE AUTHOR NOTE']
-        );
         Npc::setIndividualMemoryEnabled($this->lydia, true);
         $this->database->connection->executeStatement(
             "UPDATE core_npc SET core = 'Housecarl', npc_static_bio = 'Sworn to the Dragonborn', personality = 'Loyal', "
@@ -128,8 +123,6 @@ final class IndividualMemoryBankTest extends TestCase
         $this->assertSame(1, $completion->calls === [] ? 0 : count($completion->calls));
         $prompt = $completion->promptText(0);
         $this->assertStringContainsString('direct stakes', $prompt);
-        $this->assertStringContainsString('affinity 70/100', $prompt);
-        $this->assertStringNotContainsString('PRIVATE AUTHOR NOTE', $prompt);
         $this->assertStringContainsString('PUBLIC HALL', $prompt);
         $this->assertStringContainsString('Housecarl', $prompt);
         $this->assertStringContainsString('Guard the hall', $prompt);

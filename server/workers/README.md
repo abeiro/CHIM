@@ -320,9 +320,7 @@ that group. Quest summaries use their own events and individual memories
 use their visible batch. Conflicting locations leave the location unset.
 
 For a numbered conversation, a bystander receives 75% of the participants'
-score plus up to 25 percentage points based on the strongest absolute affinity
-toward a speaker or listener. Individual summaries use the NPC's biography
-and bounded relationship labels and affinities for visible characters.
+score. Individual summaries use the NPC's biography.
 
 The shared worker considers up to 96 recent active rows, keeping at most
 16,000 characters of whole summaries known to the group. An individual bank
@@ -520,12 +518,10 @@ authored ones, the backstory marked fixed), the latest version of the NPC's reco
 the NPC's events since `event_gamets` through `ContextManager::recentHistory()`
 (at most `biography.dynamic.max_events`, 60, and
 `biography.dynamic.max_event_tokens`, 4000; furniture, drawn or sheathed
-weapons and hidden menu topics are left out), its prompt-safe directed
-relationships (`RelationshipConfig::readForSource()`, never private notes),
-how it sees the player now (`RelationshipSession::currentPlayerAttitude()`:
-the learned attitude of the applied checkpoint that dialogue uses, or neutral
-at affinity 0 when nothing was learned; the player has no authored row) and
-the previous recent developments.
+weapons and hidden menu topics are left out),
+how it feels about the player now (`SentimentManager::promptBlock()`, the
+sentiment block dialogue uses; left out when Sentiments is off for
+the NPC or nothing was learned yet) and the previous recent developments.
 
 **A new text replaces the old one whole.** It describes who the NPC is today,
 in the form of the authored text (its rules, lists, labels and example
@@ -598,28 +594,14 @@ update" (`api/v1/editing/README.md`). "Update profile now" writes the wake
 signal `cache/worker-wake/dynamic-biography`, which the supervisor turns into
 an immediate run (`WorkerWake`, `WorkerScheduler::wake()`).
 
-## Directed relationships
+## Sentiments (trial)
 
-The `relationships` worker does at most one bounded evaluation per run.
-It requires qualified native receipts and acknowledgements under the current
-load grant. It reports `no_claimable_batch`
-and makes no provider call in that state. While
-`relationship.evaluation.enabled` is off it reports no pending work and claims
-nothing; stored work is kept. It uses `relationship.evaluation.connector_id`,
-else `llm.character_connector_id`, else `llm.background.default_connector_id`.
-Authored relationships are not affected by either setting.
-
-The opt-in OS example and checkpoint behavior are documented in
-[Relationships](./Relationships/README.md).
-
-## Sentiment relationships (trial)
-
-The `sentiments` worker learns, for NPCs with `relationships.sentiments.enabled`, a 17-feeling vector toward the
+The `sentiments` worker learns, for NPCs with `sentiments.enabled`, a 17-feeling vector toward the
 player from their dialogue chains, diaries, thoughts, combat starts and trades. A unit is one NPC; it makes at
-most `relationships.sentiments.evaluations_per_pass` (20) model requests per run with the decision connector
-(`relationships.sentiments.connector_id`, else the Decisions connector; idle without one), behind a temporary reply
+most `sentiments.evaluations_per_pass` (20) model requests per run with the decision connector
+(`sentiments.connector_id`, else the Decisions connector; idle without one), behind a temporary reply
 cache, and appends a snapshot only while its worker-control capture still holds. All its requests share
-`relationships.sentiments.requests_per_hour` (200); when they are used up it reports idle
+`sentiments.requests_per_hour` (200); when they are used up it reports idle
 `hourly_request_budget_used`. Pending recalculations (`core_npc_sentiment_recalculation`) run before ordinary units. NPCs take turns: the least recently advanced (or never evaluated) NPC goes first, so one NPC's
-long backlog does not hold the others back. It is independent of the `relationships` worker. See
+long backlog does not hold the others back. See
 [SentimentManager](../managers/SentimentManager/README.md).

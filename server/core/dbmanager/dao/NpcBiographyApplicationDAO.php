@@ -85,7 +85,7 @@ final class NpcBiographyApplicationDAO
             // An explicit actor binding with the wrong or missing base blocks fallback to a broader base template.
             $report['outcome'] = $baseKey === null ? 'base_unknown' : 'base_mismatch';
         } else {
-            $columns = ['core', 'npc_static_bio', 'appearance', 'personality', 'relationships', 'occupation',
+            $columns = ['core', 'npc_static_bio', 'appearance', 'personality', 'sentiments', 'occupation',
                 'speechstyle', 'voiceid', 'oghma_knowledge_tags', 'goals'];
             $npc = $connection->fetchAssociative('SELECT lock_profile, ' . implode(', ', [...$columns, 'voicefilter'])
                 . ' FROM core_npc WHERE character_id = ?', [$characterId]);
@@ -96,9 +96,6 @@ final class NpcBiographyApplicationDAO
                 $report['outcome'] = 'profile_locked';
             } else {
                 $fields = $document['fields'];
-                if (isset($fields['relationships'])) {
-                    $report['relationships_usage'] = 'legacy_text_only_not_directed_relationships';
-                }
                 $values = array_intersect_key($fields, array_flip($columns));
                 if (isset($fields['skills']) && trim($fields['skills']) !== '') {
                     $values['npc_static_bio'] = NpcProfileValues::withExpertise($fields['npc_static_bio'] ?? null, $fields['skills']);

@@ -221,7 +221,7 @@ namespace chim {
         // line's present actors hear it within [Context] ListenDistance times this.
         static float speechScale();
         // routing.source: names this routing rule for the server's records.
-        static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
+        static constexpr auto ROUTING_SOURCE = "chim_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
         // input_mode of a book summary, and the request field that names the open book ({"rid": ...}).
         static constexpr auto BOOK_SUMMARY_INPUT_MODE = "book_summary";

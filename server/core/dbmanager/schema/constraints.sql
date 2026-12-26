@@ -64,10 +64,6 @@ ALTER TABLE ONLY core_assistant_message
     ADD CONSTRAINT core_assistant_message_pkey PRIMARY KEY (id);
 
 -- next
-ALTER TABLE ONLY core_assistant_proposal
-    ADD CONSTRAINT core_assistant_proposal_pkey PRIMARY KEY (id);
-
--- next
 ALTER TABLE ONLY core_assistant_turn
     ADD CONSTRAINT core_assistant_turn_pkey PRIMARY KEY (id);
 
@@ -372,6 +368,10 @@ ALTER TABLE ONLY core_memory
     ADD CONSTRAINT core_memory_pkey PRIMARY KEY (id);
 
 -- next
+ALTER TABLE ONLY core_memory_recall_audit
+    ADD CONSTRAINT core_memory_recall_audit_pkey PRIMARY KEY (id);
+
+-- next
 ALTER TABLE ONLY core_message_queue
     ADD CONSTRAINT core_message_queue_pkey PRIMARY KEY (id);
 
@@ -394,6 +394,22 @@ ALTER TABLE ONLY core_narrator_checkpoint
 -- next
 ALTER TABLE ONLY core_narrator_definition
     ADD CONSTRAINT core_narrator_definition_pkey PRIMARY KEY (playthrough_id, narrator_id, definition_id);
+
+-- next
+ALTER TABLE ONLY core_narrator_diary
+    ADD CONSTRAINT core_narrator_diary_pkey PRIMARY KEY (id);
+
+-- next
+ALTER TABLE ONLY core_narrator_diary
+    ADD CONSTRAINT core_narrator_diary_playthrough_id_narrator_id_last_event_i_key UNIQUE (playthrough_id, narrator_id, last_event_id);
+
+-- next
+ALTER TABLE ONLY core_narrator_diary_setting
+    ADD CONSTRAINT core_narrator_diary_setting_pkey PRIMARY KEY (playthrough_id, narrator_id);
+
+-- next
+ALTER TABLE ONLY core_narrator_diary_target
+    ADD CONSTRAINT core_narrator_diary_target_pkey PRIMARY KEY (playthrough_id);
 
 -- next
 ALTER TABLE ONLY core_narrator_draft
@@ -550,6 +566,14 @@ ALTER TABLE ONLY core_npc_script_def
 -- next
 ALTER TABLE ONLY core_npc_script_trigger
     ADD CONSTRAINT core_npc_script_trigger_pkey PRIMARY KEY (trigger_id);
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_pkey PRIMARY KEY (id);
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_pkey PRIMARY KEY (id);
 
 -- next
 ALTER TABLE ONLY core_npc_task_destination_run
@@ -740,42 +764,6 @@ ALTER TABLE ONLY core_prompt_template_override
     ADD CONSTRAINT core_prompt_template_override_pkey PRIMARY KEY (template_id);
 
 -- next
-ALTER TABLE ONLY core_relationship_batch
-    ADD CONSTRAINT core_relationship_batch_pkey PRIMARY KEY (grant_id, exchange_id);
-
--- next
-ALTER TABLE ONLY core_relationship_change
-    ADD CONSTRAINT core_relationship_change_pkey PRIMARY KEY (id);
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint_change
-    ADD CONSTRAINT core_relationship_checkpoint_change_pkey PRIMARY KEY (token);
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint
-    ADD CONSTRAINT core_relationship_checkpoint_pkey PRIMARY KEY (token);
-
--- next
-ALTER TABLE ONLY core_relationship_config
-    ADD CONSTRAINT core_relationship_config_pkey PRIMARY KEY (playthrough_id, source_character_id, target_character_id);
-
--- next
-ALTER TABLE ONLY core_relationship_output_proof
-    ADD CONSTRAINT core_relationship_output_proof_pkey PRIMARY KEY (grant_id, message_id);
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_grant_id_key UNIQUE (grant_id);
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_pkey PRIMARY KEY (singleton);
-
--- next
-ALTER TABLE ONLY core_relationship_source_lock
-    ADD CONSTRAINT core_relationship_source_lock_pkey PRIMARY KEY (playthrough_id, source_character_id);
-
--- next
 ALTER TABLE ONLY core_reply_rating
     ADD CONSTRAINT core_reply_rating_pkey PRIMARY KEY (log_id);
 
@@ -862,3 +850,7 @@ ALTER TABLE ONLY mcp_access_policy
 -- next
 ALTER TABLE ONLY core_server
     ADD CONSTRAINT server_pkey PRIMARY KEY (id);
+
+-- next
+ALTER TABLE ONLY tmp_sentiment_decision_cache
+    ADD CONSTRAINT tmp_sentiment_decision_cache_pkey PRIMARY KEY (cache_key);

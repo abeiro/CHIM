@@ -41,7 +41,7 @@ Component documentation lives alongside its code:
 
 - **Reply moods resolved for the face.** Each `npc_reply` `dialogue.result` now carries `speech.expression`: the game expression (`name`), canonical `emotion`, `intensity` (0 to 1), override `strength` and `clear_on_end`, resolved on the server from the model's mood and `emotion_intensity` with a wide synonym table (`sarcastic`, `smug`, `playful`, `worried`, `slightly annoyed`...). It is `null` for an unknown mood. `mood` and `emotion_intensity` are unchanged, so the current plugin works as before; a later plugin change can use the new fields. See [`api/v1/dialogue/PLAN.md`](api/v1/dialogue/PLAN.md#10-result-payload).
 
-- **Dynamic profiles no longer evolve from nothing.** The `dynamic-biography` worker skips any update with fewer than `biography.dynamic.min_update_events` (5) new events: a newer version of the NPC’s Recollections (internally middle-term) alone no longer makes an NPC due, and "Update profile now" is refused (`too_few_events`). The NPC editor adds **Force update** (`POST .../biography/dynamic/refresh` with `{"force": true}`), which updates anyway; the prompt then says little happened, and the recent developments may answer `UNCHANGED` to keep the previous note. Each update now also shows how the NPC sees the player (the learned attitude dialogue uses), beside its authored relationships with other NPCs. See [`workers/README.md`](workers/README.md#dynamic-biography).
+- **Dynamic profiles no longer evolve from nothing.** The `dynamic-biography` worker skips any update with fewer than `biography.dynamic.min_update_events` (5) new events: a newer version of the NPC’s Recollections (internally middle-term) alone no longer makes an NPC due, and "Update profile now" is refused (`too_few_events`). The NPC editor adds **Force update** (`POST .../biography/dynamic/refresh` with `{"force": true}`), which updates anyway; the prompt then says little happened, and the recent developments may answer `UNCHANGED` to keep the previous note. Each update now also shows how the NPC sees the player (the learned attitude dialogue uses). See [`workers/README.md`](workers/README.md#dynamic-biography).
 
 - **The answering NPC looks at the player at once.** The `202` answer of `POST /api/v1/dialogue/request` now carries `responder_rid` for a typed or spoken player line to an NPC: the NPC that will answer, after plugins and admission. The DLL turns that NPC's head to the player right away, while the player's subtitle shows and the reply is generated. Older clients ignore it. See [`api/v1/dialogue/PLAN.md`](api/v1/dialogue/PLAN.md).
 
@@ -65,14 +65,6 @@ Component documentation lives alongside its code:
   that grows while there is nothing to do. The status page gains a
   "Memories" group: memory LLM connectors, MiniMe and the supervisor. See
   [`workers/README.md`](./workers/README.md#supervisor).
-
-- **Authored NPC relationships.** Authors edit how one NPC sees another, per
-  playthrough and direction, in the configuration UI or at
-  `/api/v1/edit/playthrough/{id}/relationships/{source}/{target}`. The
-  answering NPC's prompt shows its own view of up to 4 active, placed NPCs
-  the request reports nearby or in the party, in the active playthrough
-  only; private notes never reach it. Not yet tried in the game. See
-  [`core/entities/RELATIONSHIP_CONFIG.md`](./core/entities/RELATIONSHIP_CONFIG.md).
 
 - **Physical facts.**
   Item transfers and equipment changes are ordinary `npc.action` context
@@ -98,7 +90,7 @@ Component documentation lives alongside its code:
   every result of an older server. See
   [`managers/SaveState/README.md`](./managers/SaveState/README.md),
   "Session ID". Not done here: the player-confirmed playthrough archive
-  manager; the player background and relationship settings stay keyed by
+  manager; the player background stays keyed by
   playthrough until it exists.
 - **Player background editor.** View a playthrough in the UI to write its
   player background: up to 4000 characters, preserving spaces and empty lines,

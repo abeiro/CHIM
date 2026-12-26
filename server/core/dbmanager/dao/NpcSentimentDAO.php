@@ -5,13 +5,15 @@
  *
  * A snapshot is append-only: the sentiments worker inserts one after each run that read new events for a pair and
  * keeps the newest KEEP rows of the pair. The newest surviving row is the pair's current state; loading an older
- * save removes newer rows through the cursor foreign keys. Phase 1 pairs are NPC -> player (target_character_id
- * null); the target argument is there for NPC -> NPC.
+ * save removes newer rows through the cursor foreign keys. Phase 1 learns NPC -> player pairs (target_character_id
+ * null). NPC -> NPC pairs (target_kind npc) hold only the start state SentimentSeeds writes from a bio seed so far;
+ * every NPC -> player read and write here names the player kind, so it never sees them.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
@@ -89,6 +91,86 @@ final class NpcSentimentDAO
             'SELECT DISTINCT source_character_id FROM core_npc_sentiment_snapshot WHERE playthrough_id = ? AND target_kind = ?',
             [$playthroughId, self::TARGET_PLAYER]
         ));
+    }
+
+    /**
+     * Returns the newest snapshot of each pair from an NPC toward other NPCs, with the target's name, by target ID.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function latestTowardNpcs(string $playthroughId, int $sourceId): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (s.target_character_id) s.' . str_replace(', ', ', s.', self::COLUMNS) . ', n.canonical_name AS target_name '
+            . 'FROM core_npc_sentiment_snapshot s JOIN core_npc n ON n.character_id = s.target_character_id '
+            . 'WHERE s.playthrough_id = ? AND s.source_character_id = ? AND s.target_kind = ? '
+            . 'ORDER BY s.target_character_id, s.id DESC',
+            [$playthroughId, $sourceId, self::TARGET_NPC]
+        );
+
+        return array_map(static fn (array $row): array => self::decode($row) + ['target_name' => (string) $row['target_name']], $rows);
+    }
+
+    /**
+     * Removes every snapshot of one NPC -> NPC pair; returns how many rows went.
+     */
+    public static function deleteTowardNpc(string $playthroughId, int $sourceId, int $targetId): int
+    {
+        return self::connection()->executeStatement(
+            'DELETE FROM core_npc_sentiment_snapshot WHERE playthrough_id = :playthrough AND source_character_id = :source '
+            . 'AND target_kind = :kind AND target_character_id = :target',
+            self::pair($playthroughId, $sourceId, $targetId)
+        );
+    }
+
+    /**
+     * Returns an NPC's stored sentiment seed (core_npc.sentiments) and canonical name, or null when the NPC is missing.
+     *
+     * @return array{name: string, seed: mixed}|null
+     */
+    public static function findSeed(int $characterId): ?array
+    {
+        $row = self::connection()->fetchAssociative('SELECT canonical_name, sentiments FROM core_npc WHERE character_id = ?', [$characterId]);
+
+        return $row === false ? null : ['name' => (string) $row['canonical_name'], 'seed' => $row['sentiments']];
+    }
+
+    /**
+     * Returns the NPCs whose sentiment seed names a target, compared without case.
+     *
+     * @return list<int>
+     */
+    public static function findSeedSourcesNaming(string $name): array
+    {
+        return array_map('intval', self::connection()->fetchFirstColumn(
+            "SELECT character_id FROM core_npc WHERE jsonb_typeof(sentiments->'targets') = 'object' "
+            . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(sentiments->'targets') AS target(name) WHERE lower(target.name) = lower(?)) "
+            . 'ORDER BY character_id',
+            [$name]
+        ));
+    }
+
+    /**
+     * Returns the character IDs of NPCs by canonical name, compared without case: lower-case name => IDs.
+     *
+     * @param list<string> $names
+     * @return array<string, list<int>>
+     */
+    public static function findCharactersNamed(array $names): array
+    {
+        if ($names === []) {
+            return [];
+        }
+        $found = [];
+        foreach (self::connection()->fetchAllAssociative(
+            'SELECT character_id, lower(canonical_name) AS name FROM core_npc WHERE lower(canonical_name) IN (?) ORDER BY character_id',
+            [array_values(array_unique(array_map('mb_strtolower', $names)))],
+            [ArrayParameterType::STRING]
+        ) as $row) {
+            $found[(string) $row['name']][] = (int) $row['character_id'];
+        }
+
+        return $found;
     }
 
     /**

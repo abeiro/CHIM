@@ -4,7 +4,7 @@
  * Runs Gameplay Dynamic Oghma: turns what happens in play into who-knows-whom name tags, witnessed facts and rumors.
  *
  * Each unit is one batch (GameplayOghmaBatch) of the active playthrough's new
- * events, deaths and relationship changes, applied in one short
+ * events and deaths, applied in one short
  * database-only transaction that holds the active playthrough. No model or
  * network is called, and nothing runs inside a dialogue request. Off
  * (oghma.gameplay.enabled), the worker only moves its cursors past new play,
@@ -46,7 +46,7 @@ final class GameplayOghmaWorker implements WorkerInterface
     }
 
     /**
-     * Counts the events, deaths and relationship changes after the active playthrough's cursors; 0 while off.
+     * Counts the events and deaths after the active playthrough's cursors; 0 while off.
      */
     public function pendingUnits(): int
     {

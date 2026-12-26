@@ -118,15 +118,6 @@ namespace chim {
             if (config.npcGuards > mode && argActor.IsGuard()) {
                 mode = config.npcGuards;
             }
-            if (config.npcMerchants > mode) {
-                argActor.VisitFactions([&](RE::TESFaction* argFaction, std::int8_t argRank) {
-                    if (argFaction && argRank >= 0 && argFaction->IsVendor()) {
-                        mode = config.npcMerchants;
-                        return true;
-                    }
-                    return false;
-                });
-            }
             return mode;
         }
 

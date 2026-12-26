@@ -101,10 +101,10 @@
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label > .muted { color:#b9b9b9; font-size:12px; font-weight:400; }
 /* Authored prose reads in the body face like the donor; JSON and metadata in Info keep the monospace face.
    The text is regular weight: inside a label it otherwise inherited the label's bold. */
-:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"], [data-npc-editor-panel="relationships"]) > label > textarea { font-family:inherit; font-weight:400; }
+:is([data-npc-editor-panel="general"] .npc-field-cell, [data-npc-editor-panel="roleplay"]) > label > textarea { font-family:inherit; font-weight:400; }
 :is([data-npc-editor-panel="background-life"], [data-npc-editor-panel="history"], [data-npc-editor-panel="roleplay"]) textarea { font-family:inherit; font-weight:400; }
 /* Donor long-text fields are 134px tall (96px x 1.4). The one-line name stays compact. */
-:is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="relationships"], [name="occupation"]) { min-height:134px; }
+:is([data-npc-editor-panel], .npc-field-cell) > label > textarea:is([name="prompt_head"], [name="core"], [name="npc_static_bio"], [name="appearance"], [name="personality"], [name="occupation"]) { min-height:134px; }
 /* Donor hints sit under their control in light 12px text. */
 [data-npc-editor-panel] .npc-field-note, [data-npc-editor-panel] [data-npc-prompt-head-note] { color:#a8a8a8; font-size:12px; line-height:1.35; }
 [data-npc-editor-panel] :is(.npc-field-note, .npc-draft-note) { margin:4px 0 .75rem; }
@@ -255,7 +255,7 @@
 @media (max-width: 720px) { .content > #page-content > .page-heading.npc-editor-heading { top:-10px; } }
 .npc-editor-heading .npc-editor-actions { margin:0; gap:10px; }
 .npc-editor-form :is(input, select, textarea, button, summary, a) { scroll-margin-top:7rem; }
-/* Seven tabs split "Relationships" and "Background" mid-word below ~950px, so use four columns until the narrow layout. */
+/* Seven tabs split long names such as "Background" mid-word below ~950px, so use four columns until the narrow layout. */
 @media (max-width: 960px) {
     .npc-editor-tabs { grid-template-columns:repeat(4, minmax(0, 1fr)); }
 }
@@ -350,7 +350,7 @@
 [data-npc-editor-panel] .npc-actor-note > .npc-field-note { margin:6px 0 .5rem; }
 .npc-actor-note[data-kind="error"] > .npc-field-note { color:#ffd8cf; }
 .npc-actor-note > .npc-field-note:focus { outline:none; }
-/* Extended data: middle_term_memory is managed in Relationships; once a memory save is stored the raw copy is out of date. */
+/* Extended data: middle_term_memory is managed in History; once a memory save is stored the raw copy is out of date. */
 [data-npc-editor-panel] .npc-extended-memory-note[data-kind="stale"] { color:#ffd8cf; padding-left:8px; border-left:3px solid #c9853b; }
 .npc-actor-retry { margin:0 0 .75rem; padding:4px 10px; font-size:13px; }
 .npc-actor-list { margin:0 0 .75rem; padding-left:1.25rem; font-size:12px; color:#e9efff; overflow-wrap:anywhere; }
@@ -392,211 +392,90 @@
 @media (max-width: 760px) {
     .npc-plans-times { grid-template-columns:1fr; }
 }
-/* Edit NPC > Relationships: the HerikaServer relationship editor (ext/relationship_system/relationship_editor.php as embedded
-   by ui/core/npc_master.php): orange section label, lock line, bordered table with inline inputs, add row, quick actions. */
+/* Edit NPC > Sentiments: orange section label, save picker and the Feelings Toward The Player card. The dialog
+   rules below also style the NPC library's import and bulk dialogs. */
 .panel.npc-editor-form.npc-table-only { margin:0; padding:0; border:0; background:none; }
-.npc-rel-panel { margin:0; color:#e9efff; }
-.npc-rel-panel .npc-rel-title { margin:.9rem 0 .35rem; color:#f27c11; font-size:.72rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-.npc-rel-scope { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 6px; color:#b9b9b9; font-size:12px; }
-.npc-rel-scope > [data-scope] { color:#e9efff; font-weight:600; }
-.npc-rel-scope > details { flex:1 1 100%; }
-.npc-rel-scope > details > summary { width:max-content; max-width:100%; color:#c9c9c9; font-size:13px; font-weight:600; cursor:pointer; }
-.npc-rel-scope > details > summary:hover { color:#f27c11; }
-.npc-rel-scope > details[open] { padding:8px 10px; border:1px solid #3a3a3a; border-radius:8px; background:#232323; font-size:13px; }
-.npc-rel-scope .pagination { flex-wrap:wrap; gap:6px; margin:6px 0; }
-.npc-rel-lock-row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:12px 0 2px; }
-.npc-rel-panel label.npc-rel-lock { display:flex; align-items:center; gap:8px; margin:0; color:#e6e6e6; font-size:.9rem; font-weight:600; cursor:pointer; }
-.npc-rel-panel label.npc-rel-lock.is-off { cursor:not-allowed; }
-.npc-rel-lock > input { width:16px; height:16px; margin:0; flex:0 0 auto; accent-color:#f27c11; cursor:inherit; }
-.npc-rel-lock > input[aria-disabled="true"] { opacity:.6; }
-.npc-rel-lock > input:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-panel .npc-rel-lock-check { margin:0 !important; padding:2px 8px !important; color:#fca5a5 !important; font-size:12px !important; }
-.npc-rel-panel .npc-rel-lock-check[aria-disabled="true"] { opacity:.6; cursor:progress; }
-.npc-rel-lock-note { margin:0 0 10px; color:#b9b9b9; font-size:12px; overflow-wrap:anywhere; }
-.npc-rel-lock-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-lock-status[data-kind="ok"] { color:#86efac; }
-.npc-rel-table-wrap { position:relative; max-width:100%; overflow-x:auto; margin:0; }
-.npc-rel-table { width:100%; min-width:620px; border-collapse:collapse; font-size:.9rem; background:transparent; }
-.npc-rel-table :is(th, td) { padding:8px; border:1px solid #333; background:#1e1e1e; color:#e9efff; text-align:center; vertical-align:middle; }
-.npc-rel-table thead th { padding:6px 8px; background:#2a2a2a; color:#888; font-size:1rem; font-weight:700; white-space:nowrap; }
-.npc-rel-table thead th:first-child, .npc-rel-table thead th:nth-child(5), .npc-rel-table tbody th, .npc-rel-table .npc-rel-signals { text-align:left; }
-.npc-rel-table tbody th { font-weight:400; }
-.npc-rel-table thead th:last-child { width:70px; }
-/* Donor compact cell controls (about 25px tall); the shared field rules pad and heighten them, so these are firm. */
-.npc-rel-table :is(input, select) { box-sizing:border-box; max-width:none; height:auto !important; min-height:0 !important; margin:0; border:1px solid #4a4a4a; border-radius:4px; background:#1a1a1a; color:#e9efff; font:inherit; font-size:.875rem; line-height:1.2 !important; }
-.npc-rel-table .npc-rel-target { width:120px; padding:4px 8px !important; text-overflow:ellipsis; }
-.npc-rel-table .npc-rel-affinity { width:60px; padding:4px !important; text-align:center; font-variant-numeric:tabular-nums; }
-.npc-rel-table .npc-rel-type { width:100%; min-width:9rem; padding:4px !important; }
-.npc-rel-table :is(input, select):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
-.npc-rel-tier { font-size:1rem; font-weight:500; white-space:nowrap; }
-.npc-rel-no-signals { color:#8a8a8a; font-size:.82em; }
-.npc-rel-table .npc-rel-actions { width:70px; white-space:nowrap; }
-.npc-rel-row[aria-busy="true"] :is(input, select) { opacity:.6; }
-.npc-rel-table [aria-disabled="true"] { cursor:not-allowed; }
-/* Donor glyph buttons: no box, the pencil emoji and a red x. The theme boxes every button with !important. */
-.npc-rel-panel .npc-rel-icon { min-width:0 !important; min-height:0 !important; margin:0 !important; padding:2px 4px !important; border:0 !important; background:transparent !important; box-shadow:none !important; line-height:1 !important; cursor:pointer; }
-.npc-rel-panel .npc-rel-details { margin-right:4px !important; font-size:1rem !important; }
-.npc-rel-panel .npc-rel-remove { color:#ef4444 !important; font-size:1.2rem !important; font-weight:700 !important; }
-.npc-rel-panel .npc-rel-icon:focus-visible { outline:2px solid #f27c11 !important; outline-offset:1px; }
-.npc-rel-panel .npc-rel-icon[aria-disabled="true"] { opacity:.45; cursor:not-allowed; }
-.npc-rel-panel .npc-rel-check { margin:0 6px 0 0 !important; padding:2px 8px !important; font-size:12px !important; }
-.npc-rel-empty { margin:6px 0; color:#9a9a9a; font-size:.85rem; }
-.npc-rel-panel > .pagination { flex-wrap:wrap; gap:6px; margin:8px 0 0; font-size:13px; }
-.npc-rel-add { display:flex; flex-direction:column; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid #333; }
-.npc-rel-add-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.npc-rel-add :is(input, select) { box-sizing:border-box; max-width:none; margin:0; padding:6px 10px; border:1px solid #4a4a4a; border-radius:4px; background:#1a1a1a; color:#e9efff; font:inherit; font-size:.875rem; }
-.npc-rel-add [data-new-target] { flex:1 1 150px; min-width:150px; }
-.npc-rel-add [data-new-affinity] { width:70px; padding:6px; text-align:center; }
-.npc-rel-add [data-new-type] { width:100%; padding:6px; }
-.npc-rel-add :is(input, select):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
-/* Donor flat action buttons: #2a2a2a box with a coloured label. */
-.npc-rel-panel :is(.npc-rel-add-button, .npc-rel-quick > button) { width:auto !important; min-width:0 !important; margin:0 !important; padding:6px 12px !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#2a2a2a !important; box-shadow:none !important; color:#e6e6e6 !important; font-size:.85rem !important; font-weight:500 !important; line-height:1.3 !important; cursor:pointer; }
-.npc-rel-panel .npc-rel-add-button { align-self:flex-start; }
-.npc-rel-quick { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
-.npc-rel-panel .npc-rel-quick > .npc-rel-quick-clear { color:#fca5a5 !important; }
-.npc-rel-panel .npc-rel-quick > [aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.npc-rel-panel .npc-rel-quick > button[hidden] { display:none !important; }
-.npc-rel-panel .npc-rel-quick-check { color:#fca5a5 !important; }
-.npc-rel-panel .npc-rel-quick > [aria-busy="true"] { cursor:progress; }
-.npc-rel-panel :is(.npc-rel-add-button, .npc-rel-quick > button):not([aria-disabled="true"], :disabled):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
-.npc-rel-panel :is(.npc-rel-add-button, .npc-rel-quick > button):focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-.npc-rel-panel .npc-rel-add-button:disabled { opacity:.5; cursor:not-allowed; }
-.npc-rel-status { min-height:1.2em; margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-status[data-kind="ok"] { color:#86efac; }
-/* Read-only player attitude for the loaded save. */
-.npc-rel-panel .npc-rel-player { box-sizing:border-box; min-width:0; margin:0 0 12px; padding:12px 14px; border:1px solid #4a4a4a; border-left:3px solid #f27c11; border-radius:8px; background:#2a2a2a; color:#e9efff; }
-.npc-rel-player-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
-.npc-rel-player-head > div { min-width:0; flex:1 1 16rem; }
-.npc-rel-panel .npc-rel-player h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
-.npc-rel-player-note { margin:4px 0 0; color:#b9b9b9; font-size:.8rem; line-height:1.35; }
-.npc-rel-player-state { display:grid; grid-template-columns:repeat(4, minmax(0, auto)); justify-content:start; gap:6px 28px; margin:10px 0 0; }
-.npc-rel-player-state[hidden] { display:none; }
-.npc-rel-player-state > div { min-width:0; }
-.npc-rel-player-state dt { margin:0; color:#9aa3b5; font-size:.7rem; letter-spacing:.04em; text-transform:uppercase; }
-.npc-rel-player-state dd { margin:2px 0 0; color:#fff; font-size:1rem; font-weight:600; white-space:nowrap; }
-.npc-rel-player-state dd[data-player-affinity] { font-variant-numeric:tabular-nums; }
-.npc-rel-player-state dd[data-sign="up"] { color:#86efac; }
-.npc-rel-player-state dd[data-sign="down"] { color:#fca5a5; }
-.npc-rel-player-state dd[data-player-source] { color:#d4d4d4; font-size:.85rem; font-weight:500; }
-.npc-rel-player[data-status="neutral"] { border-left-color:#6b7280; }
-.npc-rel-player[data-status="not_loaded"] { border-left-color:#4a4a4a; }
-/* Read-only sentiment relationships (trial): labels and the 17 feelings toward the player. */
-.npc-rel-sent-labels { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
-.npc-rel-sent-labels[hidden], .npc-rel-sent-bars[hidden] { display:none; }
-.npc-rel-sent-labels li { padding:2px 8px; border:1px solid #f27c11; border-radius:999px; color:#f2bd7f; font-size:.8rem; }
-.npc-rel-sent-labels li[data-empty] { border-color:#4a4a4a; color:#9aa3b5; }
-.npc-rel-sent-bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:4px 18px; margin:10px 0 0; }
-.npc-rel-sent-row { display:grid; grid-template-columns:7.5rem 1fr 2rem; align-items:center; gap:6px; min-width:0; font-size:.8rem; color:#d4d4d4; }
-.npc-rel-sent-track { height:6px; border-radius:3px; background:#3a3a3a; overflow:hidden; }
-.npc-rel-sent-fill { display:block; height:100%; background:#86efac; }
-.npc-rel-sent-fill[data-hostile] { background:#fca5a5; }
-.npc-rel-sent-value { text-align:right; font-variant-numeric:tabular-nums; }
-.npc-rel-sent-row[data-faded] { grid-template-columns:7.5rem 1fr 3.8rem; }
-.npc-rel-sent-track { position:relative; }
-.npc-rel-sent-fill { position:relative; }
-.npc-rel-sent-was { position:absolute; left:0; top:0; height:100%; background:rgba(134,239,172,.3); }
-.npc-rel-sent-was[data-hostile] { background:rgba(252,165,165,.3); }
-.npc-rel-sent-fade { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
-.npc-rel-sent-fade[hidden] { display:none; }
-.npc-rel-sent-zero { margin:8px 0 0; }
-.npc-rel-sent-zero[hidden] { display:none; }
-.npc-rel-sent-zero summary { cursor:pointer; color:#9aa3b5; font-size:.8rem; }
-.npc-rel-sent-zero .npc-rel-sent-bars { margin-top:6px; }
-.npc-rel-sent-settings { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
-.npc-rel-sent-settings[hidden], .npc-rel-sent-recalc[hidden] { display:none; }
-.npc-rel-sent-recalc { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; font-size:.8rem; color:#d4d4d4; }
-.npc-rel-player[aria-busy="true"] .npc-rel-player-state { opacity:.6; }
-.npc-rel-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-player-status:empty { display:none; }
-.npc-rel-player-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-player-status[data-kind="empty"] { color:#9a9a9a; }
-.npc-rel-panel .npc-rel-player button { width:auto !important; min-width:0 !important; margin:0 !important; padding:4px 10px !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#262626 !important; box-shadow:none !important; color:#e9efff !important; font-size:.8rem !important; font-weight:500 !important; line-height:1.3 !important; cursor:pointer; }
-.npc-rel-panel .npc-rel-player button[hidden] { display:none !important; }
-.npc-rel-panel .npc-rel-player button[aria-disabled="true"] { opacity:.6; cursor:progress; }
-.npc-rel-panel .npc-rel-player button:not([aria-disabled="true"]):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
-.npc-rel-panel .npc-rel-player button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-.npc-rel-panel .npc-rel-player .npc-rel-player-retry { margin-top:6px !important; color:#fca5a5 !important; }
+.npc-sent-panel { margin:0; color:#e9efff; }
+.npc-sent-panel .npc-sent-title { margin:.9rem 0 .35rem; color:#f27c11; font-size:.72rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.npc-sent-scope { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 6px; color:#b9b9b9; font-size:12px; }
+.npc-sent-scope > [data-scope] { color:#e9efff; font-weight:600; }
+.npc-sent-scope > details { flex:1 1 100%; }
+.npc-sent-scope > details > summary { width:max-content; max-width:100%; color:#c9c9c9; font-size:13px; font-weight:600; cursor:pointer; }
+.npc-sent-scope > details > summary:hover { color:#f27c11; }
+.npc-sent-scope > details[open] { padding:8px 10px; border:1px solid #3a3a3a; border-radius:8px; background:#232323; font-size:13px; }
+.npc-sent-scope .pagination { flex-wrap:wrap; gap:6px; margin:6px 0; }
+/* The read-only card of the feelings toward the player. */
+.npc-sent-panel .npc-sent-player { box-sizing:border-box; min-width:0; margin:0 0 12px; padding:12px 14px; border:1px solid #4a4a4a; border-left:3px solid #f27c11; border-radius:8px; background:#2a2a2a; color:#e9efff; }
+.npc-sent-player-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
+.npc-sent-player-head > div { min-width:0; flex:1 1 16rem; }
+.npc-sent-panel .npc-sent-player h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.npc-sent-player-note { margin:4px 0 0; color:#b9b9b9; font-size:.8rem; line-height:1.35; }
+/* Read-only sentiments (trial): labels and the 17 feelings toward the player. */
+.npc-sent-labels { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
+.npc-sent-labels[hidden], .npc-sent-bars[hidden] { display:none; }
+.npc-sent-labels li { padding:2px 8px; border:1px solid #f27c11; border-radius:999px; color:#f2bd7f; font-size:.8rem; }
+.npc-sent-labels li[data-empty] { border-color:#4a4a4a; color:#9aa3b5; }
+.npc-sent-bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:4px 18px; margin:10px 0 0; }
+.npc-sent-row { display:grid; grid-template-columns:7.5rem 1fr 2rem; align-items:center; gap:6px; min-width:0; font-size:.8rem; color:#d4d4d4; }
+.npc-sent-track { height:6px; border-radius:3px; background:#3a3a3a; overflow:hidden; }
+.npc-sent-fill { display:block; height:100%; background:#86efac; }
+.npc-sent-fill[data-hostile] { background:#fca5a5; }
+.npc-sent-value { text-align:right; font-variant-numeric:tabular-nums; }
+.npc-sent-row[data-faded] { grid-template-columns:7.5rem 1fr 3.8rem; }
+.npc-sent-track { position:relative; }
+.npc-sent-fill { position:relative; }
+.npc-sent-was { position:absolute; left:0; top:0; height:100%; background:rgba(134,239,172,.3); }
+.npc-sent-was[data-hostile] { background:rgba(252,165,165,.3); }
+.npc-sent-fade { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
+.npc-sent-fade[hidden] { display:none; }
+.npc-sent-zero { margin:8px 0 0; }
+.npc-sent-zero[hidden] { display:none; }
+.npc-sent-zero summary { cursor:pointer; color:#9aa3b5; font-size:.8rem; }
+.npc-sent-zero .npc-sent-bars { margin-top:6px; }
+.npc-sent-settings { margin:8px 0 0; color:#9aa3b5; font-size:.8rem; }
+.npc-sent-settings[hidden], .npc-sent-recalc[hidden] { display:none; }
+.npc-sent-recalc { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0; font-size:.8rem; color:#d4d4d4; }
+.npc-sent-player-status { margin:8px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
+.npc-sent-player-status:empty { display:none; }
+.npc-sent-player-status[data-kind="error"] { color:#fca5a5; }
+.npc-sent-player-status[data-kind="empty"] { color:#9a9a9a; }
+.npc-sent-panel .npc-sent-player button { width:auto !important; min-width:0 !important; margin:0 !important; padding:4px 10px !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#262626 !important; box-shadow:none !important; color:#e9efff !important; font-size:.8rem !important; font-weight:500 !important; line-height:1.3 !important; cursor:pointer; }
+.npc-sent-panel .npc-sent-player button[hidden] { display:none !important; }
+.npc-sent-panel .npc-sent-player button[aria-disabled="true"] { opacity:.6; cursor:progress; }
+.npc-sent-panel .npc-sent-player button:not([aria-disabled="true"]):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
+.npc-sent-panel .npc-sent-player button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
 @media (max-width: 560px) {
-    .npc-rel-panel .npc-rel-player { padding:10px; }
-    .npc-rel-player-state { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px 16px; }
-    .npc-rel-player-state dd { white-space:normal; overflow-wrap:anywhere; }
+    .npc-sent-panel .npc-sent-player { padding:10px; }
 }
 @media (forced-colors: active) {
-    .npc-rel-player { border-color:CanvasText !important; border-left-color:Highlight !important; }
-}
-/* Recent Relationship Changes: the donor's bordered read-only card under the table controls, with a white title, a grey
-   note and a centred empty line. Each change is one bordered row. */
-.npc-rel-panel .npc-rel-history { box-sizing:border-box; min-width:0; margin:12px 0 0; padding:12px 14px 14px; border:1px solid #3a3a3a; border-radius:8px; background:#252525; color:#e9efff; }
-.npc-rel-history-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
-.npc-rel-history-head > div { min-width:0; flex:1 1 16rem; }
-.npc-rel-panel .npc-rel-history h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
-.npc-rel-history-note { margin:4px 0 0; color:#b9b9b9; font-size:.8rem; line-height:1.35; }
-.npc-rel-panel .npc-rel-history button, [data-npc-mtm] .npc-tab-section-head > .npc-mtm-refresh, [data-npc-editor-panel] :is(.npc-history-pages, .npc-history-buttons) > button, [data-npc-editor-panel] .oghma-map-tools > button { width:auto !important; min-width:0 !important; margin:0 !important; padding:4px 10px !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#262626 !important; box-shadow:none !important; color:#e9efff !important; font-size:.8rem !important; font-weight:500 !important; line-height:1.3 !important; cursor:pointer; }
-.npc-rel-panel .npc-rel-history button[hidden] { display:none !important; }
-.npc-rel-panel .npc-rel-history button[aria-disabled="true"] { opacity:.6; cursor:progress; }
-.npc-rel-panel .npc-rel-history button:not([aria-disabled="true"]):hover { border-color:rgba(242, 124, 17, .55) !important; background:#333 !important; }
-.npc-rel-panel .npc-rel-history button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
-.npc-rel-panel .npc-rel-history .npc-rel-history-retry { margin-top:6px !important; color:#fca5a5 !important; }
-.npc-rel-history-status { margin:10px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-history-status:empty { display:none; }
-.npc-rel-history-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-history-status[data-kind="empty"] { margin:8px 0 0; color:#9a9a9a; font-size:.85rem; }
-.npc-rel-history[aria-busy="true"] .npc-rel-history-list { opacity:.6; }
-.npc-rel-history-list { display:grid; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
-.npc-rel-history-list[hidden] { display:none; }
-/* One change, as the donor draws it: a dark row with an orange rule at the left; the badge and the reason on the first
-   line, then a small "-> target" line and the time. */
-.npc-rel-history-item { min-width:0; margin:0; padding:8px 12px; border-left:3px solid #f27c11; border-radius:0 4px 4px 0; background:#1e1e1e; font-size:.85rem; line-height:1.35; overflow-wrap:anywhere; }
-.npc-rel-history-line { display:flex; align-items:baseline; gap:8px; min-width:0; }
-.npc-rel-history-badge { flex:none; box-sizing:border-box; min-width:3.2em; padding:0 8px; border:1px solid #6b7280; border-radius:3px; background:#2a2a2a; color:#e5e7eb; font-size:.75rem; font-weight:600; line-height:1.45; text-align:center; white-space:nowrap; }
-.npc-rel-history-badge[data-sign="up"], .npc-rel-history-badge[data-sign="add"] { border-color:#22c55e; background:#14301d; color:#86efac; }
-.npc-rel-history-badge[data-sign="down"], .npc-rel-history-badge[data-sign="remove"] { border-color:#ef4444; background:#3a1717; color:#fca5a5; }
-.npc-rel-history-reason { min-width:0; color:#fff; font-weight:700; }
-.npc-rel-history-target { margin:2px 0 0; color:#d4d4d4; font-size:.72rem; font-weight:600; }
-.npc-rel-history-arrow { color:#9a9a9a; font-weight:400; }
-.npc-rel-history-when { margin:3px 0 0; color:#9aa3b5; font-size:.7rem; }
-@media (max-width: 560px) {
-    .npc-rel-panel .npc-rel-history { padding:10px; }
-    .npc-rel-history-item { padding:8px 10px; }
-}
-@media (forced-colors: active) {
-    .npc-rel-history, .npc-rel-history-badge { border-color:CanvasText !important; }
-    .npc-rel-history-item { border-left-color:Highlight !important; }
+    .npc-sent-player { border-color:CanvasText !important; border-left-color:Highlight !important; }
 }
 /* Donor modals: #1a1a1a card, 12px radius (the shared dialog radius), orange title, labelled #262626 fields, right-aligned flat buttons. */
-.npc-rel-dialog { box-sizing:border-box; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; padding:20px; border:1px solid #4a4a4a; border-radius:12px; background:#1a1a1a; color:#e9efff; }
-.npc-rel-dialog::backdrop { background:rgba(0, 0, 0, .7); }
-.npc-rel-dialog h3 { margin:0 0 8px; color:#f27c11; font-size:1.17rem; overflow-wrap:anywhere; }
-.npc-rel-dialog-note { margin:0 0 12px; color:#9a9a9a; font-size:.8rem; }
-.npc-rel-dialog > label, .npc-rel-emoji > legend { display:block; margin:10px 0 4px; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog :is(input:not([type="checkbox"], [type="radio"]), textarea) { box-sizing:border-box; width:100%; max-width:none; margin:0; padding:8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
-.npc-rel-dialog textarea { min-height:70px !important; resize:vertical; }
-.npc-rel-dialog :is(input, textarea):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
-.npc-rel-detail-line { display:flex; gap:6px; }
-.npc-rel-dialog button { width:auto !important; min-width:0 !important; margin:0 !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#2a2a2a !important; box-shadow:none !important; cursor:pointer; }
+.npc-edit-dialog { box-sizing:border-box; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; padding:20px; border:1px solid #4a4a4a; border-radius:12px; background:#1a1a1a; color:#e9efff; }
+.npc-edit-dialog::backdrop { background:rgba(0, 0, 0, .7); }
+.npc-edit-dialog h3 { margin:0 0 8px; color:#f27c11; font-size:1.17rem; overflow-wrap:anywhere; }
+.npc-edit-dialog-note { margin:0 0 12px; color:#9a9a9a; font-size:.8rem; }
+.npc-edit-dialog > label { display:block; margin:10px 0 4px; color:#ccc; font-size:.85rem; font-weight:400; }
+.npc-edit-dialog :is(input:not([type="checkbox"], [type="radio"]), textarea) { box-sizing:border-box; width:100%; max-width:none; margin:0; padding:8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
+.npc-edit-dialog textarea { min-height:70px !important; resize:vertical; }
+.npc-edit-dialog :is(input, textarea):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
+.npc-edit-dialog button { width:auto !important; min-width:0 !important; margin:0 !important; border:1px solid #4a4a4a !important; border-radius:4px !important; background:#2a2a2a !important; box-shadow:none !important; cursor:pointer; }
 /* The shared × (page-shell.css .chim-dialog-close) keeps its own size and look inside these dialogs' button reset. */
-.npc-rel-dialog .chim-dialog-close { width:32px !important; min-width:32px !important; height:32px; padding:0 !important; margin:0 0 0 auto !important; border-color:var(--chim-border, #404040) !important; border-radius:6px !important; background:transparent !important; }
-.npc-rel-dialog .chim-dialog-close:hover { border-color:var(--chim-accent, #f27c11) !important; }
-.npc-rel-detail-line > button { padding:4px 10px !important; color:#888 !important; }
-.npc-rel-suggestions:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-.npc-rel-suggestions > button { padding:4px 8px !important; color:#ccc !important; background:#262626 !important; font-size:.8rem !important; }
-.npc-rel-dialog label.npc-rel-dialog-check { display:flex; align-items:flex-start; gap:8px; margin:12px 0 6px; color:#ccc; font-size:.85rem; }
-.npc-rel-dialog-check > input { width:16px; height:16px; margin:1px 0 0; flex:0 0 auto; accent-color:#f27c11; }
-.npc-rel-dialog-check > span > span { color:#9a9a9a; }
-.npc-rel-dialog-meta { margin:6px 0 0; color:#9a9a9a; font-size:.8rem; }
-.npc-rel-dialog-error { margin:8px 0 0; color:#fca5a5; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px; }
-.npc-rel-dialog-actions > button { padding:8px 16px !important; font-weight:500 !important; }
-.npc-rel-dialog .npc-rel-cancel { color:#ccc !important; }
-.npc-rel-dialog[data-type-dialog] .npc-rel-cancel { color:#888 !important; }
-.npc-rel-dialog .npc-rel-save { color:#86efac !important; }
+.npc-edit-dialog .chim-dialog-close { width:32px !important; min-width:32px !important; height:32px; padding:0 !important; margin:0 0 0 auto !important; border-color:var(--chim-border, #404040) !important; border-radius:6px !important; background:transparent !important; }
+.npc-edit-dialog .chim-dialog-close:hover { border-color:var(--chim-accent, #f27c11) !important; }
+.npc-edit-dialog label.npc-edit-dialog-check { display:flex; align-items:flex-start; gap:8px; margin:12px 0 6px; color:#ccc; font-size:.85rem; }
+.npc-edit-dialog-check > input { width:16px; height:16px; margin:1px 0 0; flex:0 0 auto; accent-color:#f27c11; }
+.npc-edit-dialog-check > span > span { color:#9a9a9a; }
+.npc-edit-dialog-error { margin:8px 0 0; color:#fca5a5; font-size:.85rem; overflow-wrap:anywhere; }
+.npc-edit-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px; }
+.npc-edit-dialog-actions > button { padding:8px 16px !important; font-weight:500 !important; }
+.npc-edit-dialog .npc-edit-cancel { color:#ccc !important; }
+.npc-edit-dialog .npc-edit-save { color:#86efac !important; }
 /* Preview only reads; green stays for the button that creates the NPC. */
-.npc-rel-dialog [data-npc-import-preview] { color:#ccc !important; }
-.npc-rel-dialog .npc-rel-type-add { color:#fde68a !important; }
-.npc-rel-dialog .npc-rel-secondary { color:#e9efff !important; }
-.npc-rel-dialog button:disabled { opacity:.5; cursor:not-allowed; }
-.npc-rel-dialog button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
+.npc-edit-dialog [data-npc-import-preview] { color:#ccc !important; }
+.npc-edit-dialog .npc-edit-secondary { color:#e9efff !important; }
+.npc-edit-dialog button:disabled { opacity:.5; cursor:not-allowed; }
+.npc-edit-dialog button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
 /* Bulk tools: the operation as a stack of choice rows (the chosen one takes the applied-filter look, Delete turns red),
    From -> To side by side, a scrolling review list and the typed confirmation on one line. Preview is neutral; Apply is
    green, or red for Delete. */
@@ -604,21 +483,21 @@
 .npc-bulk-dialog :is(h3, h4):focus { outline:none; }
 .npc-bulk-operations { display:grid; gap:6px; margin:4px 0 12px; padding:0; border:0; }
 .npc-bulk-operations > legend { margin:0 0 6px; padding:0; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog label.npc-bulk-option { display:flex; align-items:center; gap:10px; margin:0; padding:9px 12px; border:1px solid #3a3a3a; border-radius:6px; background:#222; color:#e9efff; font-size:.9rem; font-weight:600; cursor:pointer; transition:border-color .15s ease, background .15s ease; }
-.npc-rel-dialog label.npc-bulk-option:hover { border-color:#5a5a5a; background:#2a2a2a; }
+.npc-edit-dialog label.npc-bulk-option { display:flex; align-items:center; gap:10px; margin:0; padding:9px 12px; border:1px solid #3a3a3a; border-radius:6px; background:#222; color:#e9efff; font-size:.9rem; font-weight:600; cursor:pointer; transition:border-color .15s ease, background .15s ease; }
+.npc-edit-dialog label.npc-bulk-option:hover { border-color:#5a5a5a; background:#2a2a2a; }
 .npc-bulk-option > input { width:16px; height:16px; margin:0; flex:0 0 auto; accent-color:#f27c11; cursor:inherit; }
-.npc-rel-dialog label.npc-bulk-option:has(input:checked) { border-color:rgba(242, 124, 17, .8); background:#3a2d23; color:#ff9738; }
-.npc-rel-dialog label.npc-bulk-option-danger:has(input:checked) { border-color:#bd5858; background:#3a1d1d; color:#fca5a5; }
+.npc-edit-dialog label.npc-bulk-option:has(input:checked) { border-color:rgba(242, 124, 17, .8); background:#3a2d23; color:#ff9738; }
+.npc-edit-dialog label.npc-bulk-option-danger:has(input:checked) { border-color:#bd5858; background:#3a1d1d; color:#fca5a5; }
 .npc-bulk-option-danger > input { accent-color:#ef4444; }
-.npc-rel-dialog label.npc-bulk-option:has(input:focus-visible) { outline:2px solid #f27c11; outline-offset:1px; }
-.npc-rel-dialog label.npc-bulk-option:has(input:disabled) { opacity:.6; cursor:not-allowed; }
+.npc-edit-dialog label.npc-bulk-option:has(input:focus-visible) { outline:2px solid #f27c11; outline-offset:1px; }
+.npc-edit-dialog label.npc-bulk-option:has(input:disabled) { opacity:.6; cursor:not-allowed; }
 .npc-bulk-switch { display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); align-items:end; gap:6px 10px; margin:0 0 4px; }
 .npc-bulk-switch[hidden] { display:none; }
-.npc-rel-dialog .npc-bulk-switch > label:not(.npc-rel-dialog-check) { display:grid; gap:4px; min-width:0; margin:0; color:#ccc; font-size:.85rem; font-weight:400; }
+.npc-edit-dialog .npc-bulk-switch > label:not(.npc-edit-dialog-check) { display:grid; gap:4px; min-width:0; margin:0; color:#ccc; font-size:.85rem; font-weight:400; }
 .npc-bulk-switch select { box-sizing:border-box; width:100%; max-width:none; min-width:0; margin:0; padding:7px 8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
 .npc-bulk-switch select:focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-bulk-arrow { padding-bottom:8px; color:#f27c11; font-size:1.1rem; line-height:1; }
-.npc-rel-dialog .npc-bulk-switch > label.npc-rel-dialog-check { grid-column:1 / -1; margin:6px 0 0; }
+.npc-edit-dialog .npc-bulk-switch > label.npc-edit-dialog-check { grid-column:1 / -1; margin:6px 0 0; }
 .npc-bulk-help { margin:8px 0 0; padding:6px 10px; border-left:3px solid #5a5a5a; background:rgba(255, 255, 255, .03); color:#b9b9b9; font-size:.8rem; line-height:1.4; }
 .npc-bulk-help.is-danger { border-left-color:#ef4444; background:rgba(239, 68, 68, .07); color:#fecaca; }
 .npc-bulk-review { margin:14px 0 0; padding:10px 12px; border:1px solid #3a3a3a; border-radius:8px; background:#222; }
@@ -629,88 +508,26 @@
 .npc-bulk-names > li.npc-bulk-more { border-left-color:transparent; color:#9a9a9a; font-style:italic; }
 .npc-bulk-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:10px 0 0; padding-top:10px; border-top:1px solid #333; }
 .npc-bulk-confirm > label { flex:0 0 auto; color:#ccc; font-size:.85rem; }
-.npc-rel-dialog .npc-bulk-confirm > input { flex:1 1 8rem; width:auto; min-width:0; padding:6px 8px; }
-.npc-bulk-dialog .npc-rel-build-status:not(:empty) { margin-top:10px; }
-.npc-rel-dialog .npc-bulk-danger { border-color:#bd5858 !important; background:var(--chim-danger-dark, #8f3939) !important; color:#fff !important; }
-.npc-rel-dialog .npc-bulk-danger:not(:disabled):hover { background:#a34242 !important; }
+.npc-edit-dialog .npc-bulk-confirm > input { flex:1 1 8rem; width:auto; min-width:0; padding:6px 8px; }
+.npc-bulk-dialog .npc-edit-build-status:not(:empty) { margin-top:10px; }
+.npc-edit-dialog .npc-bulk-danger { border-color:#bd5858 !important; background:var(--chim-danger-dark, #8f3939) !important; color:#fff !important; }
+.npc-edit-dialog .npc-bulk-danger:not(:disabled):hover { background:#a34242 !important; }
 @media (max-width: 480px) {
     .npc-bulk-switch { grid-template-columns:minmax(0, 1fr); }
     .npc-bulk-arrow { display:none; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .npc-rel-dialog label.npc-bulk-option, .npc-library-pills > [data-npc-profiles] > summary::after { transition:none; }
+    .npc-edit-dialog label.npc-bulk-option, .npc-library-pills > [data-npc-profiles] > summary::after { transition:none; }
 }
 @media (forced-colors: active) {
-    .npc-rel-dialog label.npc-bulk-option:has(input:checked) { outline:2px solid Highlight; outline-offset:-2px; }
+    .npc-edit-dialog label.npc-bulk-option:has(input:checked) { outline:2px solid Highlight; outline-offset:-2px; }
 }
-.npc-rel-emoji { margin:0; padding:0; border:0; }
-.npc-rel-emoji-picker { display:flex; flex-wrap:wrap; gap:6px; max-height:120px; overflow-y:auto; }
-.npc-rel-emoji-picker > button { padding:8px !important; background:#262626 !important; font-size:1.2em !important; line-height:1 !important; }
-.npc-rel-emoji-picker > button[aria-pressed="true"] { border:2px solid #fde68a !important; }
-.npc-rel-emoji > p { margin:8px 0 0; color:#888; font-size:.85rem; }
-/* Build with AI: the donor's modal (grey intro, amber merge warning, 80px direction, grey Cancel, green Build), then a
-   review list in the same card styled like the relationship table (tier-coloured affinity, type icon labels). */
-.npc-rel-build h3:focus { outline:none; }
-.npc-rel-build h3:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-build .npc-rel-build-intro { color:#888; font-size:.9rem; }
-.npc-rel-build-warning { margin:0 0 12px; padding:10px 12px; border:1px solid #b8860b; border-radius:6px; background:#3a2a0a; color:#fde68a; font-size:.88rem; line-height:1.35; }
-.npc-rel-build [data-build-step="ask"] > label { display:block; margin:10px 0 4px; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog.npc-rel-build textarea { height:80px; min-height:80px !important; margin-top:0; }
-.npc-rel-build-options { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px; }
-.npc-rel-build-options > label { margin:0; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog .npc-rel-build-options > input[type="number"] { width:6.5em; padding:4px 8px; }
-.npc-rel-build-count { margin-left:auto; color:#888; font-size:.8rem; font-variant-numeric:tabular-nums; }
-.npc-rel-build-options + .npc-rel-dialog-note { margin:4px 0 0; }
-.npc-rel-build-status { min-height:1.2em; margin:10px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-rel-build-status:empty { min-height:0; margin:0; }
-.npc-rel-build-status[data-kind="ok"] { color:#86efac; }
-.npc-rel-build-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-build-lock-note { margin:0 0 10px; padding:8px 10px; border:1px solid #4a4a4a; border-radius:6px; background:#222; color:#ccc; font-size:.82rem; }
-.npc-rel-dialog label.npc-rel-build-all { margin:0 0 8px; }
-.npc-rel-build-list { display:grid; gap:8px; max-height:min(52vh, 460px); margin:0; padding:0; overflow-y:auto; list-style:none; }
-.npc-rel-build-item { padding:10px 12px; border:1px solid #3a3a3a; border-left:3px solid #4a4a4a; border-radius:6px; background:#222; }
-.npc-rel-build-item:has(input:checked) { border-color:rgba(242, 124, 17, .55); border-left-color:#f27c11; background:#262420; }
-.npc-rel-build-item[data-state="applied"] { border-left-color:#22c55e; }
-.npc-rel-build-item:is([data-state="stale"], [data-state="conflict"], [data-state="refused"], [data-state="unknown"]) { border-left-color:#ef4444; }
-.npc-rel-build-item:is([data-state="same"], [data-state="unchanged"]) { opacity:.75; }
-.npc-rel-build-item[aria-busy="true"] { cursor:progress; }
-.npc-rel-build-pick { display:flex; align-items:baseline; gap:8px; margin:0; color:#e9efff; font-size:.92rem; cursor:pointer; }
-.npc-rel-build-pick > input { width:16px; height:16px; margin:0; flex:0 0 auto; align-self:center; accent-color:#f27c11; }
-.npc-rel-build-pick > input:disabled { cursor:not-allowed; }
-.npc-rel-build-pick > input:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-rel-build-name { font-weight:600; overflow-wrap:anywhere; }
-.npc-rel-build-id { color:#888; font-size:.8rem; }
-.npc-rel-build-values { display:grid; gap:2px; margin:6px 0 0 24px; color:#b9b9b9; font-size:.82rem; }
-.npc-rel-build-now { color:#9a9a9a; }
-.npc-rel-build-new { color:#e9efff; }
-.npc-rel-build-affinity { font-variant-numeric:tabular-nums; }
-.npc-rel-build-pair-lock { color:#fde68a; font-size:.78rem; }
-.npc-rel-build-pair-lock[hidden] { display:none; }
-.npc-rel-build-reason { margin:4px 0 0 24px; color:#ccc; font-size:.82rem; font-style:italic; overflow-wrap:anywhere; }
-.npc-rel-build-item-status { margin:4px 0 0 24px; color:#9a9a9a; font-size:.8rem; overflow-wrap:anywhere; }
-.npc-rel-build-item-status[hidden] { display:none; }
-.npc-rel-build-item-status[data-kind="ok"] { color:#86efac; }
-.npc-rel-build-item-status[data-kind="error"] { color:#fca5a5; }
-.npc-rel-dialog.npc-rel-build .npc-rel-cancel { color:#888 !important; }
-.npc-rel-dialog.npc-rel-build button[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.npc-rel-dialog.npc-rel-build button[hidden] { display:none !important; }
-@media (max-width: 560px) {
-    .npc-rel-build-values, .npc-rel-build-reason, .npc-rel-build-item-status { margin-left:0; }
-    .npc-rel-build-count { margin-left:0; flex-basis:100%; }
-}
-@media (forced-colors: active) {
-    .npc-rel-build-warning, .npc-rel-build-item, .npc-rel-build-lock-note { border-color:CanvasText !important; }
-    .npc-rel-build-item:has(input:checked) { border-left-color:Highlight !important; }
-}
-@media (max-width: 760px) {
-    .npc-rel-panel label.npc-rel-lock { align-items:flex-start; font-size:.9rem; }
-    .npc-rel-lock > input { margin-top:3px; }
-}
-@media (forced-colors: active) {
-    .npc-rel-panel :is(.npc-rel-icon, .npc-rel-add-button, .npc-rel-quick > button) { border:1px solid ButtonText !important; }
-}
-/* Edit NPC, the tabs other than Relationships: the HerikaServer editor (ui/core/npc_master.php) header row, field
-   hints, Actions cards, Background Life dashboard, Schedules head, History sections and Info order. Relationship rules
+.npc-edit-build-status { min-height:1.2em; margin:10px 0 0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
+.npc-edit-build-status:empty { min-height:0; margin:0; }
+.npc-edit-build-status[data-kind="ok"] { color:#86efac; }
+.npc-edit-build-status[data-kind="error"] { color:#fca5a5; }
+/* Edit NPC, the tabs other than Sentiments: the HerikaServer editor (ui/core/npc_master.php) header row, field
+   hints, Actions cards, Background Life dashboard, Schedules head, History sections and Info order. Sentiments rules
    above are not changed here. The theme boxes every button with !important, so button sizes below are firm. */
 .npc-editor-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px 8px; margin:8px 0 0; padding:6px 0 0; border-top:1px solid #3a3a3a; }
 .npc-editor-meta .npc-meta-tags { margin:0; color:#aaa; font-size:.85rem; font-weight:400; }
@@ -986,25 +803,6 @@
 @media (forced-colors: active) {
     .npc-editor-meta .npc-meta-star { border:1px solid ButtonText !important; }
 }
-/* Donor-height table rows: cells and controls about 24-26px tall (the theme otherwise boxes inputs near 36px). */
-.npc-rel-table tbody :is(th, td) { padding:8px; }
-.npc-rel-table tbody :is(input, select) { height:24px !important; min-height:24px !important; padding-top:2px !important; padding-bottom:2px !important; font-size:.85rem !important; }
-.npc-rel-table .npc-rel-target:not([readonly]) { cursor:text; }
-/* Donor Signals cell: plain lines at .82em of the table text, 3px apart, wrapping inside the cell. app.js shortens a
-   very long message as the donor does (full text in the tooltip); overflow-wrap keeps an unbroken one inside the cell. */
-.npc-rel-table .npc-rel-signals { min-width:14rem; line-height:1.25; }
-.npc-rel-signal { display:block; margin-bottom:3px; font-size:.82em; color:#d1d5db; white-space:normal; overflow-wrap:anywhere; }
-.npc-rel-signal:last-child { margin-bottom:0; }
-.npc-rel-signal-best { color:#4ade80; }
-.npc-rel-signal-worst { color:#f87171; }
-.npc-rel-signal-fields label.npc-rel-signal-best { color:#86efac; }
-.npc-rel-signal-fields label.npc-rel-signal-worst { color:#ef4444; }
-.npc-rel-signal-fields input::placeholder { color:#9aa3b2; font-style:italic; opacity:1; }
-.npc-rel-table .npc-rel-affinity { text-align:center !important; }
-.npc-rel-signal-fields { display:grid; gap:4px; margin:8px 0; padding:8px; border:1px solid #3a3a3a; border-radius:6px; }
-.npc-rel-signal-fields legend { padding:0 4px; font-weight:600; }
-.npc-rel-signal-line { display:grid; grid-template-columns:minmax(0, 1fr) 6.5rem; gap:2px 8px; align-items:end; }
-.npc-rel-signal-line input[type="number"] { text-align:center; }
 /* History > Recent Events: a bounded list of read-only events. */
 .npc-history-scope-line { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:0 0 8px; font-size:.85rem; }
 .npc-history-choose[open] { flex-basis:100%; }
@@ -1162,7 +960,7 @@
 .npc-info-scope { margin:0 0 6px; color:#9aa3b5; font-size:.78rem; overflow-wrap:anywhere; }
 [data-npc-editor-panel] .npc-info-hint { margin:6px 0 0; color:#b9b9b9; font-size:12px; line-height:1.35; }
 .npc-info-empty { margin:0; color:#9fb1c9; font-size:.85rem; overflow-wrap:anywhere; }
-/* Relationships: Recent Middle Term Memory under the relationship table. Like the donor's middle_term_latest, one
+/* History: Recent Middle Term Memory after Recent Events. Like the donor's middle_term_latest, one
    full-width textarea (min-height 96px, #2a2a2a) and one hint; here it has its own Save memory and outcome notice. */
 [data-npc-mtm] { margin-top:12px; }
 [data-npc-mtm] .npc-tab-section-head > .npc-mtm-refresh { margin:0 !important; padding:4px 10px !important; font-size:.8rem !important; }
@@ -1534,13 +1332,12 @@ button.npc-segment:disabled { opacity:.6; cursor:not-allowed; }
 .npc-sec .npc-llm-title { color:#ddd8cf; font-size:13px; font-weight:600; white-space:normal; }
 .npc-sec .npc-llm-item + .npc-llm-item::before { content:none; }
 .npc-sec .npc-llm-item { padding:4px 9px !important; }
-.npc-actor-chips, .npc-chips, .npc-sec .npc-saved, .npc-sec .npc-rel-player-state, .npc-sec .npc-llm-list { display:flex !important; flex-wrap:wrap; gap:6px; min-width:0; margin:0; padding:0; list-style:none; }
-.npc-sec .npc-rel-player-state[hidden] { display:none !important; }
+.npc-actor-chips, .npc-chips, .npc-sec .npc-saved, .npc-sec .npc-llm-list { display:flex !important; flex-wrap:wrap; gap:6px; min-width:0; margin:0; padding:0; list-style:none; }
 .npc-actor-chips > .npc-actor-cell { min-width:0; }
-.npc-actor-chips .npc-actor-fact, .npc-chip, .npc-sec .npc-saved > div, .npc-sec .npc-rel-player-state > div, .npc-sec .npc-llm-item { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; min-width:0; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
-.npc-actor-chips .npc-actor-fact > dt, .npc-chip > dt, .npc-sec .npc-saved dt, .npc-sec .npc-rel-player-state dt { margin:0; color:#aaa69e; font-size:10.5px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; }
+.npc-actor-chips .npc-actor-fact, .npc-chip, .npc-sec .npc-saved > div, .npc-sec .npc-llm-item { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 7px; min-width:0; margin:0; padding:4px 9px; border:1px solid #343434; border-radius:6px; background:#1f1f1f; }
+.npc-actor-chips .npc-actor-fact > dt, .npc-chip > dt, .npc-sec .npc-saved dt { margin:0; color:#aaa69e; font-size:10.5px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; }
 .npc-sec .npc-saved dt::after { content:none; }
-.npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd, .npc-sec .npc-rel-player-state dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
+.npc-actor-chips .npc-actor-fact > dd, .npc-chip > dd, .npc-sec .npc-saved dd { min-height:0; margin:0; padding:0; border:0; background:none; color:#f5f1e8; font-size:13px; overflow-wrap:anywhere; }
 .npc-sec .npc-llm-row > .npc-llm-status { grid-column:2; margin:0; font-size:12px; }
 .npc-sec .npc-llm-item { font-size:12px; }
 /* Advanced: one closed block at the bottom of a tab; its summary names what is inside. */

@@ -17,18 +17,16 @@
  *     "profileSetting"  {"id", "key", "present", "value", "expected": revision}
  *     "npcSetting"      the same for an NPC
  *     "npcFavorite"     {"id", "favorite", "expected"}
- *   {"action": "relation", "opening", "request", "read", "what": "npcs", "offset", "search"}
  *   {"action": "mcm", "opening", "write", "op": "read" | "setKey" | "setFlag" | "setNumber" | "setText" |
  *    "factionStart" | "factionProgress", "setting", "value"}   the CHIM MCM tab: reads or changes one
  *     setting of CHIM's MCM page through the natives the MCM calls, or starts and follows Send All
  *     Factions. "write" counts every command of the tab in this opening.
  *   {"action": "historyInject", "opening", "read", "write", "text"}   adds an event to the history of the
  *     NPC the editor shows; that NPC also remembers it. "read" is the completed NPC read on screen.
- *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
- *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
- *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
- *     when that is no longer its current read. One of source and target is the NPC the editor
- *     shows; the other was offered by the last "npcs" read.
+ *   {"action": "relation", "opening", "request", "read", "what": "history" | "schedules", ...}
+ *     the read-only side reads of the History and Schedules tabs. Each kind counts its own "request".
+ *     "read" is the "request" of the completed NPC read the editor shows; the plugin ignores the
+ *     command when that is no longer its current read.
  * Native -> web:
  *   window.chimConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
  *     "fenced", "data"}
@@ -42,11 +40,7 @@
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
  *   window.chimConfigSetRelation(json) {"opening", "request", "what", "status", "data"}
- *     what is "npcs" or "pair"; status is "ready", "missing", "malformed" or "error". data of a ready
- *     "npcs" is {"npcs": [{"id", "name"}], "total", "offset", "pageSize"}. data of a "pair" names
- *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
- *     "target"}, "relationDetail", "customInfo", "affinity" and "type", each null when the server's
- *     value cannot be shown. The private notes of a relationship are never part of it.
+ *     what is "history" or "schedules"; status is "ready", "missing", "malformed" or "error".
  *     what "historyInject" answers an added event: "request" is its "write" and status is "saved",
  *     "refused", "not_sent", "unknown", "busy" or "invalid".
  *   window.chimConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
@@ -71,7 +65,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chimConfigVersion = 14;
+    window.chimConfigVersion = 15;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -146,20 +140,14 @@
     var focusBeforeUnsaved = null;
     // How many changed fields the question lists before Show more.
     var UNSAVED_FIRST = 3;
-    // The Relationships tab of the NPC editor: the list to pick the other NPC from, the NPC picked,
-    // the direction and the pair read for them. receipts holds the number of the newest read of each
-    // kind in this opening; an answer with any other number is ignored.
-    var relation = newRelation();
-    var relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+    // The number of the newest side read of each kind in this opening; an answer with any other
+    // number is ignored.
+    var sideReceipts = {history: '', schedules: ''};
     // The Schedules tab of the NPC editor: the NPC's schedules as last read.
     var schedulesTab = {status: 'idle', data: null};
-    // The number of the last relationship save sent; it is not reset with an opening, because the
+    // The number of the last history event sent; it is not reset with an opening, because the
     // plugin forgets it only on a close or page reload, after which this page starts again too.
-    var relationWrite = '';
-    // The number of the last history event sent, kept like relationWrite.
     var injectWrite = '';
-    // Relationship type as the server stores it: a known type, an alias or an author's own type.
-    var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
     // Profile actions: the number of the last one sent and of the one awaited, what box is open
     // ("new", "delete", "presetSave", "presetOverwrite", "copy"), the reviewed copy, the presets as
     // last listed, and the line that says how the last action ended.
@@ -277,8 +265,8 @@
     function requestRead(what, extra) {
         // The answer of a save belongs to the record on screen, so that record stays until it came.
         if (saving) { return; }
-        // The plugin forgets the relationship choices with every read of an NPC, and so does the page.
-        if (what === 'npc') { resetRelation(); }
+        // The plugin forgets the side tabs with every read of an NPC, and so does the page.
+        if (what === 'npc') { resetSideTabs(); }
         var command = extra || {};
         command.action = 'read';
         command.what = what;
@@ -395,7 +383,7 @@
 
     // True while any scope has an unsaved edit.
     function hasEdits() {
-        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; }) || isRelationDirty();
+        return Object.keys(drafts).some(function (scope) { return count(drafts, scope) > 0; });
     }
 
     // Registers the wrapper of a field so mark() can show its state, and keeps its label for the
@@ -1511,9 +1499,8 @@
         byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
         byId('editor-subtitle').textContent = npc ? [npc.shown.race, profileLabel(npc.profileId)].filter(Boolean).join(' · ') : '';
         showPortrait(byId('editor-portrait'), npc);
-        // Actions, Schedules, Relationships and History save through their own buttons, so their footer has no Save.
-        byId('save-button').hidden = editorTab === 'actions' || editorTab === 'schedules'
-            || editorTab === 'relationships' || editorTab === 'history';
+        // Actions, Schedules and History save through their own buttons, so their footer has no Save.
+        byId('save-button').hidden = editorTab === 'actions' || editorTab === 'schedules' || editorTab === 'history';
         if (busy) {
             byId('save-button').disabled = true;
             return;
@@ -1574,25 +1561,16 @@
                 note: text.editable ? '' : 'Too long or not text: not editable here. ' + WEB_NOTE}, text.value, canEdit && text.editable));
         });
         if (!canSave) { note(scope, READ_ONLY_NOTE, ''); }
-        renderRelation(npc);
         renderHistory();
         renderMoves(npc);
         renderSchedules();
     }
 
-    // ---- Relationships -------------------------------------------------------------------------
+    // ---- Side tabs ---------------------------------------------------------------------------
 
-    // The Relationships tab before anything was listed or picked.
-    function newRelation() {
-        return {list: {status: 'idle', data: null, offset: 0, search: ''}, other: null, reversed: false, pair: {status: 'none', data: null},
-            form: null, saving: '', note: '', noteKind: ''};
-    }
-
-    // Forgets the list, the NPC picked and the pair. Used when the editor closes or reads its NPC:
-    // an answer still on its way then finds nothing waiting for it.
-    function resetRelation() {
-        relation = newRelation();
-        byId('relation-search').value = '';
+    // Forgets what the History, Schedules and Actions tabs showed. Used when the editor closes or
+    // reads its NPC: an answer still on its way then finds nothing waiting for it.
+    function resetSideTabs() {
         historyTab = newHistory();
         byId('history-type').value = '';
         byId('history-inject-text').value = '';
@@ -1600,44 +1578,21 @@
         schedulesTab = {status: 'idle', data: null};
     }
 
-    // Sends one read of the Relationships tab with the next number of its kind. It names the NPC
-    // read the editor shows, so the plugin can tell a read asked for an earlier NPC from this one.
-    function sendRelationRead(what, command) {
+    // Sends one side read with the next number of its kind. It names the NPC read the editor
+    // shows, so the plugin can tell a read asked for an earlier NPC from this one.
+    function sendSideRead(what, command) {
         command.action = 'relation';
         command.what = what;
         command.read = request;
-        command.request = nextNumber(relationReceipts[what]);
-        relationReceipts[what] = command.request;
+        command.request = nextNumber(sideReceipts[what]);
+        sideReceipts[what] = command.request;
         return sendCommand(command);
     }
 
-    // Reads one page of NPCs to pick the other NPC from, with the current search text.
-    function readRelationNpcs() {
-        relation.list.status = sendRelationRead('npcs', {offset: relation.list.offset, search: relation.list.search}) ? 'loading' : 'error';
-        render();
-    }
-
-    // The pair on screen: the editor's NPC sees the other NPC, or the reverse after a switch.
-    function relationPair() {
-        return relation.reversed ? {source: relation.other.id, target: editorNpc} : {source: editorNpc, target: relation.other.id};
-    }
-
-    // Reads how the source of the pair on screen sees its target. What was shown before leaves the
-    // screen at once, so a value of another pair or direction is never read as this one.
-    function readRelationPair() {
-        if (!relation.other || !editorNpc) { return; }
-        relation.pair = {status: sendRelationRead('pair', relationPair()) ? 'loading' : 'error', data: null};
-        relation.form = null;
-        relation.note = '';
-        relation.noteKind = '';
-        render();
-    }
-
-    // The first time a side tab is shown for an NPC, its first read starts: the list of other NPCs
-    // for Relationships, the newest events for History.
-    function startRelation() {
+    // The first time a side tab is shown for an NPC, its first read starts: the newest events for
+    // History, the schedules for Schedules.
+    function startSideTab() {
         var isLoaded = editorNpc && store.npc && store.npc.id === editorNpc && view.status === 'ready' && view.what === 'npc';
-        if (isLoaded && editorTab === 'relationships' && relation.list.status === 'idle') { readRelationNpcs(); }
         if (isLoaded && editorTab === 'history' && historyTab.status === 'idle') { readHistory(); }
         if (isLoaded && editorTab === 'schedules' && schedulesTab.status === 'idle') { readSchedules(); }
     }
@@ -1699,7 +1654,7 @@
     // Reads the NPC's schedules. What was shown leaves the screen.
     function readSchedules() {
         if (!editorNpc) { return; }
-        schedulesTab = {status: sendRelationRead('schedules', {}) ? 'loading' : 'error', data: null};
+        schedulesTab = {status: sendSideRead('schedules', {}) ? 'loading' : 'error', data: null};
         render();
     }
 
@@ -1827,7 +1782,7 @@
     // Reads one page of the NPC's events at the current offset. What was shown leaves the screen.
     function readHistory() {
         if (!editorNpc) { return; }
-        historyTab.status = sendRelationRead('history', {offset: historyTab.offset}) ? 'loading' : 'error';
+        historyTab.status = sendSideRead('history', {offset: historyTab.offset}) ? 'loading' : 'error';
         historyTab.data = null;
         render();
     }
@@ -1914,289 +1869,19 @@
     function showEditorTab(name) {
         editorTab = name;
         render();
-        startRelation();
+        startSideTab();
     }
 
-    // Searches the NPC list from its first page with the text typed, bounded like the main search.
-    function searchRelationNpcs() {
-        var text = byId('relation-search').value.trim().slice(0, 64);
-        while (byteLength(text) > 64) { text = text.slice(0, -1); }
-        relation.list.search = text;
-        relation.list.offset = 0;
-        readRelationNpcs();
-    }
-
-    // One read-only value of a relationship. An empty value says "Not set"; a value the plugin could
-    // not pass on (null) says so instead of showing something else.
-    function relationField(label, value, rows) {
-        var wrapper = el('label', 'form-field');
-        wrapper.appendChild(el('span', '', label));
-        var box = el(rows ? 'textarea' : 'input');
-        if (rows) { box.rows = rows; }
-        box.readOnly = true;
-        box.value = value === null || value === undefined ? '' : String(value);
-        box.placeholder = value === null || value === undefined ? 'Cannot be shown' : 'Not set';
-        wrapper.appendChild(box);
-        if (value === null || value === undefined) {
-            wrapper.appendChild(el('small', 'field-note error', 'Could not show this value. Press Refresh to try again.'));
-        }
-        return wrapper;
-    }
-
-    // ---- Relationship editing ------------------------------------------------------------------
-
-    // The values the pair form starts from: what the last pair read showed.
-    function relationFormOf(data) {
-        return {type: data.type, affinity: String(data.affinity), relationDetail: data.relationDetail, customInfo: data.customInfo,
-            locked: data.locked === true};
-    }
-
-    // True while the pair form holds a value that differs from what the pair read showed.
-    function isRelationDirty() {
-        if (!relation.form || relation.pair.status !== 'ready') { return false; }
-        return !same(relation.form, relationFormOf(relation.pair.data));
-    }
-
-    // Checks the pair form like the server will; returns the problem to show, or ''.
-    function relationProblem() {
-        var form = relation.form;
-        var affinity = Number(form.affinity.trim());
-        if (!RELATION_TYPE_PATTERN.test(form.type)) {
-            return 'Type: one lowercase word, like friend or rival.';
-        }
-        if (form.affinity.trim() === '' || Math.floor(affinity) !== affinity || affinity < -100 || affinity > 100) {
-            return 'Affinity: a whole number from -100 to 100.';
-        }
-        if (Array.from(form.relationDetail).length > 512) { return 'Relation detail: at most 512 characters.'; }
-        if (Array.from(form.customInfo).length > 4096) { return 'Custom info: at most 4096 characters.'; }
-        if (/\u0000/.test(form.relationDetail + form.customInfo)) { return 'The texts cannot hold a NUL character.'; }
-        return '';
-    }
-
-    // Enables Save relationship and shows the form's problem, without drawing the form again.
-    function markRelationForm() {
-        var button = byId('relation-save-button');
-        if (!button) { return; }
-        var problem = relationProblem();
-        var noteNode = byId('relation-save-note');
-        button.disabled = !canSave || !!relation.saving || !isRelationDirty() || !!problem;
-        noteNode.textContent = problem || relation.note;
-        noteNode.className = 'save-note ' + (problem ? 'error' : relation.noteKind);
-    }
-
-    // One editable value of the pair form; typing changes the form only.
-    function relationInput(label, key, rows, extra) {
-        var wrapper = el('label', 'form-field');
-        wrapper.appendChild(el('span', '', label));
-        var box = el(rows ? 'textarea' : 'input');
-        if (rows) { box.rows = rows; } else { box.type = extra && extra.number ? 'number' : 'text'; }
-        if (extra && extra.number) { box.min = '-100'; box.max = '100'; box.step = '1'; }
-        if (extra && extra.maxLength) { box.maxLength = extra.maxLength; }
-        if (extra && extra.placeholder) { box.placeholder = extra.placeholder; }
-        box.id = 'relation-' + key;
-        box.value = relation.form[key];
-        box.disabled = !canSave || !!relation.saving;
-        box.addEventListener('input', function () {
-            relation.form[key] = box.value;
-            relation.note = '';
-            markRelationForm();
-        });
-        wrapper.appendChild(box);
-        return wrapper;
-    }
-
-    // Sends the pair form as one save of the pair on screen, at the revision its read showed.
-    function saveRelation() {
-        if (relation.saving || !canSave || !relation.other || relation.pair.status !== 'ready' || relationProblem() || !isRelationDirty()) { return; }
-        var pair = relationPair();
-        var form = relation.form;
-        var command = {action: 'relationSave', read: request, pair: relationReceipts.pair, write: nextNumber(relationWrite),
-            source: pair.source, target: pair.target, type: form.type, affinity: Number(form.affinity.trim()),
-            relationDetail: form.relationDetail, customInfo: form.customInfo, locked: form.locked};
-        relationWrite = command.write;
-        relation.saving = command.write;
-        relation.note = 'Saving...';
-        relation.noteKind = '';
-        if (!sendCommand(command)) {
-            relation.saving = '';
-            relation.note = 'Not saved. ' + OUTCOME_TEXT.not_sent;
-            relation.noteKind = 'error';
-        }
-        render();
-    }
-
-    // Draws the pair form: type, affinity, the two texts, the pair's own lock and Save relationship.
-    function renderRelationForm(box, data) {
-        if (!relation.form) { relation.form = relationFormOf(data); }
-        var grid = el('div', 'form-grid two-columns');
-        grid.appendChild(relationInput('Type', 'type', 0, {maxLength: 50, placeholder: 'friend, rival, liege...'}));
-        grid.appendChild(relationInput('Affinity', 'affinity', 0, {number: true, placeholder: '-100 to 100'}));
-        box.appendChild(grid);
-        box.appendChild(relationInput('Relation detail', 'relationDetail', 3));
-        box.appendChild(relationInput('Custom info', 'customInfo', 5));
-        var lock = el('label', 'check-field');
-        var check = el('input');
-        check.type = 'checkbox';
-        check.id = 'relation-locked';
-        check.checked = relation.form.locked;
-        check.disabled = !canSave || !!relation.saving;
-        check.addEventListener('change', function () {
-            relation.form.locked = check.checked;
-            relation.note = '';
-            markRelationForm();
-        });
-        lock.appendChild(check);
-        lock.appendChild(el('span', '', 'Lock automatic updates of this pair'));
-        box.appendChild(lock);
-        var bar = el('div', 'relation-save');
-        var noteNode = el('span', 'save-note');
-        noteNode.id = 'relation-save-note';
-        noteNode.setAttribute('role', 'status');
-        bar.appendChild(noteNode);
-        var undo = el('button', 'button secondary compact', 'Undo Changes');
-        undo.type = 'button';
-        undo.id = 'relation-undo';
-        undo.disabled = !!relation.saving;
-        undo.addEventListener('click', function () {
-            relation.form = relationFormOf(data);
-            relation.note = '';
-            render();
-        });
-        bar.appendChild(undo);
-        var button = el('button', 'button primary', 'Save Relationship');
-        button.type = 'button';
-        button.id = 'relation-save-button';
-        button.addEventListener('click', saveRelation);
-        bar.appendChild(button);
-        box.appendChild(bar);
-        markRelationForm();
-    }
-
-    // Draws the Relationships tab: the list to pick from, the direction line and the pair.
-    function renderRelation(npc) {
-        var name = npc.name || 'NPC ' + npc.id;
-        var list = relation.list;
-        var isListing = list.status === 'loading';
-        var holder = byId('relation-candidates');
-        clear(holder);
-        if (list.status === 'error') {
-            holder.appendChild(el('p', 'field-note error', 'The NPC list could not be read. Press Search to try again.'));
-        } else if (isListing || !list.data) {
-            holder.appendChild(el('p', 'field-note', isListing ? 'Loading NPCs...' : 'Press Search to list NPCs.'));
-        } else if (!list.data.npcs.length) {
-            holder.appendChild(el('p', 'field-note', 'No NPCs match.'));
-        } else {
-            list.data.npcs.forEach(function (candidate) {
-                var isSelf = candidate.id === npc.id;
-                var isChosen = !!relation.other && relation.other.id === candidate.id;
-                var label = candidate.name || 'NPC ' + candidate.id;
-                var button = el('button', 'relation-candidate' + (isChosen ? ' active' : ''), label + (isSelf ? ' (this NPC)' : ''));
-                button.type = 'button';
-                button.id = 'relation-npc-' + candidate.id;
-                button.title = label;
-                button.disabled = isSelf;
-                button.setAttribute('aria-pressed', isChosen ? 'true' : 'false');
-                button.addEventListener('click', function () {
-                    relation.other = {id: candidate.id, name: label};
-                    readRelationPair();
-                });
-                holder.appendChild(button);
-            });
-        }
-        var pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
-        var current = list.data ? Math.floor(list.data.offset / list.data.pageSize) + 1 : 1;
-        byId('relation-page-label').textContent = 'Page ' + current + ' of ' + pages;
-        byId('relation-previous').disabled = !list.data || isListing || current <= 1;
-        byId('relation-next').disabled = !list.data || isListing || current >= pages;
-        byId('relation-search-button').disabled = isListing;
-
-        var pair = relation.pair;
-        var from = relation.other && relation.reversed ? relation.other.name : name;
-        var to = relation.other && relation.reversed ? name : relation.other ? relation.other.name : '';
-        byId('relation-direction-label').textContent = relation.other ? 'How ' + from + ' sees ' + to : '';
-        // Before a second NPC is chosen the intro says what to do and the direction row stays out of the way.
-        byId('relation-direction-label').parentNode.hidden = !relation.other;
-        document.querySelector('[data-panel="relationships"] .relation-intro').textContent = relation.other
-            ? 'How these two NPCs see each other in this playthrough.'
-            : 'Pick an NPC to see how they and ' + name + ' see each other.';
-        byId('relation-switch').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
-        byId('relation-reload').disabled = !relation.other || pair.status === 'loading' || !!relation.saving;
-        var box = byId('relation-view');
-        clear(box);
-        if (pair.status === 'loading') {
-            box.appendChild(el('p', 'loading-row', 'Loading relationship...'));
-        } else if (pair.status === 'error') {
-            box.appendChild(el('p', 'field-note error', 'The relationship could not be read. Press Refresh to try again.'));
-        } else if (pair.status === 'missing') {
-            box.appendChild(el('p', 'field-note error', 'Not found on the server. Talk to both NPCs, then press Refresh.'));
-        } else if (pair.status === 'malformed') {
-            box.appendChild(el('p', 'field-note error', 'Could not show this. Press Refresh to try again.'));
-        } else if (pair.status === 'ready') {
-            var data = pair.data;
-            var flags = el('div', 'relation-flags');
-            flags.appendChild(el('span', 'pill' + (data.stored ? ' good' : ''), data.stored ? 'Configured' : 'Not set'));
-            box.appendChild(flags);
-            if (!data.stored) {
-                box.appendChild(el('p', 'field-note', 'Not set yet. These are the default values.'));
-            }
-            var gone = [['playthrough', 'the playthrough'], ['source', from], ['target', to]].filter(function (part) {
-                return !data.exists[part[0]];
-            }).map(function (part) { return part[1]; });
-            if (gone.length) {
-                box.appendChild(el('p', 'field-note error', 'No longer in the game: ' + gone.join(', ') + '.'));
-            }
-            if (data.editable && canSave) {
-                renderRelationForm(box, data);
-            } else {
-                var grid = el('div', 'form-grid two-columns');
-                grid.appendChild(relationField('Type', data.type, 0));
-                grid.appendChild(relationField('Affinity', data.affinity, 0));
-                box.appendChild(grid);
-                box.appendChild(relationField('Relation detail', data.relationDetail, 3));
-                box.appendChild(relationField('Custom info', data.customInfo, 5));
-                box.appendChild(el('p', 'field-note', canSave ? 'A stored relationship value is invalid.' : READ_ONLY_NOTE));
-                if (canSave) {
-                    var editPair = el('button', 'button compact', 'Edit On Web');
-                    editPair.type = 'button';
-                    editPair.dataset.web = 'npcs';
-                    box.appendChild(editPair);
-                }
-            }
-        }
-    }
-
-    // True when data has the parts the Relationships tab draws for an answer of the given kind.
-    function isValidRelation(what, data) {
-        if (!data || typeof data !== 'object') { return false; }
-        if (what === 'npcs') {
-            return Array.isArray(data.npcs) && typeof data.total === 'number' && typeof data.offset === 'number' && data.pageSize > 0
-                && data.npcs.every(function (npc) { return npc && typeof npc.id === 'number' && typeof npc.name === 'string'; });
-        }
-        var isText = function (value) { return value === null || typeof value === 'string'; };
-        return typeof data.stored === 'boolean' && !!data.exists && typeof data.exists.playthrough === 'boolean'
-            && typeof data.exists.source === 'boolean' && typeof data.exists.target === 'boolean'
-            && isText(data.relationDetail) && isText(data.customInfo) && isText(data.type)
-            && (data.affinity === null || typeof data.affinity === 'number')
-            && typeof data.editable === 'boolean' && (data.locked === null || typeof data.locked === 'boolean')
-            && (!data.editable || (typeof data.type === 'string' && typeof data.affinity === 'number' && typeof data.locked === 'boolean'
-                && typeof data.relationDetail === 'string' && typeof data.customInfo === 'string'));
-    }
-
-    // Takes the answer of a Relationships read. Only the newest read of its kind in this opening is
-    // waited for, and a pair answer must name the pair and direction still on screen.
+    // Takes the answer of a side read. Only the newest read of its kind in this opening is waited for.
     window.chimConfigSetRelation = function (json) {
         var answer;
         try { answer = JSON.parse(json); } catch (error) { return; }
-        if (answer && active && !retired && answer.opening === opening && answer.what === 'pairSave') {
-            takeRelationSave(answer);
-            return;
-        }
         if (answer && active && !retired && answer.opening === opening && answer.what === 'historyInject') {
             takeInject(answer);
             return;
         }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
-            || ['npcs', 'pair', 'history', 'schedules'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
+            || ['history', 'schedules'].indexOf(answer.what) < 0 || answer.request !== sideReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
             return;
         }
@@ -2204,45 +1889,14 @@
             if (schedulesTab.status !== 'loading') { return; }
             var isSchedules = answer.status === 'ready' && isValidSchedules(answer.data);
             schedulesTab = {status: answer.status === 'ready' && !isSchedules ? 'malformed' : answer.status, data: isSchedules ? answer.data : null};
-        } else if (answer.what === 'history') {
+        } else {
             if (historyTab.status !== 'loading') { return; }
             var isPage = answer.status === 'ready' && isValidHistory(answer.data) && answer.data.offset === historyTab.offset;
             historyTab.status = answer.status === 'ready' && !isPage ? 'malformed' : answer.status;
             historyTab.data = isPage ? answer.data : null;
-        } else if (answer.what === 'npcs') {
-            if (relation.list.status !== 'loading') { return; }
-            var isList = answer.status === 'ready' && isValidRelation('npcs', answer.data);
-            relation.list.status = isList ? 'ready' : 'error';
-            relation.list.data = isList ? answer.data : null;
-        } else {
-            if (relation.pair.status !== 'loading' || !relation.other) { return; }
-            var wanted = relationPair();
-            var named = answer.data && typeof answer.data === 'object' ? answer.data : null;
-            if (named && (named.source !== wanted.source || named.target !== wanted.target)) { return; }
-            var status = answer.status === 'ready' && !(named && isValidRelation('pair', named)) ? 'malformed' : answer.status;
-            relation.pair = {status: status, data: status === 'ready' ? named : null};
         }
         render();
     };
-
-    // How a relationship save ended. Only a confirmed save reads the pair again, which brings its new
-    // revision; any other outcome keeps the form as typed and says why.
-    function takeRelationSave(answer) {
-        if (!relation.saving || answer.request !== relation.saving || typeof answer.status !== 'string') { return; }
-        relation.saving = '';
-        if (answer.status === 'saved') {
-            readRelationPair();
-            relation.note = 'Relationship saved.';
-            relation.noteKind = 'ok';
-            render();
-            return;
-        }
-        relation.note = 'Not saved. ' + (answer.status === 'conflict'
-            ? 'It changed on the server meanwhile. Press Refresh, check the values and save again.'
-            : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
-        relation.noteKind = 'error';
-        render();
-    }
 
     // ---- Navigation ----------------------------------------------------------------------------
 
@@ -2297,15 +1951,6 @@
     // Closing the editor keeps its unsaved edits in memory; the list is read again after a save.
     function closeEditor() {
         if (saving) { return; }
-        // The relationship form is dropped with the editor, so an unsaved change there is shown first.
-        if (isRelationDirty() || relation.saving) {
-            relation.note = relation.saving ? 'A relationship save is still running.'
-                : 'Save or undo this relationship change before closing the NPC.';
-            relation.noteKind = 'error';
-            showEditorTab('relationships');
-            if (byId('relation-save-note')) { byId('relation-save-note').scrollIntoView({block: 'center'}); }
-            return;
-        }
         // Opened by the NPC editor key: there is no list to go back to, so the window closes (asking
         // first about unsaved edits).
         if (direct) {
@@ -2314,7 +1959,7 @@
         }
         var id = editorNpc;
         editorNpc = 0;
-        resetRelation();
+        resetSideTabs();
         if (editorSaved) {
             readNpcs();
         } else {
@@ -2365,14 +2010,6 @@
                 list.push({scope: scopeName(scope), field: fieldName(scope, field)});
             });
         });
-        // The relationship form keeps its own edit, apart from the drafts: it is lost on close too.
-        if (isRelationDirty() && relation.other) {
-            var pair = relationPair();
-            var names = {};
-            names[editorNpc] = scopeName('npc:' + editorNpc);
-            names[relation.other.id] = relation.other.name;
-            list.push({scope: scopeName('npc:' + editorNpc), field: 'Relationship: how ' + names[pair.source] + ' sees ' + names[pair.target]});
-        }
         return list;
     }
 
@@ -2508,8 +2145,8 @@
             npcQuery = {offset: 0, search: '', profile: 0};
             captions = {};
             hideUnsaved(false);
-            resetRelation();
-            relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
+            resetSideTabs();
+            sideReceipts = {history: '', schedules: ''};
             profileAct = newProfileAct();
             stopMcmFactions();
             mcm = newMcm();
@@ -2564,8 +2201,8 @@
         if (direct && state.status === 'loading' && editorNpc && !document.querySelector('#editor-modal :focus')) {
             document.querySelector('.editor-tab').focus();
         }
-        // An NPC read that ended while its Relationships tab is shown is followed by the list there.
-        startRelation();
+        // An NPC read that ended while its History or Schedules tab is shown is followed by that tab's read.
+        startSideTab();
         startPresets();
         // The profile list is followed by the selected profile, so the editor never shows old values.
         if (view.status === 'ready' && view.what === 'profiles' && page === 'profiles' && selectedProfile) {
@@ -2699,7 +2336,6 @@
             ]},
             {title: 'Restrictions', rows: [
                 {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
-                {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Off skips them even when their category is on.'},
                 {kind: 'flag', label: 'Named NPCs Only', setting: 'Npcs.NamedOnly', optional: true, help: 'Skips generic unnamed NPCs.'}
             ]}
         ]},
@@ -3286,29 +2922,6 @@
         tab.addEventListener('click', function () { showEditorTab(tab.getAttribute('data-tab')); });
     });
 
-    // Relationships: search, paging, the direction switch and reading the pair again. Enter in the
-    // search box searches instead of submitting the NPC form around it.
-    byId('relation-search-button').addEventListener('click', searchRelationNpcs);
-    byId('relation-search').addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.keyCode === 13) {
-            event.preventDefault();
-            searchRelationNpcs();
-        }
-    });
-    byId('relation-previous').addEventListener('click', function () {
-        relation.list.offset = Math.max(0, relation.list.offset - relation.list.data.pageSize);
-        readRelationNpcs();
-    });
-    byId('relation-next').addEventListener('click', function () {
-        relation.list.offset += relation.list.data.pageSize;
-        readRelationNpcs();
-    });
-    byId('relation-switch').addEventListener('click', function () {
-        relation.reversed = !relation.reversed;
-        readRelationPair();
-    });
-    byId('relation-reload').addEventListener('click', readRelationPair);
-
     // History: the type filter only redraws; Refresh, Newer and Older read a page.
     byId('history-type').addEventListener('change', function () { render(); });
     byId('history-refresh').addEventListener('click', readHistory);
@@ -3332,14 +2945,9 @@
         if (profileAct.presetsStatus === 'error') { profileAct.presetsStatus = 'idle'; profileAct.presetNote = ''; }
         reload();
     });
-    // On Relationships with an NPC picked, the footer Refresh reads that pair again, as the tab's own Refresh did;
-    // elsewhere it reads the NPC, and History and Schedules read again with it.
+    // The footer Refresh reads the NPC, and History and Schedules read again with it.
     byId('editor-reload').addEventListener('click', function () {
         if (saving || !editorNpc) { return; }
-        if (editorTab === 'relationships' && relation.other) {
-            if (!relation.saving && relation.pair.status !== 'loading') { readRelationPair(); }
-            return;
-        }
         reload();
     });
     // Collapsing Overrides changes the page height outside render(), so the Save fade is worked out again.
@@ -3350,7 +2958,7 @@
     // Keep the existing discard guard when leaving Settings for a server page.
     document.addEventListener('click', function (event) {
         var link = event.target.closest('[data-web]');
-        if (!link || !active || retired || saving || profileAct.pending || relation.saving || npcMove.pending) { return; }
+        if (!link || !active || retired || saving || profileAct.pending || npcMove.pending) { return; }
         unsavedThen = 'web:' + link.dataset.web;
         if (hasEdits()) { openUnsaved(); } else { sendClose(); }
     });

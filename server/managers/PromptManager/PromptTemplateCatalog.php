@@ -152,7 +152,7 @@ final class PromptTemplateCatalog
             'feature' => 'dialogue',
             'label' => 'NPC game event comment',
             'use' => 'A nearby NPC comments once on a game event such as a player level-up, a learned Word of Power or a notable kill. '
-                . 'It gets the whole dialogue prompt (profile, relationships, memories, scene and history) with the event in place of a player\'s line.',
+                . 'It gets the whole dialogue prompt (profile, memories, scene and history) with the event in place of a player\'s line.',
         ],
         'npc_quest_comment' => [
             'feature' => 'quests',
@@ -255,7 +255,7 @@ final class PromptTemplateCatalog
         'dynamic_biography' => [
             'feature' => 'biography',
             'label' => 'Dynamic profile',
-            'use' => 'Rewrites the selected profile fields, one model call each, and the recent developments from the NPC\'s recollections, recent events and relationships.',
+            'use' => 'Rewrites the selected profile fields, one model call each, and the recent developments from the NPC\'s recollections and recent events.',
         ],
         'context_episodes' => [
             'feature' => 'memory',

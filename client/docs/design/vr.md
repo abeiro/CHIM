@@ -29,7 +29,7 @@ can run on VR are listed below with their VR status.
 | Player voice for menu choices | Refused on VR | Installed | `DialogueMenu` table slot 0x01 holding SE ID 50613. Read offline: slot 0x01 holds 0x1408A1870, the VR address of 50613. `MenuTopicManager` (514959) is in the VR database. |
 | Pick up item | Not offered on VR | Offered | The nearby-item scan, which leaves out what the player holds (below). |
 | Take held item | Not offered on VR | Offered when HIGGS is installed | The object in a VR hand (below). |
-| Aimed-at reference (NPC keys, chat target, status HUD, NPC and settings pages, narrator objects, Interact, spell targets) | Left controller only | Right controller, then headset, then left controller | `skyrim/Crosshair` (below). |
+| Aimed-at reference (NPC keys, chat target, status HUD, NPC and settings pages, Item NPCs, Interact, spell targets) | Left controller only | Right controller, then headset, then left controller | `skyrim/Crosshair` (below). |
 
 ### The held object on VR
 
@@ -136,11 +136,11 @@ The microphone test stays local. Recognition shows the last known open mic confi
 
 ## Optional quick actions
 
-Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
-Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
+The installer offers the preset as **Spell Wheel VR Preset (VR Only)** in its VR Controls step.
+Install it alongside Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
 Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
 Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
-Remove the separate preset and restart to disable it. VRIK is independent.
+Reinstall without the preset and restart to disable it. VRIK is independent.
 
 ## Controller gestures
 

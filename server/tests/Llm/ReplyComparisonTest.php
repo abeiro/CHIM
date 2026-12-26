@@ -101,8 +101,8 @@ final class ReplyComparisonTest extends TestCase
             [],
             ['messages' => ReplyLogFixture::MESSAGES],
             null,
-            'worker.relationships',
-            'relationship-job',
+            'worker.sentiments',
+            'sentiment-job',
             null
         );
         $logId = (string) $entry->getId();

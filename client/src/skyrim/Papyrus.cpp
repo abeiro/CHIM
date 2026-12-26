@@ -5,7 +5,6 @@
 
 #include "features/interact/InteractExecutors.h"
 
-#include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
@@ -397,7 +396,6 @@ namespace {
         {"Npcs.Pets", [](const chim::Config& argConfig) { return argConfig.npcPets; }},
         {"Npcs.Children", [](const chim::Config& argConfig) { return argConfig.npcChildren; }},
         {"Npcs.Guards", [](const chim::Config& argConfig) { return argConfig.npcGuards; }},
-        {"Npcs.Merchants", [](const chim::Config& argConfig) { return argConfig.npcMerchants; }},
         {"Npcs.AddDistance", [](const chim::Config& argConfig) { return argConfig.npcAddDistance; }},
         {"Context.ListenDistance", [](const chim::Config& argConfig) { return argConfig.listenDistance; }},
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
@@ -1596,10 +1594,14 @@ namespace chim {
         return {};
     }
 
-    // Version from the SKSE plugin declaration and commit from BuildInfo, as the startup log shows them.
+    // Version from the plugin declaration as players see it ("4.0.0"); the startup log keeps the commit.
     std::string Papyrus::getChimVersion(RE::StaticFunctionTag*) {
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
-        return std::format("{} ({})", plugin->GetVersion().string("."), BuildInfo::BUILD_COMMIT);
+        if (!plugin) {
+            return "unknown";
+        }
+        const auto version = plugin->GetVersion();
+        return std::format("{}.{}.{}", version.major(), version.minor(), version.patch());
     }
 
     // The client ID is set only once the server's welcome arrived on the open socket and is cleared

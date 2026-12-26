@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace Chim\Tests\Edit;
 
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
-use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityCatalog;
@@ -17,24 +16,19 @@ use Chim\Core\DbManager\Editor\NpcProfileRuleLadder;
 use Chim\Core\DbManager\Editor\ProfileStarters;
 use Chim\Core\Entities\Base\AbstractNpcCustom;
 use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chim\Core\Entities\Relationships\RelationshipPair;
-use Chim\Core\Entities\Relationships\RelationshipState;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcProfileValues;
 use Chim\Core\Entities\System\OghmaValues;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
-use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
 
 final class EntityEditorTest extends TestCase
 {
@@ -135,10 +129,9 @@ final class EntityEditorTest extends TestCase
         self::assertSame(['list', 'read'], $playthrough['operations']);
         self::assertSame(PlaythroughDAO::BACKGROUND_MAX_LENGTH, $playthrough['background']['max_length']);
         self::assertSame('background', $playthrough['background']['path']);
-        self::assertSame(
-            ['method' => 'DELETE', 'marker' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER],
-            $playthrough['relationships']['bulk_removal']
-        );
+        self::assertSame('sentiments', $playthrough['sentiments']['path']);
+        self::assertSame('player', $playthrough['sentiments']['player_sentiments']['path']);
+        self::assertArrayNotHasKey('fields', $playthrough['sentiments']);
         self::assertArrayNotHasKey('background', $this->editor->describe('oghma-custom'));
         self::assertFalse($this->editor->hasPlayerBackground('npc-actor'));
     }
@@ -299,297 +292,6 @@ final class EntityEditorTest extends TestCase
             }
             $this->assertEditError(405, fn () => $editor->update('playthrough', [$other], ['player_background' => 'x']));
             self::assertSame(1, $editor->readPlayerBackground('playthrough', [$other])['revision']);
-        } finally {
-            $schema->drop();
-        }
-    }
-
-    /**
-     * One directed relationship is edited by its exact key with its revision check, and private notes never leave the editor.
-     *
-     * Covers the route's key and body checks, the refusals and their
-     * statuses, orphan rows, and the bounded prompt read, on PostgreSQL.
-     */
-    public function testRelationshipIsEditedByExactKeyOnPostgres(): void
-    {
-        $schema = PostgresTestSchema::create();
-        if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
-        }
-        $holder = null;
-        try {
-            $editor = new EntityEditor(Database::getEntityManager());
-            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
-            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
-            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
-                $schema->connection->executeStatement(
-                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
-                    ['id' => $id]
-                );
-            }
-            $npc = fn (string $name, string $metadata): int => (int) $schema->connection->fetchOne(
-                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
-                ['name' => $name, 'metadata' => $metadata]
-            );
-            $lydia = $npc('Lydia', '{"active": true}');
-            $faendal = $npc(str_repeat('F', RelationshipConfig::PROMPT_NAME_MAX + 5), '{"active": true}');
-            $sven = $npc('Sven', '{"active": "true"}');
-            $camilla = $npc('Camilla', '{"active": true}');
-            $key = static fn (string $playthrough, int|string $source, int|string $target): array => [$playthrough, 'relationships', (string) $source, (string) $target];
-            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
-            $fields = [
-                'relation_detail' => str_repeat('d', 300),
-                'custom_info' => str_repeat('é', 300),
-                'private_notes' => $secret,
-                'automatic_updates_locked' => true,
-                'baseline_affinity' => -40,
-                'baseline_type' => 'lovers',
-            ];
-
-            $description = $editor->describe('playthrough')['relationships'];
-            self::assertSame('relationships', $description['path']);
-            self::assertSame(RelationshipConfig::RELATION_DETAIL_MAX_LENGTH, $description['max_length']['relation_detail']);
-            self::assertSame(RelationshipConfig::TYPES, $description['types']);
-            self::assertSame(
-                ['method' => 'DELETE', 'body' => ['expected_revision'], 'marker' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER],
-                $description['removal']
-            );
-            self::assertArrayNotHasKey('relationships', $editor->describe('npc'));
-
-            // A -> B is created in the inactive playthrough too; B -> A stays at its defaults.
-            $saved = $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 0]);
-            self::assertTrue($saved['changed']);
-            self::assertSame(1, $saved['item']['revision']);
-            self::assertSame('romantic', $saved['item']['baseline_type']);
-            $read = $editor->readRelationship('playthrough', $key($active, $lydia, $faendal));
-            self::assertSame($secret, $read['item']['private_notes']);
-            self::assertTrue($read['exists']['target_character']);
-            $reverse = $editor->readRelationship('playthrough', $key($active, $faendal, $lydia))['item'];
-            self::assertSame([false, 0, ''], [$reverse['stored'], $reverse['revision'], $reverse['relation_detail']]);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $lydia, $faendal), $fields + ['expected_revision' => 0])['changed']);
-            self::assertFalse($editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1])['changed']);
-
-            $missing = '2b3c4d5e-6f70-4b1c-9d2e-3f4a5b6c7d8e';
-            $refusals = [
-                400 => [
-                    fn () => $editor->readRelationship('playthrough', $key(strtoupper($active), $lydia, $faendal)),
-                    fn () => $editor->readRelationship('playthrough', $key($active, '0' . $lydia, $faendal)),
-                    fn () => $editor->readRelationship('playthrough', $key($active, '-1', $faendal)),
-                    fn () => $editor->readRelationship('playthrough', $key($active, $lydia, '2147483648')),
-                    fn () => $editor->readRelationship('playthrough', $key($active, $lydia, $lydia)),
-                    fn () => $editor->readRelationship('playthrough', [$active, 'relationships', (string) $lydia]),
-                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields),
-                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1.0]),
-                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1, 'stored' => true]),
-                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), ['private_notes' => str_repeat('é', RelationshipConfig::PRIVATE_NOTES_MAX_LENGTH + 1)] + $fields + ['expected_revision' => 1]),
-                ],
-                404 => [
-                    fn () => $editor->readRelationship('playthrough', $key($missing, $lydia, $faendal)),
-                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, 2147483647), $fields + ['expected_revision' => 0]),
-                    fn () => $editor->readRelationship('npc', $key($active, $lydia, $faendal)),
-                ],
-                409 => [fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 0])],
-            ];
-            foreach ($refusals as $status => $edits) {
-                foreach ($edits as $edit) {
-                    self::assertStringNotContainsString($secret, $this->assertEditError($status, $edit));
-                }
-            }
-
-            // A creation while a load or a delete holds a character is busy: a 409, with nothing written.
-            $holder = DriverManager::getConnection($schema->connection->getParams());
-            $holder->executeStatement('SET search_path TO ' . $schema->connection->fetchOne('SHOW search_path'));
-            $holder->beginTransaction();
-            $holder->executeStatement("SELECT 1 FROM core_npc WHERE character_id = {$camilla} FOR UPDATE");
-            self::assertStringStartsWith('busy', $this->assertEditError(409, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($active, $lydia, $camilla),
-                $fields + ['expected_revision' => 0]
-            )));
-            $holder->rollBack();
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $lydia, $camilla))['item']['stored']);
-
-            // A database failure reaches neither client nor log with the row it failed on.
-            $schema->connection->executeStatement("ALTER TABLE core_relationship_config ADD CONSTRAINT no_sentinel CHECK (private_notes <> 'FAIL-{$secret}')");
-            try {
-                $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), ['private_notes' => "FAIL-{$secret}"] + $fields + ['expected_revision' => 1]);
-                self::fail('The failing write should have thrown.');
-            } catch (RuntimeException $exception) {
-                self::assertSame('relationship_storage_failed', $exception->getMessage());
-                self::assertNull($exception->getPrevious());
-            }
-
-            // Only A's own stored, non-default view of active NPCs in the active playthrough reaches a prompt, cut to its limits.
-            $editor->updateRelationship('playthrough', $key($active, $lydia, $sven), $fields + ['expected_revision' => 0]);
-            $defaults = ['relation_detail' => '', 'custom_info' => '', 'automatic_updates_locked' => true, 'baseline_affinity' => 0, 'baseline_type' => 'neutral'];
-            $editor->updateRelationship('playthrough', $key($active, $lydia, $camilla), $defaults + ['private_notes' => $secret, 'expected_revision' => 0]);
-            $pairs = RelationshipConfig::readForPrompt($active, $lydia, [$camilla, $sven, $faendal]);
-            self::assertSame([$faendal], array_column($pairs, 'target_character_id'));
-            self::assertSame(RelationshipConfig::PROMPT_PAIR_TEXT_MAX, mb_strlen($pairs[0]['relation_detail'] . $pairs[0]['custom_info']));
-            self::assertStringEndsWith('…', $pairs[0]['custom_info']);
-            self::assertSame(RelationshipConfig::PROMPT_NAME_MAX, mb_strlen($pairs[0]['target_name']));
-            self::assertStringNotContainsString($secret, json_encode($pairs, JSON_THROW_ON_ERROR));
-            self::assertArrayNotHasKey('private_notes', $pairs[0]);
-            self::assertArrayNotHasKey('signals', $pairs[0]);
-            self::assertSame([], RelationshipConfig::readForPrompt($active, $faendal, [$lydia]));
-            self::assertSame([], RelationshipConfig::readForPrompt($other, $lydia, [$faendal]));
-            $this->expectException(InvalidArgumentException::class);
-            RelationshipConfig::readForPrompt($active, $lydia, range(100, 100 + RelationshipConfig::PROMPT_MAX_TARGETS));
-        } finally {
-            if ($holder?->isTransactionActive()) {
-                $holder->rollBack();
-            }
-            $holder?->close();
-            $schema->drop();
-        }
-    }
-
-    /**
-     * Outgoing relationship rows page by target id for a verified playthrough and source, without private notes.
-     */
-    public function testListsConfiguredOutgoingRelationshipsOnPostgres(): void
-    {
-        $schema = PostgresTestSchema::create();
-        if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
-        }
-        try {
-            $editor = new EntityEditor(Database::getEntityManager());
-            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
-            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
-            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
-                $schema->connection->executeStatement(
-                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
-                    ['id' => $id]
-                );
-            }
-            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
-                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
-                ['name' => $name, 'metadata' => '{"active": true}']
-            );
-            $source = $npc('Lydia');
-            $zeta = $npc('Zeta');
-            $alpha = $npc('Alpha');
-            $middle = $npc('Middle');
-            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
-            $fields = [
-                'relation_detail' => 'Sees them clearly',
-                'custom_info' => 'secret-context',
-                'private_notes' => $secret,
-                'automatic_updates_locked' => true,
-                'baseline_affinity' => -40,
-                'baseline_type' => 'lovers',
-            ];
-            $key = static fn (string $playthrough, int $from, int $to): array => [$playthrough, 'relationships', (string) $from, (string) $to];
-            $listKey = [$active, 'relationships', (string) $source];
-            foreach ([$zeta, $alpha, $middle] as $target) {
-                self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $target), $fields + ['expected_revision' => 0])['changed']);
-            }
-            $notesOnly = ['relation_detail' => '', 'custom_info' => '', 'private_notes' => $secret, 'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral'];
-            $quiet = $npc('Quiet');
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $quiet), $notesOnly + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $alpha, $source), $fields + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $source, $alpha), $fields + ['expected_revision' => 0])['changed']);
-
-            $page = $editor->listRelationships('playthrough', $listKey, ['limit' => '2', 'offset' => '1']);
-            $ordered = [$zeta, $alpha, $middle, $quiet];
-            self::assertSame($active, $page['playthrough_id']);
-            self::assertSame($source, $page['source_character_id']);
-            self::assertSame(4, $page['total']);
-            self::assertSame([2, 1], [$page['limit'], $page['offset']]);
-            self::assertSame([$alpha, $middle], array_column($page['items'], 'target_character_id'));
-            self::assertSame(
-                ['target_character_id', 'target_name', 'affinity', 'relation_type', 'relation_detail', 'signals', 'automatic_signals', 'effective_signals'],
-                array_keys($page['items'][0])
-            );
-            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['signals']);
-            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['automatic_signals']);
-            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['effective_signals']);
-            self::assertSame([-40, 'romantic', 'Sees them clearly', 'Alpha'], [
-                $page['items'][0]['affinity'], $page['items'][0]['relation_type'], $page['items'][0]['relation_detail'], $page['items'][0]['target_name'],
-            ]);
-            self::assertStringNotContainsString($secret, json_encode($page, JSON_THROW_ON_ERROR));
-            self::assertStringNotContainsString('secret-context', json_encode($page, JSON_THROW_ON_ERROR));
-            $all = $editor->listRelationships('playthrough', $listKey, []);
-            self::assertSame($ordered, array_column($all['items'], 'target_character_id'));
-            self::assertSame([0, 'neutral', '', 'Quiet'], [
-                $all['items'][3]['affinity'], $all['items'][3]['relation_type'], $all['items'][3]['relation_detail'], $all['items'][3]['target_name'],
-            ]);
-            self::assertStringNotContainsString($secret, json_encode($all, JSON_THROW_ON_ERROR));
-            $inactive = $editor->listRelationships('playthrough', [$other, 'relationships', (string) $source], []);
-            self::assertSame([50, 0, 1, $alpha], [$inactive['limit'], $inactive['offset'], $inactive['total'], $inactive['items'][0]['target_character_id']]);
-
-            $kept = $npc('Kept');
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $kept), $notesOnly + ['expected_revision' => 0])['changed']);
-            $pair = new RelationshipPair($source, 'npc', $kept);
-            $before = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
-            self::assertNotNull($before);
-            $override = new RelationshipState(5, null, 0, 0);
-            self::assertSame(5, $override->effective($before['affinity'], $before['type'], $before['affinity_revision'], $before['type_revision'])['affinity']);
-            self::assertStringContainsString('expected_revision', $this->assertEditError(400, fn () => $editor->removeRelationship('playthrough', $key($active, $source, $kept), [])));
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->removeRelationship(
-                'playthrough',
-                $key($active, $source, $kept),
-                ['expected_revision' => 0]
-            )));
-            $removed = $editor->removeRelationship('playthrough', $key($active, $source, $kept), ['expected_revision' => 1]);
-            self::assertTrue($removed['changed']);
-            self::assertSame([true, true, 2, 2, 2, 0, 'neutral', ''], [
-                $removed['item']['stored'], $removed['item']['removed'], $removed['item']['revision'],
-                $removed['item']['affinity_baseline_revision'], $removed['item']['type_baseline_revision'],
-                $removed['item']['baseline_affinity'], $removed['item']['baseline_type'], $removed['item']['private_notes'],
-            ]);
-            $again = $editor->removeRelationship('playthrough', $key($active, $source, $kept), ['expected_revision' => 2]);
-            self::assertFalse($again['changed']);
-            self::assertSame(2, $again['item']['revision']);
-            $after = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
-            self::assertNotNull($after);
-            self::assertTrue($after['locked']);
-            self::assertSame(2, $after['affinity_revision']);
-            self::assertSame(0, $override->effective($after['affinity'], $after['type'], $after['affinity_revision'], $after['type_revision'])['affinity']);
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($active, $source, $kept),
-                $notesOnly + ['expected_revision' => 0]
-            )));
-            $hidden = $editor->listRelationships('playthrough', $listKey, []);
-            self::assertNotContains($kept, array_column($hidden['items'], 'target_character_id'));
-            self::assertContains($quiet, array_column($hidden['items'], 'target_character_id'));
-            $restored = $editor->updateRelationship('playthrough', $key($active, $source, $kept), $notesOnly + ['expected_revision' => 2]);
-            self::assertTrue($restored['changed']);
-            self::assertSame([false, 3, 2], [$restored['item']['removed'], $restored['item']['revision'], $restored['item']['affinity_baseline_revision']]);
-            self::assertSame(0, $override->effective(0, 'neutral', $restored['item']['affinity_baseline_revision'], $restored['item']['type_baseline_revision'])['affinity']);
-            self::assertContains($kept, array_column($editor->listRelationships('playthrough', $listKey, [])['items'], 'target_character_id'));
-            $unused = $npc('Unused');
-            $absent = $editor->removeRelationship('playthrough', $key($active, $source, $unused), ['expected_revision' => 0]);
-            self::assertSame([false, false, false, 0], [$absent['changed'], $absent['item']['stored'], $absent['item']['removed'], $absent['item']['revision']]);
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->removeRelationship(
-                'playthrough',
-                $key($active, $source, $unused),
-                ['expected_revision' => 1]
-            )));
-
-            $schema->connection->executeStatement('DELETE FROM core_npc WHERE character_id = :id', ['id' => $zeta]);
-            $orphan = $editor->listRelationships('playthrough', $listKey, ['limit' => 1, 'offset' => 0]);
-            self::assertSame([$zeta, 'NPC #' . $zeta], [$orphan['items'][0]['target_character_id'], $orphan['items'][0]['target_name']]);
-            self::assertSame($secret, $editor->readRelationship('playthrough', $key($active, $source, $zeta))['item']['private_notes']);
-
-            $missing = '2b3c4d5e-6f70-4b1c-9d2e-3f4a5b6c7d8e';
-            foreach ([
-                fn () => $editor->listRelationships('playthrough', [strtoupper($active), 'relationships', (string) $source], []),
-                fn () => $editor->listRelationships('playthrough', [$active, 'relationships', '0' . $source], []),
-                fn () => $editor->listRelationships('playthrough', $listKey, ['limit' => '0']),
-                fn () => $editor->listRelationships('playthrough', $listKey, ['limit' => '501']),
-                fn () => $editor->listRelationships('playthrough', $listKey, ['offset' => '1000001']),
-                fn () => $editor->listRelationships('playthrough', $listKey, ['q' => 'Lydia']),
-            ] as $edit) {
-                self::assertStringNotContainsString($secret, $this->assertEditError(400, $edit));
-            }
-            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->listRelationships('playthrough', [$missing, 'relationships', (string) $source], [])));
-            $this->assertEditError(404, fn () => $editor->listRelationships('npc', $listKey, []));
-            $schema->connection->executeStatement('DELETE FROM core_npc WHERE character_id = :id', ['id' => $source]);
-            self::assertStringContainsString('source character', $this->assertEditError(404, fn () => $editor->listRelationships('playthrough', $listKey, [])));
-            self::assertSame($secret, $editor->readRelationship('playthrough', $key($active, $source, $zeta))['item']['private_notes']);
         } finally {
             $schema->drop();
         }
@@ -1112,7 +814,7 @@ final class EntityEditorTest extends TestCase
     }
 
     /**
-     * Relationship evaluation and biography generation show their own connector or the fallback their runtime uses,
+     * Biography generation shows its own connector or the fallback its runtime uses,
      * and the Background Life switch shows a pause without dropping its connector.
      */
     public function testTaskConnectorPreviewsFollowTheirRuntimeFallbacks(): void
@@ -1122,22 +824,15 @@ final class EntityEditorTest extends TestCase
         $manager = new ConfigManager();
         $route = fn (string $key): array => $this->editor->llmRouting()['background'][$key];
         $view = static fn (array $summary): array => [$summary['connector_id'], $summary['source'], $summary['resolved_from'], $summary['enabled']];
-        $relationships = ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID;
         $biography = ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID;
 
-        self::assertSame([null, 'unset', null, true], $view($route($relationships)));
         self::assertSame([null, 'unset', null, true], $view($route($biography)));
         $manager->set(ConfigManager::LLM_DEFAULT, $default);
-        self::assertSame([$default, 'llm_global', 'default_background', true], $view($route($relationships)));
         // Biography generation never used the default background model, and still does not.
         self::assertSame([null, 'unset', null, true], $view($route($biography)));
         $manager->set(ConfigManager::LLM_CHARACTER, $characters);
-        self::assertSame([$characters, 'characters', 'characters', true], $view($route($relationships)));
         self::assertSame([$characters, 'characters', 'characters', true], $view($route($biography)));
-        $manager->set($relationships, $own);
         $manager->set($biography, $own);
-        $manager->set(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, false);
-        self::assertSame([$own, 'category', null, false], $view($route($relationships)));
         self::assertSame([$own, 'category', null, true], $view($route($biography)));
         // A connector a task names cannot be deleted from under it.
         $this->assertEditError(409, fn () => $this->editor->delete('llm-connector', [(string) $own]));
@@ -1705,435 +1400,6 @@ final class EntityEditorTest extends TestCase
      * Runs an edit that must fail, checks the status it reports, and returns its message.
      */
     /**
-     * DELETE and PATCH need the npc-relationships marker. GET and PUT do not, so the existing editor keeps working.
-     */
-    public function testRelationshipDeleteAndRetargetNeedSameOrigin(): void
-    {
-        $local = [
-            'HTTP_HOST' => 'localhost:8081',
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_ORIGIN' => 'http://localhost:8081',
-            'HTTP_SEC_FETCH_SITE' => 'same-origin',
-            'HTTP_X_CHIM_REQUEST' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER,
-        ];
-
-        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'GET'));
-        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'PUT'));
-        self::assertNull(EntityEditor::relationshipOriginRefusal([], 'PUT'));
-        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'DELETE'));
-        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'PATCH'));
-        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'DELETE'));
-        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'PATCH'));
-        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_X_CHIM_REQUEST' => 'npc-schedules'] + $local, 'DELETE'));
-        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_ORIGIN' => 'http://evil.example'] + $local, 'PATCH'));
-    }
-
-    /**
-     * Authored signals stay off the six fields, and a retarget tombs the old key in the same transaction.
-     */
-    public function testRelationshipSignalsAndRetargetOnPostgres(): void
-    {
-        $schema = PostgresTestSchema::create();
-        if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
-        }
-        try {
-            $editor = new EntityEditor(Database::getEntityManager());
-            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
-            $schema->connection->executeStatement(
-                'INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, true, NOW(), NOW())',
-                ['id' => $active]
-            );
-            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
-                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
-                ['name' => $name, 'metadata' => '{"active": true}']
-            );
-            $source = $npc('Lydia');
-            $target = $npc('Faendal');
-            $destination = $npc('Camilla');
-            $occupied = $npc('Sven');
-            $key = static fn (int $to): array => [$active, 'relationships', (string) $source, (string) $to];
-            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
-            $fields = [
-                'relation_detail' => 'Sees them clearly',
-                'custom_info' => 'secret-context',
-                'private_notes' => $secret,
-                'automatic_updates_locked' => false,
-                'baseline_affinity' => -40,
-                'baseline_type' => 'rival',
-            ];
-            $signals = [
-                'last' => 'Shared a watch',
-                'best' => 'Stood together at the gate',
-                'worst' => 'Left without a word',
-                'best_delta' => 12,
-                'worst_delta' => -7,
-            ];
-            $empty = RelationshipConfig::EMPTY_SIGNALS;
-
-            $created = $editor->updateRelationship('playthrough', $key($target), $fields + ['expected_revision' => 0]);
-            self::assertSame([false, false, 1, 1, 1], [
-                $created['item']['removed'], $created['item']['stored'] === false, $created['item']['revision'],
-                $created['item']['affinity_baseline_revision'], $created['item']['type_baseline_revision'],
-            ]);
-            self::assertFalse($created['item']['removed']);
-            self::assertSame($empty, $created['item']['signals']);
-
-            $withSignals = $editor->updateRelationship('playthrough', $key($target), $fields + ['signals' => $signals, 'expected_revision' => 1]);
-            self::assertTrue($withSignals['changed']);
-            self::assertSame([2, 1, 1, $signals], [
-                $withSignals['item']['revision'], $withSignals['item']['affinity_baseline_revision'],
-                $withSignals['item']['type_baseline_revision'], $withSignals['item']['signals'],
-            ]);
-            $kept = $editor->updateRelationship('playthrough', $key($target), ['relation_detail' => 'Sees them still'] + $fields + ['expected_revision' => 2]);
-            self::assertSame([3, 1, $signals, $secret], [
-                $kept['item']['revision'], $kept['item']['affinity_baseline_revision'], $kept['item']['signals'], $kept['item']['private_notes'],
-            ]);
-            $cleared = $editor->updateRelationship('playthrough', $key($target), $fields + ['relation_detail' => 'Sees them still', 'signals' => $empty, 'expected_revision' => 3]);
-            self::assertSame($empty, $cleared['item']['signals']);
-            self::assertSame(1, $cleared['item']['affinity_baseline_revision']);
-            $restoredSignals = $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['relation_detail' => 'Sees them still', 'signals' => $signals, 'expected_revision' => 4]
-            );
-            self::assertSame(5, $restoredSignals['item']['revision']);
-            self::assertSame(1, $restoredSignals['item']['type_baseline_revision']);
-
-            $listed = $editor->listRelationships('playthrough', [$active, 'relationships', (string) $source], []);
-            self::assertSame($signals, $listed['items'][0]['signals']);
-            self::assertStringNotContainsString($secret, json_encode($listed, JSON_THROW_ON_ERROR));
-            self::assertStringNotContainsString('secret-context', json_encode($listed, JSON_THROW_ON_ERROR));
-
-            self::assertStringContainsString('exactly last', $this->assertEditError(400, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['last' => 'Only one'], 'expected_revision' => 5]
-            )));
-            self::assertStringContainsString('UTF-8', $this->assertEditError(400, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['last' => "\xC3\x28"] + $signals, 'expected_revision' => 5]
-            )));
-            self::assertStringContainsString('best_delta', $this->assertEditError(400, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['best_delta' => 1.5] + $signals, 'expected_revision' => 5]
-            )));
-
-            $pair = new RelationshipPair($source, 'npc', $target);
-            $override = new RelationshipState(5, null, 1, 1);
-            $before = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
-            self::assertSame(-35, $override->effective($before['affinity'], $before['type'], $before['affinity_revision'], $before['type_revision'])['affinity']);
-            $removed = $editor->removeRelationship('playthrough', $key($target), ['expected_revision' => 5]);
-            self::assertSame([true, 6, 6, 6, '', $empty], [
-                $removed['item']['removed'], $removed['item']['revision'], $removed['item']['affinity_baseline_revision'],
-                $removed['item']['type_baseline_revision'], $removed['item']['private_notes'], $removed['item']['signals'],
-            ]);
-            $after = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
-            self::assertTrue($after['locked']);
-            self::assertSame(0, $override->effective($after['affinity'], $after['type'], $after['affinity_revision'], $after['type_revision'])['affinity']);
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['relation_detail' => 'Sees them still', 'signals' => $signals, 'expected_revision' => 5]
-            )));
-            $defaults = [
-                'relation_detail' => '', 'custom_info' => '', 'private_notes' => '',
-                'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral',
-            ];
-            $revived = $editor->updateRelationship('playthrough', $key($target), $defaults + ['signals' => $signals, 'expected_revision' => 6]);
-            self::assertSame([false, 7, 6, $signals, ''], [
-                $revived['item']['removed'], $revived['item']['revision'], $revived['item']['affinity_baseline_revision'],
-                $revived['item']['signals'], $revived['item']['private_notes'],
-            ]);
-
-            self::assertTrue($editor->updateRelationship('playthrough', $key($occupied), $fields + ['expected_revision' => 0])['changed']);
-            self::assertStringStartsWith('target_exists', $this->assertEditError(409, fn () => $editor->retargetRelationship(
-                'playthrough',
-                $key($target),
-                ['target_character_id' => $occupied, 'expected_revision' => 7]
-            )));
-            self::assertSame(7, $editor->readRelationship('playthrough', $key($target))['item']['revision']);
-            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->retargetRelationship(
-                'playthrough',
-                $key($target),
-                ['target_character_id' => 2147483647, 'expected_revision' => 7]
-            )));
-            self::assertStringContainsString('target_character_id', $this->assertEditError(400, fn () => $editor->retargetRelationship(
-                'playthrough',
-                $key($target),
-                ['target_character_id' => $destination, 'expected_revision' => 7, 'signals' => $signals]
-            )));
-            self::assertStringStartsWith('not_stored', $this->assertEditError(409, fn () => $editor->retargetRelationship(
-                'playthrough',
-                $key($destination),
-                ['target_character_id' => $occupied, 'expected_revision' => 0]
-            )));
-
-            $moved = $editor->retargetRelationship('playthrough', $key($target), ['target_character_id' => $destination, 'expected_revision' => 7]);
-            self::assertTrue($moved['changed']);
-            self::assertSame([$destination, 1, 1, $signals, '', false], [
-                $moved['item']['target_character_id'], $moved['item']['revision'], $moved['item']['affinity_baseline_revision'],
-                $moved['item']['signals'], $moved['item']['private_notes'], $moved['item']['removed'],
-            ]);
-            self::assertSame([$target, true, 8, 8, $empty, ''], [
-                $moved['previous_item']['target_character_id'], $moved['previous_item']['removed'], $moved['previous_item']['revision'],
-                $moved['previous_item']['type_baseline_revision'], $moved['previous_item']['signals'], $moved['previous_item']['relation_detail'],
-            ]);
-            self::assertTrue($moved['exists']['target_character']);
-            $oldBaseline = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
-            self::assertTrue($oldBaseline['locked']);
-            self::assertSame(8, $oldBaseline['affinity_revision']);
-            $newBaseline = (new RelationshipBatchDAO($schema->connection))->baseline($active, new RelationshipPair($source, 'npc', $destination));
-            self::assertFalse($newBaseline['locked']);
-            self::assertSame(1, $newBaseline['affinity_revision']);
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($target),
-                $fields + ['expected_revision' => 7]
-            )));
-            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->retargetRelationship(
-                'playthrough',
-                $key($target),
-                ['target_character_id' => $destination, 'expected_revision' => 7]
-            )));
-            $page = $editor->listRelationships('playthrough', [$active, 'relationships', (string) $source], []);
-            $shown = array_column($page['items'], 'target_character_id');
-            self::assertContains($destination, $shown);
-            self::assertNotContains($target, $shown);
-            self::assertSame($signals, $page['items'][array_search($destination, $shown, true)]['signals']);
-        } finally {
-            $schema->drop();
-        }
-    }
-
-    /**
-     * Confirmed clear tombstones every current outgoing row of one scope, including rows outside the page.
-     *
-     * A held row lock or an exhausted revision leaves every sibling unchanged.
-     * An advisory lock on the same scope stops the clear and a new insert.
-     * Incoming rows, other playthroughs, checkpoints and an NPC delete stay put.
-     */
-    public function testClearsAllOutgoingRelationshipsOnPostgres(): void
-    {
-        $schema = PostgresTestSchema::create();
-        if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
-        }
-        $holder = null;
-        try {
-            $editor = new EntityEditor(Database::getEntityManager());
-            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
-            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
-            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
-                $schema->connection->executeStatement(
-                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
-                    ['id' => $id]
-                );
-            }
-            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
-                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
-                ['name' => $name, 'metadata' => '{"active": true}']
-            );
-            $source = $npc('Lydia');
-            $alpha = $npc('Alpha');
-            $beta = $npc('Beta');
-            $gamma = $npc('Gamma');
-            $quiet = $npc('Quiet');
-            $incoming = $npc('Incoming');
-            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
-            $fields = [
-                'relation_detail' => 'Sees them clearly',
-                'custom_info' => 'secret-context',
-                'private_notes' => $secret,
-                'automatic_updates_locked' => true,
-                'baseline_affinity' => -40,
-                'baseline_type' => 'lovers',
-            ];
-            $signals = ['last' => 'met', 'best' => 'helped', 'worst' => 'argued', 'best_delta' => 4, 'worst_delta' => -3];
-            $notesOnly = [
-                'relation_detail' => '', 'custom_info' => '', 'private_notes' => $secret,
-                'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral',
-            ];
-            $key = static fn (string $playthrough, int $from, int $to): array => [$playthrough, 'relationships', (string) $from, (string) $to];
-            $listKey = [$active, 'relationships', (string) $source];
-            $clear = fn (array $values = ['confirm' => true], array $query = []) => $editor->clearOutgoingRelationships(
-                'playthrough',
-                $listKey,
-                $values,
-                $query
-            );
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $alpha), $fields + ['signals' => $signals, 'expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $beta), $notesOnly + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $gamma), $fields + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $quiet), $fields + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->removeRelationship('playthrough', $key($active, $source, $quiet), ['expected_revision' => 1])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $incoming, $source), $fields + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $source, $alpha), $fields + ['expected_revision' => 0])['changed']);
-            $schema->connection->executeStatement(
-                'INSERT INTO core_relationship_checkpoint (token, playthrough_id, version, state) VALUES (:token, :playthrough, 1, CAST(:state AS jsonb))',
-                ['token' => '11111111-1111-4111-8111-111111111111', 'playthrough' => $active, 'state' => '{"pair":"kept"}']
-            );
-            $storedRows = (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config');
-            $quietBefore = $editor->readRelationship('playthrough', $key($active, $source, $quiet))['item'];
-
-            self::assertStringContainsString('confirm', $this->assertEditError(400, fn () => $clear(['confirm' => false])));
-            self::assertStringContainsString('confirm', $this->assertEditError(400, fn () => $clear(['confirm' => true, 'expected_revision' => 1])));
-            self::assertStringContainsString('query', $this->assertEditError(400, fn () => $clear(['confirm' => true], ['limit' => '1'])));
-            $page = $editor->listRelationships('playthrough', $listKey, ['limit' => '1', 'offset' => '0']);
-            self::assertSame(3, $page['total']);
-            self::assertSame([$alpha], array_column($page['items'], 'target_character_id'));
-            self::assertSame($storedRows, (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config'));
-
-            $holder = DriverManager::getConnection($schema->connection->getParams());
-            $holder->executeStatement('SET search_path TO ' . $schema->connection->fetchOne('SHOW search_path'));
-            $holder->beginTransaction();
-            $holder->executeStatement(
-                'SELECT 1 FROM core_relationship_config WHERE playthrough_id = :playthrough AND source_character_id = :source '
-                . 'AND target_character_id = :target FOR UPDATE',
-                ['playthrough' => $active, 'source' => $source, 'target' => $alpha],
-                ['source' => ParameterType::INTEGER, 'target' => ParameterType::INTEGER]
-            );
-            $schema->connection->executeStatement("SET lock_timeout = '1s'");
-            try {
-                $clear();
-                self::fail('A clear should wait for the held outgoing row.');
-            } catch (RuntimeException $exception) {
-                self::assertSame('relationship_storage_failed', $exception->getMessage());
-                self::assertStringNotContainsString($secret, $exception->getMessage());
-            }
-            $holder->rollBack();
-            $schema->connection->executeStatement('SET lock_timeout = 0');
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $gamma))['item']['removed']);
-            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item']['relation_detail']);
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $beta))['item']['removed']);
-            self::assertSame(1, $editor->readRelationship('playthrough', $key($active, $source, $beta))['item']['revision']);
-
-            $alphaPair = new RelationshipPair($source, 'npc', $alpha);
-            $betaPair = new RelationshipPair($source, 'npc', $beta);
-            $batch = new RelationshipBatchDAO($schema->connection);
-            $alphaOverride = new RelationshipState(5, null, 1, 1);
-            $betaOverride = new RelationshipState(9, null, 0, 0);
-            $alphaBefore = $batch->baseline($active, $alphaPair);
-            $betaBefore = $batch->baseline($active, $betaPair);
-            self::assertSame(-35, $alphaOverride->effective($alphaBefore['affinity'], $alphaBefore['type'], $alphaBefore['affinity_revision'], $alphaBefore['type_revision'])['affinity']);
-            self::assertFalse($betaBefore['locked']);
-            self::assertSame(9, $betaOverride->effective($betaBefore['affinity'], $betaBefore['type'], $betaBefore['affinity_revision'], $betaBefore['type_revision'])['affinity']);
-
-            $cleared = $clear();
-            self::assertSame(
-                ['playthrough_id' => $active, 'source_character_id' => $source, 'removed_count' => 3],
-                $cleared
-            );
-            self::assertStringNotContainsString($secret, json_encode($cleared, JSON_THROW_ON_ERROR));
-            self::assertSame(0, $editor->listRelationships('playthrough', $listKey, ['limit' => '1'])['total']);
-            self::assertSame($storedRows, (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config'));
-            $alphaAfter = $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item'];
-            $betaAfter = $editor->readRelationship('playthrough', $key($active, $source, $beta))['item'];
-            $gammaAfter = $editor->readRelationship('playthrough', $key($active, $source, $gamma))['item'];
-            self::assertSame([true, 2, 2, 2, '', RelationshipConfig::EMPTY_SIGNALS, ''], [
-                $alphaAfter['removed'], $alphaAfter['revision'], $alphaAfter['affinity_baseline_revision'],
-                $alphaAfter['type_baseline_revision'], $alphaAfter['private_notes'], $alphaAfter['signals'], $alphaAfter['relation_detail'],
-            ]);
-            self::assertSame([true, 2, 2, 2, ''], [
-                $betaAfter['removed'], $betaAfter['revision'], $betaAfter['affinity_baseline_revision'],
-                $betaAfter['type_baseline_revision'], $betaAfter['private_notes'],
-            ]);
-            self::assertTrue($gammaAfter['removed']);
-            self::assertSame(2, $gammaAfter['affinity_baseline_revision']);
-            $alphaBaseline = $batch->baseline($active, $alphaPair);
-            $betaBaseline = $batch->baseline($active, $betaPair);
-            self::assertTrue($alphaBaseline['locked']);
-            self::assertSame(0, $alphaOverride->effective($alphaBaseline['affinity'], $alphaBaseline['type'], $alphaBaseline['affinity_revision'], $alphaBaseline['type_revision'])['affinity']);
-            self::assertTrue($betaBaseline['locked']);
-            self::assertSame(2, $betaBaseline['affinity_revision']);
-            self::assertSame(0, $betaOverride->effective($betaBaseline['affinity'], $betaBaseline['type'], $betaBaseline['affinity_revision'], $betaBaseline['type_revision'])['affinity']);
-            self::assertSame($quietBefore['revision'], $editor->readRelationship('playthrough', $key($active, $source, $quiet))['item']['revision']);
-            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $incoming, $source))['item']['relation_detail']);
-            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($other, $source, $alpha))['item']['relation_detail']);
-            self::assertSame(['pair' => 'kept'], json_decode((string) $schema->connection->fetchOne(
-                'SELECT state::text FROM core_relationship_checkpoint WHERE token = :token',
-                ['token' => '11111111-1111-4111-8111-111111111111']
-            ), true, 8, JSON_THROW_ON_ERROR));
-            self::assertSame(0, $clear()['removed_count']);
-            self::assertSame($alphaAfter['revision'], $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item']['revision']);
-
-            $epsilon = $npc('Epsilon');
-            $delta = $npc('Delta');
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $epsilon), $fields + ['expected_revision' => 0])['changed']);
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $delta), $fields + ['expected_revision' => 0])['changed']);
-            $max = PHP_INT_MAX;
-            $schema->connection->executeStatement(
-                'UPDATE core_relationship_config SET revision = :revision, affinity_baseline_revision = :revision, type_baseline_revision = :revision '
-                . 'WHERE playthrough_id = :playthrough AND source_character_id = :source AND target_character_id = :target',
-                ['revision' => $max, 'playthrough' => $active, 'source' => $source, 'target' => $delta],
-                ['revision' => ParameterType::INTEGER, 'source' => ParameterType::INTEGER, 'target' => ParameterType::INTEGER]
-            );
-            self::assertStringStartsWith('revision_exhausted', $this->assertEditError(409, $clear));
-            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['relation_detail']);
-            self::assertSame(1, $editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['revision']);
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['removed']);
-            self::assertSame($max, $editor->readRelationship('playthrough', $key($active, $source, $delta))['item']['revision']);
-
-            $doomed = $npc('Doomed');
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $doomed, $alpha), $fields + ['expected_revision' => 0])['changed']);
-            $schema->connection->executeStatement(
-                'DELETE FROM core_npc WHERE character_id = :id',
-                ['id' => $doomed],
-                ['id' => ParameterType::INTEGER]
-            );
-            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->clearOutgoingRelationships(
-                'playthrough',
-                [$active, 'relationships', (string) $doomed],
-                ['confirm' => true],
-                []
-            )));
-            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $doomed, $alpha))['item']['relation_detail']);
-
-            $blocked = $npc('Blocked');
-            $kept = $npc('Kept');
-            $extra = $npc('Extra');
-            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $blocked, $kept), $fields + ['expected_revision' => 0])['changed']);
-            $holder->beginTransaction();
-            $holder->executeStatement(
-                'SELECT pg_advisory_xact_lock(hashtext(:playthrough), :source)',
-                ['playthrough' => $active, 'source' => $blocked],
-                ['source' => ParameterType::INTEGER]
-            );
-            $schema->connection->executeStatement("SET lock_timeout = '1s'");
-            try {
-                $editor->clearOutgoingRelationships('playthrough', [$active, 'relationships', (string) $blocked], ['confirm' => true], []);
-                self::fail('A clear should wait for the outgoing scope lock.');
-            } catch (RuntimeException $exception) {
-                self::assertSame('relationship_storage_failed', $exception->getMessage());
-            }
-            self::assertStringStartsWith('busy', $this->assertEditError(409, fn () => $editor->updateRelationship(
-                'playthrough',
-                $key($active, $blocked, $extra),
-                $fields + ['expected_revision' => 0]
-            )));
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $blocked, $extra))['item']['stored']);
-            self::assertFalse($editor->readRelationship('playthrough', $key($active, $blocked, $kept))['item']['removed']);
-            $holder->rollBack();
-            $schema->connection->executeStatement('SET lock_timeout = 0');
-            self::assertSame(1, $editor->clearOutgoingRelationships(
-                'playthrough',
-                [$active, 'relationships', (string) $blocked],
-                ['confirm' => true],
-                []
-            )['removed_count']);
-        } finally {
-            if ($holder?->isTransactionActive()) {
-                $holder->rollBack();
-            }
-            $holder?->close();
-            $schema->connection->executeStatement('SET lock_timeout = 0');
-            $schema->drop();
-        }
-    }
-
-    /**
      * Assignment rule tools: a preview names the rule above that takes some NPCs, a stale reorder is refused,
      * and apply changes only NPCs still as listed and unlocked, then undo puts them back once.
      */
@@ -2409,7 +1675,7 @@ final class EntityEditorTest extends TestCase
             self::assertCount(15, $stored(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS));
             self::assertSame([1, false, false, false, false, 20, 25, 2, 5, 45], array_map($stored, [
                 'conversations.generations', ConfigManager::BGL_LLM_ENABLED, ConfigManager::BGL_AUTO_ENROLL_ENABLED,
-                ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
+                ConfigManager::SENTIMENTS_ENABLED, ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED, ConfigManager::MIDDLE_TERM_MIN_MEMORIES,
                 ConfigManager::EVENT_COMMENTS_CHANCE, ConfigManager::UNPROMPTED_MAX_PER_10_MINUTES, ConfigManager::INTERJECTIONS_CHANCE,
                 ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS]));
             self::assertSame(['absent', 'absent'], array_map($stored, ['memory.middle_term.enabled', ConfigManager::CONTEXT_HISTORY_MODE]));
@@ -2547,7 +1813,7 @@ final class EntityEditorTest extends TestCase
             self::assertTrue($stored(ConfigManager::SINGLE_MODEL_MODE));
             self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED));
             self::assertTrue((new ConfigManager())->get(ConfigManager::BGL_LLM_ENABLED));
-            self::assertFalse($stored(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
+            self::assertFalse($stored(ConfigManager::SENTIMENTS_ENABLED));
             $this->assertEditError(409, fn () => $run(['action' => 'apply', 'revision' => $plan['revision']] + $single));
         } finally {
             $base->setValue(null, $original);

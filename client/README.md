@@ -24,11 +24,13 @@ Threads: only `src/skyrim/` and the features it calls touch engine objects, on t
 Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard), or with
-`[Menu] ToggleKey` in `chim.ini` (unbound by default). It offers Chat, the passive Context Window
-switch, Diaries, Server Home, the Info HUD switch (On or Off; `[Menu]
-ShowInfoHud` turns it on at startup), Interact, Settings and, under Tools, Utilities, and shows
-the plugin version in its footer. A compact tip beside the control under the mouse or with keyboard
-focus repeats the footer help in the CHIM menu and Utilities. Escape closes to gameplay. `[Chat] ContextKey` (unbound by default)
+`[Menu] ToggleKey` in `chim.ini` (unbound by default). It offers Chat, Interact, Create Character,
+Item NPC, Diaries, Background Life, Custom Location, Utilities, Server Home (the server home page
+in the in-game browser), Plugins, the Recent Context switch for the passive Context Window and the
+Info HUD switch (On or Off; `[Menu] ShowInfoHud` turns it on at startup). **Player** and
+**Settings** sit in its header, and the footer shows the plugin version. A compact tip beside the
+control under the mouse or with keyboard focus repeats the footer help in the CHIM menu and
+Utilities. Escape closes to gameplay. `[Chat] ContextKey` (unbound by default)
 shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
 own windows.
 
@@ -92,13 +94,6 @@ A save without a stored playthrough ID (made before playthrough IDs existed, or 
 without the plugin) gets an ID made from its save file name (`playthrough_from_save` in the log), so
 loading the same save file again, even after the game restarts, keeps one playthrough.
 
-When relationship checkpoints are available, `save/loaded` also carries the co-save's
-`relationship_checkpoint` record (version 1) and, beside it, `relationship_retention: true`. The
-server's reply must echo the sent token, `playthrough_id` and `session_id` with a UUID `grant`. It may
-add `retained_token`, a different lowercase UUID, when the server keeps a newer token for this
-playthrough; the plugin then adopts that token with the grant, so later saves write it and later
-requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
-reply for an older load, is refused whole and the load gets no grant.
 
 A load that rewinds at least `timeline.rollback_prompt_days` in-game days (server setting, default 1)
 is archived by the server as another timeline before it answers; the `save/loaded` (or `save/created`)
@@ -260,7 +255,7 @@ description returns, and cancelling the turn discard the pending client result.
 
 ## Player profile and portraits
 
-Open **Player** beside **Narrators** in the CHIM menu. Character, Voice & dialogue and Diary
+Open **Player** beside **Settings** in the CHIM menu header. Character, Voice & dialogue and Diary
 share the web Player editor in the in-game browser. **My diary** in Diaries goes straight to
 the Diary tab. The editor opens the loaded playthrough. Saving a biography, appearance, speech
 style or sharing preference affects that character. Voice settings apply across playthroughs.

@@ -6,7 +6,8 @@
 #                          warning (Data/ wins, then the root, then plugin/). That fallback is
 #                          refused, with nothing changed, when the destination CHIM.esp already
 #                          has the order records.
-#   LICENSE                from the repository root, when it exists
+#   LICENSE, CREDITS.md    from the repository root, and client/THIRD_PARTY_NOTICES.md; the deploy
+#   THIRD_PARTY_NOTICES.md stops, with nothing changed, when one of them is missing
 #   PrismaUI/, SKSE/, ...  the contents of the repository's Data folder, as is, except that a
 #                          SKSE/Plugins/chim.ini already in a folder this script does not clear
 #                          is kept, so a deploy never replaces the player's settings
@@ -28,7 +29,14 @@
 # CHIM_PAPYRUS_OUTPUT_DIR (where the compiled .pex files are) and CHIM_CONSOLIDATED_PLUGIN (the
 # generated CHIM.esp with the order records, empty when this build does not generate it).
 
-set(CHIM_DEPLOY_ROOT_FILES CHIM.esp LICENSE)
+set(CHIM_DEPLOY_ROOT_FILES CHIM.esp)
+# The licence, credits and notices every package must carry. LICENSE and CREDITS.md cover the whole
+# repository, so they live one level above CHIM_SOURCE_DIR (client/).
+set(CHIM_DEPLOY_LEGAL_FILES
+	"${CHIM_SOURCE_DIR}/../LICENSE"
+	"${CHIM_SOURCE_DIR}/../CREDITS.md"
+	"${CHIM_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+)
 
 foreach(requiredVariable CHIM_SOURCE_DIR CHIM_BINARY_DIR CHIM_DEPLOY_DIR CHIM_PLUGIN_FILE)
 	if(NOT DEFINED ${requiredVariable})
@@ -38,6 +46,11 @@ endforeach()
 
 # Every check on the inputs runs here, before anything in the destination is removed, created or
 # copied, so a deploy that stops leaves an existing mod folder exactly as it was.
+foreach(legalFile IN LISTS CHIM_DEPLOY_LEGAL_FILES)
+	if(NOT EXISTS "${legalFile}")
+		message(FATAL_ERROR "Deploy: ${legalFile} is missing; every package must carry it. Nothing was changed in ${CHIM_DEPLOY_DIR}.")
+	endif()
+endforeach()
 if(CHIM_CONSOLIDATED_PLUGIN)
 	# Only the exact file this build generates is accepted, so an older plugin left in the build
 	# folder is never packaged, and a build that should have generated it stops instead of
@@ -91,6 +104,7 @@ elseif(EXISTS "${CHIM_DEPLOY_DIR}/SKSE/Plugins/chim.ini")
 	set(keepInstalledIni TRUE)
 endif()
 file(MAKE_DIRECTORY "${CHIM_DEPLOY_DIR}")
+file(COPY ${CHIM_DEPLOY_LEGAL_FILES} DESTINATION "${CHIM_DEPLOY_DIR}")
 
 foreach(rootFile IN LISTS CHIM_DEPLOY_ROOT_FILES)
 	if(rootFile STREQUAL "CHIM.esp" AND CHIM_CONSOLIDATED_PLUGIN)

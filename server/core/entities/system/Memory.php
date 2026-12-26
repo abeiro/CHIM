@@ -119,7 +119,7 @@ class Memory extends AbstractMemory
      *
      * @param array<int, int> $eventIds
      * @param array<int, int> $characterIds
-     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array, affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
+     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
      */
     public static function captureContextWork(string $playthroughId, array $eventIds, array $characterIds): array
     {

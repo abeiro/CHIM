@@ -110,6 +110,21 @@ namespace chim {
         bool refreshNpcProfile(std::int64_t argCharacter, const std::string& argPlaythrough, const std::string& argSession,
             std::uint64_t argOriginEpoch, Callback argCallback);
 
+        // The in-game Plugins window's calls (server/api/v1/plugins.php). Each is queued like get() and is never
+        // withdrawn by a new load. The writes carry X-Chim-Request: plugins with an Origin of the configured server
+        // address, so they pass SameOriginRequest from any machine. argId must be a plugin id
+        // (^[a-z][a-z0-9]*(-[a-z0-9]+)*$, at most 64 bytes); another id is refused and logged, and argCallback is then
+        // not called.
+        // GET /api/v1/plugins?fields=summary: every installed plugin, without README, tables or settings.
+        bool getPluginSummaries(Callback argCallback);
+        // GET /api/v1/plugins/<id>/settings?for=game: the plugin's settings form, without "ingame": false settings.
+        bool getPluginSettings(const std::string& argId, Callback argCallback);
+        // PATCH /api/v1/plugins/<id>/settings?for=game with only the changed names; null resets one to its default
+        // (clears a secret). The body may hold a typed secret, so its ids are never logged.
+        bool patchPluginSettings(const std::string& argId, nlohmann::json argChanges, Callback argCallback);
+        // POST /api/v1/plugins/<id>/enable, or /disable when argEnabled is false.
+        bool setPluginEnabled(const std::string& argId, bool argEnabled, Callback argCallback);
+
         // Queues a settings update with the same load and send admission checks as POST.
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
@@ -222,6 +237,15 @@ namespace chim {
         ApiResponse postNavGraph(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int NAV_GRAPH_TIMEOUT_SECONDS = 60;
 
+        // Sends the Data/CHIM/ auto-import file hash list (POST /api/v1/imports/sync) outside the ordered queue.
+        ApiResponse postAutoImportSync(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int AUTO_IMPORT_SYNC_TIMEOUT_SECONDS = 15;
+
+        // Uploads one Data/CHIM/ CSV or JSON file (POST /api/v1/imports/upload?...) outside the ordered queue.
+        ApiResponse postAutoImportFile(const std::string& argPath, const std::string& argBytes, const char* argMime,
+            std::stop_token argStop) const;
+        static constexpr int AUTO_IMPORT_UPLOAD_TIMEOUT_SECONDS = 60;
+
     private:
         // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
@@ -244,9 +268,14 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
-            // Optional GET or POST headers.
+            // Optional request headers, sent with every method.
             Headers        headers;
+            // When set, nothing of the body (not even its correlation ids) is logged: it may hold a secret.
+            bool           secretBody = false;
         };
+
+        // The correlation ids of argRequest's body for a log line, or none for a secret body.
+        static std::string logIds(const Request& argRequest);
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.
         bool enqueue(Request argRequest);

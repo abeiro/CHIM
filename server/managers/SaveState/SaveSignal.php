@@ -10,9 +10,7 @@
  * expected_control_revision, load_generation, starts_load and
  * registration_protocol) are refused, so a client that still sends them
  * learns that this server does not follow them instead of being half
- * understood. On save.loaded, relationship_retention is read only beside
- * relationship_checkpoint; an invalid value disqualifies the relationship
- * checkpoint but never the NPC load.
+ * understood.
  *
  * The optional "player" object reports the character the game is playing:
  * name, race, level, location and save_file, each optional. A malformed
@@ -26,7 +24,6 @@ declare(strict_types=1);
 
 namespace Chim\Managers\SaveState;
 
-use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
 use Chim\Lib\Logger;
 use InvalidArgumentException;
 
@@ -65,7 +62,6 @@ final class SaveSignal
         public readonly string $playthroughId,
         public readonly int $gamets,
         public readonly ?string $sessionId = null,
-        public readonly ?RelationshipLoadRequest $relationship = null,
         public readonly ?array $player = null,
         public readonly bool $newGame = false,
     ) {
@@ -98,19 +94,11 @@ final class SaveSignal
         // Only a missing field means "not sent"; a sent null or any other non-UUID is refused.
         $sessionId = array_key_exists('session_id', $input) ? self::uuid($input['session_id'], 'session_id') : null;
 
-        $relationship = $expectedType === self::SAVE_LOADED && array_key_exists('relationship_checkpoint', $input)
-            ? RelationshipLoadRequest::decode(
-                $input['relationship_checkpoint'],
-                array_key_exists('relationship_retention', $input),
-                $input['relationship_retention'] ?? null
-            )
-            : null;
-
         $player = array_key_exists('player', $input) ? self::player($input['player'], $playthroughId) : null;
 
         $newGame = $expectedType === self::SAVE_CREATED && ($input['new_game'] ?? false) === true;
 
-        return new self($expectedType, $playthroughId, $gamets, $sessionId, $relationship, $player, $newGame);
+        return new self($expectedType, $playthroughId, $gamets, $sessionId, $player, $newGame);
     }
 
     /**

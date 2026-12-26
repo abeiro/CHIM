@@ -1,22 +1,22 @@
 <?php
 
 /**
- * Learns the sentiment relationships of NPCs toward the player in the background (trial, Phase 1).
+ * Learns the sentiments of NPCs toward the player in the background (trial, Phase 1).
  *
- * A unit is one NPC with relationships.sentiments.enabled that talked with the player (or already has a snapshot)
+ * A unit is one NPC with sentiments.enabled that talked with the player (or already has a snapshot)
  * and has events or diary entries after its last snapshot. The unit reads its newest snapshot and the next events
  * and diaries in one short worker-control capture, evaluates them with the decision model outside any
- * transaction (SentimentEngine, at most relationships.sentiments.evaluations_per_pass model requests per unit), and
+ * transaction (SentimentEngine, at most sentiments.evaluations_per_pass model requests per unit), and
  * appends the new snapshot only while the capture still holds: a save or load meanwhile drops the result, and the
  * next run starts again from the newest surviving snapshot, where the reply cache makes the repeated questions free.
- * An NPC that was never evaluated starts where relationships.sentiments.backfill says (its whole history, the last
+ * An NPC that was never evaluated starts where sentiments.backfill says (its whole history, the last
  * days, or now); a start other than the beginning is stored at once as a snapshot, so it does not move.
  *
  * Recalculations (core_npc_sentiment_recalculation) run first: each pass advances a job's own state the same way
  * and, once it has caught up, replaces the pair's snapshots with it and deletes the job. While a job waits, its
- * NPC is not evaluated the ordinary way. All model requests share relationships.sentiments.requests_per_hour
- * (counted in core_llm_request_log); when it is used up the worker stays idle. The old relationship worker is not
- * touched. Without a decision connector the worker stays idle.
+ * NPC is not evaluated the ordinary way. All model requests share sentiments.requests_per_hour
+ * (counted in core_llm_request_log); when it is used up the worker stays idle. Without a decision connector the
+ * worker stays idle.
  */
 declare(strict_types=1);
 
@@ -80,7 +80,7 @@ final class SentimentWorker implements WorkerInterface
 
     public function description(): string
     {
-        return 'Learns the sentiment relationships of enabled NPCs toward the player from their dialogue, diaries, thoughts, fights and trades.';
+        return 'Learns the sentiments of enabled NPCs toward the player from their dialogue, diaries, thoughts, fights and trades.';
     }
 
     /**
@@ -93,9 +93,24 @@ final class SentimentWorker implements WorkerInterface
         if ($playthroughId === null) {
             return 0;
         }
-        $jobs = NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId);
+        $config = $this->config ?? new ConfigManager();
+        $jobs = self::enabledJobs($playthroughId, $config);
 
-        return count($jobs) + count($this->pending($playthroughId, $this->config ?? new ConfigManager(), $jobs));
+        return count($jobs) + count($this->pending($playthroughId, $config, $jobs));
+    }
+
+    /**
+     * Pending recalculations of NPCs that still have Sentiments on. A job of an NPC switched off waits,
+     * spending nothing, and resumes when it is switched on again.
+     *
+     * @return list<int>
+     */
+    private static function enabledJobs(string $playthroughId, ConfigManager $config): array
+    {
+        return array_values(array_filter(
+            NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId),
+            static fn (int $characterId): bool => SentimentManager::enabledFor($config, $characterId)
+        ));
     }
 
     /**
@@ -108,7 +123,7 @@ final class SentimentWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no_active_playthrough');
         }
         $config = $this->config ?? new ConfigManager();
-        $jobs = NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId);
+        $jobs = self::enabledJobs($playthroughId, $config);
         $pending = $this->pending($playthroughId, $config, $jobs);
         if ($pending === [] && $jobs === []) {
             return (new WorkerReport(self::NAME))->finish(0);
@@ -136,7 +151,10 @@ final class SentimentWorker implements WorkerInterface
             if ($limits->reached($attempted) || $limits->stopRequested()) {
                 break;
             }
-            $limit = $budget === null ? $perPass : min($perPass, $budget - $evaluator->requests);
+            // Read again for each NPC: the request log counts every process's requests (this run's included) as they
+            // start, so a report from the editor or another run spends from the same hourly budget.
+            $remaining = $budget === null ? null : self::remainingBudget($config);
+            $limit = $remaining === null ? $perPass : min($perPass, $remaining);
             if ($limit <= 0) {
                 break;
             }
@@ -176,7 +194,7 @@ final class SentimentWorker implements WorkerInterface
      */
     public static function remainingBudget(ConfigManager $config): ?int
     {
-        $perHour = $config->get(ConfigManager::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR);
+        $perHour = $config->get(ConfigManager::SENTIMENTS_REQUESTS_PER_HOUR);
         if (!is_int($perHour) || $perHour <= 0) {
             return null;
         }
@@ -189,7 +207,7 @@ final class SentimentWorker implements WorkerInterface
      */
     public static function evaluationsPerPass(ConfigManager $config): int
     {
-        $value = $config->get(ConfigManager::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS);
+        $value = $config->get(ConfigManager::SENTIMENTS_EVALUATIONS_PER_PASS);
 
         return is_int($value) && $value > 0 ? $value : self::MAX_EVALUATIONS;
     }
@@ -223,7 +241,7 @@ final class SentimentWorker implements WorkerInterface
      */
     public static function connectorId(ConfigManager $config): ?int
     {
-        return ConfigManager::usableDecisionConnectorId($config->decisionConnectorId(ConfigManager::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID));
+        return ConfigManager::usableDecisionConnectorId($config->decisionConnectorId(ConfigManager::SENTIMENTS_CONNECTOR_ID));
     }
 
     /**
@@ -303,11 +321,7 @@ final class SentimentWorker implements WorkerInterface
         $diaryId = $cursor['diary']['id'] > 0 ? (int) $cursor['diary']['id'] : null;
         if ($caughtUp) {
             $snapshot = $eventId === null && $diaryId === null ? null : self::snapshotOf($playthroughId, $characterId, $state, $parameters);
-            $published = Playthrough::withCurrentWorkerCapture($captured, static function () use ($jobId, $snapshot): bool {
-                NpcSentimentRecalculationDAO::finish($jobId, $snapshot);
-
-                return true;
-            });
+            $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): bool => NpcSentimentRecalculationDAO::finish($jobId, $snapshot));
         } else {
             $spent = $evaluator->requests - $requests;
             $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): bool => NpcSentimentRecalculationDAO::advance($jobId, $state, $eventId, $diaryId, $engine->evaluations, $spent));

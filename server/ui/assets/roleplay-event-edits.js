@@ -21,7 +21,6 @@
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const KEPT = {
         in_progress: 'the game is still answering it',
-        relationship_proof: 'a relationship change cites it',
         diary: 'has a diary entry (tick the diary box below to include it)',
     };
 

@@ -220,6 +220,11 @@ if ($route === 'plugins/sync' || $route === 'plugins/sync/problem' || str_starts
     require __DIR__ . '/v1/plugins-sync.php';
     return;
 }
+// Automatic Data/CHIM/ CSV and JSON imports from the game run before plugin filters too.
+if ($route === 'imports/sync' || $route === 'imports/upload') {
+    require __DIR__ . '/v1/imports-sync.php';
+    return;
+}
 // The game's reports of plugin actions, overrides and actor state, comment results and the routes an
 // plugin's own plugin calls through CHIM run before any plugin filter too, so none can fake one.
 if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route', 'plugins/ask'], true)) {
@@ -882,7 +887,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             $decoded = (object) array_intersect_key((array) $decoded, array_flip([
                 'type', 'playthrough_id', 'session_id', 'chain_id', 'parent_request_id', 'members',
                 'responder_rid', 'responder_character_id', 'gamets', 'gametm', 'load_generation', 'client_load_id',
-                'relationship_context', ActorVoiceState::RESPONDER_FIELD,
+                ActorVoiceState::RESPONDER_FIELD,
                 CompanionOrders::SLEEP_CAPABILITY, ToastAction::CAPABILITY, ActionReceipt::CAPABILITY,
             ]));
             $body = json_encode($decoded, JSON_THROW_ON_ERROR);

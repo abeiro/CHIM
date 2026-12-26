@@ -5,8 +5,9 @@
 //
 // Mod events sent here: CHIM_Ready, CHIM_PluginsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
 // CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened, CHIM_MenuClosed, CHIM_RouteAnswered and CHIM_AskAnswered. SpeakerManager
-// sends CHIM_LineSpoken and CHIM_LineEmotion, PluginSync CHIM_PluginRemoved, PluginTurns CHIM_PluginTurnResult and
-// PluginRpc CHIM_MemoryAdded, CHIM_DiaryWritten, CHIM_RelationshipSettled and CHIM_PlanFinished, through sendModEvent.
+// sends CHIM_LineSpoken and CHIM_LineEmotion, PluginSync CHIM_PluginRemoved and CHIM_Plugin_<snake>_SettingsChanged,
+// PluginTurns CHIM_PluginTurnResult and PluginRpc CHIM_MemoryAdded, CHIM_DiaryWritten and CHIM_PlanFinished, through
+// sendModEvent.
 // CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
@@ -35,7 +36,7 @@ namespace chim {
         // Which game and which game client this is. The plugin sync sends both, and CHIM_Ready carries HOST_ID in strArg,
         // so the server and other mods can tell games and game clients apart (game-api.md, sync.md).
         static constexpr auto GAME_ID = "skyrim";
-        static constexpr auto HOST_ID = "chim4";
+        static constexpr auto HOST_ID = "chim";
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -53,13 +54,17 @@ namespace chim {
         // chim's own happenings, sent by PluginRpc's plugin.core_event while a plugin lists them in game_events.
         static constexpr auto MEMORY_ADDED_EVENT = "CHIM_MemoryAdded";
         static constexpr auto DIARY_WRITTEN_EVENT = "CHIM_DiaryWritten";
-        static constexpr auto RELATIONSHIP_SETTLED_EVENT = "CHIM_RelationshipSettled";
         static constexpr auto PLAN_FINISHED_EVENT = "CHIM_PlanFinished";
         // The answers of CHIM_API.CallRoute and CHIM_API.Ask, and the most bytes their strArg JSON holds.
         static constexpr auto ROUTE_ANSWERED_EVENT = "CHIM_RouteAnswered";
         static constexpr auto ASK_ANSWERED_EVENT = "CHIM_AskAnswered";
         static constexpr std::size_t MAX_ANSWER_EVENT_BYTES = 4096;
         static constexpr std::size_t MAX_ANSWER_TOKEN_BYTES = 128;
+        // CHIM_Plugin_<snake>_SettingsChanged, which PluginSync sends after a save changed a plugin's settings; plugins
+        // cannot send it themselves (PluginRpc plugin.mod_event). Its strArg, the changed names, holds at most
+        // MAX_SETTINGS_CHANGED_BYTES.
+        static constexpr auto SETTINGS_CHANGED_NAME = "SettingsChanged";
+        static constexpr std::size_t MAX_SETTINGS_CHANGED_BYTES = 4096;
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
         // Largest radius FindNearbyActor accepts, in game units, and the longest name it looks for, in bytes.
@@ -175,6 +180,9 @@ namespace chim {
         static std::string getPluginVersion(RE::StaticFunctionTag*, std::string argId);
         static bool isPluginEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion);
         static std::string getPluginSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey);
+        static std::int32_t getPluginSettingInt(RE::StaticFunctionTag*, std::string argId, std::string argKey, std::int32_t argDefault);
+        static float getPluginSettingFloat(RE::StaticFunctionTag*, std::string argId, std::string argKey, float argDefault);
+        static bool getPluginSettingBool(RE::StaticFunctionTag*, std::string argId, std::string argKey, bool argDefault);
         static bool setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds);
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
         static bool clearActorStateForAll(RE::StaticFunctionTag*, std::string argKey);

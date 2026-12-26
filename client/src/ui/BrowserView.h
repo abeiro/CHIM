@@ -13,10 +13,11 @@ namespace chim {
     class BrowserView {
     public:
         // The only server pages this view opens. Each maps to one fixed chim path in serverUrl; there is
-        // no way to ask for any other path.
-        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, SERVER_PLUGINS, MODELS, PROFILES, PLAYER, PLAYER_DIARY, NARRATOR_DIARY, NARRATORS, PROMPTS, NPCS, SETTINGS };
+        // no way to ask for any other path. PLUGIN_PAGE is a plugin's own web page (openPluginPage).
+        enum class Page { HOME, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, MODELS, PROFILES, PLAYER, PLAYER_DIARY, NARRATOR_DIARY, NARRATORS, PROMPTS, NPCS, SETTINGS,
+            PLUGIN_PAGE };
         // Page version checked against window.chimBrowserVersion before the view is used.
-        static constexpr auto PAGE_VERSION = "4";
+        static constexpr auto PAGE_VERSION = "5";
         // Creates only the local shell; no server page is loaded until an explicit open.
         static void init();
         // The CHIM menu releases focus before this view loads one of the fixed pages.
@@ -28,6 +29,11 @@ namespace chim {
         static std::string portraitUrl(const nlohmann::json& argItem, std::string_view argRace = {});
         // For a window that has already closed itself and given up focus, such as Background Life.
         static void openAfterHandoff(Page argPage, std::int64_t argRecord = 0);
+        // Opens a plugin's own web page after the Plugins window closed itself. argPath is the server's
+        // "plugin/<id>/web/<file>" path; anything else is refused (isPluginPagePath).
+        static void openPluginPage(const std::string& argPath);
+        // Whether argPath is a plugin web page path this view may open: plugin/<id>/web/ plus plain segments.
+        static bool isPluginPagePath(const std::string& argPath);
         // A game transition discards the page, including drafts; submitted saves are not rolled back.
         static void onGameEnding();
         // Admission checks run on the game thread.
@@ -38,6 +44,8 @@ namespace chim {
         struct Destination {
             Page page;
             std::int64_t record = 0;
+            // PLUGIN_PAGE only: the checked plugin/<id>/web/ path.
+            std::string pluginPath;
         };
         static void openReady(Destination argPage);
         // A replacement local document must complete its own version handshake.

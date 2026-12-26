@@ -201,7 +201,7 @@ original event date and authored importance stay intact. Multiple episodes from 
 episode removes its contribution. Retrieval itself never writes a link.
 
 The scene comes with the `MemoryRecallQuery`: the request's `locationId`, its
-`relationshipTargetIds` (the placed NPCs of the scene) and the mood of the
+`sceneCharacterIds` (the other placed NPCs of the scene) and the mood of the
 NPC's newest own line in the selected history. `recallAfterReply()` orders
 its candidates for the scene of the prompt just built, with the mood of the
 reply itself as the current mood when the reply gave one, so the memory it

@@ -295,6 +295,29 @@ final class PluginHost
     }
 
     /**
+     * Tells one plugin's handlers of an event hook, and no other plugin's, that something happened to its own work.
+     *
+     * Only that plugin is loaded, and only when it declared the hook.
+     *
+     * @throws InvalidArgumentException When the hook is not an event that runs while the caller waits.
+     */
+    public function notifyFor(string $id, string $hook, ?object $event = null): void
+    {
+        $this->requireKind($hook, [Hooks::EVENT]);
+        if (!in_array($id, $this->registry->idsFor($hook), true)) {
+            return;
+        }
+        if (!isset($this->registered[$id]) && !isset($this->stopped[$id])) {
+            $this->register($id);
+        }
+        $handlers = array_values(array_filter($this->handlers[$hook] ?? [], static fn (array $entry): bool => $entry['id'] === $id));
+        usort($handlers, static fn (array $a, array $b): int => [$a['priority'], $a['sequence']] <=> [$b['priority'], $b['sequence']]);
+        foreach ($handlers as $entry) {
+            $this->call($entry, $hook, $event);
+        }
+    }
+
+    /**
      * Queues a deferred event for every enabled plugin that declared the hook; it never delays or breaks the caller.
      *
      * Nothing is loaded here: the plugins run later, in the plugin-events

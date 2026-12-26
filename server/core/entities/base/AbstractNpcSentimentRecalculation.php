@@ -5,7 +5,7 @@
  *
  * NpcSentimentRecalculationDAO writes and reads the rows with DBAL; the mapping is read-only and declares columns
  * only, so the foreign keys (ON DELETE SET NULL from the cursor event and diary), the expression index and the
- * CHECKs stay owned by migration Version00000000000008, which test schemas run.
+ * CHECKs stay owned by the release baseline in core/dbmanager/schema, which test schemas run.
  */
 declare(strict_types=1);
 

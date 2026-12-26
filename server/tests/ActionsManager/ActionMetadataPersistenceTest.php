@@ -258,7 +258,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         };
         $active = static fn (): bool => true;
         [$accepted, $answers, $refusals] = GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $active, $ask
+            $orders, $roster, $input, new DialogueIntent(false), static fn (): bool => false, $active, $ask
         );
         self::assertSame(['Lydia'], array_column($accepted, 'name'));
         self::assertSame(['accept', 'refuse', 'clarify', 'unavailable', 'unknown'], array_column($answers, 'answer'));
@@ -278,7 +278,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         // When planning spent the shared budget, willingness must not start another call.
         $seen = [];
         [$expired] = GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $active, $ask, hrtime(true)
+            $orders, $roster, $input, new DialogueIntent(false), static fn (): bool => false, $active, $ask, hrtime(true)
         );
         self::assertSame([], $expired);
         self::assertSame([], $seen);
@@ -287,7 +287,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $seen = [];
         $inactive = static fn (): bool => false;
         self::assertSame([[], [], []], GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, $inactive, $inactive, $ask
+            $orders, $roster, $input, new DialogueIntent(false), $inactive, $inactive, $ask
         ));
         self::assertSame([], $seen);
 
@@ -296,7 +296,7 @@ final class ActionMetadataPersistenceTest extends TestCase
             return $seen !== [];
         };
         self::assertSame([[], [], []], GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, $cancel, $active, $ask
+            $orders, $roster, $input, new DialogueIntent(false), $cancel, $active, $ask
         ));
         self::assertCount(1, $seen);
     }

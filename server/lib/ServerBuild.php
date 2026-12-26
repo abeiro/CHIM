@@ -21,7 +21,9 @@ use Chim\Managers\ContextManager\EventCommentCatalog;
 
 final class ServerBuild
 {
-    public const PRODUCT_VERSION = '0.1.0';
+    public const PRODUCT_VERSION = '4.0.0';
+    // Release date of PRODUCT_VERSION, local date YYYY-MM-DD as CHIM 3 wrote it. Home shows it beside the version.
+    public const RELEASE_DATE = '2026-12-24';
     public const UNKNOWN_VERSION = 'unknown';
     // Protocol this server speaks with the plugin. Raised only for a change an older plugin cannot follow.
     public const PROTOCOL = 1;
@@ -195,6 +197,9 @@ final class ServerBuild
     // This server installs plugins from the game mod: POST plugins/sync, the uploads and the install (sync protocol 1).
     public const PLUGIN_SYNC = true;
 
+    // This server imports loose Data/CHIM/ CSV and JSON packs automatically: POST imports/sync and POST imports/upload.
+    public const CSV_AUTO_IMPORT = true;
+
     // The plugin.* pushes on /rpc, dialogue.plugin_turn, the narrator "plugin" trigger,
     // POST plugins/action-result and plugins/override, and plugins.status pushes on the game socket.
     public const PLUGIN_GAME = true;
@@ -331,6 +336,7 @@ final class ServerBuild
                     'take_held_item' => self::TAKE_HELD_ITEM,
                     'open_mic' => self::OPEN_MIC,
                     'plugin_sync' => self::PLUGIN_SYNC,
+                    'csv_auto_import' => self::CSV_AUTO_IMPORT,
                     'plugin_game' => self::PLUGIN_GAME,
                     // The in-game distro assistant (api/v1/assistant/game.php): its target, turns, audio and cancel.
                     'distro_assistant' => true,

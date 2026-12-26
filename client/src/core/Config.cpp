@@ -3,6 +3,7 @@
 
 #include "core/Config.h"
 
+#include "core/DefaultIni.h"
 #include "core/Log.h"
 
 #include <spdlog/fmt/ranges.h>
@@ -91,7 +92,6 @@ namespace chim {
             {"Npcs.Pets", "Npcs", "Pets", 0.0f, 2.0f, 1.0f},
             {"Npcs.Children", "Npcs", "Children", 0.0f, 2.0f, 1.0f},
             {"Npcs.Guards", "Npcs", "Guards", 0.0f, 2.0f, 1.0f},
-            {"Npcs.Merchants", "Npcs", "Merchants", 0.0f, 2.0f, 1.0f},
             {"Npcs.AddDistance", "Npcs", "AddDistance", 0.0f, 100000.0f, 1.0f},
             {"Context.ListenDistance", "Context", "ListenDistance", 1.0f, 100000.0f, 1.0f},
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
@@ -405,6 +405,12 @@ namespace chim {
         // Reads "key=value" lines; ";" and "#" start comments and "[name]" opens a section.
         get().vr = argVr;
         iniPath = argPath;
+        {
+            // The installer ships no chim.ini: a missing file is written from the built-in default, and
+            // the settings a newer CHIM added are added to an existing one, before it is read.
+            std::lock_guard lock(iniLock);
+            DefaultIni::ensure(argPath);
+        }
         std::ifstream file(argPath);
         if (!file) {
             spdlog::warn("config_default reason=file_not_found path={}", argPath.string());
@@ -497,8 +503,6 @@ namespace chim {
                 readMode(key, value, config.npcChildren);
             } else if (section == "npcs" && key == "guards") {
                 readMode(key, value, config.npcGuards);
-            } else if (section == "npcs" && key == "merchants") {
-                readMode(key, value, config.npcMerchants);
             } else if (section == "npcs" && key == "namedonly") {
                 config.npcNamedOnly = flag(value);
             } else if (section == "npcs" && key == "always") {

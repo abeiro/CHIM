@@ -15,6 +15,7 @@ namespace Chim\Core\DbManager\Dao;
 
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\Entities\System\GestureVariant;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -97,10 +98,18 @@ final class GestureVariantAdminDAO
         );
     }
 
-    /** Serialize imports with switches. Reimporting a mapping keeps the user's current switch. */
+    /**
+     * Replace one mod's clips with the file, serialized with switches. IDs that stay keep the user's current switch;
+     * that mod's IDs the file no longer lists are removed, as Remove pack would.
+     */
     public static function importClips(array $rows): void
     {
         self::transaction(static function (Connection $connection) use ($rows): void {
+            $connection->executeStatement(
+                'DELETE FROM core_gesture_clip WHERE mod = ? AND id NOT IN (?)',
+                [reset($rows)['mod'], array_column($rows, 'id')],
+                [ParameterType::STRING, ArrayParameterType::STRING]
+            );
             foreach ($rows as $row) {
                 $count = $connection->executeStatement(
                     'INSERT INTO core_gesture_clip (id, name, category, mod, animation, gender, enabled) '

@@ -47,7 +47,9 @@ final class PluginSync
     public const MAX_SYNC_BYTES = 65536;
     public const CHUNK_BYTES = 1048576;
     // The game client a sync without "host" comes from: CHIM's chim.dll for Skyrim.
-    public const DEFAULT_HOST = 'chim4';
+    public const DEFAULT_HOST = 'chim';
+    // core_config_setting key holding the "dll" version of the last accepted sync, shown on Home. Not a setting.
+    public const REPORTED_DLL_KEY = 'internal.game.plugin_version';
 
     private const MAX_PLUGINS = 128;
     private const MAX_FILES = 5000;
@@ -485,7 +487,7 @@ final class PluginSync
         if (isset($request['profile_name']) && !is_string($request['profile_name'])) {
             throw $refuse('"profile_name" must be text.');
         }
-        // The game and the game client ("host") that sync; a game client from before these fields is Skyrim's chim4.
+        // The game and the game client ("host") that sync; a game client from before these fields is Skyrim's chim.
         $game = $request['game'] ?? GameProfile::DEFAULT_GAME;
         $host = $request['host'] ?? self::DEFAULT_HOST;
         if (!is_string($game) || !in_array($game, GameProfile::KNOWN_GAMES, true)) {

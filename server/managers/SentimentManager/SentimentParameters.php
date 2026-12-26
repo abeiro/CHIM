@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The tunable numbers of the sentiment relationships for one NPC, read from its settings.
+ * The tunable numbers of the sentiments for one NPC, read from its settings.
  *
  * Every field has the proof of concept's value as default. Fields without a setting yet (combat strength, combat
  * recovery, repeated diary weight, Hirer fade) keep their defaults; adding a setting for one is one ConfigManager
@@ -55,21 +55,21 @@ final readonly class SentimentParameters
     {
         $values = $config->valuesForCharacterNow(
             $characterId,
-            ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH,
-            ConfigManager::RELATIONSHIP_SENTIMENTS_MIN_REACTION,
-            ConfigManager::RELATIONSHIP_SENTIMENTS_FADE_DAYS,
-            ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING,
-            ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS,
+            ConfigManager::SENTIMENTS_REACTION_STRENGTH,
+            ConfigManager::SENTIMENTS_MIN_REACTION,
+            ConfigManager::SENTIMENTS_FADE_DAYS,
+            ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING,
+            ConfigManager::SENTIMENTS_PROMPT_FEELINGS,
         );
         $defaults = new self();
         $number = static fn (string $key, float $default): float => is_int($values[$key] ?? null) || is_float($values[$key] ?? null) ? (float) $values[$key] : $default;
 
         return new self(
-            reactionStrength: $number(ConfigManager::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH, $defaults->reactionStrength),
-            minimumReaction: $number(ConfigManager::RELATIONSHIP_SENTIMENTS_MIN_REACTION, $defaults->minimumReaction),
-            fadeGamets: (int) round($number(ConfigManager::RELATIONSHIP_SENTIMENTS_FADE_DAYS, $defaults->fadeDays()) * WorldManager::GAMETS_PER_DAY),
-            promptMinFeeling: (int) $number(ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING, $defaults->promptMinFeeling),
-            promptFeelings: (int) $number(ConfigManager::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS, $defaults->promptFeelings),
+            reactionStrength: $number(ConfigManager::SENTIMENTS_REACTION_STRENGTH, $defaults->reactionStrength),
+            minimumReaction: $number(ConfigManager::SENTIMENTS_MIN_REACTION, $defaults->minimumReaction),
+            fadeGamets: (int) round($number(ConfigManager::SENTIMENTS_FADE_DAYS, $defaults->fadeDays()) * WorldManager::GAMETS_PER_DAY),
+            promptMinFeeling: (int) $number(ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, $defaults->promptMinFeeling),
+            promptFeelings: (int) $number(ConfigManager::SENTIMENTS_PROMPT_FEELINGS, $defaults->promptFeelings),
         );
     }
 

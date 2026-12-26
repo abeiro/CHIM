@@ -133,7 +133,7 @@ namespace chim {
 
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
-        static bool openFromMenu(bool argNarrators = false);
+        static bool openFromMenu();
 
         // VR gestures use the same toggle, target selection and confirmed order commands as chat.
         static void toggle();
@@ -204,10 +204,10 @@ namespace chim {
         static void clearNarratorCue(std::uint64_t argCue);
 
     private:
-        static void open(bool argNarrators = false);
+        static void open();
         // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
         // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
-        static void prepareOpening(bool argNarrators = false);
+        static void prepareOpening();
         static void close();
 
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is

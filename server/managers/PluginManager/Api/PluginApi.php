@@ -41,6 +41,10 @@ final class PluginApi
         // Data.
         'settings',
         'secret_settings',
+        // The settings form (GET/PATCH /api/v1/plugins/{id}/settings), plugin.settings.changed and "ingame_page".
+        'settings_form',
+        'settings_changed',
+        'ingame_page',
         'global_store',
         'save_store',
         'npc_data',

@@ -21,7 +21,7 @@ final class DistroCli
     public const BINARY = '/usr/local/bin/ddistro';
     private const TIMEOUT_SECONDS = 25;
     private const MAX_OUTPUT_BYTES = 1048576;
-    public const PRODUCTS = ['herika', 'lorkhan', 'stobe', 'dialectic', 'reign', 'chim4'];
+    public const PRODUCTS = ['herika', 'lorkhan', 'stobe', 'dialectic', 'reign', 'chim'];
 
     /** @var (\Closure(list<string>): array{exit: int, stdout: string})|null Replaces the process in tests. */
     private static ?\Closure $runner = null;

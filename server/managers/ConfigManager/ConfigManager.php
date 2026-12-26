@@ -148,25 +148,21 @@ final class ConfigManager
     // stays frozen on the root, the first answering NPC. Off keeps the continuation speech-only
     // even when the game sends sleep_orders, toast and action_receipts.
     public const RECHAT_ALLOW_ACTIONS = 'dialogue.rechat.allow_actions';
-    // Percent of acknowledged direct exchanges admitted for relationship evaluation; 100 admits every one.
-    public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
-    // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
-    public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
-    // Sentiment relationships (trial, Phase 1 NPC -> player): per profile or NPC, off by default; the old system keeps running.
-    public const RELATIONSHIP_SENTIMENTS_ENABLED = 'relationships.sentiments.enabled';
+    // Sentiments, the feelings of an NPC toward the player: on by default, can be turned off per profile or NPC.
+    public const SENTIMENTS_ENABLED = 'sentiments.enabled';
     // Decision connector of the sentiments worker. Empty uses the Decisions connector; Off (0) asks no model.
-    public const RELATIONSHIP_SENTIMENTS_CONNECTOR_ID = 'relationships.sentiments.connector_id';
+    public const SENTIMENTS_CONNECTOR_ID = 'sentiments.connector_id';
     // Sentiment numbers an NPC, a profile or Global can tune (SentimentParameters reads them).
-    public const RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH = 'relationships.sentiments.reaction_strength';
-    public const RELATIONSHIP_SENTIMENTS_MIN_REACTION = 'relationships.sentiments.min_reaction';
-    public const RELATIONSHIP_SENTIMENTS_FADE_DAYS = 'relationships.sentiments.fade_days';
-    public const RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING = 'relationships.sentiments.prompt_min_feeling';
-    public const RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS = 'relationships.sentiments.prompt_feelings';
+    public const SENTIMENTS_REACTION_STRENGTH = 'sentiments.reaction_strength';
+    public const SENTIMENTS_MIN_REACTION = 'sentiments.min_reaction';
+    public const SENTIMENTS_FADE_DAYS = 'sentiments.fade_days';
+    public const SENTIMENTS_PROMPT_MIN_FEELING = 'sentiments.prompt_min_feeling';
+    public const SENTIMENTS_PROMPT_FEELINGS = 'sentiments.prompt_feelings';
     // Pace and cost of the sentiments worker, Global only.
-    public const RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS = 'relationships.sentiments.evaluations_per_pass';
-    public const RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR = 'relationships.sentiments.requests_per_hour';
-    public const RELATIONSHIP_SENTIMENTS_BACKFILL = 'relationships.sentiments.backfill';
-    public const RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS = 'relationships.sentiments.backfill_days';
+    public const SENTIMENTS_EVALUATIONS_PER_PASS = 'sentiments.evaluations_per_pass';
+    public const SENTIMENTS_REQUESTS_PER_HOUR = 'sentiments.requests_per_hour';
+    public const SENTIMENTS_BACKFILL = 'sentiments.backfill';
+    public const SENTIMENTS_BACKFILL_DAYS = 'sentiments.backfill_days';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -218,7 +214,6 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_KNOWS_ENABLED = 'oghma.gameplay.knows.enabled';
     public const OGHMA_GAMEPLAY_KNOWS_TALK_DAYS = 'oghma.gameplay.knows.talk_days';
     public const OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS = 'oghma.gameplay.knows.party_days';
-    public const OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY = 'oghma.gameplay.knows.relationship_affinity';
     public const OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS = 'oghma.gameplay.knows.bgl_counts';
     public const OGHMA_GAMEPLAY_KNOWS_MAX_NAMES = 'oghma.gameplay.knows.max_names_per_level';
     public const OGHMA_GAMEPLAY_FACTS_DEATHS = 'oghma.gameplay.facts.deaths';
@@ -400,7 +395,7 @@ final class ConfigManager
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
         'character.middle_term_memory' => "the NPC's recollections, keeping recalled memories",
-        'relationships' => "the author's relationships of the NPC to the people present",
+        'attitude_to_player' => 'the feelings toward the player the NPC learned (Sentiments), when it weighs a group order',
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
         'first_meeting' => 'the note that the NPC and the player have only just met',
@@ -849,9 +844,6 @@ final class ConfigManager
     public const BGL_TRADE_MAX_VALUE = 'bgl.trade.max_value';
     public const BGL_TRADE_MAX_PER_DAY = 'bgl.trade.max_per_day';
     public const BGL_ANOMALY_GOLD_DELTA = 'bgl.anomaly.gold_delta';
-    // Relationship evaluation: its switch and its own connector, which falls back to Large, then Characters & World, then the default.
-    public const RELATIONSHIP_EVALUATION_ENABLED = 'relationship.evaluation.enabled';
-    public const RELATIONSHIP_EVALUATION_CONNECTOR_ID = 'relationship.evaluation.connector_id';
     // Quest Engine: its switch, its own connector (0 is none, with no fallback) and what may move its quests forward.
     public const QUEST_ENGINE_ENABLED = 'quest.engine.enabled';
     public const QUEST_ENGINE_CONNECTOR_ID = 'quest.engine.connector_id';
@@ -1380,68 +1372,59 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
             'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only.',
         ],
-        self::RELATIONSHIP_UPDATE_CHANCE => [
-            'unit' => 'percent', 'control' => 'chance',
-            'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
+        self::SENTIMENTS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its sentiment labels reach the dialogue prompt. Feelings between NPCs are not learned yet.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Trial: this NPC also keeps a 17-feeling sentiment vector toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its relationship labels reach the dialogue prompt. The existing relationships keep working.',
-        ],
-        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => [
+        self::SENTIMENTS_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Decision connector that scores sentiment relationships. Empty uses the Decisions connector. Off (0) asks no model.',
+            'description' => 'Decision connector that scores sentiments. Empty uses the Decisions connector. Off (0) asks no model.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_REACTION_STRENGTH => [
+        self::SENTIMENTS_REACTION_STRENGTH => [
             'unit' => 'factor',
             'type' => 'float', 'range' => [0.1, 20.0], 'default' => 4.0, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'How strongly one line, diary entry or thought moves a sentiment relationship at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long relationships move less. Applies to new evaluations; recalculate to apply it to the past.',
+            'description' => 'How strongly one line, diary entry or thought moves the sentiments at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long-held feelings move less. Applies to new evaluations; recalculate to apply it to the past.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_MIN_REACTION => [
+        self::SENTIMENTS_MIN_REACTION => [
             'unit' => 'factor',
             'type' => 'float', 'range' => [0.0, 20.0], 'default' => 0.9, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'The reaction multiplier of a sentiment relationship never falls below this, so old relationships still move. Applies to new evaluations; recalculate to apply it to the past.',
+            'description' => 'The reaction multiplier of the sentiments never falls below this, so long-held feelings still move. Applies to new evaluations; recalculate to apply it to the past.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_FADE_DAYS => [
+        self::SENTIMENTS_FADE_DAYS => [
             'unit' => 'days',
             'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 90.0, 'scopes' => self::EVERY_SCOPE,
             'description' => 'In-game days for a sentiment feeling to fade from its value to zero while the NPC and the player have no contact. 0 never fades. Applies at once.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_PROMPT_MIN_FEELING => [
+        self::SENTIMENTS_PROMPT_MIN_FEELING => [
             'unit' => 'points',
             'type' => 'int', 'range' => [0, 100], 'default' => 15, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Sentiment feelings below this (0-100) are left out of the dialogue prompt. Applies at once.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_PROMPT_FEELINGS => [
+        self::SENTIMENTS_PROMPT_FEELINGS => [
             'unit' => 'count',
             'type' => 'int', 'range' => [0, 17], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'How many of the strongest sentiment feelings the dialogue prompt names. 0 names only the relationship labels. Applies at once.',
+            'description' => 'How many of the strongest sentiment feelings the dialogue prompt names. 0 names only the sentiment labels. Applies at once.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_EVALUATIONS_PER_PASS => [
+        self::SENTIMENTS_EVALUATIONS_PER_PASS => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 500], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Model requests the sentiments worker makes for one NPC before it moves to the next one. Answers already in the cache do not count.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_REQUESTS_PER_HOUR => [
+        self::SENTIMENTS_REQUESTS_PER_HOUR => [
             'unit' => 'count',
             'type' => 'int', 'range' => [0, 100000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Most model requests the sentiments worker makes in any hour, recalculations included; it waits when they are used up. Answers from the cache do not count. 0 sets no limit.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_BACKFILL => [
+        self::SENTIMENTS_BACKFILL => [
             'type' => 'choice', 'choices' => ['all', 'days', 'now'], 'choice_labels' => ['Whole history', 'Last days', 'From now on'],
             'default' => 'all', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'What an NPC learns from when Sentiment Relationships is first turned on for it in a save: its whole history, only the last days (see Backfill days), or only what happens from now on. A recalculation starts from the same point.',
+            'description' => 'What an NPC learns from when Sentiments is first turned on for it in a save: its whole history, only the last days (see Backfill days), or only what happens from now on. A recalculation starts from the same point.',
         ],
-        self::RELATIONSHIP_SENTIMENTS_BACKFILL_DAYS => [
+        self::SENTIMENTS_BACKFILL_DAYS => [
             'unit' => 'days',
             'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiment Relationships is first turned on for it.',
-        ],
-        self::RELATIONSHIP_NEVER_CLEAR_DATA => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Keep the relationships NPCs learned in this playthrough when you load an older save of the same playthrough, so NPCs may remember relationships from later saves. Needs matched game and server components that support it; otherwise every load uses the relationships of the loaded save. Authored relationships, their revisions and locks always apply as currently edited. Other playthroughs are never used.',
+            'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiments is first turned on for it.',
         ],
         self::TIMELINE_ROLLBACK_PROMPT_DAYS => [
             'unit' => 'days',
@@ -1573,7 +1556,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_KNOWS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "NPCs with an article who talk, travel in your party or have a strong relationship learn each other's names (who knows whom).",
+            'description' => "NPCs with an article who talk or travel in your party learn each other's names (who knows whom).",
         ],
         self::OGHMA_GAMEPLAY_KNOWS_TALK_DAYS => [
             'unit' => 'days',
@@ -1584,11 +1567,6 @@ final class ConfigManager
             'unit' => 'days',
             'type' => 'int', 'range' => [1, 30], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Game days two NPCs spend together in your party before they know each other well.",
-        ],
-        self::OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY => [
-            'unit' => 'count',
-            'type' => 'int', 'range' => [1, 100], 'default' => 50, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Relationship affinity, above or below zero, at which two NPCs know each other well. A relationship type always counts.",
         ],
         self::OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -2404,16 +2382,6 @@ final class ConfigManager
             'unit' => 'gold',
             'type' => 'int', 'range' => [1, 1000000], 'default' => 3000, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Most gold a Background Life NPC's deals may change in one game day; past it, its trading stops and the UI flags it.",
-        ],
-        // On by default: relationship work already runs only where a deployment schedules its worker.
-        self::RELATIONSHIP_EVALUATION_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets the relationship worker evaluate delivered dialogue and propose directed relationship updates. Off pauses new evaluations and keeps the connector; authored relationships are unchanged.',
-        ],
-        self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [
-            'unit' => 'connector',
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Connector for relationship evaluation and Build with AI. Leave empty to use the large tasks model, then the Characters & World model, then the default background model.',
         ],
         // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
         self::QUEST_ENGINE_ENABLED => [
@@ -3751,13 +3719,12 @@ final class ConfigManager
             self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => 'llm',
             self::DIALOGUE_FALLBACK_CONNECTOR_ID => 'llm',
             self::OGHMA_ROUTING_CONNECTOR_ID => 'llm',
-            self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => 'llm',
             self::BIOGRAPHY_GENERATION_CONNECTOR_ID => 'llm',
             self::QUEST_CREATION_CONNECTOR_ID => 'llm',
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
-            self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID => 'llm',
+            self::SENTIMENTS_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
@@ -3809,7 +3776,7 @@ final class ConfigManager
         self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
-        self::RELATIONSHIP_SENTIMENTS_CONNECTOR_ID,
+        self::SENTIMENTS_CONNECTOR_ID,
     ];
 
     /** Tells whether a setting may store only a decision connector. */

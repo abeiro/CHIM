@@ -2,14 +2,14 @@
 (() => {
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
-    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma Map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
+    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['sentiments','Sentiments','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma Map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
     const general = new Set(['canonical_name','profile_id','lock_profile','npc_favorite','base','oghma_knowledge_tags','voiceid','voicefilter','dynamic_profile','individual_memory_enabled','prompt_head']);
     // HerikaServer's per-NPC Background Life Goals: one ordinary NPC field, read only by Background Life decisions,
     // so it sits in the Background Life tab and never joins the Roleplay Goals field.
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -198,7 +198,7 @@
         const controls = new Map(), panels = new Map(), buttons = new Map();
         // Set by Profile Versions: whether a restore holds the host Save (exposed as restoreHeld).
         let versionsHeld = () => false;
-        // Set by Recent Middle Term Memory (Relationships): memoryDirty while its draft differs or its save is not known to
+        // Set by Recent Middle Term Memory (History): memoryDirty while its draft differs or its save is not known to
         // be stored; memoryHeld while its PATCH is out or of unknown outcome, which also holds the NPC Save.
         let memoryDirty = () => false, memoryHeld = () => false, memoryPhase = () => null;
         let profileSaveWitness = null;
@@ -279,7 +279,7 @@
             if (typeof metadata === 'string') { try { metadata = JSON.parse(metadata); } catch { metadata = null; } }
             return metadata !== null && typeof metadata === 'object' && metadata.kind === 'object';
         })();
-        const notForItems = new Set(['relationships','background-life','plans']);
+        const notForItems = new Set(['sentiments','background-life','plans']);
         // Plugin tabs come after core's own, with Info still last.
         const tabList = [categories[0],...(itemNpc ? [['item','Item','\u{1F3FA}']] : []),...categories.slice(1,-1),
             ...PLUGIN_TABS.map(tab => ['plugin-'+tab.id,tab.title,tab.icon || '']),categories.at(-1)];
@@ -320,7 +320,6 @@
             // Individual Memory Bank joins General only as the schema's boolean (the form's own checkbox); otherwise it stays in Info.
             if (general.has(key) && (key !== 'individual_memory_enabled' || control.type === 'checkbox')) group = 'general';
             else if (roleplay.has(key)) group = 'roleplay';
-            else if (key === 'relationships') group = 'relationships';
             else if (backgroundLifeFields.has(key)) group = 'background-life';
             controls.set(key,{control,group});
             if (fieldPlaceholders[key] && 'placeholder' in control && !control.placeholder) control.placeholder = fieldPlaceholders[key];
@@ -708,7 +707,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
-        const sentimentsKey = 'relationships.sentiments.enabled';
+        const sentimentsKey = 'sentiments.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1297,13 +1296,13 @@
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
-            // Sentiment Relationships (relationships.sentiments.enabled), the trial NPC-to-player feelings, right after Private
-            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, Off by default. Its learned
-            // feelings show in Relationships > Feelings Toward The Player.
-            toggle({key:sentimentsKey,name:'Sentiment Relationships',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
+            // Sentiments (sentiments.enabled), the NPC-to-player feelings, right after Private
+            // NPC Thoughts: this NPC's own choice over its profile, NPC defaults and Global, On by default. Its learned
+            // feelings show in Sentiments > Feelings Toward The Player.
+            toggle({key:sentimentsKey,name:'Sentiments',icon:'\u{1F49E}',uid:'npc-sentiments',cellClass:'npc-sentiments-cell',optional:true,exactBoolean:true,
                 attrs:{cell:'npcSentiments',status:'npcSentimentsStatus',choice:'npcSentimentsChoice'},
-                hint:'Trial. Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its relationship labels to its replies. The existing relationships keep working.',
-                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global, else Off',
+                hint:'Learns 17 feelings toward you from this NPC\'s lines, diaries, thoughts, fights and trades, and adds its sentiment labels to its replies.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',
                 offNote:'Stays off even when its profile or Global is On.',
                 place: cell => {
                     const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
@@ -1362,7 +1361,7 @@
                         ['character.basic_summary','Basic summary','The NPC\'s short description and biography.'],
                         ['character.group','Group','The group guidance of the NPC\'s profile.'],
                         ['character.personality','Personality','The NPC\'s personality.'],
-                        ['relationships','Relationships','The author\'s relationships of the NPC to the people present.'],
+                        ['attitude_to_player','Feelings Toward The Player','The feelings toward the player the NPC learned (Sentiments), when it weighs a group order.'],
                         ['character.occupation','Occupation','The NPC\'s occupation.'],
                         ['character.home','Home','The NPC\'s home, as set in Background Life.'],
                         ['character.groups','Factions','The factions the game says the NPC belongs to.'],
@@ -1964,7 +1963,7 @@
             let shown = control.value;
             proxySyncs.push(() => { if (control.value !== shown || add.disabled !== (control.disabled || control.readOnly)) { shown = control.value; render(); } });
         }
-        // The record's Extended data as loaded; Recent Middle Term Memory (Relationships) reads it below.
+        // The record's Extended data as loaded; Recent Middle Term Memory (History) reads it below.
         const stored = typeof item?.extended_data === 'string' ? (() => { try { return JSON.parse(item.extended_data); } catch { return null; } })() : item?.extended_data;
         // Dynamic profile: what the dynamic-biography worker wrote for this NPC in the current playthrough, beside the
         // authored values it is shown instead of, with "Update profile now", "Force update" (the same update even
@@ -2128,7 +2127,7 @@
             const blocked = () => {
                 if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
                 // The memory draft would be lost when the NPC is read again after a biography.
-                if (memoryDirty()) return memoryHeld() ? 'Finish or check the save for Recollections in Relationships first.' : 'Save or discard your changes to Recollections in Relationships first.';
+                if (memoryDirty()) return memoryHeld() ? 'Finish or check the save for Recollections in History first.' : 'Save or discard your changes to Recollections in History first.';
                 // A save still running or with an unknown outcome must be settled first, like unsaved changes.
                 if (last.phase === 'saving' || last.phase === 'unknown' || last.changed.length) return 'Finish or check your save first.';
                 return '';
@@ -2279,19 +2278,45 @@
             });
         }
         const extras = new Map();
-        const relationshipPanel = page.querySelector('#npc-relationships-container');
-        if (relationshipPanel) {
+        const sentimentsPanel = page.querySelector('#npc-sentiments-container');
+        if (sentimentsPanel) {
             const group = document.createElement('div');
-            group.id = 'npc-editor-relationships-extra';
+            group.id = 'npc-editor-sentiments-extra';
             group.setAttribute('data-npc-editor-extra','');
-            group.append(relationshipPanel);
+            group.append(sentimentsPanel);
             form.after(group);
-            extras.set('relationships',group);
-            buttons.get('relationships').setAttribute('aria-controls',panels.get('relationships').id+' '+group.id);
+            extras.set('sentiments',group);
+            buttons.get('sentiments').setAttribute('aria-controls',panels.get('sentiments').id+' '+group.id);
         } else {
             const note = document.createElement('p');
             note.className = 'muted'; note.textContent = 'Save the NPC first.';
-            panels.get('relationships').append(note);
+            panels.get('sentiments').append(note);
+        }
+        // History > Recollections has its own Save memory, so it sits in a group outside the record form, after Add Event
+        // and Recent Events. An Item NPC has no Recollections.
+        if (saved && !itemNpc) {
+            const group = document.createElement('div'); group.id = 'npc-editor-history-extra';
+            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Recollections');
+            (extras.get('sentiments') || form).after(group); extras.set('history',group);
+            buttons.get('history').setAttribute('aria-controls',panels.get('history').id+' '+group.id);
+        }
+        // The stored sentiment seeds, read only: each target's relation, three strongest feelings and evidence labels.
+        const seeds = saved?.sentiments?.targets;
+        if (seeds && typeof seeds === 'object' && !Array.isArray(seeds) && Object.keys(seeds).length) {
+            const view = document.createElement('details'); view.className = 'npc-sentiment-seeds';
+            const title = document.createElement('summary'); title.textContent = 'Sentiments ('+Object.keys(seeds).length+')';
+            const hint = document.createElement('p'); hint.className = 'muted'; hint.textContent = 'Starting feelings from the biography. In each save they start the feelings of this NPC toward those NPCs (Feelings Toward Others); learning between NPCs comes later. Read only.';
+            const list = document.createElement('ul');
+            for (const [name,target] of Object.entries(seeds)) {
+                const feelings = Object.entries(target?.vector ?? {}).filter(([,score]) => Number.isInteger(score) && score > 0)
+                    .sort((left,right) => right[1]-left[1]).slice(0,3).map(([feeling,score]) => feeling+' '+score);
+                const evidence = (Array.isArray(target?.evidence) ? target.evidence : []).map(record => record?.type).filter(type => typeof type === 'string');
+                const item = document.createElement('li'), strong = document.createElement('strong');
+                strong.textContent = name;
+                item.append(strong,' · '+[target?.relation,feelings.join(', '),evidence.join(', ')].filter(Boolean).join(' · '));
+                list.append(item);
+            }
+            view.append(title,hint,list); panels.get('sentiments').append(view);
         }
         // Schedules and tasks: their own scoped forms outside the record form, so Enter, Save and the draft check stay theirs.
         // Nothing is read until the tab is first shown.
@@ -2299,7 +2324,7 @@
         if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcPlans) {
             const group = document.createElement('div'); group.id = 'npc-editor-plans-extra';
             group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Schedules and tasks');
-            (extras.get('relationships') || form).after(group); extras.set('plans',group);
+            (extras.get('sentiments') || form).after(group); extras.set('plans',group);
             buttons.get('plans').setAttribute('aria-controls',panels.get('plans').id+' '+group.id);
             plans = window.ChimNpcPlans.mount(group,{characterId:saved.character_id,name:saved.canonical_name,apiBase:shell.dataset.apiBase,editable:mode === 'edit'});
         } else {
@@ -2312,7 +2337,7 @@
         if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcOghmaMap) {
             const group = document.createElement('div'); group.id = 'npc-editor-oghma-map-extra';
             group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma Map');
-            (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
+            (extras.get('plans') || extras.get('sentiments') || form).after(group); extras.set('oghma-map',group);
             buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
             oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase,portrait:soulgazePortrait});
         } else {
@@ -2378,7 +2403,7 @@
 
         // Donor Export Bio and Import Bio, for a saved NPC open for editing. The file is the donor's flat v1.0 export:
         // npc_name (provenance only) and the biography texts. Export writes the saved record only, never the draft, IDs,
-        // settings, metadata, relationships, plugin data or game state. Import fills the open draft from an allowlist
+        // settings, metadata, sentiments, plugin data or game state. Import fills the open draft from an allowlist
         // after a confirmation; the name, profile, voice, metadata and every other field stay as they are, and the
         // normal Save is the only write.
         if (saved && mode === 'edit') {
@@ -2609,14 +2634,14 @@
             // be this NPC's own registered actor (GET /npc-actor/{refid}/{plugin}), as the server's biography import
             // requires, or nothing is offered. On confirmation only the nonblank biography texts go into the draft through
             // the same field wiring as Import Bio; blank template fields leave the draft alone, and voice, gender, race,
-            // refid, Oghma tags, relationships, IDs, registrations, profile and lock are never touched. Save is the only write.
+            // refid, Oghma tags, sentiments, IDs, registrations, profile and lock are never touched. Save is the only write.
             const apiBase = shell?.dataset.apiBase;
             if (typeof apiBase === 'string' && characterId !== null) {
                 const resetButton = make('button',{type:'button',class:'secondary','data-npc-bio-reset':'',title:'Reimport the biography fields',text:'Reset NPC'});
                 importButton.after(resetButton);
                 const RESET_TEXT = ['core','npc_static_bio','personality','occupation','appearance','speechstyle'];
                 // Template values a reset must never apply here, named in the confirmation when the row has them.
-                const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',relationships:'Relationships',tts_filter_preset:'Voice Filter'};
+                const RESET_KEPT = {voiceid:'Voice ID',gender:'Gender',race:'Race',refid:'Ref ID',oghma_knowledge_tags:'Oghma Tags',sentiments:'Sentiments',tts_filter_preset:'Voice Filter'};
                 const filled = value => typeof value === 'string' && value.trim() !== '';
                 const getJson = async path => {
                     let response = null, result = null;
@@ -2682,7 +2707,7 @@
                     for (const field of RESET_TEXT) if (filled(row[field])) data[field] = row[field];
                     if (filled(row.skills)) data.skills = row.skills;
                     if (filled(row.goals)) data.goals = row.goals;
-                    const kept = Object.keys(RESET_KEPT).filter(field => filled(row[field]) && !(field === 'relationships' && row[field].replace(/\s+/g,'') === '{}')).map(field => RESET_KEPT[field]);
+                    const kept = Object.keys(RESET_KEPT).filter(field => filled(row[field]) && !(field === 'sentiments' && row[field].includes('"targets":{}'))).map(field => RESET_KEPT[field]);
                     let result;
                     try { result = plan(data); }
                     catch (error) { say('Reset NPC: '+error.message+' Nothing was changed.'); return; }
@@ -2695,7 +2720,7 @@
                     const names = result.changes.map(change => nameOf(change.key));
                     const confirmText = ['Reset NPC "'+name+'" from the bundled biography "'+key+'"?','','Replaces in the draft: '+names.join(', ')+'.']
                         .concat(result.notes, left.length ? ['Not applied: '+left.join(', ')+'.'] : [])
-                        .concat(['','Template fields that are blank leave this NPC\'s text as it is. The name, profile, voice, relationships and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
+                        .concat(['','Template fields that are blank leave this NPC\'s text as it is. The name, profile, voice, sentiments and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
                     if (!window.confirm(confirmText)) { say('Reset NPC cancelled. Nothing was changed.'); if (resetButton.isConnected) resetButton.focus(); return; }
                     // The editor may have changed while the confirmation was open.
                     if (!form.isConnected) return;
@@ -2902,7 +2927,7 @@
                     const names = changes.map(change => nameOf(change.key));
                     const message = ['Fill this NPC\'s draft from "'+name+'" ('+(SOURCE_NAMES[entry.source] || 'library')+')?','','Replaces in the draft: '+names.join(', ')+'.']
                         .concat(result.notes, result.left.concat(left).length ? ['Not applied: '+result.left.concat(left).join(', ')+'.'] : [])
-                        .concat(['','Blank biography fields leave this NPC\'s text as it is. The name, profile, relationships and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
+                        .concat(['','Blank biography fields leave this NPC\'s text as it is. The name, profile, sentiments and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
                     if (!window.confirm(message)) { say('Biography library: cancelled. Nothing was changed.'); if (button.isConnected) button.focus(); return; }
                     // The editor may have changed while the confirmation was open.
                     if (!form.isConnected) return;
@@ -2928,7 +2953,7 @@
             // Any other answer, every 5xx included, is an unknown outcome. The restore state lives as long as this editor
             // (closing the window keeps it) and holds the host Save until a reload or a same-state check settles it.
             if (typeof apiBase === 'string' && characterId !== null) {
-                // The allowlisted fields of a version and of current_profile. The legacy relationships text is not one.
+                // The allowlisted fields of a version and of current_profile. The sentiment seeds are not one.
                 const VERSION_FIELDS = ['prompt_head','core','base','npc_static_bio','personality','occupation','appearance','speechstyle',
                     'oghma_knowledge_tags','emote_moods','tags','public_summary','public_appearance','background_life_goals','goals'];
                 // The list shown is bounded whatever the server sends; the server keeps at most its retention.
@@ -3019,10 +3044,10 @@
                     if (importing) return 'Import bio is still reading its file. Wait for it to finish, then restore.';
                     if (resetting) return 'Reset NPC is still reading the bundled biography. Wait for it to finish, then restore.';
                     if (hostUnsettled()) return 'Finish or check your save first. Restore is held until then.';
-                    if (memoryHeld()) return 'Finish or check the save for Recollections in Relationships first. Restore is held until then.';
+                    if (memoryHeld()) return 'Finish or check the save for Recollections in History first. Restore is held until then.';
                     if (lockedHere()) return 'This NPC is locked (Lock This NPC), so its profile cannot be restored. Unlock and save it first.';
                     if (last.changed.length) return 'Save or discard your unsaved edits first: a restore replaces the stored profile, and this editor would then be out of date.';
-                    if (memoryDirty()) return 'Save or discard your changes to Recollections in Relationships first: a restore reads this NPC again and would drop it.';
+                    if (memoryDirty()) return 'Save or discard your changes to Recollections in History first: a restore reads this NPC again and would drop it.';
                     return '';
                 };
                 let open = null;
@@ -3338,7 +3363,7 @@
                             confirm.replaceChildren(
                                 make('h4',{id:'npc-version-confirm-title',tabindex:'-1',text:'Restore '+versionName(version)+'?'}),
                                 make('p',{text:replaced.length ? 'Replaces in the stored profile: '+replaced.join(', ')+'.' : 'This version matches the stored profile as the list read it; the server decides whether anything changes.'}),
-                                make('p',{text:'This writes to the server now; it is not a draft. The current profile is kept as a new version first, so you can restore it from this list. Name, voice, lock, profile assignment, settings and save relationships stay as they are.'}),
+                                make('p',{text:'This writes to the server now; it is not a draft. The current profile is kept as a new version first, so you can restore it from this list. Name, voice, lock, profile assignment, settings and learned sentiments stay as they are.'}),
                                 make('div',{class:'npc-version-confirm-actions'},confirmButton,cancelButton));
                             confirm.hidden = false; view.confirming = true;
                             say('');
@@ -5396,12 +5421,12 @@
 
         // Info, after Emote Moods and before the raw stored data: the donor's folded Skills, Current Equipment, Character
         // Stats and Inventory (npc_master.php), read-only. Recent Middle Term Memory is drawn here too but sits in
-        // Relationships, under the relationship table: it reads GET /playthrough/{uuid}/memory-digests/{character_id} for
+        // History, after Recent Events: it reads GET /playthrough/{uuid}/memory-digests/{character_id} for
         // the verified active playthrough and this exact NPC, and shows only the latest digest (digestVersions order, even
         // when blank); the NPC record's own copy is never used.
         // The four folds show the saved record's extended_data.state (equipment, condition, activity) and
         // extended_data.inventory as stored; skills have no stored producer, and authored expertise lives in Backstory.
-        let relationshipMemory = null, renderInfoData = null;
+        let recollectionsMemory = null, renderInfoData = null;
         {
             const panel = panels.get('info');
             const emote = controls.get('emote_moods');
@@ -5419,7 +5444,7 @@
             const shownText = value => typeof value === 'string' && value.trim() !== '' ? clip(value.trim()) : Number.isFinite(value) ? String(value) : null;
             const titleCase = key => key.replace(/_/g,' ').replace(/^./,first => first.toUpperCase());
 
-            // Recent Middle Term Memory sits in Relationships, under the relationship table, like the donor's middle_term_latest
+            // Recent Middle Term Memory sits in History, after Recent Events; the donor showed it as middle_term_latest
             // (npc_master.php fieldSections.relationships). In edit mode the latest digest gets the donor's textarea with
             // its own Save memory, apart from the NPC Save: one PATCH to the same URL with X-Chim-Request npc-middle-term-edit
             // and {expected_gamets, expected_text, text}, expected_* being that digest exactly as read. A 200 answers the scope
@@ -5443,8 +5468,10 @@
             const memorySection = make('section',{class:'npc-tab-section npc-mtm','aria-labelledby':'npc-mtm-title','data-npc-mtm':''},
                 sectionHead('npc-mtm-title','Recollections',memoryEditable ? '' : 'Read-only here.',memoryRefresh),
                 memoryStatus,memoryNotice,memoryBody);
-            const memoryHost = extras.get('relationships');
-            if (memoryHost) memoryHost.append(memorySection); else panels.get('relationships').append(memorySection);
+            // A saved NPC keeps it in the History group outside the record form. A new NPC shows it in History; an Item NPC
+            // keeps it in its hidden Sentiments tab, where it is never shown or read.
+            const memoryHost = extras.get('history');
+            if (memoryHost) memoryHost.append(memorySection); else panels.get(itemNpc ? 'sentiments' : 'history').append(memorySection);
             // The raw Extended data field (Info) also lists middle_term_memory, as read when this NPC was opened. That key is
             // managed here, apart from the NPC Save. The field itself is left exactly as read (nothing is merged into it on
             // the client): a note names the key as managed separately, and says the copy is out of date once a memory save
@@ -5462,8 +5489,8 @@
                 if (kind) { extendedNote.dataset.kind = kind; extendedNote.setAttribute('role','status'); }
             };
             if (plainObject(stored) && Object.hasOwn(stored,'middle_term_memory'))
-                noteExtended('middle_term_memory is managed separately: edit the latest summary in Relationships › Recollections. Here it shows as read when this NPC was opened. The other keys are edited here as usual.');
-            const memoryStoredHere = () => noteExtended('Recollections changed in Relationships after this NPC was opened, so middle_term_memory in this field is out of date. It is managed separately; reload the NPC to see it as stored. The other keys are edited here as usual.','stale');
+                noteExtended('middle_term_memory is managed separately: edit the latest summary in History › Recollections. Here it shows as read when this NPC was opened. The other keys are edited here as usual.');
+            const memoryStoredHere = () => noteExtended('Recollections changed in History after this NPC was opened, so middle_term_memory in this field is out of date. It is managed separately; reload the NPC to see it as stored. The other keys are edited here as usual.','stale');
             const apiBase = shell?.dataset.apiBase;
             const sayMemory = (text,kind = '') => { memoryStatus.textContent = text; memoryStatus.dataset.kind = kind; };
             if (!characterId || typeof apiBase !== 'string') {
@@ -5934,7 +5961,7 @@
                     focusNotice();
                 });
                 sayMemory('Loading…');
-                relationshipMemory = {show: () => { if (!started) { started = true; load(); } }};
+                recollectionsMemory = {show: () => { if (!started) { started = true; load(); } }};
             }
 
             // Skills, Current Equipment, Character Stats and Inventory: donor folds over the saved record's stored data.
@@ -6237,13 +6264,12 @@
                 else if (box.right > row.right) tabs.scrollLeft += box.right - row.right + 8;
             }
             for (const [group,element] of extras) element.hidden = group !== key;
-            // A tab drawn entirely outside the record form (Relationships, Schedules) hides the form's empty frame.
+            // A tab drawn wholly or partly outside the record form (Sentiments, History, Schedules) hides the form's frame.
             form.classList.toggle('npc-table-only',extras.has(key));
             if (key === 'general') actorRows?.show();
-            if (key === 'relationships') relationshipMemory?.show();
             if (key === 'plans') plans?.show?.();
             if (key === 'background-life') backgroundLife?.show();
-            if (key === 'history') recentHistory?.show();
+            if (key === 'history') { recentHistory?.show(); if (!itemNpc) recollectionsMemory?.show(); }
             if (key === 'oghma-map') oghmaMap?.show();
             pluginFrames.get(key)?.();
             try { window.localStorage.setItem('chim-npc-editor-tab',key); } catch {}
@@ -6375,9 +6401,9 @@
             // they are chosen, not Info.
             const settingChoice = changed.includes('metadata') ? settingChange() : {names:[],others:false};
             if (settingChoice.names.length && !settingChoice.others) dirty.delete('metadata');
-            // The memory draft marks Relationships, where it is edited.
+            // The memory draft marks History, where it is edited.
             const memoryUnsaved = memoryDirty();
-            for (const [key,button] of buttons) button.querySelector('.npc-tab-dirty').hidden = ![...dirty].some(name => controls.get(name)?.group === key) && !(key === 'relationships' && memoryUnsaved) && !(key === 'general' && settingChoice.names.length);
+            for (const [key,button] of buttons) button.querySelector('.npc-tab-dirty').hidden = ![...dirty].some(name => controls.get(name)?.group === key) && !(key === 'history' && memoryUnsaved) && !(key === 'general' && settingChoice.names.length);
             if (rawFoldMarker) rawFoldMarker.hidden = !rawKeys.some(name => dirty.has(name));
             if (saved) {
                 savedText('profile').textContent = profileText(saved.profile_id);
@@ -6411,8 +6437,8 @@
                 unknown: (creating ? 'Create' : 'Save')+' outcome unknown. Your draft is kept and '+(creating ? 'Create' : 'Save')+' is held until you check.',
                 reviewed: creating ? 'Check done. Create again only if none of these NPCs is yours.' : 'Saved record checked. Continue editing or discard your draft.',
             }[phase] || [names.length ? 'Unsaved: '+names.join(', ')+'.' : '',
-                // Only a held memory save is named here; a plain memory draft shows in Relationships and on its tab.
-                memoryHeld() ? 'Save is held until the save for Recollections '+(memoryPhase() === 'saving' ? 'is answered.' : 'is checked in Relationships.') : '',
+                // Only a held memory save is named here; a plain memory draft shows in History and on its tab.
+                memoryHeld() ? 'Save is held until the save for Recollections '+(memoryPhase() === 'saving' ? 'is answered.' : 'is checked in History.') : '',
                 bglHeld() ? 'Save is held until '+bglHeld()+' is answered.' : ''].filter(Boolean).join(' ');
             summary.dataset.phase = phase;
             summary.classList.toggle('has-draft',names.length > 0);
@@ -6835,28 +6861,27 @@
                 if (!state.body.children.length) state.section.hidden = true;
             }
 
-            // Relationships: drawn into its container after this editor mounts. Toward the player and Other NPCs beside
-            // Recollections and Recent changes; the playthrough picker opens as a small panel under its line.
+            // History > Recollections: one card under Add Event and Recent Events, in its group outside the record form.
             {
-                const group = extras.get('relationships');
-                const memory = group?.querySelector(':scope > [data-npc-mtm]');
+                const memory = extras.get('history')?.querySelector(':scope > [data-npc-mtm]');
+                if (memory) {
+                    const layout = make('div',{class:'npc-sec-layout'});
+                    memory.before(layout); layout.append(adopt(memory,mode === 'edit' ? 'now' : 'read'));
+                }
+            }
+
+            // Sentiments: drawn into its container after this editor mounts. The Feelings Toward The Player card; the
+            // playthrough picker opens as a small panel under its line.
+            {
+                const group = extras.get('sentiments');
                 const arrange = () => {
-                    const rel = group?.querySelector('.npc-rel-panel');
-                    if (!rel || rel.dataset.npcArranged) return Boolean(rel);
-                    rel.dataset.npcArranged = '1';
-                    rel.querySelector(':scope > .npc-rel-title')?.classList.add('visually-hidden');
-                    const choose = rel.querySelector('[data-playthrough-choices]');
+                    const sent = group?.querySelector('.npc-sent-panel');
+                    if (!sent || sent.dataset.npcArranged) return Boolean(sent);
+                    sent.dataset.npcArranged = '1';
+                    sent.querySelector(':scope > .npc-sent-title')?.classList.add('visually-hidden');
+                    const choose = sent.querySelector('[data-playthrough-choices]');
                     if (choose) choose.append(make('div',{class:'npc-drop-body'},...[...choose.children].filter(child => child.tagName !== 'SUMMARY')));
-                    const player = adopt(rel.querySelector(':scope > [data-player-attitude]'),'read',{head:'.npc-rel-player-head'});
-                    const feelings = adopt(rel.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-rel-player-head'});
-                    const others = card('Other NPCs','now');
-                    const otherParts = [':scope > .npc-rel-lock-row',':scope > .npc-rel-lock-note',':scope > [data-table-wrap]',':scope > [data-empty]',':scope > [data-table-pages]',
-                        ':scope > .npc-rel-add',':scope > .npc-rel-quick',':scope > [id$="-build-note"]',':scope > [id$="-clear-note"]',':scope > [data-rel-status]'];
-                    others.body.append(...otherParts.map(selector => rel.querySelector(selector)).filter(Boolean));
-                    const history = adopt(rel.querySelector(':scope > [data-rel-history]'),'read',{head:'.npc-rel-history-head'});
-                    const recollections = adopt(memory,mode === 'edit' ? 'now' : 'read');
-                    const cols = columns([player,feelings,others.section].filter(Boolean),[recollections,history].filter(Boolean));
-                    (rel.querySelector(':scope > .npc-rel-scope') ?? rel.firstElementChild).after(cols);
+                    adopt(sent.querySelector(':scope > [data-player-sentiments]'),'read',{head:'.npc-sent-player-head'});
                     return true;
                 };
                 if (group && !arrange()) {

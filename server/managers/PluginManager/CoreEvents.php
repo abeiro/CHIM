@@ -2,14 +2,14 @@
 
 /**
  * Tells plugins and game mods about core's own happenings: memories stored, diary entries written,
- * relationship changes the game applied, NPC plans that ended and NPC records saved (npc.saved, plugins only).
+ * NPC plans that ended and NPC records saved (npc.saved, plugins only).
  *
  * Each happening is one deferred hook for the plugins that declared it, and, when at least one enabled plugin
  * listed its name in the manifest's "game_events", one plugin.core_event push: the game sends a fixed mod event
  * (GAME_EVENTS) to Papyrus once, with a JSON object of at most 4 KiB as strArg and the NPC as sender. Callers
  * publish only after the happening is committed. Nothing here ever fails the caller.
  *
- * The same happenings feed NPC script triggers (memory, diary, relationship, script_finished): while a trigger of the
+ * The same happenings feed NPC script triggers (memory, diary, script_finished): while a trigger of the
  * kind is active (NpcScriptTriggers::listening(), a file check), each is queued for the npc-plan worker's trigger pass,
  * which starts the scripts. With no such trigger and no plugin listening, nothing is read or written.
  */
@@ -18,8 +18,6 @@ declare(strict_types=1);
 namespace Chim\Managers\PluginManager;
 
 use Chim\Core\DbManager\Dao\MemoryDAO;
-use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chim\Core\DbManager\Database;
 use Chim\Lib\Logger;
 use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\PluginManager\Api\DeferredEvent;
@@ -28,7 +26,6 @@ use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\MemoryRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcPlanFinishedEvent;
 use Chim\Managers\PluginManager\Api\Payload\NpcSavedEvent;
-use Chim\Managers\PluginManager\Api\Payload\RelationshipSettledEvent;
 use Throwable;
 
 final class CoreEvents
@@ -37,7 +34,6 @@ final class CoreEvents
     public const GAME_EVENTS = [
         'memory' => 'CHIM_MemoryAdded',
         'diary' => 'CHIM_DiaryWritten',
-        'relationship' => 'CHIM_RelationshipSettled',
         'plan' => 'CHIM_PlanFinished',
     ];
     // The game's limit on a mod event's strArg.
@@ -185,46 +181,6 @@ final class CoreEvents
         self::publish(Hooks::DIARY_PUBLISHED, $event, 'diary', $playthroughId, [
             'source' => $source, 'entry_id' => $event->entryId, 'character_id' => $characterId, 'gamets' => $event->gamets, 'text' => $event->text,
         ], $characterId);
-    }
-
-    /**
-     * Publishes relationship.settled and CHIM_RelationshipSettled for each change of a checkpoint the game just applied.
-     *
-     * It runs while a dialogue reply is made, so the game push waits one second for the plugin-events worker.
-     */
-    public static function relationshipsSettled(string $playthroughId, string $token, ?string $parentToken): void
-    {
-        $heard = self::heard(Hooks::RELATIONSHIP_SETTLED, 'relationship');
-        $triggered = NpcScriptTriggers::listening('relationship');
-        if (!$heard && !$triggered) {
-            return;
-        }
-        try {
-            $changes = (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))->changesOf($token);
-        } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'Plugins', 'Could not read the settled relationship changes: ' . $exception->getMessage());
-            return;
-        }
-        if ($triggered) {
-            NpcScriptTriggers::happened($playthroughId, 'relationship', array_map(static fn (array $change): array => [
-                'character_id' => $change['source_character_id'], 'target_kind' => $change['target_kind'], 'target_character_id' => $change['target_character_id'],
-                'before' => $change['before']['affinity'], 'after' => $change['after']['affinity'], 'type' => $change['after']['type'],
-                'direction' => match ($change['after']['affinity'] <=> $change['before']['affinity']) {
-                    1 => 'up', -1 => 'down', default => null,
-                },
-            ], $changes));
-        }
-        if (!$heard) {
-            return;
-        }
-        foreach ($changes as $change) {
-            $event = new RelationshipSettledEvent($playthroughId, $token, $parentToken, $change['source_character_id'], $change['target_kind'],
-                $change['target_character_id'], $change['source'], $change['before'], $change['after']);
-            self::publish(Hooks::RELATIONSHIP_SETTLED, $event, 'relationship', $playthroughId, [
-                'target_kind' => $event->targetKind, 'target_character_id' => $event->targetCharacterId, 'source' => $event->source,
-                'before' => $event->before, 'after' => $event->after,
-            ], $event->sourceCharacterId, (float) ($event->after['affinity'] - $event->before['affinity']), 1);
-        }
     }
 
     /**

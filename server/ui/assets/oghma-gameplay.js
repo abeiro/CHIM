@@ -29,7 +29,7 @@ ChimUi.page('oghma-gameplay', ctx => {
     const KIND_BADGE = {knows: 'Knows', fact: 'Fact', spread: 'Rumor', renew: 'Renewed'};
     // Pending: nobody has heard it yet and it waits for the judge; an active rumor waiting for its verdict shows "Waiting" under Judge.
     const STATUSES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
-    const RULES = {talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
+    const RULES = {talk: 'Talked together', party: 'Travelled together', heard_of: 'Heard of in a line',
         death: 'Death', crime: 'Witnessed crime', spread: 'Rumor spread', lore_heard: 'Heard about in a line', book: 'Heard a book read',
         follower: 'Party change', found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter',
         manual_rumor: 'Written by hand', renew: 'Repeated', group_deaths: 'Deaths at one place', dragon_kill: 'Dragon slain',
@@ -58,7 +58,7 @@ ChimUi.page('oghma-gameplay', ctx => {
     const SETTING_GROUPS = [
         ['Switches', {'oghma.gameplay.enabled': 'Dynamic Oghma', 'oghma.gameplay.shadow': 'Shadow mode (record only)'}],
         ['Who Knows Whom', {'oghma.gameplay.knows.enabled': 'Who knows whom', 'oghma.gameplay.knows.talk_days': 'Talk days to know well',
-            'oghma.gameplay.knows.party_days': 'Party days to know well', 'oghma.gameplay.knows.relationship_affinity': 'Relationship affinity (±)',
+            'oghma.gameplay.knows.party_days': 'Party days to know well',
             'oghma.gameplay.knows.bgl_counts': 'Background Life talks count', 'oghma.gameplay.knows.max_names_per_level': 'Names per article level'}],
         ['Facts', {'oghma.gameplay.facts.deaths': 'Deaths', 'oghma.gameplay.facts.crime_murder': 'Murder', 'oghma.gameplay.facts.crime_assault': 'Assault',
             'oghma.gameplay.facts.crime_theft': 'Theft', 'oghma.gameplay.facts.crime_pickpocket': 'Pickpocketing',

@@ -14,7 +14,7 @@ import sys
 import tarfile
 import tempfile
 
-REPOSITORY = "RANGROO/CHIM_4"
+REPOSITORY = "Dwemer-Dynamics/CHIM"
 RELEASE_REPOSITORY = f"github.com/{REPOSITORY}"
 PACKAGE = "chim-server.tar.gz"
 STABLE_TAG = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")

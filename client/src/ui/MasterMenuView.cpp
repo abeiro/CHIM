@@ -7,11 +7,11 @@
 #include "features/npcs/CreatorPreviews.h"
 
 #include "core/AgentRegistry.h"
-#include "core/BuildInfo.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/InteractView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
@@ -42,7 +42,6 @@
 #define UNICODE
 #endif
 #include <Windows.h>
-#include <shellapi.h>
 
 #include "ui/PrismaUI_API.h"
 
@@ -85,7 +84,7 @@ namespace chim {
         std::chrono::steady_clock::time_point handedAt;
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
         // NPC editor tabs the wheel may open; anything else from the page is refused.
-        constexpr std::array<std::string_view, 6> NPC_WHEEL_TABS = {"roleplay", "relationships", "history", "schedules", "info", "actions"};
+        constexpr std::array<std::string_view, 5> NPC_WHEEL_TABS = {"roleplay", "history", "schedules", "info", "actions"};
         // Game-thread only. Never send the one-use approval back to the HTML page.
         std::jthread packWorker;
         bool scanning = false;
@@ -150,24 +149,6 @@ namespace chim {
                 return "Set up a diary model in CHIM Settings first.";
             }
             return code == "provider_failed" ? "The diary model could not write an entry." : "Could not confirm the diary entry. Check Diaries.";
-        }
-
-        // Opens the CHIM server's home page in the player's web browser. Game thread only.
-        void openServerHome() {
-            // The address is checked as the in-game browser checks it (http only, no credentials), so nothing else is run.
-            const auto url = BrowserView::homeUrl();
-            if (url.empty()) {
-                RE::SendHUDMessage::ShowHUDMessage("The CHIM server address is not a plain http address.", nullptr, false);
-                return;
-            }
-            const std::wstring wide(url.begin(), url.end());
-            const auto result = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-            if (result <= 32) {
-                spdlog::warn("server_home_open_failed code={}", result);
-                RE::SendHUDMessage::ShowHUDMessage("Your web browser could not be opened.", nullptr, false);
-                return;
-            }
-            RE::SendHUDMessage::ShowHUDMessage("The CHIM server opened in your web browser.", nullptr, false);
         }
     }
 
@@ -544,7 +525,7 @@ namespace chim {
 
     // Send active diagnostics separately from the addresses saved for the next start.
     void MasterMenuView::sendConnection(std::string_view argNotice) {
-        // The header shows this as "Mod {version}", so send the mod version, not the commit.
+        // The header shows the mod version as plain "4.0.0", so send it without the commit.
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
             {"build", plugin ? std::format("{}.{}.{}", plugin->GetVersion().major(), plugin->GetVersion().minor(), plugin->GetVersion().patch()) : std::string()}, {"socket", !ServerSocket::get().clientId().empty()},
@@ -590,9 +571,8 @@ namespace chim {
 
     void MasterMenuView::sendState(bool argCornerSaveFailed) {
         // Plain values only; the page shows them as text and attributes, never as markup. The version is
-        // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
-        const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
-        const auto version = std::format("{} ({})", plugin ? plugin->GetVersion().string(".") : std::string("unknown"), BuildInfo::BUILD_COMMIT);
+        // the one the CHIM MCM shows: the plugin version as plain "4.0.0". The startup log keeps the commit.
+        const auto version = Papyrus::getChimVersion(nullptr);
         // The NPC wheel's card: what the game shows of the NPC, and whether the server manages it in this
         // load (only then does it have a record to edit). null opens the full menu.
         nlohmann::json npc = nullptr;
@@ -687,8 +667,12 @@ namespace chim {
                 sendConnection(code == 1 ? "Saved. Restart the game to use this address." :
                     code == 0 ? "Could not write chim.ini." : "Invalid address. Use http for the API and ws or http for the socket.");
             }
-        } else if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
-            // A visible flag is not proof that this menu still owns input.
+        } else if (!(action == "wheelSettings" && readText("key").empty()) &&
+            (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking())) {
+            // A visible flag is not proof that this menu still owns input. The NPC wheel reads its settings the
+            // moment it shows, before the UI host may report the focus it was just given; closing then made a tap
+            // on an NPC flash the wheel shut. That read changes nothing in the game, so it skips this check.
+            spdlog::info("master_menu_command_refused reason=no_focus action={}", action);
             close();
         } else if (argOriginEpoch != openEpoch || LoadEpoch::current() != openEpoch) {
             // A menu opened in another game only closes: its buttons never act on the new one.
@@ -998,8 +982,6 @@ namespace chim {
             }
         } else if (action == "player") {
             handOff("player", []() { BrowserView::openFromMenu(BrowserView::Page::PLAYER); });
-        } else if (action == "narrators") {
-            handOff("narrators", []() { ChatView::openFromMenu(true); });
         } else if (action == "chat") {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
@@ -1007,12 +989,10 @@ namespace chim {
         } else if (action == "customLocation") {
             handOff("custom_location", []() { UtilitiesView::openFromMenu(true); });
         } else if (action == "browserHome") {
-            // The server home page opens in the player's web browser; the menu closes.
-            close();
-            openServerHome();
-        } else if (action == "serverPlugins") {
-            // The server's Server Plugins page opens in the in-game server browser.
-            handOff("server_plugins", []() { BrowserView::openFromMenu(BrowserView::Page::SERVER_PLUGINS); });
+            // The server home page opens in the in-game browser, like the other server pages.
+            handOff("browser_home", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
+        } else if (action == "plugins") {
+            handOff("plugins", []() { PluginsView::openFromMenu(); });
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {

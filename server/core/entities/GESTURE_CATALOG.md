@@ -80,7 +80,7 @@ default. The Animations page lists such a variant as Manual.
 2. Open **Configuration → Animations → Batch Upload**. Choose **Upload CSV** for a file or **Review preset** for a bundled pack. Review the ID, cue, gender, switch and path for each clip. Select **Import** to save the whole pack.
 3. Under **Database Management**, select **Download combined patch**. Install the ZIP as a mod and restart Skyrim. It contains one generated XML file, no animations. The server needs PHP zip support.
 4. Filter by **Custom** to enable clips. Followers Salute Casually and Immersive Folded Hands start disabled pending gameplay checks. Direct playback bypasses the replacer's usual conditions. Test short solo gestures on a standing NPC, including interruption and return to idle.
-5. Export one mod's CSV to share it. Keep IDs unique across mods. Reimporting updates those IDs and preserves switches. Remove the pack before importing if obsolete rows should disappear. Replace the combined patch after adding, removing or remapping clips. Switch changes alone need no restart.
+5. Export one mod's CSV to share it. Keep IDs unique across mods. Reimporting replaces that mod's clips: IDs that stay keep their switches, and IDs the file no longer lists are removed (the review lists them first). Replace the combined patch after adding, removing or remapping clips. Switch changes alone need no restart.
 
 CSV columns are `id,name,category,mod,animation,gender,enabled`. Download a preset for examples.
 Use one stable ID per clip, a lowercase cue such as `positive_response`, and a path starting

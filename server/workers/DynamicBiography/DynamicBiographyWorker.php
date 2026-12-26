@@ -6,8 +6,8 @@
  * The inputs of one update are captured once: the current sheet (evolved
  * values over the authored ones; the backstory marked fixed), the newest
  * middle-term summary, the events the NPC was present for since its last
- * update (ContextManager::recentHistory()), its prompt-safe relationships,
- * how it sees the player now (the learned attitude dialogue uses) and the
+ * update (ContextManager::recentHistory()),
+ * how it feels about the player now (the sentiment block dialogue uses) and the
  * previous recent developments. The events are the lasting lines the NPC
  * was present for, with private types, hidden lines and switched-off context
  * left out. The summary is this NPC's own newest middle-term summary; memory
@@ -46,13 +46,12 @@ use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Core\Entities\System\NpcProfileValues;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Core\Entities\System\RelationshipConfig;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\DecisionManager\DecisionBatch;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\ContextManager\CommentHistory;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
@@ -261,7 +260,7 @@ final class DynamicBiographyWorker implements WorkerInterface
      * The input is null when the feature was switched off, nothing is
      * recorded yet or the NPC no longer qualifies. Otherwise it holds the
      * NPC's captured values ("work"), the events since its last update, its
-     * relationships, the game moment now and the settings used.
+     * feelings toward the player, the game moment now and the settings used.
      *
      * @param array{character_id: int, name: string, requested: bool, forced: bool, pending: int} $candidate
      * @return array<string, mixed>
@@ -283,8 +282,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             return [
                 'work' => $work,
                 'events' => $this->eventsAfter($playthroughId, $work['character_id'], $moment, $work['document']['event_gamets'], $settings),
-                'relationships' => RelationshipConfig::readForSource($playthroughId, $work['character_id']),
-                'player' => self::playerAttitude($playthroughId, $work['character_id']),
+                'player' => $this->playerAttitude($playthroughId, $work['character_id'], (int) $moment['gamets'], (string) $work['name']),
                 'moment' => $moment,
                 'settings' => $settings,
             ];
@@ -469,7 +467,6 @@ final class DynamicBiographyWorker implements WorkerInterface
                 'current_profile' => $current + ['recent' => $work['document']['text']],
                 'middle_term_summary' => $work['middle_term']['text'],
                 'new_events' => $events,
-                'relationships' => $input['relationships'],
                 'player_attitude' => $input['player'],
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $answers = DecisionBatch::chooseMany($connectorId, $state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096, purpose: 'worker.biography');
@@ -607,7 +604,7 @@ final class DynamicBiographyWorker implements WorkerInterface
     }
 
     /**
-     * Builds the messages every call of one update shares: rules, sheet, summary, relationships, previous text and events.
+     * Builds the messages every call of one update shares: rules, sheet, summary, player feelings, previous text and events.
      *
      * @param array<string, mixed> $work
      * @param array<string, mixed> $current
@@ -651,19 +648,9 @@ final class DynamicBiographyWorker implements WorkerInterface
         if (is_string($work['middle_term']['text']) && trim($work['middle_term']['text']) !== '') {
             $messages[] = ['role' => 'user', 'content' => "# Latest summary of what {$work['name']} remembers\n" . trim($work['middle_term']['text'])];
         }
-        $lines = '';
-        // The player first: dialogue gives the NPC this attitude toward the player, and the player has no authored row.
-        $player = $input['player'] ?? null;
-        if (is_array($player)) {
-            $lines .= '- ' . PlayerName::forDisplay() . " (the player): {$player['type']}, affinity {$player['affinity']}"
-                . ($player['status'] === 'neutral' ? '. No settled feelings yet.' : '') . "\n";
-        }
-        foreach ($input['relationships'] as $pair) {
-            $detail = trim($pair['relation_detail'] . ' ' . $pair['custom_info']);
-            $lines .= "- {$pair['target_name']}: {$pair['baseline_type']}, affinity {$pair['baseline_affinity']}" . ($detail === '' ? '' : ". {$detail}") . "\n";
-        }
-        if ($lines !== '') {
-            $messages[] = ['role' => 'user', 'content' => "# How {$work['name']} sees others (affinity from -100 to 100)\n" . rtrim($lines)];
+        // The player first, as dialogue tells it: the feelings the NPC learned toward the player.
+        if (is_string($input['player'] ?? null)) {
+            $messages[] = ['role' => 'user', 'content' => '# How ' . $work['name'] . ' feels about ' . PlayerName::forDisplay() . " (the player)\n" . $input['player']];
         }
         if ($work['document']['text'] !== '') {
             $messages[] = ['role' => 'user', 'content' => "# Previous recent developments\n{$work['document']['text']}"];
@@ -820,30 +807,19 @@ final class DynamicBiographyWorker implements WorkerInterface
     }
 
     /**
-     * Returns how the NPC sees the player in the loaded save, as dialogue uses it, or null when it cannot be read.
+     * Returns how the NPC feels about the player at the game time, as the dialogue prompt says it, or null.
      *
-     * The player has no authored relationship row, so this is the learned
-     * attitude of the applied relationship checkpoint: status applied, or
-     * neutral when nothing was learned yet.
-     *
-     * @return array{status: string, affinity: int, type: string}|null
+     * Null when sentiments are off for the NPC, nothing was learned yet or the read failed.
      */
-    private static function playerAttitude(string $playthroughId, int $characterId): ?array
+    private function playerAttitude(string $playthroughId, int $characterId, int $gamets, string $name): ?string
     {
         try {
-            $result = RelationshipSession::currentPlayerAttitude($playthroughId, $characterId);
+            return SentimentManager::promptBlock($this->config, $playthroughId, $characterId, $gamets, $name, PlayerName::forDisplay());
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'DynamicBiographyWorker', "npc:{$characterId} player attitude unavailable: {$exception->getMessage()}");
 
             return null;
         }
-        $attitude = $result['attitude'] ?? null;
-        if (($result['outcome'] ?? null) !== 'accepted' || !is_array($attitude) || !in_array($attitude['status'], ['applied', 'neutral'], true)
-            || !is_int($attitude['affinity']) || !is_string($attitude['type'])) {
-            return null;
-        }
-
-        return ['status' => $attitude['status'], 'affinity' => $attitude['affinity'], 'type' => $attitude['type']];
     }
 
     /**

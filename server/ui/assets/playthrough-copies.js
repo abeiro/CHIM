@@ -554,7 +554,7 @@
         openDialog('Restore this copy?', [
             el('p', {}, 'Save ', el('strong', {text: saveName(copy.playthrough_id)}), ' will go back to everything saved in copy ',
                 el('strong', {text: `“${label}”`}), copy.created_at ? ` (made ${timeText(copy.created_at)})` : '', '.'),
-            el('p', {text: 'Restoring replaces that save’s NPC states, save points, events, memories, diaries, relationships, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Do not play that save while you restore.'}),
+            el('p', {text: 'Restoring replaces that save’s NPC states, save points, events, memories, diaries, quests and the rest of the copy with the copied versions. What happened after the copy is lost. Do not play that save while you restore.'}),
         ], 'Restore Copy', 'btn-primary', opener, () => {
             write('restore', PATH + '/' + encodeURIComponent(String(copy.copy_id)) + '/restore', {}, `Copy “${label}” was restored to save ${saveName(copy.playthrough_id)}.`);
         });

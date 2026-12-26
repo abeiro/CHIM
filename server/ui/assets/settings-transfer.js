@@ -169,7 +169,7 @@ window.ChimSettingsTransfer = (() => {
         let parsed;
         try { parsed = JSON.parse(text); }
         catch { throw new Error('Choose a valid JSON settings file.'); }
-        if (page !== 'profiles' || !parsed || parsed.format !== 'CHIM4-settings' || parsed.version !== 1 || parsed.scope !== page
+        if (page !== 'profiles' || !parsed || parsed.format !== 'CHIM-settings' || parsed.version !== 1 || parsed.scope !== page
             || !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
             throw new Error('Choose an export for this CHIM settings page.');
         }
@@ -254,7 +254,7 @@ window.ChimSettingsTransfer = (() => {
             };
         };
         if (record) addButton('Export', async () => {
-            download({format: 'CHIM4-settings', version: 1, scope: page, data: await savedProfile()});
+            download({format: 'CHIM-settings', version: 1, scope: page, data: await savedProfile()});
             status.textContent = 'Saved values exported. Unsaved edits were not included.';
         });
 
@@ -479,7 +479,7 @@ window.ChimSettingsTransfer = (() => {
         try { parsed = JSON.parse(text); }
         catch { throw new Error('Choose a valid JSON settings file.'); }
         const data = parsed?.data;
-        if (!parsed || parsed.format !== 'CHIM4-settings' || parsed.version !== 1 || parsed.scope !== scope
+        if (!parsed || parsed.format !== 'CHIM-settings' || parsed.version !== 1 || parsed.scope !== scope
             || !data || typeof data !== 'object' || Array.isArray(data)) {
             throw new Error(scope === 'player' ? 'Choose a Player export from CHIM.' : 'Choose a Global Settings export from CHIM.');
         }
@@ -537,7 +537,7 @@ window.ChimSettingsTransfer = (() => {
         };
         addButton('Export', async () => {
             saveFile(scope === 'player' ? 'CHIM_Player.json' : 'CHIM_Global_Settings.json',
-                {format: 'CHIM4-settings', version: 1, scope, data: await read()});
+                {format: 'CHIM-settings', version: 1, scope, data: await read()});
             status.textContent = 'Saved values exported. Unsaved edits, connectors and API keys were not included.';
         });
         addButton('Import', async () => {

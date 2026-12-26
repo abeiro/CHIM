@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts, stops and checks the two long-running chim processes:
-#   notify-server     (bin/notify-server.php: WebSocket :8101, internal HTTP 127.0.0.1:8102)
+#   notify-server     (bin/notify-server.php: WebSocket 127.0.0.1:8101, internal HTTP 127.0.0.1:8102)
 #   worker-supervisor (bin/worker-supervisor.php: background workers)
 #
 # Usage: chim-services.sh start|stop|restart|status
 # Output of each process goes to $CHIM_DIR/log/<name>.out
 
 set -u
-CHIM_DIR="${CHIM_DIR:-/var/www/html/chim}"
+CHIM_DIR="${CHIM_DIR:-/opt/chim}"
 PHP="${PHP:-php}"
 RUN_DIR="${RUN_DIR:-$HOME/.chim-services}"
 SERVICES=(notify-server worker-supervisor)

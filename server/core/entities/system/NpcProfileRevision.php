@@ -3,9 +3,9 @@
 /**
  * Names the NPC profile fields an editor version may keep, and compares them.
  *
- * Identity, actor links, voice, profile assignment, settings, the legacy
- * relationships text, playthrough relationship rows, plugin state and
- * other metadata are not in this list. relationships is never snapshotted
+ * Identity, actor links, voice, profile assignment, settings, the
+ * sentiment seeds, plugin state and
+ * other metadata are not in this list. sentiments is never snapshotted
  * or restored.
  * Game-save copies in core_npc_history are a different record and are never
  * read or written here.
@@ -73,7 +73,7 @@ final class NpcProfileRevision
      *
      * Object keys are sorted and list order is kept, the same encoding a
      * version uses to decide that a profile changed. The result is 64 hex
-     * characters. The legacy relationships column is not part of it.
+     * characters. The sentiments column is not part of it.
      *
      * @param array<string, mixed> $record An NPC record or an allowlisted profile.
      */
