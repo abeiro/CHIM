@@ -283,9 +283,11 @@ game; the allowed actions for this NPC with their cooldowns; hints from the
 last 48 h (not sleeping, overworking, low gold). The model answers JSON:
 `thought`, optional `diary`, optional `action {name, args, reason}`.
 
-**Detached vs companion.** `bgl.relation = detached` NPCs never get the player
-conversation block and cannot write to the player unless they have met.
-`companion` NPCs (spouses, followers, stewards) do. Standing orders ("sell
+**Detached vs companion.** Every roster NPC gets the recent history it was
+present for, the last talk with the player included (changed 2026-12-26: a
+detached NPC used to get none and forgot the conversation in its thoughts).
+Only `companion` NPCs (spouses, followers, stewards) read standing orders
+from it. Standing orders ("sell
 these gems in Whiterun") are turned into a `bgl_task` with `source = player`,
 so they survive until done or cancelled instead of depending on the
 conversation staying in the window.
