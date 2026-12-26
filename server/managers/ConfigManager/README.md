@@ -18,16 +18,15 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
 | `minime` | `minime.enabled`, `minime.url` |
-| `llm.single_model_mode` | Global, off by default. Settings → Models saves the switch without editing connectors. Unassigned text roles can use Standard after existing fallbacks. Explicit Off choices stay off. Player voice uses the original line when rewriting would hold the dialogue model. Requests sharing an endpoint and model run one at a time. Combat, player turns and ongoing conversations take priority in that order. Named vision requests share the same queue. Greetings, automatic narration and background pictures can skip a busy model or yield mid-request. Repeatable workers yield and retry. Combat and player requests can interrupt automatic diaries and relationship updates. A sent diary is never repeated. Relationship retries keep their attempt limit. NPC script calls and quest checks wait behind conversations. Other models stay independent. |
+| `llm.single_model_mode` | Global, off by default. Settings → Models saves the switch without editing connectors. Unassigned text roles can use Standard after existing fallbacks. Explicit Off choices stay off. Player voice uses the original line when rewriting would hold the dialogue model. Requests sharing an endpoint and model run one at a time. Combat, player turns and ongoing conversations take priority in that order. Named vision requests share the same queue. Greetings, automatic narration and background pictures can skip a busy model or yield mid-request. Repeatable workers yield and retry. Combat and player requests can interrupt automatic diaries. A sent diary is never repeated. NPC script calls and quest checks wait behind conversations. Other models stay independent. |
 | `quickstart` | `quickstart.prompt_size` (global only): the prompt size Quickstart last applied, `recommended` (default), `reduced`, `simple` or `custom`. A label only; see [Quickstart](../../api/v1/editing/README.md#quickstart). |
 | `stt` | `stt.connector_id` |
 | `tts` | `tts.pronunciation.rules`, `tts.pronunciation.defaults` |
 | `decisions` | `decisions.enabled`, `decisions.confidence_floor`. The time limit is fixed at 1500 ms. |
 | `bgl` | `bgl.enabled`, `bgl.schedule`, `bgl.control`, `bgl.relation`, `bgl.letters`, `bgl.llm_enabled`, `bgl.llm_connector_id`, `bgl.courier.*`, `bgl.track.*`, `bgl.standard.period_hours`, `bgl.budget.calls_per_hour`, `bgl.economy`, `bgl.job`, `bgl.trade.*`, `bgl.anomaly.gold_delta` |
-| `relationship` | `relationship.evaluation.enabled`, `relationship.evaluation.connector_id` |
 | `quest` | `quest.engine.enabled`, `quest.engine.connector_id`, `quest.dialogue_intent.enabled`, `quest.ai_progression.enabled`, `quest.player_only_advancement`, `quest.vanilla.enabled`, `quest.vanilla.shadow`, `quest.npc_comments.chance`, `quest.npc_comments.cooldown_minutes` |
 | `location` | `location.vicinity`, `location.near_radius`, `location.around_radius` |
-| `relationships` | `relationships.update_chance`, `relationships.never_clear_data`, `relationships.sentiments.enabled` (every scope, off), `relationships.sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
+| `sentiments` | `sentiments.enabled` (every scope, on), `sentiments.connector_id` (global decision connector), the sentiment numbers `reaction_strength`, `min_reaction`, `fade_days`, `prompt_min_feeling`, `prompt_feelings` (every scope) and the worker's `evaluations_per_pass`, `requests_per_hour`, `backfill`, `backfill_days` (global); see [SentimentManager](../SentimentManager/README.md) |
 | `interact` | `interact.enabled`, `interact.freetext`, `interact.max_range`, `interact.max_steps`, `interact.npc_reaction`, `interact.rate_per_minute` (all global) |
 
 The old UPPER_SNAKE names (`CONTEXT_MAX_EVENTS` and so on) are still
@@ -568,7 +567,7 @@ list; an absent key inherits). Only the keys of
 and the admitted loose objects), `nearby_items.crosshair_description` (the
 crosshair object's description only), `ground_items.item_descriptions` (the
 admitted loose objects' descriptions only), `adventuring_party`,
-`points_of_interest`, `relationships`, `player_background`, `player_condition`, `standing_orders`,
+`points_of_interest`, `attitude_to_player` (the NPC's feelings toward the player), `player_background`, `player_condition`, `standing_orders`,
 `letter_correspondence`,
 `task_reminders` (the author's open reminders on a direct line; Rechat has none),
 `action_outcomes` (what the game did with the NPC's recent actions, and actions it named that were never carried out; direct lines only),
@@ -1123,29 +1122,6 @@ Current can also use a different named profile selected in the draft. Save
 first if you clear the profile assignment, so the server can resolve the
 unassigned NPC's fallback.
 
-## Relationship update chance
-
-`relationships.update_chance` (global, 0–100, default 100) is the percent of
-acknowledged direct exchanges that `RelationshipSession::acceptDialogue()`
-queues for the relationship worker. Every exchange is still proven and
-acknowledged as before; one left out is acknowledged like an ineligible one
-and never queued, so no evaluation, connector call or checkpoint follows.
-The choice is a hash of the grant and exchange IDs, so a repeated
-acknowledgement gives the same answer. 100 queues every eligible exchange,
-as without the setting; 0 queues none, and stored relationships still reach
-prompts. See [`workers/Relationships`](../../workers/Relationships/README.md).
-
-## Never clear relationship data
-
-`relationships.never_clear_data` (global, default off) keeps the
-relationships NPCs learned in a playthrough when an older save of the same
-playthrough is loaded, so NPCs may remember relationships from later saves.
-It applies only when the game's relationship component sends the
-`relationship_retention` marker; otherwise every load uses the loaded save's
-checkpoint. Only the learned checkpoint is kept: authored relationships, their
-revisions and locks always apply as edited, and other playthroughs are never
-used. See [`SaveState`](../SaveState/README.md#relationship-checkpoint-and-retention-2026-11-25).
-
 ## NPC auto greeting
 
 `dialogue.auto_greeting.enabled` (off by default) is a profile and NPC boolean.
@@ -1264,7 +1240,7 @@ player speaks, a narrator reply is pending or a companion reading is open, the
 same 15-second start limit, and the same cancellation by new input, a load or
 a lost connection. Its prompt is the whole dialogue prompt of the chosen NPC, as
 a bored line's (`unpromptedLinePrompt()`): the profile as dialogue shows it
-(dynamic biography and recent developments included), the relationship with the
+(dynamic biography and recent developments included), the NPC's feelings toward the
 player, middle-term memory, the scene and the ordinary history
 (`context.max_events`, `context.max_tokens`, without idle actions), with the
 event in place of a player's line and no actions. Its wording is the Prompts

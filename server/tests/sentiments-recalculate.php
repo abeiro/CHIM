@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Recalculates the sentiment relationships (trial) of NPCs toward the player from the start of a save, like the
+ * Recalculates the sentiments (trial) of NPCs toward the player from the start of a save, like the
  * proof of concept's tests/skyrim_dialogue_sentiment_test.php, but with CHIM's data, player name and decision model.
  *
  * Run from the server directory:
@@ -11,7 +11,7 @@
  * --to            Whose feelings toward: only the player for now (Phase 1); "player" or the player's name. Default player.
  * --playthrough   The save (playthrough UUID). Default: the active one.
  * --limit=N       Model evaluations per NPC; 0 for all. Default 50.
- * --enabled-only  Without --from, only NPCs with Sentiment Relationships on.
+ * --enabled-only  Without --from, only NPCs with Sentiments on.
  * --dry-run       Asks no model and uses no cache: every score is neutral (2) and every choice the last one; nothing is logged.
  * --no-cache      Asks the model even when the temporary cache has the answer, and stores nothing in it.
  * --write         Replaces the stored snapshots of each pair with the recalculated one (the game then uses it).
@@ -20,8 +20,8 @@
  * --no-html       Writes no report.
  * --show-strength Shows the label strengths.
  *
- * It reads the real database. Without --dry-run, every answer that is not in the temporary cache is a real request
- * to the decision connector (relationships.sentiments.connector_id, else the Decisions connector), logged in
+ * It reads the real database and asks before any real request. Without --dry-run, every answer that is not in the temporary cache is a real request
+ * to the decision connector (sentiments.connector_id, else the Decisions connector), logged in
  * core_llm_request_log with its cost like any other decision. Nothing is written without --write, except the
  * request log and the cache.
  */
@@ -114,7 +114,7 @@ try {
     } else {
         $connectorId = SentimentWorker::connectorId($config);
         if ($connectorId === null) {
-            fwrite(STDERR, "No decision connector: set Sentiment Relationships Model or the Decisions connector.\n");
+            fwrite(STDERR, "No decision connector: set Sentiments Model or the Decisions connector.\n");
             exit(1);
         }
         $driver = LLMWrapper::forDecisionConnectorId($connectorId);
@@ -127,12 +127,21 @@ try {
     printf("Save: %s; player: %s%s\n", $playthroughId, $player, $names['match'] === '' ? ' (name unknown: only "the player" counts as a mention)' : '');
     printf("Model: %s; cache: %s; limit: %s evaluations per NPC; write: %s\n", $model,
         $dryRun || isset($options['no-cache']) ? 'off' : 'on', $limit === 0 ? 'none' : (string) $limit, $write ? 'yes' : 'no');
-    printf("NPCs: %d. Every relationship starts at 0.\n\n", count($characterIds));
+    printf("NPCs: %d. Every NPC's feelings start at 0.\n\n", count($characterIds));
+    if (!$dryRun) {
+        echo "Every answer not in the cache is a paid request to this connector, outside the hourly budget. Continue? [y/N] ";
+        $answer = fgets(STDIN);
+        if ($answer === false || !in_array(strtolower(trim($answer)), ['y', 'yes'], true)) {
+            fwrite(STDERR, "Not confirmed; nothing was requested.\n");
+            exit(1);
+        }
+        echo "\n";
+    }
 
     $report = [];
     foreach ($characterIds as $characterId) {
         $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        echo "=== {$npcName} (#{$characterId}) -> {$player}" . (SentimentManager::enabledFor($config, $characterId) ? '' : ' [Sentiment Relationships off]') . " ===\n";
+        echo "=== {$npcName} (#{$characterId}) -> {$player}" . (SentimentManager::enabledFor($config, $characterId) ? '' : ' [Sentiments off]') . " ===\n";
         $parameters = SentimentParameters::forCharacter($config, $characterId);
         echo 'Settings: ' . implode(', ', array_map(static fn (string $key, mixed $value): string => "{$key} {$value}", array_keys($parameters->summary()), $parameters->summary())) . "\n";
         $entry = SentimentReport::replay($playthroughId, $characterId, $evaluator, $parameters, SentimentEngine::initialState(), $limit > 0 ? $limit : null, null,

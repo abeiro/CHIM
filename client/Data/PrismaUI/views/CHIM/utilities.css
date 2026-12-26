@@ -755,7 +755,8 @@ body {
     padding-right: 2.6rem;
     text-overflow: ellipsis;
     border-color: var(--chim-frame, rgba(172, 176, 182, 0.55));
-    background-color: var(--chim-surface-strong, rgba(6, 7, 9, 0.95));
+    color: var(--chim-text, #e9e5dc);
+    background-color: var(--chim-surface, rgba(7, 8, 10, 0.86));
     background-image:
         linear-gradient(45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
         linear-gradient(-45deg, transparent 48%, var(--chim-accent, #dfbe86) 50%, var(--chim-accent, #dfbe86) 72%, transparent 74%),
@@ -769,7 +770,12 @@ body {
 .object-npc-field select:hover:enabled,
 #place-card #place-size:hover:enabled {
     border-color: var(--chim-accent, #dfbe86);
-    background-color: var(--chim-surface-raised-hover, rgba(62, 65, 70, 0.9));
+}
+
+.object-npc-field select:focus-visible,
+#place-card #place-size:focus-visible {
+    outline: 2px solid var(--chim-focus, #ffffff);
+    outline-offset: 1px;
 }
 
 .object-npc-field select:disabled,

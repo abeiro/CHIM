@@ -1,40 +1,28 @@
 # Server releases and updates
 
-chim starts at product version 0.1.0. The base health route reports
+chim starts at product version 4.0.0. The base health route reports
 `server.product_version` for release identification and keeps `server.version`
 for the running build stamp. Plugin compatibility still uses the two protocol
 numbers. CHIM can read the same build and protocol fields it already uses.
 
-Before applying migration 6, check for old assistant proposals, audit fields
-(`proposal_id`, `plan_hash`, `receipt`) and location anchors (`anchor_plugin`,
-`anchor_baseid`). Migration stops if any of these contain data. Keep the
-previous release and backup until the operator has reviewed and archived
-those values and confirmed the old fields can be cleared. Conversation
-messages, current audit entries and manual place coordinates stay intact.
-
-This branch advances from migration 3 to 6. Versions 4 and 5 are in use
-on another development branch. When integrating those changes here, append
-them with new numbers after the latest migration. Inserting them before 6
-would invalidate the history of databases that already applied 6.
-
-Migration 7 adds `core_npc_sentiment_snapshot` and the temporary
-`tmp_sentiment_decision_cache` for the sentiment relationships trial
-(see `managers/SentimentManager/README.md`). It only creates tables; its
-down() drops them.
+The first release ships one database baseline, `Version00000000000001`
+(see [Database changes after release](#database-changes-after-release)).
+Databases made by development builds before it are not an upgrade source.
+Recreate them: an empty database, then `php bin/migrate.php`.
 
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub
-Releases feed for `RANGROO/CHIM_4`. It selects the highest newer stable SemVer
+Releases feed for `Dwemer-Dynamics/CHIM`. It selects the highest newer stable SemVer
 and requires an immutable release with one `chim-server.tar.gz` asset and
 GitHub SHA-256 metadata. Apply also verifies the GitHub release attestation.
-A branch, loose tag or prerelease is never an update candidate. The private
-repository requires a GitHub CLI login with read
-access. The host operator account owns that credential.
+A branch, loose tag or prerelease is never an update candidate. The repository
+is public. The updater still reads it through the GitHub CLI, so the host needs
+`gh` signed in to github.com. The host operator account owns that login.
 
 Before stable discovery can offer a release, the release owner must enable
 release immutability, publish a `vMAJOR.MINOR.PATCH` release and attach the
-server archive before publishing. Start with 0.1.0. Package the reviewed commit
+server archive before publishing. Start with 4.0.0. Package the reviewed commit
 from a clean checkout with the archive contents at its root, excluding local
 state and dependencies. Include `build-info.json` with a `version` of
 `git-` followed by the full commit SHA. The updater checks that stamp against
@@ -52,6 +40,7 @@ git -c core.autocrlf=false archive "$commit:server" -- . \
   ':(exclude).phpunit.result.cache' ':(exclude).github' \
   ':(exclude)tools/oghma-npcs' ':(exclude)ui/evidence' \
   ':(exclude)cache/*.lock' | tar -x -C "$stage"
+cp LICENSE CREDITS.md "$stage/"
 printf '{"version":"git-%s"}\n' "$commit" > "$stage/build-info.json"
 tar -czf chim-server.tar.gz -C "$stage" .
 ```
@@ -68,7 +57,7 @@ can still be used. Its checkout or manually copied directory must be converted
 by the host operator before using `apply`.
 
 For a new installation, verify the official archive first. Extract it into a
-sibling directory such as `/srv/chim/releases-0.1.0` and keep its packaged
+sibling directory such as `/srv/chim/releases-4.0.0` and keep its packaged
 build stamp. Follow the dependency, config, migration and verification steps in
 `install.txt`. Put local config, secrets and persistent data in a separate
 shared directory and attach them to the release. Create the `current` symlink

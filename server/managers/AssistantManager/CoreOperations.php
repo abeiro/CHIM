@@ -4,7 +4,8 @@
  * Talks to DwemerDistro Core's web client API (ddistro_api, kind "web"): the typed operations for the assistant's service
  * changes, and the unified DwemerDistro assistant (tools manifest, conversations and requests).
  *
- * Core provisions chim's bearer token in TOKEN_FILE (root:www-data 0640). The token is read per call,
+ * Core provisions chim's bearer token in TOKEN_FILE (root:www-data 0640), or in LEGACY_TOKEN_FILE on a Core that
+ * still names the product chim4. The token is read per call,
  * sent only in the Authorization header to the loopback API inside WSL, and never logged, stored or
  * returned. chim never sends a command, path or script: only {target, verb, branch?} to preview and
  * {receipt, plan_sha256} to apply, exactly as Core's preview showed them. When the token or endpoint is
@@ -19,7 +20,9 @@ use RuntimeException;
 final class CoreOperations
 {
     public const BASE_URL = 'http://127.0.0.1:18423/v1';
-    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim4.token';
+    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim.token';
+    // Read only while TOKEN_FILE is absent, until every install runs a Core that provisions chim.token.
+    public const LEGACY_TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim4.token';
     private const CACHE_SECONDS = 60;
     // Shared across requests so status polls do not call Core each time; holds no token, only the capability answer.
     private const CACHE_FILE = __DIR__ . '/../../cache/assistant-core-capabilities.json';
@@ -294,11 +297,25 @@ final class CoreOperations
     }
 
     /**
-     * Returns whether the token file can be read by this process.
+     * Returns whether a token file can be read by this process.
      */
     private static function tokenReadable(): bool
     {
-        return is_file(self::TOKEN_FILE) && !is_link(self::TOKEN_FILE) && is_readable(self::TOKEN_FILE);
+        return self::tokenFile() !== null;
+    }
+
+    /**
+     * Returns the token file this process can read: TOKEN_FILE, else LEGACY_TOKEN_FILE; null when neither.
+     */
+    private static function tokenFile(): ?string
+    {
+        foreach ([self::TOKEN_FILE, self::LEGACY_TOKEN_FILE] as $file) {
+            if (is_file($file) && !is_link($file) && is_readable($file)) {
+                return $file;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -306,10 +323,11 @@ final class CoreOperations
      */
     private static function token(): string
     {
-        if (!self::tokenReadable()) {
+        $file = self::tokenFile();
+        if ($file === null) {
             throw new RuntimeException('core_token_missing');
         }
-        $token = trim((string) @file_get_contents(self::TOKEN_FILE, false, null, 0, 512));
+        $token = trim((string) @file_get_contents($file, false, null, 0, 512));
         if (preg_match('/^[A-Za-z0-9_\-.]{16,256}$/', $token) !== 1) {
             throw new RuntimeException('core_token_invalid');
         }

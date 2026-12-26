@@ -2,7 +2,9 @@
 window.ChimBiographyTransfer = (() => {
     'use strict';
     const FORMAT = 'chim-npc-biography-templates-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
-    const COLUMNS = ['npc_name','core','oghma_knowledge_tags','npc_static_bio','personality','appearance','relationships','occupation','skills','speechstyle','goals','voiceid','gender','race','refid'];
+    const COLUMNS = ['npc_name','core','oghma_knowledge_tags','npc_static_bio','personality','appearance','sentiments','occupation','skills','speechstyle','goals','voiceid','gender','race','refid'];
+    // A donor CSV has relationships text where CHIM has sentiments; it is read and dropped.
+    const DONOR_COLUMNS = COLUMNS.map(column=>column === 'sentiments' ? 'relationships' : column);
     const CSV_WARNING = 'CSV leaves out some fields, such as which NPC a biography is set for, whether it is enabled, voice filters and goal status. Use JSON for a full backup.';
     const goalId = () => 'goal-' + [...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
     const size = text => new TextEncoder().encode(text).length;
@@ -58,11 +60,14 @@ window.ChimBiographyTransfer = (() => {
         if (!candidates.length) throw new Error('CSV needs at least a name and core description, with valid quoting.');
         const {rows,delimiter,legacy} = candidates[0];
         const header = rows[0].some(value=>value.trim().toLowerCase() === 'npc_name');
-        let names = [...COLUMNS,'tts_filter_preset'];
+        let names;
         if (header) {
             names = rows.shift().map(name=>name.trim().toLowerCase());
-            if (new Set(names).size !== names.length || names.some(name=>![...COLUMNS,'tts_filter_preset'].includes(name))) throw new Error('CSV has an unknown or repeated column.');
+            if (new Set(names).size !== names.length || names.some(name=>![...COLUMNS,'relationships','tts_filter_preset'].includes(name))) throw new Error('CSV has an unknown or repeated column.');
         }
+        rows.forEach((row,index)=>{ rows[index] = row.map(window.ChimConnectorCSV.unprefix); });
+        // Without a header, column 7 is CHIM sentiment seed JSON when any row starts it with '{', else donor relationships text.
+        if (!header) names = [...(rows.some(row=>(row[6] ?? '').trim().startsWith('{')) ? COLUMNS : DONOR_COLUMNS),'tts_filter_preset'];
         checkRows(rows);
         if (!rows.length) throw new Error('CSV has no biography rows.');
         const seen = new Set();
@@ -73,12 +78,12 @@ window.ChimBiographyTransfer = (() => {
             if (!name || name !== name.trim() || seen.has(name.toLowerCase())) throw new Error('CSV needs distinct nonblank names without surrounding whitespace.');
             seen.add(name.toLowerCase());
             const fields = {};
-            for (const [key,value] of Object.entries(source)) if (key !== 'npc_name') fields[key] = value === '' ? null : value;
+            for (const [key,value] of Object.entries(source)) if (key !== 'npc_name' && key !== 'relationships') fields[key] = value === '' ? null : value;
             if (fields.goals !== null && fields.goals !== undefined) {
-                const lines = fields.goals.split(/\r?\n/);
+                // A line that does not start a new '* ' bullet continues the goal before it, so goal line breaks survive.
                 let texts;
-                if (lines.every(line=>line.startsWith('* '))) texts = lines.map(line=>line.slice(2));
-                else if (lines.length === 1) texts = lines;
+                if (fields.goals.startsWith('* ')) texts = fields.goals.split(/\r?\n(?=\* )/).map(line=>line.slice(2));
+                else if (!/[\r\n]/.test(fields.goals)) texts = [fields.goals];
                 else throw new Error('Goals in CSV row ' + (index+1) + ' need one plain goal or explicit * bullets. Use native JSON to preserve structured goals.');
                 fields.goals = texts.map(text=>({id:goalId(),text,status:'active'}));
             }
@@ -92,7 +97,7 @@ window.ChimBiographyTransfer = (() => {
     }
     function encodeCsv(items) {
         checkRows(items);
-        const cell = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
+        const cell = window.ChimConnectorCSV.cell;
         const rows = items.map(item=>COLUMNS.map(column=>{
             if (column === 'npc_name') return item.name;
             const value = item.fields?.[column];

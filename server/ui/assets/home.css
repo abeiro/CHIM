@@ -68,6 +68,8 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-overall[data-state=error] { border-color: rgba(198, 83, 83, .6); background: rgba(198, 83, 83, .16); color: #ffb3b3; }
 .hd-overall[data-state=error] .hd-overall-dot { background: var(--hd-error); box-shadow: 0 0 0 4px rgba(198, 83, 83, .24); }
 .hd-test { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 14px; }
+/* Server and plugin versions, a small grey line as CHIM 3 showed it. */
+.hd-version { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 14px; margin: 0; color: #8a8a8a; font: 13px/1.4 Arial, sans-serif; }
 .home-page .home-test-result[hidden] { display: none; }
 .home-models ul { list-style: none; padding: 0; margin: 12px 0; }
 .home-models li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--chim-border); }
@@ -376,6 +378,7 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     .hd-name { font-size: 36px; }
     .hd-hero-side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
     .hd-test { flex-direction: row; align-items: center; }
+    .hd-version { flex: 1 1 100%; justify-content: flex-start; }
     .hd-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* Long connector names wrap to two lines instead of being cut off. */
     .home-health-value { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

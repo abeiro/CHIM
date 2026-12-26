@@ -53,8 +53,6 @@ final class CoreService
 
     private ?MemoryWriter $memories = null;
 
-    private ?RelationshipWriter $relationship = null;
-
     private ?PlayerReader $player = null;
 
     private ?ProfileWriter $profiles = null;
@@ -195,14 +193,6 @@ final class CoreService
     public function memories(): MemoryWriter
     {
         return $this->memories ??= new MemoryWriter($this, $this->pluginId);
-    }
-
-    /**
-     * Returns the relationship writer.
-     */
-    public function relationship(): RelationshipWriter
-    {
-        return $this->relationship ??= new RelationshipWriter($this, $this->pluginId);
     }
 
     /**

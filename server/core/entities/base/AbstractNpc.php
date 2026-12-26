@@ -46,8 +46,9 @@ class AbstractNpc
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $personality = null;
 
-    #[ORM\Column(type: 'text', nullable: true)]
-    protected ?string $relationships = null;
+    // Start feelings towards other named NPCs, never groups (NpcProfileValues::validateSentimentSeed()); SentimentSeeds starts NPC -> NPC sentiments from them.
+    #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
+    protected ?array $sentiments = null;
 
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $occupation = null;
@@ -187,7 +188,7 @@ class AbstractNpc
     /**
      * Returns the stored profile texts used to describe the NPC in a prompt, as stored.
      *
-     * Relationships are left out on purpose: the prompt does not use them yet.
+     * Sentiment seeds are left out on purpose: the prompt does not use them yet.
      * The retired skills text and the goals are read with getLegacySkills()
      * and getGoals(); Npc::getProfileTexts() combines them for the prompt.
      *

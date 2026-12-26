@@ -40,6 +40,8 @@ final class PluginManifest
      * @param list<string> $games "games": the game keys the plugin is made for, ["skyrim"] when the manifest has none.
      * @param array{title: string, url: string, icon: string}|null $npcTab "npc_tab": the plugin's tab in the core NPC
      *     editor, a url below the web folder; null when none.
+     * @param ?string $ingamePage "ingame_page": the page the in-game Plugins window shows for the plugin, an .html file
+     *     path under ingame/ that the game loads from the mod folder; null when none.
      */
     public function __construct(
         public readonly string $directory,
@@ -70,6 +72,7 @@ final class PluginManifest
         public readonly array $gameEvents = [],
         public readonly array $games = [GameProfile::DEFAULT_GAME],
         public readonly ?array $npcTab = null,
+        public readonly ?string $ingamePage = null,
     ) {
     }
 

@@ -18,8 +18,8 @@
  * - event {type, where?, actor?}: a context event of that type (a core type or a plugin's plugin.<id>.<name>, as
  *   EventTypeRegistry lists them), with each where field of its payload equal to the value and, with actor, that
  *   character among its characters;
- * - memory {npc?}, diary {npc?, source?}, relationship {npc?, direction?}, script_finished {script?, status?}: core
- *   happenings CoreEvents publishes (a memory stored, a diary entry written, a relationship change the game applied,
+ * - memory {npc?}, diary {npc?, source?}, script_finished {script?, status?}: core
+ *   happenings CoreEvents publishes (a memory stored, a diary entry written,
  *   a script that ended). While a trigger of the kind is active, a marker file under cache/npc-triggers says so
  *   (countActive keeps it), and CoreEvents queues each happening in core_npc_trigger_happening (happened()); with no
  *   such trigger it costs a file check and no query. The pass deletes queued rows older than an hour.
@@ -78,9 +78,9 @@ use Throwable;
 
 final class NpcScriptTriggers
 {
-    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'relationship', 'script_finished'];
+    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'script_finished'];
     // Core happenings CoreEvents queues for the pass while a trigger of their kind is active.
-    public const HAPPENINGS = ['memory', 'diary', 'relationship', 'script_finished'];
+    public const HAPPENINGS = ['memory', 'diary', 'script_finished'];
     // Game condition watches the combat_start, combat_end and sees triggers hold at once, shared by every trigger
     // waiting for the same condition. The game has 16, which scripts share, so triggers leave most of them free.
     private const TRIGGER_WATCHES = 6;
@@ -487,7 +487,7 @@ final class NpcScriptTriggers
             try {
                 $found = match ($row['event']) {
                     'enter', 'dialogue', 'event' => self::unchanged($row, $eventsMark) ? null : $this->scanEvents($row, (int) $events, $eventsMark),
-                    'memory', 'diary', 'relationship', 'script_finished' => self::unchanged($row, $happeningsMark) ? null
+                    'memory', 'diary', 'script_finished' => self::unchanged($row, $happeningsMark) ? null
                         : $this->scanHappenings($row, (int) $happenings, $happeningsMark),
                     'time' => $this->clockPassed($row, $scope),
                     default => $this->watched($row, $scope),
@@ -605,20 +605,6 @@ final class NpcScriptTriggers
                 };
 
                 return [$checked, "when {$who}" . (isset($checked['source']) ? " ({$checked['source']})" : ''), ['npc', 'source', 'text']];
-            case 'relationship':
-                self::onlyKeys($filter, ['npc', 'direction']);
-                $checked = isset($filter['npc']) ? self::npcOf($filter['npc'], $connection) : [];
-                if (isset($filter['direction'])) {
-                    if (!in_array($filter['direction'], ['up', 'down'], true)) {
-                        throw new InvalidArgumentException('filter.direction must be up (affinity rose) or down (it fell).');
-                    }
-                    $checked['direction'] = $filter['direction'];
-                }
-                $how = match ($checked['direction'] ?? null) {
-                    'up' => 'improves', 'down' => 'worsens', default => 'changes',
-                };
-
-                return [$checked, 'when ' . ($checked['npc'] ?? 'an NPC') . "'s relationship {$how}", ['npc', 'target', 'direction', 'before', 'after', 'change', 'type']];
             case 'script_finished':
                 self::onlyKeys($filter, ['script', 'status']);
                 $checked = [];
@@ -947,7 +933,7 @@ final class NpcScriptTriggers
     }
 
     /**
-     * memory, diary, relationship and script_finished: the first queued happening of the kind that matches the
+     * memory, diary and script_finished: the first queued happening of the kind that matches the
      * filter and was not matched before, read like scanEvents() from at most HAPPENING_BATCH rows up to $newest.
      *
      * @param array<string, mixed> $row
@@ -971,8 +957,6 @@ final class NpcScriptTriggers
                     || in_array($filter['character_id'], $payload['character_ids'] ?? [], true)) && !self::ranAs($row['name'], (string) ($payload['script'] ?? '')),
                 'diary' => (!isset($filter['character_id']) || ($characterId ?? 0) === $filter['character_id'])
                     && (!isset($filter['source']) || ($payload['source'] ?? null) === $filter['source']),
-                'relationship' => (!isset($filter['character_id']) || $characterId === $filter['character_id'])
-                    && (!isset($filter['direction']) || ($payload['direction'] ?? null) === $filter['direction']),
                 // Without a script filter, its own script's end never fires it again.
                 default => (isset($filter['script']) ? self::ranAs($filter['script'], (string) ($payload['script'] ?? '')) : !self::ranAs($row['name'], (string) ($payload['script'] ?? '')))
                     && (!isset($filter['status']) || ($payload['status'] ?? null) === $filter['status']),
@@ -1070,14 +1054,6 @@ final class NpcScriptTriggers
 
                 return [($npc === 'player' ? 'the player\'s diary' : ($npc ?? 'an NPC')) . " got an entry{$text}", ['npc' => $npc, 'source' => $payload['source'] ?? null,
                     'text' => $payload['text'] ?? null]];
-            case 'relationship':
-                $npc = $name($payload['character_id'] ?? null);
-                $target = ($payload['target_kind'] ?? null) === 'player' ? 'player' : $name($payload['target_character_id'] ?? null);
-                $change = (int) ($payload['after'] ?? 0) - (int) ($payload['before'] ?? 0);
-
-                return [($npc ?? 'an NPC') . '\'s view of ' . ($target ?? 'someone') . sprintf(' changed (%+d)', $change), ['npc' => $npc, 'target' => $target,
-                    'direction' => $payload['direction'] ?? null, 'before' => $payload['before'] ?? null, 'after' => $payload['after'] ?? null, 'change' => $change,
-                    'type' => $payload['type'] ?? null]];
             default:
                 return ['the script ' . ($payload['script'] ?? '?') . ' ended ' . ($payload['status'] ?? ''), ['script' => $payload['script'] ?? null,
                     'status' => $payload['status'] ?? null, 'reason' => $payload['reason'] ?? null]];

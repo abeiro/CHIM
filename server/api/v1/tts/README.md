@@ -2,7 +2,7 @@
 
 Voice samples let TTS providers that clone a voice from a WAV sample
 (PocketTTS through audio.cpp) speak with the game's own voices. The DLL's
-voice export (the **Utilities** window in game, key Numpad 2) sends one
+voice export (the **Utilities** window in game) sends one
 sample per voice type, and the DLL also sends one by itself the first time an
 NPC of a voice type without a sample registers; the server converts it and keeps it in
 `cache/voices/<voice>.wav`, with `<voice>.json` beside it saying where it

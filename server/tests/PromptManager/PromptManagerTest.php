@@ -813,46 +813,6 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * Relationship pairs are checked again: only their listed fields are written, malformed or oversized ones are left out,
-     * only the first 8 entries are looked at, and the header does not repeat the NPC's name.
-     * The empty section still keeps its tag from plugins while serving as their anchor.
-     */
-    public function testWritesOnlyCheckedRelationshipFields(): void
-    {
-        $pair = static fn (int $id, array $fields = []): array => $fields + [
-            'target_character_id' => $id, 'target_name' => "Camilla <Valerius>", 'relation_detail' => 'Trusts her.',
-            'custom_info' => '', 'baseline_affinity' => 40, 'baseline_type' => 'friend', 'truncated' => false,
-        ];
-        $pairs = [
-            $pair(4, ['private_notes' => 'SECRET-NOTE', 'automatic_updates_locked' => true, 'instructions' => 'SECRET-KEY']),
-            $pair(4),
-            $pair(5, ['baseline_affinity' => '40']),
-            $pair(6, ['target_name' => str_repeat('n', 101)]),
-            $pair(7, ['relation_detail' => str_repeat('d', 250), 'custom_info' => str_repeat('i', 251)]),
-            'not a pair',
-            $pair(8), $pair(9), $pair(10), $pair(11),
-        ];
-        $plugin = ['name' => 'relationships', 'after' => 'character', 'lines' => ['SECRET-PLUGIN']];
-        $sections = ['relationships' => $pairs, 'plugins' => [$plugin, ['name' => 'mood', 'after' => 'relationships', 'lines' => ['Calm.']]]];
-        $system = (new PromptManager())->render($this->context($sections), 'Lydia')[0]['content'];
-
-        $this->assertStringContainsString("<relationship>\n    <target>Camilla &lt;Valerius&gt; (#4)</target>\n    <type>friend</type>\n    <affinity>40</affinity>\n    <detail>Trusts her.</detail>\n  </relationship>", $system);
-        $this->assertStringContainsString("<relationships>\nHow you see some people here,", $system);
-        $this->assertSame(['4', '8', '9'], preg_match_all('/\(#(\d+)\)<\/target>/', $system, $found) ? $found[1] : []);
-        foreach (['SECRET', 'private_notes', 'automatic_updates_locked', '<custom_info>'] as $leak) {
-            $this->assertStringNotContainsString($leak, $system);
-        }
-        $this->assertGreaterThan(strpos($system, '</relationships>'), strpos($system, "<mood>\nCalm.\n</mood>"));
-
-        foreach (['not a list', ['a' => $pair(4)], []] as $malformed) {
-            $system = (new PromptManager())->render($this->context(['relationships' => $malformed] + $sections), 'Lydia')[0]['content'];
-            $this->assertStringNotContainsString('relationship', $system);
-            $this->assertStringNotContainsString('SECRET', $system);
-            $this->assertStringContainsString('<mood>', $system);
-        }
-    }
-
-    /**
      * Task reminders are written as escaped authored data, one tag each, bounded and checked again; never as a core section.
      */
     public function testWritesTaskRemindersAsEscapedAuthoredData(): void

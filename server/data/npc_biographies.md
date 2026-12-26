@@ -88,10 +88,18 @@ prints one JSON line per considered placement or unmatched key, and a summary. O
   (`core_npc_biography_import`), so a field cleared later, or rewound by a
   load, is never filled again. The columns are `core`, `npc_static_bio` (with
   `skills` as expertise), `personality`, `speechstyle`, `appearance`,
-  `occupation`, `goals`, `relationships`, `oghma_knowledge_tags` and `voiceid`. `voiceid` is NULL in every shipped row,
-  so the current catalog assigns no voices. Stock relationships stay in the
-  legacy text field. Names and groups in the JSON cannot identify directed
-  character pairs in a specific playthrough. An NPC's Custom text
+  `occupation`, `goals`, `sentiments`, `oghma_knowledge_tags` and `voiceid`. `voiceid` is NULL in every shipped row,
+  so the current catalog assigns no voices. `sentiments` is a JSON text in the
+  `chim-sentiment-seed-1` format (`NpcProfileValues::validateSentimentSeed()`):
+  for each named NPC (kind `npc`; never a group, faction, place, god or unnamed
+  role), a 17-feeling vector, Context or History evidence and the relation, note,
+  best and worst text. It is stored in `core_npc.sentiments` and shown read only;
+  when the NPC is registered it starts the NPC's NPC -> NPC sentiments in the
+  active save (`SentimentSeeds`, see `managers/SentimentManager/README.md`). It was
+  made by fixed rules from the stock biographies, with every feeling and evidence
+  strength rounded to a multiple of 5. An NPC whose biography named no one gets an
+  empty `targets` object. Names in the JSON cannot identify directed character pairs
+  in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
 
 ### Importing a CSV
@@ -134,7 +142,7 @@ lydia,Housecarl of Whiterun.,,,"Loyal, dry.",Blunt.,"* Protect the Thane
   plain-text `goals` is one active goal; several goals must be `* text`
   bullets, and anything else is `unusual_catalog_value`. Goals are never
   marked complete. `oghma_knowledge_tags` fills only NULL values.
-  `relationships`, `gender`, `race`,
+  `sentiments`, the donor's `relationships`, `gender`, `race`,
   `refid` and `tts_filter_preset` are accepted and ignored (listed in
   `csv_ignored_columns`): voice filters stay with the NPC editor.
 - **Once:** an NPC already imported, from the catalog or a CSV, is

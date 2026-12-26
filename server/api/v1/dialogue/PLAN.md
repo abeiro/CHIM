@@ -2367,7 +2367,7 @@ every follow-up line and address to the NPC it answers. The server strips a
 client or plugin `rechat_strict`. Both default to the behaviour above; see
 [ConfigManager, Dialogue](../../../managers/ConfigManager/README.md#dialogue). In a group conversation (section 19) only roster members are
 candidates. Child prompts are built like ordinary dialogue prompts for the
-selected NPC (profile, biography, world at the root's location, relationships,
+selected NPC (profile, biography, world at the root's location,
 knowledge, memories and the conversation history it witnessed), with a turn
 that quotes the exact delivered parent speech (see
 [PromptManager, "Rechat follow-ups"](../../../managers/PromptManager/README.md#rechat-follow-ups)),
@@ -2688,7 +2688,7 @@ that sends this field. Roll back the client first.
 ### Guard bounty
 
 A client may attach a private `guard_bounty` object to a direct standard or
-voice turn from player RID `00000014` with routing source `chim4_nearest_npc`.
+voice turn from player RID `00000014` with routing source `chim_nearest_npc`.
 It supplies `is_guard: true`, `player_rid`, `owner_rid`, `session_id`,
 `chain_id`, `gamets`, `gametm`, and `total`. A known total is a nonnegative
 32-bit integer and requires `faction_rid` and `faction_plugin`. Null total
@@ -2973,7 +2973,7 @@ The client rejects a result for a retired encounter. Scoped cancellation names
 the encounter and session with `companion_comment_only: true`; it cannot cancel
 ordinary dialogue. New ordinary input and a save load cancel undelivered comments.
 A delivered result uses the normal speech receipt and is excluded from first-meeting
-exchange counts. Old clients do not request this variant. Migration 20261109230000 stores a nullable session witness on the playthrough row. A load or new playthrough records it; an ordinary save leaves it alone. Existing sessions must reload after updating before comments are available.
+exchange counts. Old clients do not request this variant. The release baseline stores a nullable session witness on the playthrough row. A load or new playthrough records it; an ordinary save leaves it alone. Existing sessions must reload after updating before comments are available.
 
 ### Idle NPC bored lines
 
@@ -3483,7 +3483,7 @@ biography, or inventory is accepted from the Director.
 
 Each NPC then plays its part (`DirectorScenePerformance`). In plan order, the
 speaker's own dialogue model gets the full prompt of an unprompted line
-(`unpromptedLinePrompt()`: profile, memories, relationships and history), with
+(`unpromptedLinePrompt()`: profile, memories and history), with
 the instruction, who is present and what was already said in the scene as its
 turn. Its answer becomes the line's `text`; the instruction is not stored, sent
 to the game or put in the history. The request log shows one

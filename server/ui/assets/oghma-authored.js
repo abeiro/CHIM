@@ -76,7 +76,7 @@
         const generation=++sequence;controller?.abort();controller=new AbortController();const signal=controller.signal;
         const live=()=>!disposed && generation===sequence;
         const opener=document.activeElement;
-        reading=true;review=null;area.innerHTML='';notice.setAttribute('role','status');notice.textContent={export:'Exporting complete native JSON…',import:'Reading and validating the native import…',remove:'Loading complete removal review…',legacy:'Converting the complete legacy file for review…'}[kind];controls();
+        reading=true;review=null;area.innerHTML='';notice.setAttribute('role','status');notice.textContent={export:'Exporting complete native JSON…',import:'Reading and validating the native import…',remove:'Loading complete removal review…',legacy:'Converting the complete file for review…'}[kind];controls();
         try{const result=await task(signal,live);if(!live())return;
             if(kind==='export'){
                 const info=nativeInfo(result.document);if(!count(result.rows) || result.rows!==info.topics.length)throw new Error('The complete export could not be verified.');
@@ -121,7 +121,7 @@
         if(additionSpans.length!==summary.additions || blockedSpans.length!==summary.review)throw new Error('The full conversion rows could not be verified.');
         const entries=[...additions.rows.map((row,index)=>({topic:row.topic,kind:'Compatible addition',raw:result.document,span:additionSpans[index]})),...blocked.rows.map((row,index)=>({topic:row.topic ?? 'Invalid or missing topic',kind:'Needs human review',reasons:row.reasons,raw:result.review_document,span:blockedSpans[index]}))];
         review={kind:'legacy',result};const current=review;let offset=0, reviewDownloaded=false;
-        area.innerHTML='<section class="panel"><h2>Review Legacy Conversion</h2><p>'+summary.legacy_rows+' input rows · '+summary.unchanged+' unchanged · '+summary.additions+' compatible additions · '+summary.review+' needing human review · '+summary.duplicate_topics+' duplicate topics.</p><p>Compared with bundled catalog '+escape(result.catalog_version)+'. Conversion does not check saved conflicts or import data. Each full JSON row below preserves numeric digits.</p><ol data-legacy-rows></ol><div class="knowledge-toolbar"><button type="button" data-legacy-prev>Previous</button><span data-legacy-page></span><button type="button" data-legacy-next>Next</button></div><div class="knowledge-toolbar"><button type="button" data-legacy-additions>Download Complete Additions JSON</button><button type="button" data-legacy-review-download>Download Complete Human Review JSON</button></div><p data-legacy-download-status role="status"></p>'+(fits?'':'<p role="alert">The complete additions document exceeds native import limits. It is available for download, but cannot be imported here. No rows were omitted or applied.</p>')+'<form data-legacy-native-form><label><input type="checkbox" data-legacy-confirm>'+escape('Review only the '+summary.additions+' compatible additions for import. The '+summary.review+' human-review rows will stay excluded.')+'</label><button type="submit" class="btn-save" disabled>'+(!summary.additions?'No Compatible Additions':fits?'Review Compatible Native Import':'Native Import Limit Exceeded')+'</button></form></section>';
+        area.innerHTML='<section class="panel"><h2>Review Conversion</h2><p>'+summary.legacy_rows+' input rows · '+summary.unchanged+' unchanged · '+summary.additions+' compatible additions · '+summary.review+' needing human review · '+summary.duplicate_topics+' duplicate topics.</p><p>Compared with bundled catalog '+escape(result.catalog_version)+'. Conversion does not check saved conflicts or import data. Each full JSON row below preserves numeric digits.</p><ol data-legacy-rows></ol><div class="knowledge-toolbar"><button type="button" data-legacy-prev>Previous</button><span data-legacy-page></span><button type="button" data-legacy-next>Next</button></div><div class="knowledge-toolbar"><button type="button" data-legacy-additions>Download Complete Additions JSON</button><button type="button" data-legacy-review-download>Download Complete Human Review JSON</button></div><p data-legacy-download-status role="status"></p>'+(fits?'':'<p role="alert">The complete additions document exceeds native import limits. It is available for download, but cannot be imported here. No rows were omitted or applied.</p>')+'<form data-legacy-native-form><label><input type="checkbox" data-legacy-confirm>'+escape('Review only the '+summary.additions+' compatible additions for import. The '+summary.review+' human-review rows will stay excluded.')+'</label><button type="submit" class="btn-save" disabled>'+(!summary.additions?'No Compatible Additions':fits?'Review Compatible Native Import':'Native Import Limit Exceeded')+'</button></form></section>';
         const form=area.querySelector('[data-legacy-native-form]'), confirm=form.querySelector('input'), next=form.querySelector('button');
         const eligible=()=>!disposed && !reading && !writing && !uncertain && review===current && fits && summary.additions>0 && confirm.checked && (!summary.review || reviewDownloaded);
         const page=()=>{
@@ -130,8 +130,8 @@
             area.querySelector('[data-legacy-prev]').disabled=offset===0;area.querySelector('[data-legacy-next]').disabled=offset+50>=entries.length;
         };
         area.querySelector('[data-legacy-prev]').addEventListener('click',()=>{offset=Math.max(0,offset-50);page();});area.querySelector('[data-legacy-next]').addEventListener('click',()=>{offset+=50;page();});
-        area.querySelector('[data-legacy-additions]').addEventListener('click',()=>{if(disposed || review!==current)return;try{download(result.document,'oghma-legacy-additions');area.querySelector('[data-legacy-download-status]').textContent='Complete additions download requested. No import was requested.';}catch(error){notice.setAttribute('role','alert');notice.textContent=error.message;}});
-        area.querySelector('[data-legacy-review-download]').addEventListener('click',()=>{if(disposed || review!==current)return;try{download(result.review_document,'oghma-legacy-human-review');reviewDownloaded=true;area.querySelector('[data-legacy-download-status]').textContent='Complete human-review download requested. Keep it and your original legacy file.';next.disabled=!eligible();}catch(error){notice.setAttribute('role','alert');notice.textContent=error.message;}});
+        area.querySelector('[data-legacy-additions]').addEventListener('click',()=>{if(disposed || review!==current)return;try{download(result.document,'oghma-converted-additions');area.querySelector('[data-legacy-download-status]').textContent='Complete additions download requested. No import was requested.';}catch(error){notice.setAttribute('role','alert');notice.textContent=error.message;}});
+        area.querySelector('[data-legacy-review-download]').addEventListener('click',()=>{if(disposed || review!==current)return;try{download(result.review_document,'oghma-conversion-human-review');reviewDownloaded=true;area.querySelector('[data-legacy-download-status]').textContent='Complete human-review download requested. Keep it and your original file.';next.disabled=!eligible();}catch(error){notice.setAttribute('role','alert');notice.textContent=error.message;}});
         confirm.disabled=!fits || !summary.additions;confirm.addEventListener('change',()=>{next.disabled=!eligible();});
         form.addEventListener('submit',event=>{event.preventDefault();if(eligible())read('import',signal=>api('import/preview',{document:result.document},signal));});
         page();notice.textContent=summary.review?'Conversion complete. Download and inspect the human-review file before choosing to review compatible additions. Nothing was imported.':'Conversion complete. Nothing was imported. Review compatible additions through native validation before applying.';
@@ -196,15 +196,15 @@
     });
     legacyInput.addEventListener('change',()=>{
         if(disposed || writing || uncertain)return;clear();legacyFile=legacyInput.files?.[0] ?? null;
-        if(legacyFile && legacyFile.size>67108864){legacyFile=null;notice.setAttribute('role','alert');notice.textContent='Choose a legacy file no larger than 64 MiB.';}
-        else if(legacyFile)notice.textContent='Selected '+legacyFile.name+'. Choose the file format, then Review Legacy Conversion. No import is automatic.';controls();
+        if(legacyFile && legacyFile.size>67108864){legacyFile=null;notice.setAttribute('role','alert');notice.textContent='Choose a file no larger than 64 MiB.';}
+        else if(legacyFile)notice.textContent='Selected '+legacyFile.name+'. Choose the file format, then Review Conversion. No import is automatic.';controls();
     });
     legacyFormat.addEventListener('change',()=>{if(!disposed && !writing && !uncertain)clear();});
     legacyButton.addEventListener('click',()=>{
         if(!legacyFile)return;const selectedFile=legacyFile, format=legacyFormat.value;
         read('legacy',async(signal,live)=>{
             const bytes=await selectedFile.arrayBuffer();if(!live())return;
-            let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');}catch{throw new Error('Choose UTF-8 legacy JSON or CSV; other encodings are not converted.');}
+            let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');}catch{throw new Error('Choose UTF-8 JSON or CSV; other encodings are not converted.');}
             return api('',{format,document:raw},signal,'oghma-legacy-review');
         });
     });
@@ -215,9 +215,9 @@
     if(params.getAll('topic').length>1 || (topic!==null && !topicValid(topic))){notice.setAttribute('role','alert');notice.textContent='Invalid topic link. Enter the exact topic of your entry before reviewing removal.';}
     else if(topic!==null)one.elements.namedItem('topic').value=topic;
     controls();
-    // Links from the Oghma page: Delete (review=one&topic), Delete All Custom Entries (review=all) and Convert Legacy CSV
+    // Links from the Oghma page: Delete (review=one&topic), Delete All Custom Entries (review=all) and Convert Older CSV
     // (legacy=1) start the same reviewed step the buttons here start; nothing is written until the review is confirmed.
-    // Batch Upload is closed on ordinary navigation; Upload JSON (#import) and Convert Legacy CSV (#legacy) open it.
+    // Batch Upload is closed on ordinary navigation; Upload JSON (#import) and Convert Older CSV (#legacy) open it.
     const batch=root.querySelector('#import > .batch-upload');
     const reveal=(legacy=false)=>{const hash=location.hash;if(hash==='#import' || hash==='#legacy' || legacy)batch?.setAttribute('open','');if(hash==='#legacy' || legacy)root.querySelector('#legacy')?.setAttribute('open','');};
     reveal(params.get('legacy')==='1');

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Estimates and queues the recalculation of an NPC's sentiment relationship toward the player.
+ * Estimates and queues the recalculation of the sentiments of an NPC toward the player.
  *
  * A recalculation replays the NPC's history, from where it starts (state "start": the backfill point, or the
  * beginning), with the NPC's current settings. The sentiments worker runs it in the background within the hourly

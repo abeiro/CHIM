@@ -148,6 +148,9 @@ Int Function GetPluginStatus(String id) Global Native
 String Function GetPluginVersion(String id) Global Native
 Bool Function IsPluginEnabled(String id, String minVersion) Global Native
 String Function GetPluginSetting(String id, String key) Global Native
+Int Function GetPluginSettingInt(String id, String key, Int default) Global Native
+Float Function GetPluginSettingFloat(String id, String key, Float default) Global Native
+Bool Function GetPluginSettingBool(String id, String key, Bool default) Global Native
 ```
 
 | Code | State |
@@ -163,6 +166,49 @@ String Function GetPluginSetting(String id, String key) Global Native
 - `IsPluginEnabled`: `True` when enabled at `minVersion` or newer; `""` means any version.
 - `GetPluginSetting`: the setting as text (`"true"`, numbers as JSON, strings as they are), or `""`.
   Values come from the last sync and status pushes. A `secret` setting always reads `""`.
+- `GetPluginSettingInt`, `GetPluginSettingFloat` and `GetPluginSettingBool`: the setting as that
+  type, or `default` when it is unknown or of another type, with the rules of `GetSetting*`
+  ([below](#reading-argsjson)). Int takes a whole number, Float any number, Bool only `true` or
+  `false`. A `secret` setting reads `default`.
+
+### Read a setting
+
+Settings are declared once in `plugin.json` ([layout.md](layout.md#settings)). Each half reads the
+same value:
+
+| Where | Read | Hear a change |
+|---|---|---|
+| PHP (server half) | `$context->setting('remember_hours')`: the saved value or the default, secrets included ([server-api.md](server-api.md#context-services)) | Hook `plugin.settings.changed` ([server-api.md](server-api.md#hooks)) |
+| Papyrus | `CHIM_API.GetPluginSetting(id, key)` as text, or `GetPluginSettingInt`, `GetPluginSettingFloat` and `GetPluginSettingBool(id, key, default)` | Mod event `CHIM_Plugin_<snake id>_SettingsChanged` |
+| C++ (SKSE) | `pluginSetting(id, key, buffer, bufferSize)` as text, or `pluginSettingInt`, `pluginSettingFloat` and `pluginSettingBool(id, key, default)`; check `size` before the typed ones ([C++ API](#c-api)) | Push `MOD_EVENT` with name `SettingsChanged` to your `addPushListener` |
+
+The game reads from its cache, which the sync and each status push fill. Secrets never reach the
+game: only PHP reads them.
+
+### Hear a settings change
+
+After a save changes some of an enabled plugin's settings, on Server Plugins or in the in-game Plugins
+window, CHIM sends mod event `CHIM_Plugin_<snake id>_SettingsChanged`: the id with `-` as `_`, such
+as `CHIM_Plugin_shrine_blessings_SettingsChanged`. The new values are already readable.
+
+- `strArg`: the changed setting names, comma-joined, in manifest order. A long list is cut at a name
+  to stay within 4 KiB.
+- `numArg`: how many changed, so you can tell a cut list.
+
+Only CHIM sends it: the game refuses a `game()->sendModEvent()` of that name. Register for it in
+your [load hook](#load-hook), as
+[ShrineBlessingsChim.psc](examples/shrine-blessings/Scripts/Source/ShrineBlessingsChim.psc) does:
+
+```papyrus
+Function OnChimGameLoaded() Global
+    ShrineBlessingsChim handler = (Game.GetFormFromFile(0x00000D62, "ShrineBlessings.esp") as Quest).GetAliasById(0) as ShrineBlessingsChim
+    handler.RegisterForModEvent("CHIM_Plugin_shrine_blessings_SettingsChanged", "OnChimSettingsChanged")
+EndFunction
+
+Event OnChimSettingsChanged(String eventName, String strArg, Float numArg, Form sender)
+    Debug.Trace("[ShrineBlessings] settings changed: " + strArg + "; comment_on_prayer = " + CHIM_API.GetPluginSettingBool("shrine-blessings", "comment_on_prayer", True))
+EndEvent
+```
 
 ## Live actor state
 
@@ -374,12 +420,13 @@ unless stated.
 
 | Event | When | Arguments |
 |---|---|---|
-| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim4` for CHIM; `numArg` = 1 |
+| `CHIM_Ready` | Once per load or new game, when `CHIM_API` accepts calls | `strArg` = the game client id, `chim` for CHIM; `numArg` = 1 |
 | `CHIM_PluginsReady` | After each sync that did not fail, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal), after `CHIM_Ready` | `strArg` = plugin id. A mod uninstalled whole takes its scripts with it, so a plugin does not hear its own removal; another plugin can react, such as one that used the removed plugin's features. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
 | `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered | [Above](#plugin-routes-and-asks) |
 | `CHIM_Plugin_<snake id>_<name>` | Your server half called `game()->sendModEvent()` | `strArg` = JSON object, `numArg` = number |
+| `CHIM_Plugin_<snake id>_SettingsChanged` | A save changed your enabled plugin's settings | `strArg` = changed names, comma-joined; `numArg` = how many ([above](#hear-a-settings-change)) |
 | `CHIM_Confirmed` | The player answered `Confirm` | [Above](#player-confirmation) |
 | `CHIM_InteractActionsReady` | Once per load, when Interact actions may register | `numArg` = 1 |
 | `CHIM_ServerConnected`, `CHIM_ServerLost` | The server connection comes up or goes away | none |
@@ -388,7 +435,6 @@ unless stated.
 | `CHIM_MenuOpened`, `CHIM_MenuClosed` | A game or SKSE menu opens or closes | `strArg` = menu name |
 | `CHIM_MemoryAdded` | NPC memories were stored (`game_events` `memory`) | `strArg` = `{"source", "gamets", "memories": [{"id", "character_id", "type", "text"}]}`, at most 5 memories; `numArg` = how many were stored; `sender` = the first memory's NPC |
 | `CHIM_DiaryWritten` | A diary entry was written (`diary`) | `strArg` = `{"source", "entry_id", "character_id", "gamets", "text"}`; `source` is `requested`, `wait` or `player`; `sender` = the writing NPC, `None` for the player |
-| `CHIM_RelationshipSettled` | The game applied a learned relationship change (`relationship`) | `strArg` = `{"target_kind", "target_character_id", "source", "before": {"affinity", "type"}, "after": {...}}`; `numArg` = the affinity change; `sender` = the NPC whose view changed |
 | `CHIM_PlanFinished` | An NPC plan or NPC script ended (`plan`) | `strArg` = `{"plan_id", "kind", "status", "reason", "origin"}`; `kind` is `plan` or `script`; `numArg` = 1 completed, 0 otherwise; `sender` = the plan's NPC, `None` for a script |
 | `CHIM_SpeechStarted`, `CHIM_SpeechStopped` | An NPC AI line starts or stops playing | `Event OnX(Form npc)` |
 
@@ -485,7 +531,12 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 - `addPushListener(pluginId, …)` receives your plugin's mod events and actions, and the
   `game_events` it lists, as `MOD_EVENT` with the full name (such as `CHIM_MemoryAdded`). While you have a
   listener, your game-script actions come to it instead of `OnChimAction`; answer with
-  `completeRequest`. The manifest still needs `game.script`.
+  `completeRequest`. The manifest still needs `game.script`. After a settings save it also gets
+  `MOD_EVENT` named `SettingsChanged`, with json `{"str_arg": "<names>", "num_arg": <count>}`
+  ([above](#hear-a-settings-change)).
+- `pluginSettingInt`, `pluginSettingFloat` and `pluginSettingBool(id, key, defaultValue)` read a
+  plugin setting like `GetPluginSettingInt`, `GetPluginSettingFloat` and `GetPluginSettingBool`, from
+  any thread. They were added after level 1's first fields: check `size` before you read them.
 - `callRoute(pluginId, method, path, queryJson, bodyJson, callback, context)` calls your server
   half's route (`path` is what follows `/api/v1/plugin/<id>/`), at most 64 KiB and 16 calls waiting.
   The callback gets the HTTP status, the route's status and its JSON body.
@@ -597,4 +648,5 @@ CHIM client and server developers. Actors are `{"plugin": "<game file>", "refid"
 
 **Status push:** a `plugins.status` notification on the game socket, with each changed plugin's
 `{state, code, version, source, reason, message}` and, when they changed, its settings without
-secrets. The game updates its cache and sends `CHIM_PluginsReady`.
+secrets, plus `changed`: `{"<id>": [changed setting names]}` after a settings save. The game updates its
+cache, sends `CHIM_PluginsReady` and, for `changed`, `CHIM_Plugin_<snake id>_SettingsChanged`.

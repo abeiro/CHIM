@@ -12,6 +12,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UiHost.h"
@@ -33,7 +34,7 @@ namespace chim {
     namespace {
         // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || PluginsView::isVisible() ||
                 BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() ||
                 ConfigManagerView::isVisible();
         }

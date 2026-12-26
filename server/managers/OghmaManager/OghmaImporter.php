@@ -69,7 +69,7 @@ final class OghmaImporter
     private const MAX_MANIFEST_BYTES = 1048576;
     private const MAX_ARTICLES_BYTES = 33554432;
     private const MAX_CUSTOM_BYTES = 16777216;
-    private const MAX_LEGACY_BYTES = 67108864;
+    public const MAX_LEGACY_BYTES = 67108864;
     private const MAX_LEGACY_ROWS = 20000;
 
     // Optional subject file: which topic is the article about an NPC base record.

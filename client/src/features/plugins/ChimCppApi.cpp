@@ -119,6 +119,9 @@ namespace chim {
         table.isAnimationBusyById = &ChimCppApi::isAnimationBusyById;
         table.setLockedById = &ChimCppApi::setLockedById;
         table.isLockedById = &ChimCppApi::isLockedById;
+        table.pluginSettingInt = &ChimCppApi::pluginSettingInt;
+        table.pluginSettingFloat = &ChimCppApi::pluginSettingFloat;
+        table.pluginSettingBool = &ChimCppApi::pluginSettingBool;
     }
 
     void ChimCppApi::announce() {
@@ -586,6 +589,18 @@ namespace chim {
 
     bool ChimCppApi::argBool(const char* argArgsJson, const char* argName, bool argDefault) {
         return PluginApi::getArgBool(nullptr, textOf(argArgsJson), textOf(argName), argDefault);
+    }
+
+    std::int32_t ChimCppApi::pluginSettingInt(const char* argId, const char* argKey, std::int32_t argDefault) {
+        return PluginApi::getPluginSettingInt(nullptr, textOf(argId), textOf(argKey), argDefault);
+    }
+
+    float ChimCppApi::pluginSettingFloat(const char* argId, const char* argKey, float argDefault) {
+        return PluginApi::getPluginSettingFloat(nullptr, textOf(argId), textOf(argKey), argDefault);
+    }
+
+    bool ChimCppApi::pluginSettingBool(const char* argId, const char* argKey, bool argDefault) {
+        return PluginApi::getPluginSettingBool(nullptr, textOf(argId), textOf(argKey), argDefault);
     }
 
     bool ChimCppApi::ask(const char* argPluginId, const char* argAskName, const char* argArgsJson, ChimApi::RouteCallback argCallback, void* argContext) {

@@ -143,7 +143,7 @@
             schedules.load(); tasks.load();
         };
         open.addEventListener('click', openScope);
-        // First showing: open the active playthrough, as Relationships does; without one, the choices open instead.
+        // First showing: open the active playthrough, as Sentiments does; without one, the choices open instead.
         let shown = false;
         const show = async () => {
             if (shown || !alive) return;

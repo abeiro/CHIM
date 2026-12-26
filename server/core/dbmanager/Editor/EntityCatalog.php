@@ -59,11 +59,8 @@ final class EntityCatalog
      * - references: column => entity name of the record the column points at.
      * - player_background: true when each record keeps a player background, read and written
      *   at /{entity}/{key}/background with a revision check, even if the entity is not writable.
-     * - relationships: true when each record keeps directed NPC relationships, read and replaced
-     *   at /{entity}/{key}/relationships/{source}/{target} with a revision check. Stored outgoing
-     *   rows are paged at /{entity}/{key}/relationships/{source}; that page omits private notes.
-     *   The ten newest committed visible changes are read at
-     *   /{entity}/{key}/relationships/{source}/history.
+     * - sentiments: true when each record keeps the feelings of NPCs toward the player, read at
+     *   /{entity}/{key}/sentiments/{source}/player, with a report and a recalculation beside it.
      *
      * @var array<string, array{
      *     class: class-string,
@@ -76,7 +73,7 @@ final class EntityCatalog
      *     server_set?: list<string>,
      *     references?: array<string, string>,
      *     player_background?: bool,
-     *     relationships?: bool
+     *     sentiments?: bool
      * }>
      */
     private const ENTITIES = [
@@ -90,7 +87,8 @@ final class EntityCatalog
             // Skills text now belongs in npc_static_bio; stored skills text still reaches the prompt after the background.
             'retired' => ['skills'],
             // The portrait is picked on the Soulgaze gallery page, which checks the image exists.
-            'server_set' => ['portrait_image_id'],
+            // Sentiment seeds come from the biography catalog or a template and are shown read only.
+            'server_set' => ['portrait_image_id', 'sentiments'],
             'references' => ['profile_id' => 'profile'],
         ],
         'memory' => [
@@ -212,14 +210,13 @@ final class EntityCatalog
             'class' => AbstractPlaythrough::class,
             'label' => 'Playthroughs',
             'description' => 'Game sessions identified by the save game, and which one is active. '
-                . 'The player background of each playthrough is edited on its own, with a revision check, '
-                . 'and so is how one NPC sees another in it.',
+                . 'The player background of each playthrough is edited on its own, with a revision check.',
             'writable' => false,
             // The speech style, the background audience and the player appearance are read and written only through the
             // guarded background route.
             'private' => ['player_speech_style', 'player_bio_known_by_all', 'player_appearance'],
             'player_background' => true,
-            'relationships' => true,
+            'sentiments' => true,
         ],
         'save-point' => [
             'class' => AbstractSavePoint::class,

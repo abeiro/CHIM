@@ -30,7 +30,7 @@ Current managers include:
 | [`WorldManager`](./WorldManager/) | Describes location, game date/time and nearby items; hold, weather and items wait for WorldState. |
 | [`LocationManager`](./LocationManager/) | Keeps the location catalog the DLL exports: stable location IDs, hierarchy, holds and global positions. |
 | [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, tools over DwemerDistro, chim settings and the database; changes run at once, audited. |
-| [`SentimentManager`](./SentimentManager/README.md) | Sentiment relationships (trial): the 17-feeling vector and labels an enabled NPC learns toward the player, the `sentiments` worker's engine, and its prompt block. |
+| [`SentimentManager`](./SentimentManager/README.md) | Sentiments (trial): the 17-feeling vector and labels an enabled NPC learns toward the player, the `sentiments` worker's engine, and its prompt block. |
 | [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's Recollections (internally middle-term), written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
 | [`OghmaManager`](./OghmaManager/README.md) | Gives the dialogue the Skyrim knowledge articles an NPC may know for the place and the player's line, with authored additions; the catalog is imported with `bin/oghma-catalog.php`. |
 | [`RumorManager`](./RumorManager/) | Gives the dialogue the live Dynamic Oghma rumors that have reached an NPC (witnesses, spread steps, hand-written rumors); see [`OghmaManager`](./OghmaManager/README.md#rumors-severity-and-the-rumor-judge). |
@@ -42,7 +42,7 @@ Current managers include:
 | [`PluginManager`](./PluginManager/) | Loads server plugins from `plugins/`, runs their hooks and manages their lifecycle. |
 | [`GameRpc`](./GameRpc/) | Calls the running game and waits for its answer, through notify-server's `/rpc`. |
 | [`MessageHandler`](./MessageHandler/) | Queues, completes, notifies, and delivers outbound DLL messages. |
-| [`Narrator`](./Narrator/) | Private narrator checkpoints, replies and voice, including the objects a player addresses: welcome, random, bored and quest lines (a declined trigger answers `skipped`), books, Smart Wait, `cancel` and `retire`; the request fields are described in `NarratorCheckpoints.php`. `NarratorAuthoring` is the offline Narrators page (every ordinary setting, retire) applied by `sync_authored`. |
+| [`Narrator`](./Narrator/) | Private narrator checkpoints, replies and voice: welcome, random, bored and quest lines (a declined trigger answers `skipped`), books, Smart Wait, `cancel` and `retire`; the request fields are described in `NarratorCheckpoints.php`. `NarratorAuthoring` is the offline Narrators page (every ordinary setting, retire) applied by `sync_authored`. |
 | [`NpcRegistration`](./NpcRegistration/) | Registers runtime NPC references and maintains their stable links. |
 | [`ReferenceResolver`](./ReferenceResolver/) | Resolves runtime IDs into stable application references. |
 | [`SaveState`](./SaveState/) | Keeps NPC state and dialogue work consistent with save/load timelines. |

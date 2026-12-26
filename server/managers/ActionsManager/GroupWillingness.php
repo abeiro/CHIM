@@ -5,16 +5,16 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
-use Chim\Core\Entities\Relationships\RelationshipPair;
 use Chim\Core\Entities\System\Npc;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Managers\MemoryManager\MemoryManager;
 use Chim\Managers\MemoryManager\MemoryRecallQuery;
 use Chim\Managers\PromptManager\PromptContextSelection;
-use Chim\Workers\Relationships\RelationshipDialogue;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Closure;
 use Throwable;
 
@@ -39,7 +39,6 @@ final class GroupWillingness {
         array $roster,
         array $input,
         DialogueIntent $intent,
-        ?RelationshipDialogue $relationship,
         Closure $cancel,
         Closure $loadActive,
         ?Closure $ask = null,
@@ -65,7 +64,7 @@ final class GroupWillingness {
                 continue;
             }
             try {
-                $context = self::context($order, $answers[$index], $input, $intent, $relationship);
+                $context = self::context($order, $answers[$index], $input, $intent);
                 if ($context !== null) {
                     $companions['q' . ($index + 1)] = $context;
                 }
@@ -233,7 +232,6 @@ final class GroupWillingness {
         array $answer,
         array $input,
         DialogueIntent $intent,
-        ?RelationshipDialogue $relationship,
     ): ?array {
         $id = $order['id'];
         $npc = Npc::findByCharacterId($id);
@@ -260,10 +258,17 @@ final class GroupWillingness {
                 $context['location'] = mb_substr($location, 0, 128);
             }
         }
-        if (!$selection->excludes('relationships')) {
-            $context['attitude_to_player'] = $relationship?->effective(
-                $input['playthrough_id'], $input['session_id'], new RelationshipPair($id, 'player', null)
-            );
+        if (!$selection->excludes('attitude_to_player')) {
+            // The feelings the companion learned toward the player, when sentiments are on for it.
+            // A failed read leaves them out, as in the dialogue prompt.
+            try {
+                $context['attitude_to_player'] = SentimentManager::promptBlock(
+                    new ConfigManager(), $input['playthrough_id'], $id, (int) $input['gamets'], $order['name'], PlayerName::forDisplay()
+                );
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'GroupWillingness', "Sentiment feelings of NPC {$id} left out: {$exception->getMessage()}");
+                $context['attitude_to_player'] = null;
+            }
         }
         // Use the original line's memory intent and embedding. This read neither writes recall nor advances history.
         $recall = new MemoryRecallQuery(

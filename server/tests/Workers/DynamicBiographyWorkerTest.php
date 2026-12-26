@@ -7,14 +7,10 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Workers;
 
-use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
 use Chim\Core\DbManager\Database;
-use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chim\Core\Entities\Relationships\RelationshipState;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\LlmRequestLog;
 use Chim\Core\Entities\System\NpcDynamicBiography;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Managers\CharacterManager\CharacterManager;
 use Chim\Managers\CharacterManager\DynamicProfileControl;
 use Chim\Managers\CharacterManager\DynamicProfileRefused;
@@ -300,33 +296,6 @@ final class DynamicBiographyWorkerTest extends TestCase
     }
 
     /**
-     * The prompt tells how the NPC sees the player, as dialogue does: neutral before anything was learned, then the applied attitude.
-     */
-    public function testPromptShowsTheAttitudeTowardThePlayer(): void
-    {
-        PlayerName::set('Dovahkiin');
-        $this->database->addLine(100, $this->lydia, 'Hello.');
-        NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
-        $completion = $this->script([]);
-        $this->worker($completion)->run(new WorkerLimits(5));
-        $this->assertStringContainsString('- Dovahkiin (the player): neutral, affinity 0. No settled feelings yet.', $completion->promptText(0));
-
-        $token = '20000000-0000-4000-8000-000000000015';
-        $checkpoint = new RelationshipCheckpoint(["{$this->lydia}:player:" => new RelationshipState(40, 'grateful', 0, 0)], 0);
-        $this->assertSame('inserted', (new RelationshipCheckpointDAO($this->database->connection))->store(WorkerDatabase::PLAYTHROUGH, $token, $checkpoint));
-        $this->database->connection->executeStatement(
-            'INSERT INTO core_relationship_session (playthrough_id, session_id, grant_id, applied_token) VALUES (?, ?, ?, ?)',
-            [WorkerDatabase::PLAYTHROUGH, '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000012', $token]
-        );
-        $this->database->addLine(200, $this->lydia, 'Thank you, my Thane.');
-        NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
-        $completion = $this->script([]);
-        $this->worker($completion)->run(new WorkerLimits(5));
-        $this->assertStringContainsString('- Dovahkiin (the player): grateful, affinity 40', $completion->promptText(0));
-        PlayerName::set('');
-    }
-
-    /**
      * Each call of an update keeps its request-log row in the document, and the editor route serves exactly those prompts.
      */
     public function testPromptsOfTheLastUpdateAreKeptAndServed(): void
@@ -533,27 +502,6 @@ Core identity", $completion->promptText(1));
         LlmRequestLog::finish((int) $entry->getId(), 'completed', 1, 200, $private ? null : $answer, null, null, 'stop', null, null, null);
 
         return (int) $entry->getId();
-    }
-
-    /**
-     * The NPC's prompt-safe relationships are part of the inputs; private notes never are.
-     */
-    public function testRelationshipsAreInputsWithoutPrivateNotes(): void
-    {
-        $camilla = $this->database->addNpc('Camilla');
-        RelationshipConfig::update(WorkerDatabase::PLAYTHROUGH, $this->lydia, $camilla, [
-            'relation_detail' => 'Trusts her.', 'custom_info' => '', 'private_notes' => 'SECRET-NOTE',
-            'automatic_updates_locked' => false, 'baseline_affinity' => 40, 'baseline_type' => 'platonic',
-        ], 0);
-        $this->database->addLine(100, $this->lydia, 'Hello.');
-        NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
-        $completion = $this->script([]);
-
-        $this->worker($completion)->run(new WorkerLimits(5));
-
-        $this->assertStringContainsString('- Camilla: platonic, affinity 40. Trusts her.', $completion->promptText(0));
-        $this->assertStringNotContainsString('SECRET-NOTE', $completion->promptText(0));
-        $this->assertSame([$camilla], array_column(RelationshipConfig::readForSource(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'target_character_id'));
     }
 
     /**

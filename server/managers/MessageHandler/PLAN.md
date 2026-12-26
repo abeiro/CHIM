@@ -436,8 +436,9 @@ Differences from the plan above:
   order; the object is otherwise unchanged.
 - **No authentication.** The host controls access to CHIM.
   Neither the API nor notify-server's `POST /notify` checks
-  credentials; the notify listener is bound to 127.0.0.1. A remote
-  installation should be reached through SSH tunnels, never exposed directly.
+  credentials; the notify listener is bound to 127.0.0.1. The game and
+  browsers reach CHIM through Apache on port 8100; a server kept off a
+  network is protected in the web server (bind address, firewall, login).
   This replaces the authentication items in sections 9, 10, and 12.
   notify-server checks `message_available` events with
   `MessageNotification::fromArray()`, sends them to every connected client,

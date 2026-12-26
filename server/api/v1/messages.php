@@ -18,7 +18,8 @@
  * lost on the network is not sent again.
  *
  * The host controls access to CHIM. This endpoint does not authenticate callers.
- * A remote installation should be reached through an SSH tunnel, not exposed.
+ * The game reaches it through Apache on port 8100; to keep a server off a
+ * network, protect it in the web server (bind address, firewall, login).
  *
  * The router sets $messageIdText from the URL before including this file.
  */

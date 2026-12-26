@@ -44,19 +44,21 @@ ChimUi.page('plugins', ctx => {
     let plugins = new Map();
     // Problems the game reported about plugin mod folders, by ID, from the same read.
     let problems = new Map();
-    // The plugin browser answers from /plugins/catalog by topic (chim4 or chim); a topic is missing until it arrives.
+    // The plugin browser answers from /plugins/catalog by topic (chim or legacy); a topic is missing until it arrives.
     const catalogs = {};
     // Newest GitHub release tag of each installed plugin by lowercase "owner/repo" (/plugins/releases), read once.
     let releases = {};
-    const TOPICS = new Set(['chim4', 'chim']);
+    const TOPICS = new Set(['chim', 'legacy']);
     // The list this viewer picked last, remembered in this browser only; CHIM by default.
     const TOPIC_KEY = 'chim.serverPlugins.topic';
-    let topic = 'chim4';
+    let topic = 'chim';
     try { if (TOPICS.has(localStorage.getItem(TOPIC_KEY))) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
     ctx.guard(() => busy);
     // A connection failure arrives from ChimUi.api.send as 'The server could not be reached.' with status 0.
+    // Writes send the server's same-page marker (X-Chim-Request: plugins) with a JSON body, as the plugins routes need.
     const api = async (path,method = 'GET',body) => {
-        const reply = await ctx.api.send(ctx.url.root('/plugins' + path),{method,body});
+        const write = method !== 'GET';
+        const reply = await ctx.api.send(ctx.url.root('/plugins' + path),write ? {method,body:body ?? {},purpose:'plugins'} : {method,body});
         if (!reply.readable) throw Object.assign(new Error('The server returned an unreadable response.'),{status:reply.status >= 400 && reply.status < 500 ? reply.status : 0});
         if (!reply.ok) throw Object.assign(new Error(reply.data?.error || 'The plugin operation failed.'),{status:reply.status});
         return reply.data;
@@ -290,12 +292,12 @@ ChimUi.page('plugins', ctx => {
         if (!listed.length) {
             let empty = 'No plugins are listed on GitHub yet.';
             if (catalog.error) empty = 'The plugin list could not be loaded from GitHub. Try again later.';
-            else if (topic === 'chim4') empty = 'No CHIM plugins published yet.';
+            else if (topic === 'chim') empty = 'No CHIM plugins published yet.';
             catalogList.innerHTML = '<p class="plugin-discovery-status">' + empty + '</p>';
             return;
         }
         catalogList.innerHTML = (catalog.error ? '<p class="plugins-lead">GitHub could not be reached; showing the last saved list.</p>' : '')
-            + (topic === 'chim' ? '<p class="plugins-lead">These are old CHIM (HerikaServer) plugins. They may not work on CHIM until their authors port them.</p>' : '')
+            + (topic === 'legacy' ? '<p class="plugins-lead">These are plugins for CHIM (Legacy). They do not work with this CHIM.</p>' : '')
             + grid('Plugins on GitHub',listed.map(plugin => {
                 const mine = installed.get(String(plugin.repo).toLowerCase());
                 const meta = escape(plugin.repo) + (plugin.latest ? ' · ' + latestText(plugin.latest) : '')

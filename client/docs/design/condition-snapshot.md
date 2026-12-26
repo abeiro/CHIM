@@ -1,6 +1,6 @@
 # Condition snapshot: health, stamina and magicka sent with a player line
 
-Status: implemented 2026-11-06 on `codex/chim4-condition-awareness-20261106`. Locally built (x64 Release `chim`); not tested in game. The server checks and uses it in CHIM `api/v1/dialogue/request.php` (`ConditionObservation`, see its `api/v1/dialogue/PLAN.md` section 4).
+Status: implemented 2026-11-06. Locally built (x64 Release `chim`); not tested in game. The server checks and uses it in CHIM `api/v1/dialogue/request.php` (`ConditionObservation`, see its `api/v1/dialogue/PLAN.md` section 4).
 
 `DialogueRequests::sendTo` adds `condition_snapshot` to every `dialogue.request`, typed or push-to-talk, so the answering NPC knows how it and the player are doing at that moment. `skyrim/ActorCondition` reads the values; it knows nothing about the server.
 

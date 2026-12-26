@@ -33,7 +33,6 @@ use Chim\Managers\QuestEngine\QuestDialogueOrigin;
 use Chim\Managers\QuestEngine\QuestEvidence;
 use Chim\Managers\QuestEngine\QuestProgression;
 
-use Chim\Workers\Relationships\RelationshipReceiptAdmission;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -85,7 +84,7 @@ try {
         ): array {
             $queued = QueuedMessage::findById($receipt['message_id']);
             $payload = $queued?->getPayload();
-            // A bark's report settles only its own delivered line: never quest or relationship evidence, Rechat or a book.
+            // A bark's report settles only its own delivered line: never quest evidence, Rechat or a book.
             if ($queued?->getRequestScope() === CombatBarkDialogue::SCOPE) {
                 if ($completionReport || !CombatBarkDialogue::receiptMatches($queued, $receipt)) {
                     return [new DialogueSpokenResult(409, ['error' => 'combat_bark_receipt_mismatch']), null, true];
@@ -134,8 +133,8 @@ try {
                 return [new DialogueSpokenResult(200, ['type' => DialogueSpokenHandler::RECORDED, 'applied' => false]), null];
             }
             if ($completionReport) {
-                // A finished-playback report is never a start receipt: it records nothing and is no quest or
-                // relationship evidence. It names a next speaker only for a line that already advertised the
+                // A finished-playback report is never a start receipt: it records nothing and is no quest
+                // evidence. It names a next speaker only for a line that already advertised the
                 // retired mode, and only the usual-order NPC. A forged report accepts no target.
                 $advertised = is_array($segment) && ($segment['rechat']['completion'] ?? null) === true;
                 $offer = $hearers === null || !$advertised ? null
@@ -235,21 +234,6 @@ try {
                     $questReceipt, $queued, $result->body, ContextEvent::find($result->body['event_id']), $trustedProof
                 );
             }
-            if (array_key_exists('relationship_output', $input) && $result->status === 200
-                && ($narration === null || ($narration['full'] === true && $narration['npc_speech'] === true))) {
-                try {
-                    // Keep legacy settlement if the optional proof write fails.
-                    $proof = Database::getEntityManager()->getConnection()->transactional(
-                        static fn (): ?array => RelationshipReceiptAdmission::record($input, $queued, $result->body)
-                    );
-                } catch (Throwable) {
-                    Logger::log(Logger::ERROR, 'DialogueSpokenApi', 'relationship_proof_unavailable');
-                    $proof = null;
-                }
-                if ($proof !== null) {
-                    $result = new DialogueSpokenResult(200, $result->body + ['relationship_evidence' => $proof]);
-                }
-            }
             if ($background && ($result->body['applied'] ?? false) && $receipt['status'] === PlaybackStatus::Skipped) {
                 // The client abandons this reply on a failed output. Later segments cannot become witnesses.
                 DialogueRechat::retireBackground($root);
@@ -260,7 +244,7 @@ try {
             } elseif ($segment !== null && ($result->body['applied'] ?? false)) {
                 $parent = $receipt + ['parent_request_id' => $receipt['request_id']];
                 // Nothing moves on until every line of the sealed reply is delivered and reported, whatever order the reports come in.
-                // A report is sent when its line starts; only relationship proof records that the audio played to the end.
+                // A report is sent when its line starts.
                 $reply = $hearers === null ? ['state' => DialogueRechat::REPLY_FAILED] : DialogueRechat::reply($parent, $root);
                 $state = $reply['state'];
                 if ($state === DialogueRechat::REPLY_PLAYED && ($reply['ends_conversation'] ?? false)) {

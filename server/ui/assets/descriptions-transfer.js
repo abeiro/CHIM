@@ -34,7 +34,7 @@ window.ChimDescriptionTransfer = (() => {
         checkRows(data);
         const rows = data.map((row,index) => {
             if (row.length !== header.length) throw new Error('CSV row ' + (index+2) + ' must match the header.');
-            const item = Object.fromEntries(header.map((field,i) => [field,row[i]]));
+            const item = Object.fromEntries(header.map((field,i) => [field,window.ChimConnectorCSV.unprefix(row[i])]));
             const field = creator ? 'form_id' : 'baseid';
             const id = item[field].trim();
             if (!/^(?:[0-9a-f]{1,6}|00[0-9a-f]{6})$/i.test(id) || /^0+$/.test(id)) {
@@ -55,7 +55,7 @@ window.ChimDescriptionTransfer = (() => {
     function encode(body,kind) {
         if (!body || body.format !== FORMAT || !Array.isArray(body.rows) || body.rows.length > MAX_ROWS) throw new Error('Invalid complete item export.');
         if (kind === 'json') return bound(JSON.stringify(body));
-        const cell = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
+        const cell = window.ChimConnectorCSV.cell;
         return bound([columns.map(cell).join(','),...body.rows.map(row=>columns.map(field=>cell(row[field])).join(','))].join('\r\n')+'\r\n');
     }
     function download(text,kind,name = 'custom-items') {

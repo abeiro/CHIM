@@ -2,7 +2,7 @@
 
 Status: phases 1 and 2 implemented 2026-10-28 (builds; not tested in game). Lines are spoken through
 `SpeakerManager::say()`; nothing calls it until the server's `dialogue.response` is wired in. Source studied: the CHIM 3 plugin in
-`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin` (`AudioManager.*`, ~1,000 lines; `SpeakManager.*`, ~4,900 lines).
+CHIM (Legacy) `Plugin/` (`AudioManager.*`, ~1,000 lines; `SpeakManager.*`, ~4,900 lines).
 
 ## What the old code does
 

@@ -16,12 +16,15 @@
  * (validateBackgroundLifeGoals()); they are not dialogue goals. A copy of
  * that text left under the same name in metadata or extended_data is not a
  * second store (withoutBackgroundLifeGoals()). Every rule here works on plain
- * values and never touches the database.
+ * values and never touches the database. A sentiment seed (core_npc.sentiments)
+ * holds an NPC's authored start feelings towards other named NPCs
+ * (validateSentimentSeed()); SentimentSeeds turns it into the NPC's NPC -> NPC start state in each save.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\Entities\System;
 
+use Chim\Managers\SentimentManager\SentimentClassifier;
 use InvalidArgumentException;
 
 final class NpcProfileValues
@@ -34,6 +37,13 @@ final class NpcProfileValues
 
     // The longest Custom text, in characters.
     public const MAX_CUSTOM_LENGTH = 4000;
+
+    // The document format of core_npc.sentiments.
+    public const SENTIMENT_SEED_FORMAT = 'chim-sentiment-seed-1';
+    public const SENTIMENT_SEED_KINDS = ['npc'];
+    // Evidence sources a seed may claim: what the author knows of the pair, never observed behaviour.
+    public const SENTIMENT_SEED_SOURCES = ['Context', 'History'];
+    private const SENTIMENT_SEED_TEXTS = ['relation', 'note', 'best', 'worst'];
 
     // The NPC column, and the legacy metadata/extended_data key of the same text.
     public const BACKGROUND_LIFE_GOALS = 'background_life_goals';
@@ -272,5 +282,56 @@ final class NpcProfileValues
         $line = self::EXPERTISE_HEADING . "\n" . trim($expertise);
 
         return $background === null || trim($background) === '' ? $line : rtrim($background) . "\n\n" . $line;
+    }
+
+    /**
+     * Returns a sentiment seed document, decoded, after checking it; null stays null.
+     *
+     * The document is {"format": SENTIMENT_SEED_FORMAT, "targets": {name: target}}. Each target is one NPC, never
+     * a group: kind npc, a vector of exactly SentimentClassifier::DIMENSIONS, a list of evidence records the
+     * classifier accepts with a Context or History source, and optional relation, note, best and worst text.
+     * The player is never a target.
+     *
+     * @return array{format: string, targets: array<string, array<string, mixed>>}|null
+     * @throws InvalidArgumentException When the value is not such a document.
+     */
+    public static function validateSentimentSeed(mixed $seed): ?array
+    {
+        if ($seed === null) {
+            return null;
+        }
+        if (is_string($seed)) {
+            $seed = json_decode($seed, true, 16);
+        }
+        if (!is_array($seed) || array_keys($seed) !== ['format', 'targets'] || $seed['format'] !== self::SENTIMENT_SEED_FORMAT
+            || !is_array($seed['targets']) || ($seed['targets'] !== [] && array_is_list($seed['targets']))) {
+            throw new InvalidArgumentException('Sentiments must be a ' . self::SENTIMENT_SEED_FORMAT . ' document with an object of targets.');
+        }
+        static $classifier = new SentimentClassifier();
+        foreach ($seed['targets'] as $name => $target) {
+            $name = (string) $name;
+            if (trim($name) === '' || mb_strlen($name) > 128 || strcasecmp(trim($name), 'player') === 0) {
+                throw new InvalidArgumentException('Each sentiment target needs a name of at most 128 characters, never the player.');
+            }
+            if (!is_array($target) || array_diff(array_keys($target), ['kind', 'vector', 'evidence', ...self::SENTIMENT_SEED_TEXTS]) !== []
+                || !in_array($target['kind'] ?? null, self::SENTIMENT_SEED_KINDS, true)
+                || !is_array($target['vector'] ?? null) || !is_array($target['evidence'] ?? null) || !array_is_list($target['evidence'])) {
+                throw new InvalidArgumentException("Sentiment target '{$name}' needs a kind, a vector and a list of evidence.");
+            }
+            foreach (self::SENTIMENT_SEED_TEXTS as $key) {
+                if (isset($target[$key]) && (!is_string($target[$key]) || mb_strlen($target[$key]) > 2000)) {
+                    throw new InvalidArgumentException("Sentiment target '{$name}' has an invalid {$key}.");
+                }
+            }
+            foreach ($target['evidence'] as $record) {
+                if (!in_array(is_array($record) ? ($record['source'] ?? null) : null, self::SENTIMENT_SEED_SOURCES, true)) {
+                    throw new InvalidArgumentException("Sentiment target '{$name}' has evidence without a Context or History source.");
+                }
+            }
+            // The classifier checks the vector and every evidence record.
+            $classifier->classify($target['vector'], $target['evidence']);
+        }
+
+        return $seed;
     }
 }

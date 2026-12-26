@@ -30,7 +30,6 @@ final class HomeSummaryReadDAO
     private const UNAVAILABLE = [
         'events.items_found' => 'no_itemfound_observation_contract',
         'events.distinct_books' => 'book_read_events_are_not_a_title_catalog',
-        'relationships.recent_changes' => 'no_authoritative_change_feed',
     ];
 
     private static ?EntityManagerInterface $entityManager = null;
@@ -133,9 +132,6 @@ final class HomeSummaryReadDAO
                     'items_found' => null,
                     'player_input' => (int) $events['player_input'],
                     'distinct_books' => null,
-                ],
-                'relationships' => [
-                    'recent_changes' => null,
                 ],
                 'unavailable' => self::UNAVAILABLE,
             ];

@@ -387,7 +387,7 @@ All of them reuse the same validation path.
 | `Pray` / `VisitTemple` | Visit a shrine; mood and thought content | Yes | Location tags pick the temple. |
 | `Train` | Practise a skill with a trainer or at a dummy | Yes | Could raise an AV within limits. |
 | `ReadBook` | Read a book it owns; becomes a memory | No | Reuses BookManager. |
-| `VisitFriend` / `Reconcile` | Seek someone it has a relationship with | Yes | Uses the relationships worker data. |
+| `VisitFriend` / `Reconcile` | Seek someone it has a relationship with | Yes | Needs NPC-to-NPC sentiments (Sentiments Phase 2, not built). |
 | `HireHelp` | Pay a mercenary or courier for a task | Yes | Gold through the ledger. |
 | `PostNotice` | Put a job or bounty note on a board | No | Note placed in the location. |
 | `Patrol` / `Guard` | Walk a route around home or the player's property | Yes | Intent of Sandbox or a patrol package. |

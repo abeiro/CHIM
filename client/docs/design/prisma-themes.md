@@ -1,6 +1,6 @@
 # CHIM Prisma theme packs
 
-All ten CHIM pages in `Data/PrismaUI/views/CHIM` share one look: dark translucent panels in the
+All eleven CHIM pages in `Data/PrismaUI/views/CHIM` share one look: dark translucent panels in the
 kit's thin silver knotwork frame, off-white text and a white keyboard focus ring. Red (stop, danger),
 green (online) and cool blue (Soulgaze) keep their meaning. A theme pack changes this look by replacing
 one file, `theme/override.css`, and may add its own images beside it. It cannot add controls or
@@ -12,7 +12,7 @@ been checked in game. Install the DLL and its matching pages together.
 
 ## Files and load order
 
-Each of the ten pages links, in this order:
+Each of the eleven pages links, in this order:
 
 1. its own stylesheet(s), for example `chat.css`;
 2. `theme/layout.css` for shared control sizing.
@@ -25,14 +25,15 @@ as `default.css` does, so it never reaches another page:
 
 | Page | Root IDs |
 | --- | --- |
-| CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer) |
-| CHIM menu (`master_menu.html`) | `#master-modal`, `#npc-wheel` (the NPC wheel a tap of the menu key opens; it takes its colours and fonts from the tokens, so a pack usually needs no rules for it) |
+| CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer), `#profile-dialog` (the NPC profile popup, outside the window) |
+| CHIM menu (`master_menu.html`) | `#master-modal`, `#startup` (the Connection window shown when the server is not reached), `#npc-wheel` (the NPC wheel a tap of the menu key opens; it takes its colours and fonts from the tokens, so a pack usually needs no rules for it) |
 | Utilities (`utilities.html`) | `#utilities-modal`, `#utilities-modal-help-tip` (compact help tip) |
 | Interact (`interact.html`) | `#chim-interact` |
 | Confirmation (`confirmation.html`) | `#chim-confirmation` |
 | Info HUD (`status_hud.html`) | `#chim-status-hud` |
 | Diaries (`diaries.html`) | `#chim-diaries-panel` |
 | CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
+| Plugins (`plugins.html`) | `#settings-shell` with `.plugins-shell`: it shares CHIM Settings' window and rules, so a pack styles both at once; start a rule with `#settings-shell.plugins-shell` to reach Plugins alone |
 | Server browser (`browser.html`) | `#browser-container` |
 | Background Life (`background_life.html`) | `#bgl-panel` (the window; its map tokens `--bgl-map-*` and state colours `--bgl-travel`, `--bgl-stay`, `--bgl-own` are set on it) |
 
@@ -214,7 +215,7 @@ Use a square PNG beside your stylesheet. A missing image can leave a blank glyph
 
 Existing button IDs are `chim-chat-button`, `interact-button`, `creator-button`, `object-npc-button`,
 `diaries-button`, `background-life-button`, `custom-location-button`, `utilities-button`, `browser-home-button`,
-`server-plugins-button`, `context-window-button`, `info-hud-button` and `settings-button`.
+`plugins-button`, `context-window-button`, `info-hud-button` and `settings-button`.
 
 ## Appearance rules
 

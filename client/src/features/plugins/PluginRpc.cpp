@@ -151,6 +151,7 @@ namespace chim {
         }
 
         // plugin.mod_event {event, str_arg, num_arg}: sends event, which must be CHIM_Plugin_<snake id>_<name> of this plugin.
+        // <name> SettingsChanged is chim's own (PluginSync), so a plugin cannot fake a settings change.
         RpcOutcome modEvent(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {
             static const std::regex NAME(R"(^[A-Za-z0-9_]{1,64}$)");
             auto snake = argPush.pluginId;
@@ -160,9 +161,11 @@ namespace chim {
             const auto text = argParams.value("str_arg", nlohmann::json(""));
             const auto number = argParams.value("num_arg", nlohmann::json(0.0));
             if (!event.is_string() || !event.get_ref<const std::string&>().starts_with(prefix) ||
-                !std::regex_match(event.get_ref<const std::string&>().substr(prefix.size()), NAME) || !text.is_string() ||
+                !std::regex_match(event.get_ref<const std::string&>().substr(prefix.size()), NAME) ||
+                event.get_ref<const std::string&>().substr(prefix.size()) == PluginApi::SETTINGS_CHANGED_NAME || !text.is_string() ||
                 text.get_ref<const std::string&>().size() > MAX_MOD_EVENT_JSON_BYTES || !number.is_number() || !std::isfinite(number.get<double>())) {
-                return RpcOutcome::failure("bad_params", "event CHIM_Plugin_<snake id>_<name>, str_arg up to 4 KiB and a finite num_arg are required.");
+                return RpcOutcome::failure("bad_params",
+                    "event CHIM_Plugin_<snake id>_<name> (not SettingsChanged), str_arg up to 4 KiB and a finite num_arg are required.");
             }
             PluginApi::sendModEvent(event.get<std::string>(), text.get<std::string>(), static_cast<float>(number.get<double>()));
             // SKSE plugins of this CHIM plugin hear it through ChimApiV1 too, by the name without the prefix.
@@ -183,7 +186,7 @@ namespace chim {
             const auto number = argParams.value("num_arg", nlohmann::json(0.0));
             const auto pluginIds = argParams.value("plugin_ids", nlohmann::json());
             const bool known = event.is_string() && (event == PluginApi::MEMORY_ADDED_EVENT || event == PluginApi::DIARY_WRITTEN_EVENT ||
-                                                     event == PluginApi::RELATIONSHIP_SETTLED_EVENT || event == PluginApi::PLAN_FINISHED_EVENT);
+                                                     event == PluginApi::PLAN_FINISHED_EVENT);
             const bool idsValid = pluginIds.is_array() && pluginIds.size() <= ChimCppApi::MAX_LISTENERS &&
                 std::all_of(pluginIds.begin(), pluginIds.end(), [](const nlohmann::json& argId) {
                     return argId.is_string() && argId.get_ref<const std::string&>().size() <= 64 && std::regex_match(argId.get_ref<const std::string&>(), PLUGIN_ID);

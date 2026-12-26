@@ -762,14 +762,9 @@ final class MemoryContextWorker implements WorkerInterface
                 foreach ($group['members'] as $characterId) {
                     $prior = self::reinforcedId($episode, $group['previous'], $characterId);
                     $personal = $episode;
-                    // A bystander has less direct involvement. A close bond or rivalry with a
-                    // participant reduces that discount without exposing private relationships.
+                    // A bystander has less direct involvement.
                     if ($talkers !== [] && !in_array($characterId, $talkers, true)) {
-                        $stake = 0;
-                        foreach ($talkers as $actor) {
-                            $stake = max($stake, abs($work['affinities'][$characterId][$actor] ?? 0));
-                        }
-                        $personal['importance'] *= 0.75 + 0.25 * min(1.0, $stake / 100);
+                        $personal['importance'] *= 0.75;
                     }
                     $episodes[] = $personal + ['owner' => $characterId, 'reinforces_id' => $prior,
                         'character_ids' => $people === [] ? $group['members'] : $people];

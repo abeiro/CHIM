@@ -3,8 +3,9 @@
 /**
  * Application-facing access to the sentiment snapshots of directed pairs.
  *
- * Rows are written only by the sentiments worker, through NpcSentimentDAO::append() (insert, then prune the pair to
- * its newest snapshots). The prompt and the UI read the newest one. This class adds no second way to save the rows.
+ * NPC -> player rows are written only by the sentiments worker, through NpcSentimentDAO::append() (insert, then prune
+ * the pair to its newest snapshots); NPC -> NPC rows only by SentimentSeeds, from bio seeds. The prompt and the UI read
+ * the newest one. This class adds no second way to save the rows.
  */
 declare(strict_types=1);
 
@@ -33,6 +34,16 @@ final class NpcSentiment extends AbstractNpcSentimentSnapshot
     public static function historyTowardPlayer(string $playthroughId, int $characterId, int $limit): array
     {
         return NpcSentimentDAO::history($playthroughId, $characterId, null, $limit);
+    }
+
+    /**
+     * Returns the newest snapshot of each pair from an NPC toward other NPCs, with the target's name.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function latestTowardNpcs(string $playthroughId, int $characterId): array
+    {
+        return NpcSentimentDAO::latestTowardNpcs($playthroughId, $characterId);
     }
 
     /**

@@ -14,7 +14,6 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\OghmaCatalogState;
 use Chim\Core\Entities\System\PhysicalObservation;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventInput;
@@ -446,7 +445,7 @@ final class ContextManagerTest extends TestCase
 
         $context = $this->manager->buildContext(new DialogueContextRequest(
             self::PLAYTHROUGH, 1100, 0, locationId: 77, npcCharacterId: $this->lydia, playerText: 'What happened?',
-            relationshipTargetIds: [$faendal]
+            sceneCharacterIds: [$faendal]
         ));
 
         self::assertSame(77, $query?->locationId);
@@ -809,62 +808,17 @@ final class ContextManagerTest extends TestCase
     }
 
     /**
-     * Only the NPC's own stored view of the given active NPCs, in the active playthrough, reaches its prompt, bounded and escaped.
+     * The scene characters a request names for memory recall are different positive IDs other than the NPC, at most eight.
      */
-    public function testRelationshipsReachThePromptAsTheNpcsOwnViewOnly(): void
+    public function testSceneCharacterIdsAreChecked(): void
     {
-        Playthrough::recordSave(self::OTHER_PLAYTHROUGH, 1000, 5);
-        Playthrough::recordSave(self::PLAYTHROUGH, 1000, 5);
-        $secret = 'FICTIONAL-PRIVATE-SENTINEL';
-        $npcs = ['Camilla' => self::CAMILLA_RID, 'Faendal' => self::FAENDAL_RID, 'Sven' => '0001A6A1', 'Hilde' => '0001A6A3', 'Ysolda' => '0001A6A5', 'Gerdur' => '0001A6A7'];
-        $ids = [];
-        Npc::activate($this->lydia, 'test');
-        foreach ($npcs as $name => $rid) {
-            $ids[$name] = $this->registerNpc($name, $rid);
-            Npc::activate($ids[$name], 'test');
-        }
-        $this->schema->connection->executeStatement("UPDATE core_npc SET metadata = jsonb_set(metadata, '{active}', 'false') WHERE character_id = :id", ['id' => $ids['Gerdur']]);
-        $save = static function (string $playthrough, int $source, int $target, array $fields) use ($secret): void {
-            $fields += ['relation_detail' => '', 'custom_info' => '', 'private_notes' => $secret, 'automatic_updates_locked' => true, 'baseline_affinity' => 0, 'baseline_type' => 'neutral'];
-            RelationshipConfig::update($playthrough, $source, $target, $fields, 0);
-        };
-        $detail = str_repeat('é', 499) . '<';
-        $save(self::PLAYTHROUGH, $this->lydia, $ids['Camilla'], ['relation_detail' => $detail, 'custom_info' => 'Left out.', 'baseline_affinity' => 40, 'baseline_type' => 'friend']);
-        $save(self::PLAYTHROUGH, $ids['Camilla'], $this->lydia, ['relation_detail' => 'The reverse view.', 'baseline_type' => 'rival']);
-        $save(self::PLAYTHROUGH, $this->lydia, $ids['Faendal'], ['private_notes' => $secret . '-only']);
-        $save(self::OTHER_PLAYTHROUGH, $this->lydia, $ids['Faendal'], ['relation_detail' => 'Another playthrough.']);
-        foreach (['Sven', 'Hilde', 'Ysolda', 'Gerdur'] as $index => $name) {
-            $save(self::PLAYTHROUGH, $this->lydia, $ids[$name], ['custom_info' => "<b>{$name}</b> & \"😀\"", 'baseline_affinity' => -10 * $index]);
-        }
-        $request = fn (string $playthrough, array $targets): DialogueContextRequest => new DialogueContextRequest(
-            $playthrough, 2000, 0, npcCharacterId: $this->lydia, location: ['name' => 'Dragonsreach'], relationshipTargetIds: $targets
+        $request = fn (array $ids): DialogueContextRequest => new DialogueContextRequest(
+            self::PLAYTHROUGH, 2000, 0, npcCharacterId: $this->lydia, sceneCharacterIds: $ids
         );
-
-        // Asked order, at most four pairs; defaults-only, inactive and unasked pairs and the reverse view are left out.
-        $targets = [$ids['Gerdur'], $ids['Faendal'], $ids['Sven'], $ids['Camilla'], $ids['Hilde'], $ids['Ysolda']];
-        $context = $this->manager->buildContext($request(self::PLAYTHROUGH, $targets));
-        $this->assertSame([$ids['Sven'], $ids['Camilla'], $ids['Hilde'], $ids['Ysolda']], array_column($context->sections['relationships'], 'target_character_id'));
-        // A detail of exactly the pair limit still ends in the ellipsis, so the left-out info is marked.
-        $this->assertSame(str_repeat('é', 499) . '…', $context->sections['relationships'][1]['relation_detail']);
-        $this->assertSame('', $context->sections['relationships'][1]['custom_info']);
-        $system = (new PromptManager())->render($context, 'Lydia')[0]['content'];
-        $this->assertSame(4, substr_count($system, '</relationship>'));
-        $this->assertStringContainsString("<target>Camilla (#{$ids['Camilla']})</target>\n    <type>friend</type>\n    <affinity>40</affinity>", $system);
-        $this->assertStringContainsString('<relationship shortened="yes">', $system);
-        $this->assertStringContainsString('<custom_info>&lt;b&gt;Sven&lt;/b&gt; &amp; &quot;😀&quot;</custom_info>', $system);
-        $this->assertLessThan(strpos($system, '<character>'), strpos($system, '</relationships>'));
-        foreach ([$secret, 'The reverse view.', 'Another playthrough.', 'Left out.', 'Gerdur', 'Faendal'] as $leak) {
-            $this->assertStringNotContainsString($leak, $system);
-        }
-
-        // Another playthrough, even with its own row, a scene without an NPC and no targets give no section.
-        $this->assertSame([], $this->manager->buildContext($request(self::OTHER_PLAYTHROUGH, [$ids['Faendal']]))->sections['relationships']);
-        $this->assertSame([], $this->manager->buildContext(new DialogueContextRequest(self::PLAYTHROUGH, 2000, 0, relationshipTargetIds: [$ids['Sven']]))->sections['relationships']);
-        $this->assertStringNotContainsString('<relationships>', (new PromptManager())->render($this->manager->buildContext($request(self::PLAYTHROUGH, [])), 'Lydia')[0]['content']);
-        foreach ([[$this->lydia], [$ids['Sven'], $ids['Sven']], [0], ['5'], range(100, 108)] as $invalid) {
+        foreach ([[$this->lydia], [7, 7], [0], ['5'], range(100, 108)] as $invalid) {
             try {
-                $request(self::PLAYTHROUGH, $invalid);
-                $this->fail('Invalid relationship targets were accepted.');
+                $request($invalid);
+                $this->fail('Invalid scene characters were accepted.');
             } catch (InvalidArgumentException) {
                 $this->addToAssertionCount(1);
             }

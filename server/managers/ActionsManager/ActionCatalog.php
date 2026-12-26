@@ -1011,7 +1011,7 @@ final class ActionCatalog
                 'The transfer is dropped if the action, the recipient, or the amount changes before the reply is sent.',
                 'The game rechecks the captured giver and recipient, the active load and chain, actor state, distance and plain Gold001. Within 512 units an NPC recipient can transfer once without a prompt. A farther NPC reuses the existing owner-arbitrated movement package, with a bounded wait, fresh reach and ownership checks, and cleanup, and does not replace another active movement order. A player recipient uses the game Yes/No message box, including its focus, busy, epoch and token checks. The captured amount is used again on approval. Gold001 is counted from inventory. Applied requires both the giver\'s decrease and the receiver\'s increase for that amount. A partial or unreadable result stays unknown and is not retried.',
             ],
-            'limitation' => 'An older game sends no ' . GiveGoldToAction::CAPABILITY . ' flag, so this action is never listed. Accept Gift is a different action. The local HerikaServer checkout was not at 2bdde717 and the local CHIM checkout was 161c267, so the pinned data_functions.php 6262-6294, Commands.cpp 3635-3755, and AIAgentAIMind.psc 3049-3087 and 3385-3419 were not inflated. Not verified with a live model or in game.',
+            'limitation' => 'An older game sends no ' . GiveGoldToAction::CAPABILITY . ' flag, so this action is never listed. Accept Gift is a different action. Not verified with a live model or in game.',
             'tech' => [
                 ['Game flag', GiveGoldToAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1'],
                 ['Health capability', 'server.capabilities.' . GiveGoldToAction::CAPABILITY . ' = true'],
@@ -1019,7 +1019,7 @@ final class ActionCatalog
                 ['Candidate range', (string) GiveGoldToAction::CANDIDATE_RANGE],
                 ['Close range', (string) GiveGoldToAction::CLOSE_RANGE],
                 ['Gold form', GiveGoldToAction::GOLD_FORM],
-                ['Donor command', GiveGoldToAction::DONOR_NAME . ' at HerikaServer 2bdde717 core_action_seed.sql line 34. Local postfilter read at data_functions.php 6181-6225. Local CHIM Commands.cpp 3385-3529 and AIAgentAIMind.psc MoveInventoryItem 2799 and GiveItemToTarget 3132.'],
+                ['Donor command', GiveGoldToAction::DONOR_NAME . ' at HerikaServer 2bdde717 core_action_seed.sql line 34.'],
                 ['Receipt reasons', implode(', ', GiveGoldToAction::RECEIPT_REASONS)],
             ],
         ];

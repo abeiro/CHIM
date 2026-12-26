@@ -32,64 +32,10 @@ CREATE FUNCTION core_narrator_observed_shape() RETURNS trigger
     LANGUAGE plpgsql
     AS $_$
 DECLARE
-    entry jsonb;
     applied_key text;
     applied_value jsonb;
-    object_count integer;
-    distinct_ids integer;
     applied_count integer;
 BEGIN
-    SELECT COUNT(*), COUNT(DISTINCT element->>'id') INTO object_count, distinct_ids
-    FROM jsonb_array_elements(NEW.objects) AS element;
-    IF object_count > 32 OR object_count IS DISTINCT FROM distinct_ids THEN
-        RAISE EXCEPTION 'narrator observation' USING ERRCODE = 'check_violation';
-    END IF;
-    FOR entry IN SELECT jsonb_array_elements(NEW.objects) LOOP
-        IF jsonb_typeof(entry) <> 'object'
-            OR (entry - ARRAY['id', 'name', 'voice', 'profile_id', 'personality', 'background', 'style']) <> '{}'::jsonb
-            OR NOT jsonb_exists_all(entry, ARRAY['id', 'name', 'voice', 'profile_id'])
-            OR jsonb_typeof(entry->'id') <> 'string'
-            OR (entry->>'id') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-            OR jsonb_typeof(entry->'name') <> 'string'
-            OR octet_length(entry->>'name') < 1 OR octet_length(entry->>'name') > 120
-            OR jsonb_typeof(entry->'voice') <> 'string'
-            OR octet_length(entry->>'voice') > 256
-            OR NOT (
-                jsonb_typeof(entry->'profile_id') = 'null'
-                OR (
-                    jsonb_typeof(entry->'profile_id') = 'number'
-                    AND (entry->>'profile_id') ~ '^[1-9][0-9]{0,9}$'
-                    AND (entry->>'profile_id')::numeric <= 2147483647
-                )
-            )
-            OR (
-                jsonb_exists(entry, 'personality')
-                AND (
-                    jsonb_typeof(entry->'personality') <> 'string'
-                    OR octet_length(entry->>'personality') < 1
-                    OR octet_length(entry->>'personality') > 4000
-                )
-            )
-            OR (
-                jsonb_exists(entry, 'background')
-                AND (
-                    jsonb_typeof(entry->'background') <> 'string'
-                    OR octet_length(entry->>'background') < 1
-                    OR octet_length(entry->>'background') > 8000
-                )
-            )
-            OR (
-                jsonb_exists(entry, 'style')
-                AND (
-                    jsonb_typeof(entry->'style') <> 'string'
-                    OR octet_length(entry->>'style') < 1
-                    OR octet_length(entry->>'style') > 4000
-                )
-            )
-        THEN
-            RAISE EXCEPTION 'narrator observation' USING ERRCODE = 'check_violation';
-        END IF;
-    END LOOP;
     SELECT COUNT(*) INTO applied_count FROM jsonb_each(NEW.applied);
     IF applied_count > 32 THEN
         RAISE EXCEPTION 'narrator observation' USING ERRCODE = 'check_violation';

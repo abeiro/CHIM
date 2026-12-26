@@ -33,15 +33,13 @@ final class ConfigManagerTest extends TestCase
     {
         $manager = new ConfigManager();
         self::assertTrue($manager->get(ConfigManager::BGL_LLM_ENABLED));
-        self::assertTrue($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
-        self::assertNull($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
         self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED));
         self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT));
         self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED));
         self::assertNull($manager->get(ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID));
         $connectors = ConfigManager::connectorSettings();
         $definitions = array_column($manager->definitions(), null, 'key');
-        foreach ([ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID, ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID] as $key) {
+        foreach ([ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID] as $key) {
             self::assertSame('llm', $connectors[$key], $key);
             foreach ([0, -1, '5', true] as $invalid) {
                 try {
@@ -53,17 +51,14 @@ final class ConfigManagerTest extends TestCase
             }
         }
         self::assertArrayNotHasKey(ConfigManager::BGL_LLM_ENABLED, $connectors);
-        foreach ([ConfigManager::BGL_LLM_ENABLED, ConfigManager::RELATIONSHIP_EVALUATION_ENABLED,
-            ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID, ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID] as $key) {
+        foreach ([ConfigManager::BGL_LLM_ENABLED, ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID] as $key) {
             self::assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[$key]['scopes'], $key);
         }
-        self::assertSame('relationship', $definitions[ConfigManager::RELATIONSHIP_EVALUATION_ENABLED]['group']);
 
         // Pausing changes neither the connector nor the roster switch, which stays an NPC setting.
         self::assertFalse($manager->set(ConfigManager::BGL_LLM_ENABLED, false));
         self::assertNull($manager->get(ConfigManager::BGL_LLM_CONNECTOR_ID));
         self::assertSame([ConfigManager::SCOPE_NPC], $definitions[ConfigManager::BGL_ENABLED]['scopes']);
-        self::assertFalse($manager->set(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, false));
         foreach (['false', 0, null] as $invalid) {
             try {
                 $manager->set(ConfigManager::BGL_LLM_ENABLED, $invalid);

@@ -36,14 +36,6 @@ ALTER TABLE ONLY core_assistant_message
     ADD CONSTRAINT core_assistant_message_turn_id_fkey FOREIGN KEY (turn_id) REFERENCES core_assistant_turn(id) ON DELETE CASCADE;
 
 -- next
-ALTER TABLE ONLY core_assistant_proposal
-    ADD CONSTRAINT core_assistant_proposal_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES core_assistant_conversation(id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_assistant_proposal
-    ADD CONSTRAINT core_assistant_proposal_turn_id_fkey FOREIGN KEY (turn_id) REFERENCES core_assistant_turn(id) ON DELETE SET NULL;
-
--- next
 ALTER TABLE ONLY core_assistant_turn
     ADD CONSTRAINT core_assistant_turn_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES core_assistant_conversation(id) ON DELETE CASCADE;
 
@@ -192,6 +184,10 @@ ALTER TABLE ONLY core_memory
     ADD CONSTRAINT core_memory_reinforces_id_fkey FOREIGN KEY (reinforces_id) REFERENCES core_memory(id) ON DELETE SET NULL;
 
 -- next
+ALTER TABLE ONLY core_memory_recall_audit
+    ADD CONSTRAINT core_memory_recall_audit_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
 ALTER TABLE ONLY core_narrator_authored
     ADD CONSTRAINT core_narrator_authored_playthrough_fk FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
 
@@ -206,6 +202,22 @@ ALTER TABLE ONLY core_narrator_checkpoint
 -- next
 ALTER TABLE ONLY core_narrator_definition
     ADD CONSTRAINT core_narrator_definition_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_narrator_diary
+    ADD CONSTRAINT core_narrator_diary_last_event_id_fkey FOREIGN KEY (last_event_id) REFERENCES core_context_event(id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_narrator_diary
+    ADD CONSTRAINT core_narrator_diary_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_narrator_diary_setting
+    ADD CONSTRAINT core_narrator_diary_setting_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_narrator_diary_target
+    ADD CONSTRAINT core_narrator_diary_target_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
 
 -- next
 ALTER TABLE ONLY core_narrator_draft
@@ -380,6 +392,46 @@ ALTER TABLE ONLY core_npc_script_trigger
     ADD CONSTRAINT core_npc_script_trigger_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
 
 -- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_cursor_diary_id_fkey FOREIGN KEY (cursor_diary_id) REFERENCES core_npc_diary(id) ON DELETE SET NULL;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_cursor_event_id_fkey FOREIGN KEY (cursor_event_id) REFERENCES core_context_event(id) ON DELETE SET NULL;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_source_character_id_fkey FOREIGN KEY (source_character_id) REFERENCES core_npc(character_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_recalculation
+    ADD CONSTRAINT core_npc_sentiment_recalculation_target_character_id_fkey FOREIGN KEY (target_character_id) REFERENCES core_npc(character_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_cursor_diary_id_fkey FOREIGN KEY (cursor_diary_id) REFERENCES core_npc_diary(id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_cursor_event_id_fkey FOREIGN KEY (cursor_event_id) REFERENCES core_context_event(id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_source_character_id_fkey FOREIGN KEY (source_character_id) REFERENCES core_npc(character_id) ON DELETE CASCADE;
+
+-- next
+ALTER TABLE ONLY core_npc_sentiment_snapshot
+    ADD CONSTRAINT core_npc_sentiment_snapshot_target_character_id_fkey FOREIGN KEY (target_character_id) REFERENCES core_npc(character_id) ON DELETE CASCADE;
+
+-- next
 ALTER TABLE ONLY core_npc_task_destination_run
     ADD CONSTRAINT core_npc_task_destination_run_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
 
@@ -542,26 +594,6 @@ ALTER TABLE ONLY core_profiles
 -- next
 ALTER TABLE ONLY core_profiles
     ADD CONSTRAINT core_profiles_tts_fk FOREIGN KEY (tts_connector_id) REFERENCES core_tts_connector(id) ON DELETE SET NULL;
-
--- next
-ALTER TABLE ONLY core_relationship_batch
-    ADD CONSTRAINT core_relationship_batch_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES core_relationship_session(grant_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint_change
-    ADD CONSTRAINT core_relationship_checkpoint_change_token_fkey FOREIGN KEY (token) REFERENCES core_relationship_checkpoint(token) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_checkpoint
-    ADD CONSTRAINT core_relationship_checkpoint_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_output_proof
-    ADD CONSTRAINT core_relationship_output_proof_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES core_relationship_session(grant_id) ON DELETE CASCADE;
-
--- next
-ALTER TABLE ONLY core_relationship_session
-    ADD CONSTRAINT core_relationship_session_playthrough_id_fkey FOREIGN KEY (playthrough_id) REFERENCES core_playthrough(playthrough_id) ON DELETE CASCADE;
 
 -- next
 ALTER TABLE ONLY core_reply_rating

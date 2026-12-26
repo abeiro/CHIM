@@ -61,8 +61,6 @@ One row per playthrough seen: `playthrough_id` (UUID, key), `active`
 (boolean, exactly one active), `last_saved_gamets`, `last_loaded_gamets`,
 `created_at`, `updated_at`, and the player background: `player_background`,
 `background_revision`, `background_updated_at` (see "Player background").
-`relationship_retained_token` (nullable) points at the playthrough's latest
-learned relationship checkpoint (see "Retained relationship checkpoint").
 
 ### `gamets` on NPC data
 
@@ -199,9 +197,8 @@ results by `session_id`.
 
 The future playthrough manager, which would archive an inactive playthrough
 once the player confirms it, is not implemented. Until it exists the player
-background (`core_playthrough.player_background`) and
-`core_relationship_config.playthrough_id` stay authored data keyed by
-playthrough, kept as they are; see "Player background".
+background (`core_playthrough.player_background`) stays authored data keyed by
+playthrough, kept as it is; see "Player background".
 
 ## Changes to NpcRegistration
 
@@ -288,7 +285,7 @@ Deviations from the layout above:
 
 Contract for the DLL: `README.md`, "Session ID". This replaces the guarded
 saves and loads of 2026-11-05, which
-kept load fences and receipts on the server ([server issue #38](https://github.com/abeiro/chevo/issues/38)).
+kept load fences and receipts on the server (server issue #38).
 
 - `core_timeline_control` has exactly one row, seeded by the migration. Every
   save and load locks it first (`FOR UPDATE`), so they are ordered even before
@@ -375,10 +372,9 @@ against the active playthrough there (`409 inactive_playthrough`
 otherwise). The context is built for that ID; the active playthrough is not
 looked up again later.
 
-Still to do, by the future playthrough manager: the background, and
-`core_relationship_config.playthrough_id`, are authored data kept per
-playthrough. Whether they stay keyed by playthrough once that manager can
-archive inactive playthroughs is not decided; they are kept as they are,
+Still to do, by the future playthrough manager: the background is
+authored data kept per playthrough. Whether it stays keyed by playthrough once
+that manager can archive inactive playthroughs is not decided; it is kept as it is,
 and this cleanup does not implement that manager.
 
 ## Actor links are not save state (2026-11-06)
@@ -387,7 +383,7 @@ and this cleanup does not implement that manager.
 (`core_npc_actor`) is runtime state that `npc.add` sets, and a refid, above
 all a runtime (`FF`) one, is not guaranteed to name the same actor after a
 load. So saves and loads no longer touch the actor map
-([server issue #36](https://github.com/abeiro/chevo/issues/36)):
+(server issue #36):
 
 - A save no longer copies `core_npc_actor` rows to `core_npc_actor_history`,
   and a load no longer puts them back, deletes links from that history or
@@ -431,20 +427,6 @@ save of a playthrough is again logged as older than every kept save; nothing
 else reads `known_point`.
 
 The release schema omits those retired tables and columns.
-
-## Retained relationship checkpoint (2026-11-25)
-
-`relationships.never_clear_data` (global, off by default) follows the donor's
-"Never Clear Relationship Data" for the learned relationship checkpoint only;
-NPC restore, deletion, context events and memories keep their load rules.
-`core_playthrough.relationship_retained_token` points to the retained checkpoint. The grant records
-`retention_requested` and `retained_token` on `core_relationship_session`.
-
-The pointer is written in the load transaction (under the control and
-playthrough row locks) and in offer promotion (under the dialogue lock of the
-active playthrough row and the grant lock). The grant's result is fixed when
-it is created, so a repeated session answers as first decided. The wire
-contract is in `README.md`, "Relationship checkpoint and retention".
 
 ## NPC task progress (2026-11-26)
 

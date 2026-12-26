@@ -9,6 +9,10 @@
  * (arrows, Home, End, Enter, Space, Escape, Tab, typing a name) and the controller (through controller.js)
  * all work. The character creator keeps its own list. A theme pack styles .chim-dropdown and
  * .chim-dropdown-option.
+ *
+ * Because the list sits on the body, it would only see the page-wide theme colours. A theme may give one
+ * window its own palette (Parchment's light CHIM menu, for one), so the list takes the theme colours its
+ * select sees, and a solid fill and hover made from them, so it always matches the window it opened from.
  */
 (function () {
     'use strict';
@@ -22,6 +26,59 @@
     var owner = null;
     var typed = '';
     var typedAt = 0;
+
+    // Theme colours and faces the list copies from its select (see the note above).
+    var THEME_TOKENS = ['--chim-text', '--chim-text-strong', '--chim-text-dim', '--chim-accent', '--chim-frame',
+        '--chim-frame-bright', '--chim-primary-fill', '--chim-focus', '--chim-focus-halo', '--chim-font-control',
+        '--chim-font-body', '--chim-font-display'];
+
+    // A themed scrollbar for long lists. It goes first in the head, so the theme and pack stylesheets still win.
+    var scrollbarStyle = document.createElement('style');
+    scrollbarStyle.textContent = '.chim-dropdown::-webkit-scrollbar{width:8px}' +
+        '.chim-dropdown::-webkit-scrollbar-track{background:transparent}' +
+        '.chim-dropdown::-webkit-scrollbar-thumb{background:var(--chim-frame);border-radius:4px}' +
+        '.chim-dropdown::-webkit-scrollbar-thumb:hover{background:var(--chim-accent)}';
+    document.head.insertBefore(scrollbarStyle, document.head.firstChild);
+
+    // Reads a CSS colour as [r, g, b, a] through the list's computed style; null when it is not a plain colour.
+    function readColour(value) {
+        list.style.color = '';
+        list.style.color = value;
+        // A value the browser refuses (a gradient, say) leaves the inline colour empty.
+        var match = value && list.style.color ? /rgba?\(([^)]+)\)/.exec(window.getComputedStyle(list).color) : null;
+        if (!match) { return null; }
+        var parts = match[1].split(',').map(Number);
+        return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+    }
+
+    // Lays colour "top" over the solid colour "bottom" and returns the solid result.
+    function blend(top, bottom) {
+        return [0, 1, 2].map(function (i) { return Math.round(top[i] * top[3] + bottom[i] * (1 - top[3])); }).concat(1);
+    }
+
+    // Writes a solid colour as CSS rgb().
+    function rgb(colour) {
+        return 'rgb(' + colour.slice(0, 3).join(', ') + ')';
+    }
+
+    // Gives the list the theme colours of the window its select is in, with a solid fill (the window surface
+    // over the option fill) and a hover tint of the text colour, so options stay readable in light themes too.
+    function applyTheme(style) {
+        THEME_TOKENS.forEach(function (name) {
+            var value = style.getPropertyValue(name).trim();
+            if (value) { list.style.setProperty(name, value); }
+        });
+        var surface = readColour(style.getPropertyValue('--chim-surface').trim());
+        var base = readColour(style.getPropertyValue('--chim-option-fill').trim()) || [21, 22, 26, 1];
+        var text = readColour(style.getPropertyValue('--chim-text').trim());
+        list.style.color = '';
+        if (!surface) { return; }
+        var fill = blend(surface, blend(base, [0, 0, 0, 1]));
+        list.style.setProperty('--chim-option-fill', rgb(fill));
+        if (text) {
+            list.style.setProperty('--chim-surface-raised-hover', rgb(blend([text[0], text[1], text[2], 0.16], fill)));
+        }
+    }
 
     function themed(select) {
         return select && select.tagName === 'SELECT' && !select.disabled && !select.multiple && !(select.size > 1) &&
@@ -110,6 +167,7 @@
             if (i === select.selectedIndex) { current = button; }
         }
         document.body.appendChild(list);
+        applyTheme(style);
         select.setAttribute('aria-expanded', 'true');
         place(select);
 

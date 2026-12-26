@@ -85,7 +85,7 @@ final class MyModPlugin implements PluginInterface {
 | `worker(WorkerInterface $worker)` | A background worker ([workers](#workers)) |
 | `service($name, $object)` | An object other plugins may use ([services](#services)) |
 
-`$after` is one of the core sections: `world`, `character`, `relationships`, `inventory`,
+`$after` is one of the core sections: `world`, `character`, `inventory`,
 `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`,
 `nearby_creatures`, `nearby_items`, `adventuring_party`, `points_of_interest`.
 
@@ -121,15 +121,15 @@ final class MyModPlugin implements PluginInterface {
 | `playthrough.copied`, `playthrough.deleted` | deferred | `PlaythroughCopiedEvent`, `PlaythroughDeletedEvent` | A playthrough copy was stored or restored, or a playthrough was deleted |
 | `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. |
 | `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own |
-| `relationship.settled` | deferred | `RelationshipSettledEvent` | The game applied a learned change to how an NPC sees someone, with `before`, `after`, the pair, its `source` and the save's checkpoint tokens |
 | `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` |
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
 | `tts.voice` | filter | `TtsVoicePayload` | The voice an NPC reply is about to use. `withVoiceId()`. Give the same answer for the same NPC every time: the voice cache depends on it. |
 | `dialogue.reply.text` | filter | `ReplyTextPayload` | One line of an NPC's or the narrator's reply, before it is shown, voiced and stored. `npcCharacterId` is null for the narrator. `withText()` ([rewrite reply lines](#rewrite-reply-lines)). |
+| `plugin.settings.changed` | event, owner only | `SettingsChangedEvent` | A save changed some of this plugin's own settings. `changed` lists them in manifest order, secret ones too; `old` and `new` hold the values of the ones that are not secret. Fires once per save, in the saving request, after `setting()` returns the new values. A disabled plugin hears nothing. |
 | `npc.saved` | deferred | `NpcSavedEvent` | An NPC record was saved and some fields changed: `characterId`, `name` and `fields`, the changed fields by their NPC editor names (`npc_static_bio`, `appearance`, `speechstyle`, `plugins_data`, ...). The NPC editor's Save, the edit API, MCP edits, `profiles()->update()`, Hypnosis in chat, the gallery's appearance from a picture and the automatic appearance from the game's portrait fire it. Imports, biography generation, restoring a version (Hypnosis Undo too), the game's registration and `setNpcData()` do not. Your own `profiles()->update()` is not sent back to your plugin; other plugins still hear it, so write only when a field you watch changed. |
 
-The plugin's game half can hear memory, diary, relationship and plan happenings too, through the
+The plugin's game half can hear memory, diary and plan happenings too, through the
 manifest's [`game_events`](layout.md#game_events).
 
 No hook turns line streaming off. To fix the reply's emotion or listener, use
@@ -413,7 +413,7 @@ Speakers are character ids or `GameService::NARRATOR`.
 | `director($instruction, $characterIds)` | A scene among 1 to 6 NPCs; returns its id, or null when no usable Director model is chosen or the plugin is over its rate |
 | `interrupt($target = 'all')` | Stops speech now: `all`, the narrator or one NPC |
 | `giveLetter($from, GameService::PLAYER, $title, $body, ['delivery' => 'hand'])` | A readable letter; `$from` is an NPC or `GameService::COURIER` |
-| `sendModEvent($name, $json, $num, ['delay_seconds' => n])` | Mod event `CHIM_Plugin_<snake id>_<name>` to Papyrus and C++ listeners; `$json` (at most 4 KiB) becomes `strArg` and `$num` `numArg` |
+| `sendModEvent($name, $json, $num, ['delay_seconds' => n])` | Mod event `CHIM_Plugin_<snake id>_<name>` to Papyrus and C++ listeners; `$json` (at most 4 KiB) becomes `strArg` and `$num` `numArg`. The game refuses `<name>` `SettingsChanged`, which only CHIM sends |
 | `runAction(...)` | [Above](#actions) |
 | `beginOverride(...)`, `endOverride($scopeId)` | [Below](#overrides) |
 
@@ -551,7 +551,7 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->playthrough()` | `{id, gamets, gametm}` of the active playthrough, or null |
 | `core()->requirePlaythrough()` | The same, but throws `\LogicException` when no save is loaded |
 | `core()->party()` | The player's party: `[{characterId, name, rid, order}]` |
-| `core()->npcs()->get($id)`, `byRid($rid)`, `byName($name)` | `{characterId, name, rid, race, gender, isFollower, isDead, isChild, isEssential, profileId, bio, personality, occupation, appearance, speechStyle, skills, plugin, basePlugin, tasks, relationshipToPlayer}`, or null. `profileId` is the NPC's chim profile, or null for the Global defaults. |
+| `core()->npcs()->get($id)`, `byRid($rid)`, `byName($name)` | `{characterId, name, rid, race, gender, isFollower, isDead, isChild, isEssential, profileId, bio, personality, occupation, appearance, speechStyle, skills, plugin, basePlugin, tasks}`, or null. `profileId` is the NPC's chim profile, or null for the Global defaults. |
 | `core()->npcs()->factions($id)` | Every faction the game reported for the NPC: `[{name, gameName, plugin, formId, rank, crime, vendor, visibility}]`. `visibility` is `public`, `secret` or `hidden`, as the Factions page sets it for prompts. |
 | `core()->npcs()->inventory($id)` | The NPC's last known inventory: `{items: [{name, count, equipped}], gold, truncated, gamets}`, or null. The game reads it when the player speaks to the NPC; at most 64 stacks. |
 | `core()->npcs()->list($nameContains, $limit, $offset)` | `[{characterId, name}]` by name |
@@ -563,7 +563,6 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->player()->summary()` | `{characterId: 'player', name, race, gender, level, equipped, naked}` |
 | `core()->player()->bounties()` | The player's bounty per hold: `[{hold, bounty}]`. Recorded while World Oghma is on. |
 | `core()->narrator()->name()` | The narrator's configured name |
-| `core()->relationship()->get($id, $otherId)` | How the NPC sees another NPC, or the player (`CoreService::PLAYER`) |
 | `core()->recordEvent($name, $actors, $roles, $payload)` | Records `plugin.<id>.<name>` from PHP; returns the event id |
 | `core()->tagEvent($eventId, $tag)` | Tags a core event in a record your plugin owns |
 | `core()->addPrivateThought($id, $text)` | A thought the NPC sees in its own prompt |
@@ -571,8 +570,6 @@ catch the error. Move slow queries to a deferred event or a worker, or add an in
 | `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
 | `core()->memories()->remove($memoryId)` | Deletes a memory your plugin added (the `id` from `list()`); false for any other memory |
 | `core()->memories()->edit($memoryId, $changes)`, `forget($ids)`, `restore($ids)` | Edits, forgets or restores any memory ([below](#change-chims-data)) |
-| `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
-| `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
 | `core()->speech()->recent($characterId, $limit)` | Spoken dialogue lines, newest first: `[{eventId, gamets, gametm, speaker, speakerName, listenerName, text}]`. `speaker` is a character id, `CoreService::PLAYER` or null. `$characterId` (optional) keeps the lines that NPC was there for. Up to 100. |
 | `core()->books()->recent($limit)` | Books, notes and letters the player read: `[{eventId, gamets, bookId, title, kind, readFrom}]`. Up to 50. |
 | `core()->quests()->recent($limit)` | Quest objectives shown as new, completed or failed: `[{eventId, gamets, quest, objective, state, plugin, baseId}]`. Up to 50. |
@@ -665,7 +662,7 @@ one, or every one with null, in the current load. A definition is
 with the optional `cast`, `topics` and step `assets` the editor allows. A refusal has `outcome` `rejected`.
 
 **Deleting events.** `core()->events()->delete($eventIds, $includeDiaries)` deletes up to 200 events of the active
-playthrough under the History page's rules: an event still in progress, cited by a relationship, or that a
+playthrough under the History page's rules: an event still in progress, or that a
 diary was written from (unless `$includeDiaries`) is kept, with a reason. `branch.branch_id` in the answer
 undoes it with `undoDelete($branchId)`, or the History page can, for 30 days.
 
@@ -844,10 +841,15 @@ are sent as they are.
 - With frame `shell` (default) print a fragment. chim puts it inside its page shell, under the
   page head with your title.
 - With frame `none` print the whole document. Print `$web->navBar()` for chim's top bar.
-- **Settings form:** add
-  `<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>` and
-  `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
-  shows connector pickers and password fields, and saves through chim.
+- **Settings:** the page is for your plugin's own UI. Do not draw a settings form on it. chim draws
+  your manifest `settings` on Server Plugins and in the in-game Plugins window
+  ([one declaration, two forms](layout.md#one-declaration-two-forms)).
+- **chim's plugin write routes:** a page that calls `PATCH /api/v1/plugins/<id>/settings` or `POST
+  /api/v1/plugins/scan`, `/<id>/enable`, `/disable` or `/uninstall` must send `Content-Type:
+  application/json`, `X-Chim-Request: plugins` and an `Origin` (or `Referer`) equal to the address the
+  request went to. A browser sends that `Origin` for a `fetch()` from a page of the same server.
+  Without them the answer is 403 `{"error": "invalid_origin"}`. This works from any machine that
+  reaches the server; it only stops other web sites. Your own routes (below) need none of this.
 - Escape everything you print. The scaffold's `web/index.php` is a working starting point.
 
 ## NPC editor tab

@@ -16,8 +16,8 @@ use Chim\Managers\MessageHandler\Message\MessageNotification;
  * Run:
  *   php bin/notify-server.php [--ws-address=tcp://127.0.0.1:8101] [--http-address=tcp://127.0.0.1:8102]
  *
- * There is no authentication: the internal listener is bound to 127.0.0.1
- * for local use. A remote installation should be reached through an SSH tunnel.
+ * There is no authentication: both listeners stay on 127.0.0.1. The game and
+ * browsers reach CHIM through Apache on port 8100, which proxies /chim/ws to 8101.
  *
  * POST JSON to http://127.0.0.1:8102/notify:
  *   {"type":"message_available","message_id":123,"message_type":"dialogue","request_id":"<uuid>"}

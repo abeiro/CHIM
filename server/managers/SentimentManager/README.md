@@ -1,7 +1,8 @@
-# SentimentManager: sentiment relationships (trial)
+# SentimentManager: sentiments
 
-A second relationship system, ported from the sentiments proof of concept. It runs next to the existing
-relationships (`workers/Relationships`), which keep working unchanged. Phase 1 covers **NPC → player** only.
+CHIM's sentiment system, ported from the sentiments proof of concept and on by default. Phase 1 learns
+**NPC → player** only. Between NPCs, only the start feelings from the NPCs' bio seeds are stored (see
+[Bio seeds](#bio-seeds-npc--npc-start)); learning between NPCs (Phase 2) is not built yet.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt
@@ -12,8 +13,8 @@ turns the vector, plus explicit evidence, into labels such as "Close Ally", "Com
 
 | Setting | Scope | Default | Meaning |
 | --- | --- | --- | --- |
-| `relationships.sentiments.enabled` | Global, profile, NPC | off | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
-| `relationships.sentiments.connector_id` | Global | empty | Decision connector of the worker. Empty uses `llm.decisions_connector_id`; 0 is Off. A chat connector is never used. |
+| `sentiments.enabled` | Global, profile, NPC | on | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
+| `sentiments.connector_id` | Global | empty | Decision connector of the worker. Empty uses `llm.decisions_connector_id`; 0 is Off. A chat connector is never used. |
 
 ## Settings
 
@@ -23,15 +24,15 @@ answered from the reply cache.
 
 | Setting | Scope | Default | Meaning |
 | --- | --- | --- | --- |
-| `relationships.sentiments.reaction_strength` | every | 4.0 | Multiplier of the first interaction; later ones divide it by `sqrt(n + 1)`. New evaluations only; recalculate for the past. |
-| `relationships.sentiments.min_reaction` | every | 0.9 | The multiplier never falls below this. New evaluations only. |
-| `relationships.sentiments.fade_days` | every | 90 | In-game days to fade to zero without contact; 0 never fades. Applies at once (computed from the anchor). |
-| `relationships.sentiments.prompt_min_feeling` | every | 15 | Feelings below this stay out of the prompt. |
-| `relationships.sentiments.prompt_feelings` | every | 5 | Strongest feelings named in the prompt; 0 names only the labels. |
-| `relationships.sentiments.evaluations_per_pass` | Global | 20 | Model requests of one NPC per worker run (cached answers do not count). |
-| `relationships.sentiments.requests_per_hour` | Global | 200 | Model requests of the worker in any hour (rows of `decision.worker.sentiments` in `core_llm_request_log`), recalculations included; 0 = no limit. |
-| `relationships.sentiments.backfill` | Global | `all` | Where an NPC never evaluated starts: `all` (whole history), `days` (the last `backfill_days`), `now`. |
-| `relationships.sentiments.backfill_days` | Global | 30 | Days read with `backfill` = `days`. |
+| `sentiments.reaction_strength` | every | 4.0 | Multiplier of the first interaction; later ones divide it by `sqrt(n + 1)`. New evaluations only; recalculate for the past. |
+| `sentiments.min_reaction` | every | 0.9 | The multiplier never falls below this. New evaluations only. |
+| `sentiments.fade_days` | every | 90 | In-game days to fade to zero without contact; 0 never fades. Applies at once (computed from the anchor). |
+| `sentiments.prompt_min_feeling` | every | 15 | Feelings below this stay out of the prompt. |
+| `sentiments.prompt_feelings` | every | 5 | Strongest feelings named in the prompt; 0 names only the labels. |
+| `sentiments.evaluations_per_pass` | Global | 20 | Model requests of one NPC per worker run (cached answers do not count). |
+| `sentiments.requests_per_hour` | Global | 200 | Model requests of the worker in any hour (rows of `decision.worker.sentiments` in `core_llm_request_log`), recalculations included; 0 = no limit. |
+| `sentiments.backfill` | Global | `all` | Where an NPC never evaluated starts: `all` (whole history), `days` (the last `backfill_days`), `now`. |
+| `sentiments.backfill_days` | Global | 30 | Days read with `backfill` = `days`. |
 
 `SentimentParameters` also carries combat strength, combat recovery, the repeated-diary weight and the Hirer fade
 (today the POC constants). To make one of them a setting, add the ConfigManager key, read it in `forCharacter()` and
@@ -45,12 +46,13 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentClassifier` | Labels from a vector and evidence records (the POC's `classifyWithStrength()`; its divergent `classify()` was not ported). Pure. |
 | `SentimentRules` | Arithmetic: score deltas, reaction multiplier, combat, combat recovery, silence decay. Pure. |
 | `SentimentQuestions` | The decision questions and states (the POC's texts) and reading the answers. |
-| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the temporary reply cache in front. |
+| `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the decision reply cache in front. |
 | `SentimentSources` | Turns one NPC's events and diary entries into ordered items. |
 | `SentimentEngine` | Advances the stored state item by item. |
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
 | `SentimentManager` | Reads the current feelings for the prompt and the editor; the backfill start. |
 | `SentimentRecalculation` | Estimates and queues a recalculation. |
+| `SentimentSeeds` | Writes the NPC → NPC start states from bio seeds (`core_npc.sentiments`). |
 | `SentimentReport` | Replays one NPC's history step by step and renders the detailed HTML report (script and editor). |
 | `workers/Sentiments/SentimentWorker` | The `sentiments` background worker. |
 
@@ -86,22 +88,46 @@ An NPC never evaluated starts where `backfill` says. With `days` or `now` the wo
 with a zero vector and the cursor on the newest event at or before the start (`ContextEventDAO::findLatestEventAtOrBefore()`);
 `state.start` keeps that point for recalculations.
 
+## Bio seeds: NPC → NPC start
+
+An NPC's bio seed (`core_npc.sentiments`, a `chim-sentiment-seed-1` document checked by
+`NpcProfileValues::validateSentimentSeed()`) holds its authored start feelings toward other named NPCs. It never
+names the player, so NPC → player feelings still start empty and are only learned. The bundled bios, CSV imports
+and biography templates fill it.
+
+`SentimentSeeds` turns each seed target into an NPC → NPC row (`target_kind = 'npc'`) of `core_npc_sentiment_snapshot`:
+
+- **Used:** the 17-feeling vector, unchanged, as the engine anchor; the Context or History evidence records,
+  unchanged and without a game time (so they never fade); the labels the classifier gives them with the NPC's
+  thresholds; the relation text, the target's name and a digest of the target (in `state.seed`). Interactions start at 0.
+- **Not used:** the note, best and worst texts (they stay in the seed), and every target whose name is not the
+  canonical name of exactly one other NPC (compared without case): unknown, ambiguous and self names start nothing.
+
+It runs when an NPC is registered (`npc.add`), in the active save, for the NPC's own seed and for every seed that
+names it, while `sentiments.enabled` is on for the seed's NPC. A seed-only row is replaced when its target changes in
+the seed and removed when the target leaves it. A snapshot must name a cursor, so the rows sit on the save's oldest
+event: loading an older save keeps them, and a save with no event yet gets them at the next registration. Nothing
+learns between NPCs yet, so seeded feelings do not fade or change, and they are not in the dialogue prompt.
+
+The NPC → player worker, prompt, report and recalculation read and write only `target_kind = 'player'` rows, so they
+never see these.
+
 ## Storage
 
-- `core_npc_sentiment_snapshot` (migration `Version00000000000007`, mapped read-only by
+- `core_npc_sentiment_snapshot` (release baseline, mapped read-only by
   `AbstractNpcSentimentSnapshot`, written by `NpcSentimentDAO::append()`, read through `NpcSentiment`): one row per
   worker run that moved a pair, with the engine state, the vector, the labels and the cursor. The newest 50 rows of
   a pair are kept. `cursor_event_id` and `cursor_diary_id` cascade: a load that deletes newer events removes the
   snapshots built on them and the worker resumes from the newest surviving one. `target_kind` / `target_character_id`
-  are ready for NPC → NPC.
-- `core_npc_sentiment_recalculation` (migration `Version00000000000008`, mapped read-only by
+  are also used by the seeded NPC → NPC rows.
+- `core_npc_sentiment_recalculation` (release baseline, mapped read-only by
   `AbstractNpcSentimentRecalculation`, owned by `NpcSentimentRecalculationDAO`): one pending recalculation per pair,
   with its own engine state and progress. Its cursor columns are `ON DELETE SET NULL`: when a load removes them the
   worker starts the job over from `state.start`.
-- `tmp_sentiment_decision_cache` (same migration, owned by `SentimentDecisionCacheDAO`, **temporary**, not a
-  `core_` table): checked answers keyed by the SHA-256 of the request body (model, state and questions), as the POC
-  keyed its cache files. A hit makes no request, no `core_llm_request_log` row and no cost. Drop the table and the
-  DAO when the trial ends.
+- `tmp_sentiment_decision_cache` (release baseline, owned by `SentimentDecisionCacheDAO`, not a `core_` table):
+  checked answers keyed by the SHA-256 of the request body (model, state and questions), as the POC keyed its cache
+  files. A hit makes no request, no `core_llm_request_log` row and no cost. The cache is permanent: entries never
+  expire, and any change to the prompt or the model is a miss.
 
 ## Requests and cost
 
@@ -123,23 +149,25 @@ least `prompt_min_feeling` (15), faded to the request's game time with the NPC's
 
 ## UI
 
-`GET /edit/playthrough/{playthrough}/relationships/{source}/player-sentiments` (capability `player_sentiments`)
+`GET /edit/playthrough/{playthrough}/sentiments/{source}/player` (capability `player_sentiments`)
 returns `enabled`, `settings` (the effective values), `recalculation` (a pending job's progress, or null),
 `status` (`learned` or `none`), the vector, the labels without evidence text, the evaluation count and up to 12
 earlier vectors, plus `fade` (`SentimentReport::fade()`): the vector and labels at the last evaluation (the last
 interaction, with the player present) and now (the newest event of the save), the game time between them, the
 share of the NPC's Fade Time it used (`faded_percent`) and `fade_days`. The card draws a faded feeling as a pale bar
 of its old value behind the current one with "old→now", and a line with the time apart, the percentage and the old
-labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Relationships. The switch is
-**Sentiment Relationships** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
-is **Sentiment Relationships Model** with the other decision connectors.
+labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Sentiments. The same answer's
+`toward_npcs` (each other NPC's newest row: target, relation, seeded, evaluations, vector and labels without evidence
+text) is shown below it as **Feelings Toward Others (Seeded)**. The switch is
+**Sentiments** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
+is **Sentiments Model** with the other decision connectors.
 
 ## Recalculating
 
-From the UI: **Recalculate** on Feelings Toward The Player. `GET .../player-sentiments-recalculation` (capability
+From the UI: **Recalculate** on Feelings Toward The Player. `GET .../player-recalculation` (capability
 `sentiments_recalculation`) counts the items a replay would evaluate without asking a model (an upper bound of its
 requests) and the hourly budget left; the page asks for confirmation; `POST {"confirm": true}` queues the job and
-`DELETE` cancels it, both same-origin with `X-Chim-Request: relationship-sentiments-recalculation`. The worker runs
+`DELETE` cancels it, both same-origin with `X-Chim-Request: sentiments-recalculation`. The worker runs
 jobs before ordinary units, from where the pair's history starts, with the current settings, within the same budget.
 While a job waits its NPC is not evaluated the ordinary way and the old snapshots answer; when it catches up,
 `NpcSentimentRecalculationDAO::finish()` replaces the snapshots with the result and deletes the job in one
@@ -148,13 +176,13 @@ transaction.
 ## Detailed report
 
 **Detailed Report** on Feelings Toward The Player opens the step-by-step replay in a new browser tab.
-`GET .../player-sentiments-report` (capability `sentiments_report`) answers a self-contained HTML page (no script,
+`GET .../player-report` (capability `sentiments_report`) answers a self-contained HTML page (no script,
 every text escaped, `Content-Security-Policy: default-src 'none'`). It replays from where the pair's history starts
 with the NPC's current settings, answering **only from the reply cache** (`SentimentEvaluator` cache-only mode,
 `SentimentNotCached`): it costs nothing and, with unchanged settings, ends where the learned feelings are. When the
 cache lacks an answer the page stops there and `X-Chim-Sentiment-Uncached` counts what follows; the page then asks
 whether to ask the model for it. `POST {"confirm": true}` (same-origin, `X-Chim-Request:
-relationship-sentiments-report`) also asks the decision model, within the hourly budget and at most
+sentiments-report`) also asks the decision model, within the hourly budget and at most
 `EntityEditor::REPORT_MAX_REQUESTS` (60) requests, and stores only the request log and the cache.
 
 Like the proof of concept's "before last silence decay" card, a complete replay shows **Fading Since The Last
@@ -162,14 +190,6 @@ Interaction**: each feeling at the last interaction beside its value now (faded 
 the NPC's Fade Time), the difference, the time apart, how far the fade has gone and the labels then and now. A replay
 that stopped early does not show it. `tests/sentiments-recalculate.php` prints the same "Now, … after the last
 interaction" line.
-
-## Old relationships
-
-While `relationships.sentiments.enabled` is on for an NPC (inherited as usual), `RelationshipSession::acceptDialogue()`
-acknowledges its NPC → player exchanges without queueing them (`leftToSentiments()`), as it does for
-`relationships.update_chance`: the `relationships` worker no longer changes that pair. NPC → NPC pairs and everything
-else stay with the old system. Work queued before the switch can still be evaluated once. The Toward The Player
-card says so for that NPC.
 
 ## Recalculating from a shell
 
@@ -184,7 +204,8 @@ snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp
    `SentimentSources` already keeps the listener of each line; the engine state is per pair, so the unit becomes
    (source, target). Mentions of NPCs in diaries need a stricter match than the POC's regex (full names, aliases
    from `core_npc_actor`, no short names).
-2. **Vanilla seed.** The first time an NPC speaks to another NPC (typically in Multichat) the server asks the game,
+2. **Vanilla seed.** Bio seeds already start the NPC → NPC rows (see Bio seeds); learning would continue
+   from them, from their cursor on the save's oldest event. The first time an NPC speaks to another NPC (typically in Multichat) the server asks the game,
    through `GameRpc`, for `GetRelationshipRank`, `GetFactionRank` of shared factions, `HasFamilyRelationship`,
    `HasAssociation` (spouse, courting, sibling) and whether one is the other's follower, and turns them into a start
    vector and evidence (for example rank 4 "Lover" → Love 60, Affection 50; rank 1 "Friend" → Affection 30, Trust 25;

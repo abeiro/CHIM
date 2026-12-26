@@ -125,7 +125,7 @@ final class SmartWaitNarratorTest extends TestCase
             'with a book summary' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'book_summary' => ['rid' => '000A2C94']] + $wait,
             'with commentary' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'commentary' => true] + $wait,
             'extra key' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT, 'smart_wait' => ['request_id' => self::WAIT, 'text' => 'x']],
-            // Talking objects were retired, so a binding is refused before any claim.
+            // A narrator entry is never bound to an item, so a binding is refused before any claim.
             'with an object' => ['narrator_id' => self::NARRATOR, 'operation_id' => self::WAIT,
                 'object' => ['ref_plugin' => 'Skyrim.esm', 'ref_id' => '000A2C94', 'base_plugin' => 'Skyrim.esm', 'base_id' => '00013BA3']] + $wait,
         ];

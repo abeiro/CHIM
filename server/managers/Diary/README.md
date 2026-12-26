@@ -75,7 +75,7 @@ plugin sees the lines or the entries.
 | `diary/request` | the same, with `source_fingerprint`, `operation_id` (a new UUID from the page) and `consent: true` | `{"created": true\|false, "entry": {...}}` |
 | `diary/cancel` | `operation_id` | `state`: `cancelled` or `already_written` |
 | `diary/entries` | `playthrough_id`, `session_id`, `character_id`, optional `limit` (1–20, default 10) | written entries, newest first |
-| `diary/book` | `playthrough_id`, `session_id`, `character_id`, optional `offset` (0–1000), optional `include_automatic` | one page (10) of the Diaries page's book: requested, automatic (when asked) and read-only Background Life (`core_bgl_diary`) entries merged newest first, each with `provenance`, `game_date` and `game_time`, plus `more` |
+| `diary/book` | `playthrough_id`, `session_id`, `character_id`, optional `offset` (0–1000), optional `include_automatic` | one page (10) of the Diaries page's book: requested, automatic (when asked) and read-only Background Life (`core_npc_diary` rows with source `background_life`) entries merged newest first, each with `provenance`, `game_date` and `game_time`, plus `more` |
 | `diary/diarists` | `playthrough_id`, `session_id`, optional `include_automatic` | the NPCs with entries from those sources (at most 200), the most recent writer first, with `entries` and `latest_date` |
 
 Refusals answer `{"error", "code"}` with fixed text. No source line, entry

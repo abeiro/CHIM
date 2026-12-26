@@ -11,6 +11,7 @@ use Chim\Lib\DashboardGlobalKeys;
 use Chim\Managers\PluginManager\Api\PluginWebRequest;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSync;
 use Chim\Managers\PluginManager\PluginWebFolder;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -238,7 +239,7 @@ $configurationPages = [
     'factions' => ['template' => 'factions.twig'],
 ];
 $sectionPages = [
-    'home' => ['template' => 'home.twig'],
+    'home' => ['template' => 'home.twig', 'loader' => 'versions'],
     'roleplay' => ['template' => 'roleplay.twig', 'loader' => 'requestedDiary'],
     'control' => ['template' => 'control.twig', 'loader' => 'audioCache'],
 ];
@@ -292,6 +293,22 @@ $dataLoaders = [
             }
         }
         return ['vars' => ['player_diary' => $playerDiary, 'player_name' => $playerName]];
+    },
+    // Home's version line, as CHIM 3 showed it: this server's version and release date, and the plugin version the
+    // game last sent with plugins/sync (SKSE writes it as 4.0.0.0; a zero fourth part is dropped), else N/A.
+    'versions' => static function (): array {
+        $pluginVersion = 'N/A';
+        try {
+            Database::boot();
+            $stored = ConfigSetting::readValues([PluginSync::REPORTED_DLL_KEY])[PluginSync::REPORTED_DLL_KEY] ?? null;
+            if (is_string($stored) && $stored !== '') {
+                $pluginVersion = preg_replace('/^(\d+\.\d+\.\d+)\.0$/D', '$1', $stored) ?? $stored;
+            }
+        } catch (\Throwable) {
+            // No database: the plugin version is not known.
+        }
+        return ['vars' => ['server_version' => \Chim\Lib\ServerBuild::PRODUCT_VERSION,
+            'server_release_date' => \Chim\Lib\ServerBuild::RELEASE_DATE, 'plugin_version' => $pluginVersion]];
     },
     // Read cache metadata only when the cache tab is open.
     'audioCache' => static function (ServerRequestInterface $request, array $route) use ($localBrowser): array {

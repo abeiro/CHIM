@@ -11,7 +11,7 @@ import tarfile
 repo = Path(__file__).resolve().parents[1]
 updater = runpy.run_path(str(repo / "bin/server-update.py"))
 updater_globals = updater["install"].__globals__
-assert updater["identity"](repo)["product_version"] == "0.1.0"
+assert updater["identity"](repo)["product_version"] == "4.0.0"
 with TemporaryDirectory() as name:
     root = Path(name)
     old, active, source = (root / path for path in ("old", "current", "source"))
@@ -20,7 +20,7 @@ with TemporaryDirectory() as name:
     (root / "alias").symlink_to(root)
     active = root / "alias" / "current"
     (source / "lib").mkdir(parents=True)
-    (source / "lib/ServerBuild.php").write_text((repo / "lib/ServerBuild.php").read_text().replace("'0.1.0'", "'0.10.0'"))
+    (source / "lib/ServerBuild.php").write_text((repo / "lib/ServerBuild.php").read_text().replace("'4.0.0'", "'4.10.0'"))
     sha = "a" * 40
     (source / "build-info.json").write_text('{"version":"git-' + sha + '"}')
     archive = root / "payload"
@@ -29,11 +29,11 @@ with TemporaryDirectory() as name:
         package.add(source / "build-info.json", arcname="build-info.json")
     data = archive.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    release = {"tag_name":"v0.10.0","draft":False,"prerelease":False,"immutable":True,
+    release = {"tag_name":"v4.10.0","draft":False,"prerelease":False,"immutable":True,
                "assets":[{"name":updater["PACKAGE"],"digest":"sha256:"+digest,"size":len(data)}]}
-    found = updater["discover"]([[dict(release, tag_name="v0.9.9"), dict(release, tag_name="v9.0.0", prerelease=True)], [release]], "0.1.0")
-    assert found == ("v0.10.0", digest, len(data))
-    assert updater["discover"]([[release]], "0.10.0") is None
+    found = updater["discover"]([[dict(release, tag_name="v4.9.9"), dict(release, tag_name="v9.0.0", prerelease=True)], [release]], "4.0.0")
+    assert found == ("v4.10.0", digest, len(data))
+    assert updater["discover"]([[release]], "4.10.0") is None
     def rejects(error, call):
         """Confirm the fixture exercised the expected failure path."""
         try:
@@ -41,7 +41,7 @@ with TemporaryDirectory() as name:
         except error as exc:
             return str(exc)
         raise AssertionError("Expected " + error.__name__)
-    rejects(ValueError, lambda: updater["discover"]([[dict(release, immutable=False)]], "0.1.0"))
+    rejects(ValueError, lambda: updater["discover"]([[dict(release, immutable=False)]], "4.0.0"))
     rejects(ValueError, lambda: updater["extract_package"](archive, source, "b"*64, len(data)))
     calls, real_run = [], updater["run"]
     failing_phase = "verify"
@@ -84,6 +84,6 @@ with TemporaryDirectory() as name:
         failing_phase = ""
         calls.clear()
         updater["install"](active, old, Path("/fixture-hook"), found, 1, 1)
-        assert updater["identity"](active.resolve())["product_version"] == "0.10.0" and old.is_dir()
+        assert updater["identity"](active.resolve())["product_version"] == "4.10.0" and old.is_dir()
         assert calls == ["prepare","stop","backup","migrate","start","verify","resume"]
 print("PASS health identity, SemVer and channel selection, immutability, integrity, protocol, staged promotion and rollback")

@@ -46,7 +46,7 @@ final class ManifestReader
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
         'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
-        'game_events', 'games', 'npc_tab',
+        'game_events', 'games', 'npc_tab', 'ingame_page',
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
@@ -73,8 +73,22 @@ final class ManifestReader
         'string', 'text', 'integer', 'number', 'boolean', 'enum', 'llm_connector', 'decision_connector', 'tts_connector',
         'stt_connector', 'vision_connector', 'secret',
     ];
-    // "min" and "max" are for integer and number settings only.
-    private const SETTING_FIELDS = ['type', 'default', 'label', 'description', 'options', 'min', 'max'];
+    // "min", "max" and "step" are for integer and number settings, "max_length" for string, text and secret ones,
+    // "options" and "option_labels" for enum ones; the rest apply to every type.
+    private const SETTING_FIELDS = [
+        'type', 'default', 'label', 'description', 'options', 'min', 'max', 'group', 'step', 'max_length', 'option_labels',
+        'visible_if', 'ingame', 'renamed_from',
+    ];
+    private const MAX_SETTING_LABEL = 60;
+    private const MAX_SETTING_DESCRIPTION = 300;
+    private const MAX_SETTING_GROUP = 40;
+    private const MAX_SETTING_OPTIONS = 200;
+    private const MAX_SETTING_OPTION = 40;
+    private const MAX_RENAMED_FROM = 8;
+    // The page a plugin may ship for the in-game Plugins window: an HTML file in its ingame/ folder, which the game
+    // loads from the mod folder.
+    public const INGAME_FOLDER = 'ingame';
+    private const INGAME_PAGE_PATTERN = '#\Aingame/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html?\z#';
 
     // The plugin's web folder, served at /ui/plugin/<id>/web/<path> when it exists. The one "page" opens a file in it.
     public const WEB_FOLDER = 'web';
@@ -189,6 +203,7 @@ final class ManifestReader
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
         $content = $this->content($data['content'] ?? [], $directory, $id, $settings, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
+        $ingamePage = $this->ingamePage($data['ingame_page'] ?? null, $directory, $problems);
         // The game calls <load_script>.OnChimGameLoaded() once per game load (game API level 1); chim only checks the name.
         if (array_key_exists('load_script', $data)
             && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
@@ -243,7 +258,8 @@ final class ManifestReader
             $gameApiLevel,
             array_values(array_unique($gameEvents)),
             $games,
-            $npcTab
+            $npcTab,
+            $ingamePage
         );
     }
 
@@ -625,7 +641,13 @@ final class ManifestReader
     }
 
     /**
-     * Checks the declared settings: name, type, default of that type, and options for enums.
+     * Checks the declared settings: name, type, default of that type, and the fields each type takes.
+     *
+     * Besides "type" and "default" a setting may give "label" (at most 60 characters), "description" (at most 300),
+     * "group" (its section in the settings form, at most 40), "ingame" (false leaves it out of the in-game form),
+     * "visible_if" and "renamed_from" (checked against the other settings in relatedSettings()); integer and number
+     * settings "min", "max" and "step"; string, text and secret settings "max_length" (1 to 8000); enum settings
+     * "options" (1 to 200 texts of at most 40 characters) and "option_labels".
      *
      * @param list<string> $problems
      * @return array<string, array<string, mixed>>
@@ -649,13 +671,15 @@ final class ManifestReader
                 $problems[] = "{$where} needs a \"type\": " . implode(', ', self::SETTING_TYPES) . '.';
                 continue;
             }
+            $before = count($problems);
             foreach (array_keys($setting) as $field) {
                 if (!in_array($field, self::SETTING_FIELDS, true)) {
                     $problems[] = "{$where} has unknown field \"{$field}\".";
                 }
             }
+            $type = $setting['type'];
             // A secret, such as an API key, is typed in by the user; a value in the manifest would not be secret.
-            if ($setting['type'] === 'secret' && ($setting['default'] ?? '') !== '') {
+            if ($type === 'secret' && ($setting['default'] ?? '') !== '') {
                 $problems[] = "{$where} is a secret: its \"default\" must be \"\".";
                 continue;
             }
@@ -663,24 +687,199 @@ final class ManifestReader
                 $problems[] = "{$where} needs a \"default\".";
                 continue;
             }
+            $this->settingText($setting, 'label', self::MAX_SETTING_LABEL, $where, $problems);
+            $this->settingText($setting, 'description', self::MAX_SETTING_DESCRIPTION, $where, $problems);
+            $this->settingText($setting, 'group', self::MAX_SETTING_GROUP, $where, $problems);
+            if (array_key_exists('ingame', $setting) && !is_bool($setting['ingame'])) {
+                $problems[] = "{$where} must give \"ingame\" as true or false.";
+            }
+            $numeric = in_array($type, ['integer', 'number'], true);
+            $bound = static fn (mixed $value): bool => $type === 'integer' ? is_int($value) : is_int($value) || is_float($value);
             if (array_key_exists('min', $setting) || array_key_exists('max', $setting)) {
-                $bound = $setting['type'] === 'integer' ? 'is_int' : 'is_numeric';
-                $numeric = in_array($setting['type'], ['integer', 'number'], true);
-                if (!$numeric || (array_key_exists('min', $setting) && (!$bound($setting['min']) || is_string($setting['min'])))
-                    || (array_key_exists('max', $setting) && (!$bound($setting['max']) || is_string($setting['max'])))
+                if (!$numeric || (array_key_exists('min', $setting) && !$bound($setting['min']))
+                    || (array_key_exists('max', $setting) && !$bound($setting['max']))
                     || (isset($setting['min'], $setting['max']) && $setting['min'] > $setting['max'])) {
                     $problems[] = "{$where}: \"min\" and \"max\" are for integer and number settings, as numbers of that type with min at most max.";
-                    continue;
                 }
             }
-            if (!self::matchesType($setting['default'], $setting)) {
-                $problems[] = "{$where} has a default that is not a {$setting['type']}.";
+            if (array_key_exists('step', $setting) && (!$numeric || !$bound($setting['step']) || $setting['step'] <= 0)) {
+                $problems[] = "{$where}: \"step\" is for integer and number settings, as a number of that type above 0.";
+            }
+            if (array_key_exists('max_length', $setting)) {
+                $maxLength = $setting['max_length'];
+                if (!isset(PluginSettings::DEFAULT_MAX_LENGTH[$type]) || !is_int($maxLength) || $maxLength < 1
+                    || $maxLength > PluginSettings::MAX_MAX_LENGTH) {
+                    $problems[] = "{$where}: \"max_length\" is for string, text and secret settings, as a whole number from 1 to "
+                        . PluginSettings::MAX_MAX_LENGTH . '.';
+                }
+            }
+            $this->settingOptions($setting, $where, $problems);
+            if (count($problems) !== $before) {
+                continue;
+            }
+            if (PluginSettings::problem($setting['default'], $setting) !== null) {
+                $limit = PluginSettings::maxLength($setting);
+                $problems[] = "{$where} has a default that is not a {$type}" . ($limit !== null ? " of at most {$limit} characters" : '') . '.';
                 continue;
             }
             $result[$name] = $setting;
         }
+        $this->relatedSettings($result, $problems);
 
         return $result;
+    }
+
+    /**
+     * Notes a problem when an optional text field of a setting is not a non-empty text of at most $maxLength characters.
+     *
+     * @param array<string, mixed> $setting
+     * @param list<string> $problems
+     */
+    private function settingText(array $setting, string $field, int $maxLength, string $where, array &$problems): void
+    {
+        if (!array_key_exists($field, $setting)) {
+            return;
+        }
+        $value = $setting[$field];
+        if (!is_string($value) || trim($value) === '' || mb_strlen($value) > $maxLength) {
+            $problems[] = "{$where} must give \"{$field}\" as a text of 1 to {$maxLength} characters.";
+        }
+    }
+
+    /**
+     * Checks "options" and "option_labels": an enum needs 1 to 200 unique texts of at most 40 characters, and each
+     * option label (at most 60 characters) names one of them; other types take neither.
+     *
+     * @param array<string, mixed> $setting
+     * @param list<string> $problems
+     */
+    private function settingOptions(array $setting, string $where, array &$problems): void
+    {
+        $options = $setting['options'] ?? null;
+        if ($setting['type'] !== 'enum') {
+            if (array_key_exists('options', $setting) || array_key_exists('option_labels', $setting)) {
+                $problems[] = "{$where}: \"options\" and \"option_labels\" are for enum settings.";
+            }
+            return;
+        }
+        $valid = is_array($options) && $options !== [] && array_is_list($options) && count($options) <= self::MAX_SETTING_OPTIONS
+            && count(array_unique($options, SORT_REGULAR)) === count($options)
+            && array_filter($options, static fn (mixed $option): bool => is_string($option) && $option !== ''
+                && mb_strlen($option) <= self::MAX_SETTING_OPTION) === $options;
+        if (!$valid) {
+            $problems[] = "{$where} needs \"options\": a list of 1 to " . self::MAX_SETTING_OPTIONS . ' unique texts of at most '
+                . self::MAX_SETTING_OPTION . ' characters.';
+            return;
+        }
+        if (!array_key_exists('option_labels', $setting)) {
+            return;
+        }
+        $labels = $setting['option_labels'];
+        if (!is_array($labels) || ($labels !== [] && array_is_list($labels))) {
+            $problems[] = "{$where} must give \"option_labels\" as an object from option to label.";
+            return;
+        }
+        foreach ($labels as $option => $label) {
+            if (!in_array((string) $option, $options, true)) {
+                $problems[] = "{$where}: \"option_labels\" names \"{$option}\", which is not one of its options.";
+            } elseif (!is_string($label) || trim($label) === '' || mb_strlen($label) > self::MAX_SETTING_LABEL) {
+                $problems[] = "{$where}: the label of \"{$option}\" must be a text of 1 to " . self::MAX_SETTING_LABEL . ' characters.';
+            }
+        }
+    }
+
+    /**
+     * Checks the fields that name other settings: "visible_if" and "renamed_from".
+     *
+     * "visible_if" is {"setting": <name>, "equals": <value>} or {"setting": <name>, "in": [<values>]}: the setting
+     * shows only while another declared boolean or enum setting has that value. It cannot name itself or a setting
+     * that has its own "visible_if" (one level only), and a setting shown in game cannot depend on one hidden there.
+     * "renamed_from" lists up to 8 old names of the setting, which are no longer declared and belong to it alone.
+     *
+     * @param array<string, array<string, mixed>> $settings The settings checked so far; a refused one is removed.
+     * @param list<string> $problems
+     */
+    private function relatedSettings(array &$settings, array &$problems): void
+    {
+        $oldNames = [];
+        $refused = [];
+        foreach ($settings as $name => $setting) {
+            $where = "Setting \"{$name}\"";
+            $before = count($problems);
+            if (array_key_exists('visible_if', $setting)) {
+                $rule = $setting['visible_if'];
+                $target = is_array($rule) && is_string($rule['setting'] ?? null) ? $settings[$rule['setting']] ?? null : null;
+                $keys = is_array($rule) ? array_keys($rule) : [];
+                sort($keys);
+                if ($target === null || !in_array($keys, [['equals', 'setting'], ['in', 'setting']], true)) {
+                    $problems[] = "{$where} must give \"visible_if\" as {\"setting\": \"<another setting>\", \"equals\": <value>}"
+                        . ' or {"setting": "<another setting>", "in": [<values>]}.';
+                } elseif ($rule['setting'] === $name || array_key_exists('visible_if', $target)
+                    || !in_array($target['type'], ['boolean', 'enum'], true)) {
+                    $problems[] = "{$where}: \"visible_if\" must name another boolean or enum setting that has no \"visible_if\" itself.";
+                } elseif (($setting['ingame'] ?? true) !== false && ($target['ingame'] ?? true) === false) {
+                    $problems[] = "{$where} is shown in game, so the setting its \"visible_if\" names must be too.";
+                } else {
+                    $values = array_key_exists('equals', $rule) ? [$rule['equals']] : $rule['in'];
+                    $fit = is_array($values) && $values !== [] && array_is_list($values)
+                        && array_filter($values, static fn (mixed $value): bool => PluginSettings::fits($value, $target)) === $values;
+                    if (!$fit) {
+                        $problems[] = "{$where}: the values in its \"visible_if\" must be values \"{$rule['setting']}\" can take.";
+                    }
+                }
+            }
+            if (array_key_exists('renamed_from', $setting)) {
+                $old = $setting['renamed_from'];
+                $valid = is_array($old) && $old !== [] && array_is_list($old) && count($old) <= self::MAX_RENAMED_FROM
+                    && count(array_unique($old, SORT_REGULAR)) === count($old)
+                    && array_filter($old, static fn (mixed $key): bool => is_string($key) && preg_match(self::SETTING_NAME_PATTERN, $key) === 1
+                        && !array_key_exists($key, $settings)) === $old;
+                if (!$valid) {
+                    $problems[] = "{$where} must give \"renamed_from\" as a list of 1 to " . self::MAX_RENAMED_FROM
+                        . ' old setting names that are no longer declared.';
+                } else {
+                    foreach ($old as $key) {
+                        if (isset($oldNames[$key])) {
+                            $problems[] = "{$where} and \"{$oldNames[$key]}\" both list \"{$key}\" in \"renamed_from\".";
+                        }
+                        $oldNames[$key] = $name;
+                    }
+                }
+            }
+            if (count($problems) !== $before) {
+                $refused[] = $name;
+            }
+        }
+        foreach ($refused as $name) {
+            unset($settings[$name]);
+        }
+    }
+
+    /**
+     * Checks "ingame_page": an .html or .htm file in the plugin's ingame/ folder, the page the in-game Plugins window
+     * shows for the plugin instead of its settings form. The game loads it from the plugin's mod folder; chim only
+     * checks that it is there and stays inside the folder.
+     *
+     * Returns the path relative to the plugin folder, or null when the manifest has none.
+     *
+     * @param list<string> $problems
+     */
+    private function ingamePage(mixed $page, string $directory, array &$problems): ?string
+    {
+        if ($page === null) {
+            return null;
+        }
+        $root = realpath($directory);
+        $file = is_string($page) && preg_match(self::INGAME_PAGE_PATTERN, $page) === 1 && $root !== false
+            ? realpath($root . DIRECTORY_SEPARATOR . $page)
+            : false;
+        $folder = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . self::INGAME_FOLDER);
+        if ($file === false || $folder === false || !is_file($file) || !str_starts_with($file, $folder . DIRECTORY_SEPARATOR)) {
+            $problems[] = '"ingame_page" must name an .html file in the plugin\'s ingame/ folder, such as "ingame/index.html".';
+            return null;
+        }
+
+        return $page;
     }
 
     /**
@@ -1039,7 +1238,8 @@ final class ManifestReader
                 $settings[$switch] = [
                     'type' => 'boolean',
                     'default' => true,
-                    'label' => 'Show "' . str_replace('_', ' ', $name) . '" events in prompts',
+                    'label' => 'Show "' . PluginSettings::labelOf($name) . '" Events In Prompts',
+                    'group' => PluginSettings::EVENT_SWITCH_GROUP,
                 ];
             } elseif (($settings[$switch]['type'] ?? null) !== 'boolean') {
                 $problems[] = "{$where} has a setting \"{$switch}\", its switch for prompts, that is not a boolean.";
@@ -1118,29 +1318,5 @@ final class ManifestReader
         }
 
         return $result;
-    }
-
-    /**
-     * Tells whether a value fits a setting declaration; also used when settings are saved.
-     *
-     * @param array<string, mixed> $setting
-     */
-    public static function matchesType(mixed $value, array $setting): bool
-    {
-        return match ($setting['type']) {
-            'string', 'text', 'secret' => is_string($value),
-            'integer' => is_int($value) && self::inRange($value, $setting),
-            'number' => (is_int($value) || is_float($value)) && self::inRange($value, $setting),
-            'boolean' => is_bool($value),
-            'llm_connector', 'decision_connector', 'tts_connector', 'stt_connector', 'vision_connector' => is_int($value) && $value >= 0,
-            'enum' => is_array($setting['options'] ?? null) && in_array($value, $setting['options'], true),
-            default => false,
-        };
-    }
-
-    // True when a number is within the setting's optional "min" and "max".
-    private static function inRange(int|float $value, array $setting): bool
-    {
-        return (!isset($setting['min']) || $value >= $setting['min']) && (!isset($setting['max']) || $value <= $setting['max']);
     }
 }

@@ -64,7 +64,8 @@ final class AssistantTools
     private const LOG_TOOLS = ['overview', 'read_log', 'trace_id', 'recent_llm_requests', 'llm_request'];
     private const VERBS = ['restart', 'start', 'stop'];
     // The CHIM server's own stack: stopping or restarting it from a CHIM turn would kill that turn mid-way.
-    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim4'];
+    // chim4 is the id an older Core still uses for CHIM.
+    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim', 'chim4'];
     private const WRITE_KEYWORDS = ['insert', 'update', 'delete', 'with', 'merge'];
     private const MAX_SQL_CHARS = 8000;
     private const MAX_QUERY_ROWS = 100;
@@ -183,7 +184,7 @@ final class AssistantTools
                     . ' a plugin\'s trigger is switched off in this save and its plugin keeps it.',
                 'args' => [
                     'action' => 'add, list, edit or remove',
-                    'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary, relationship or script_finished',
+                    'event' => 'add: enter, time, combat_start, combat_end, sees, dialogue, event (any context event type), memory, diary or script_finished',
                     'filter' => 'add: the event\'s filter, such as {place}, {hour} or {type, where}; edit: optional new filter for the same event',
                     'script' => 'add: saved script name', 'args' => 'add, edit: parameter name => value; "{{field}}" puts in a value of the event', 'once' => 'add, edit: optional true: fires one time only',
                     'cooldown_minutes' => 'add, edit: optional game minutes between firings',
@@ -1250,7 +1251,7 @@ final class AssistantTools
             return [];
         }
         // chim is not a Core status product (its logs are); it reports through chim_server instead.
-        if (!is_string($product) || $product === 'chim4' || !in_array($product, DistroCli::PRODUCTS, true)) {
+        if (!is_string($product) || $product === 'chim' || !in_array($product, DistroCli::PRODUCTS, true)) {
             throw new InvalidArgumentException('product must be one of ' . implode(', ', DistroCli::PRODUCTS) . '.');
         }
 

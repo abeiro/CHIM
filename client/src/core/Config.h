@@ -69,7 +69,6 @@ namespace chim {
         float npcPets = 1.0f;
         float npcChildren = 1.0f;
         float npcGuards = 0.0f;
-        float npcMerchants = 0.0f;
         bool npcNamedOnly = false;
         std::vector<std::string> npcAlways;
         std::vector<std::string> npcNever;
@@ -129,8 +128,8 @@ namespace chim {
         float vrPanelOffset = 0.0F;
         float vrPanelScale = 1.0F;
 
-        // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
-        float chatToggleKey = 79.0f;
+        // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key, the default).
+        float chatToggleKey = 0.0f;
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
         // Hidden by default; the CHIM menu switch and [Chat] ContextKey still show or hide it until the game is closed.
         bool chatShowRecentContext = false;
@@ -150,8 +149,8 @@ namespace chim {
         // [Menu] UiScale: percent (100-200) applied on top of the automatic size for the screen resolution, so
         // every CHIM window can be made bigger. Flatscreen only; VR panels use [VR] PanelScale.
         float menuUiScale = 100.0f;
-        // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
-        float utilitiesToggleKey = 80.0f;
+        // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key, the default).
+        float utilitiesToggleKey = 0.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
         // needs it (empty, never fully exported or the load order changed). The Send locations button works either way.
         bool utilitiesAutoSyncLocations = true;
@@ -161,15 +160,15 @@ namespace chim {
         // [Utilities] AutoInitialize: after a load, runs Initialize CHIM's steps when the server's init-status says
         // this load order still needs them (locations, factions, missing voice samples). The button works either way.
         bool utilitiesAutoInitialize = true;
-        // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
-        float npcActivateKey = 81.0f;
+        // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key, the default).
+        float npcActivateKey = 0.0f;
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
-        // only its own AI packages run again (75 = Numpad 4; 0 = no key).
-        float npcResetKey = 75.0f;
+        // only its own AI packages run again (75 = Numpad 4; 0 = no key, the default).
+        float npcResetKey = 0.0f;
         // [Npcs] EditKey, Configure CHIM NPC: opens CHIM Settings straight on the NPC editor (bio, roleplay texts,
         // voice, profile and per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when
-        // none is (76 = Numpad 5, the default; 0 = no key). It must differ from every other CHIM key.
-        float npcEditKey = 76.0f;
+        // none is (76 = Numpad 5; 0 = no key, the default). It must differ from every other CHIM key.
+        float npcEditKey = 0.0f;
         // [Inventory] GrabKey: inside the inventory, drops one of the selected item and puts it in the player's
         // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
         // inventory is open, so it may share a code with a key used outside menus.

@@ -16,7 +16,7 @@ final class GuardBountyObservation {
     // Guard bounty uses the same direct player and listener binding as active effects.
     public static function binding(array $input): ?array {
         $binding = EffectObservation::binding($input);
-        if ($binding === null || ($input['routing']['source'] ?? null) !== 'chim4_nearest_npc') {
+        if ($binding === null || ($input['routing']['source'] ?? null) !== 'chim_nearest_npc') {
             return null;
         }
         $binding['routing'] = $input['routing'];

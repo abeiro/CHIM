@@ -79,13 +79,13 @@ final class MemoryDAO
      * of every event's raw stored values (type, times, status, location,
      * payload, characters present, party), or null when an event is gone or
      * belongs elsewhere; the characters' names as stored (null when missing);
-     * the last window boundary, recent reference episodes and observer affinities.
+     * the last window boundary and recent reference episodes.
      * commitContextWork() compares these inputs again before publishing.
      *
      * @param array<int, int> $eventIds
      * @param array<int, int> $characterIds Characters whose names the summary's prompt uses.
      * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array,
-     *     affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
+     *     previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
      */
     public static function captureContextWork(string $playthroughId, array $eventIds, array $characterIds): array
     {
@@ -131,22 +131,8 @@ final class MemoryDAO
             ['playthrough' => $playthroughId, 'context' => self::SOURCE_CONTEXT, 'owners' => $characterIds ?: [0]],
             ['owners' => ArrayParameterType::INTEGER]
         );
-        // Only numerical affinity is needed for observers. Never put one NPC's private notes in a group request.
-        $affinities = [];
-        if (count($characterIds) > 1) {
-            foreach ($connection->fetchAllAssociative(
-                'SELECT source_character_id, target_character_id, baseline_affinity FROM core_relationship_config '
-                . 'WHERE playthrough_id = :playthrough AND source_character_id IN (:ids) AND target_character_id IN (:ids) '
-                . 'AND removed_at_revision IS NULL AND baseline_affinity <> 0 ORDER BY source_character_id, target_character_id',
-                ['playthrough' => $playthroughId, 'ids' => $characterIds],
-                ['ids' => ArrayParameterType::INTEGER]
-            ) as $row) {
-                $affinities[(int) $row['source_character_id']][(int) $row['target_character_id']] = (int) $row['baseline_affinity'];
-            }
-        }
 
         return [
-            'affinities' => $affinities,
             'fingerprint' => count($events) === count($eventIds) ? hash('sha256', json_encode($events, JSON_THROW_ON_ERROR)) : null,
             'names' => $names,
             'end' => $end,
@@ -173,7 +159,7 @@ final class MemoryDAO
      * catch it outside that transaction, never inside.
      *
      * @param array{event_ids: array<int, int>, name_ids: array<int, int>, fingerprint: ?string, names: array<int, ?string>,
-     *     end: ?array, affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>, first_id: int, last_id: int,
+     *     end: ?array, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>, first_id: int, last_id: int,
      *     from_gamets: int, gamets: int, gametm: int,
      *     character_ids: array<int, int>, location_id: ?int} $work
      * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string}> $episodes
@@ -955,8 +941,6 @@ final class MemoryDAO
             }
             $previous[] = ['id' => (int) $row['id'], 'text' => $row['text'], 'owner' => $characterId];
         }
-        $targets = array_slice(array_values(array_diff($nameIds, [$characterId])), 0, RelationshipConfigDAO::PROMPT_MAX_TARGETS);
-        $relationships = RelationshipConfigDAO::readForPrompt($playthroughId, $characterId, $targets);
         $first = $windows[0];
         $last = $windows[count($windows) - 1];
         $characterIds = $nameIds;
@@ -982,7 +966,6 @@ final class MemoryDAO
             ], $windows),
             'events' => $events,
             'previous' => $previous,
-            'relationships' => $relationships,
             'source_key' => $characterId . ':' . $first['source_key'] . ':' . $last['source_key'],
             'from_gamets' => (int) $events[0]['gamets'],
             'gamets' => (int) $last['gamets'],

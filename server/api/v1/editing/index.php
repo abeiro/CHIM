@@ -67,51 +67,11 @@
  * - DELETE /edit/playthrough/{playthrough_id}/memory-digests/{character_id} removes only that latest key
  *          from {"expected_gamets", "expected_text"}. Same-origin JSON with the same marker.
  * - GET    /edit/playthrough/{playthrough_id}/memory-evidence/{memory_id}  reads stored origin and exact memory.recall rows.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}?limit=50&offset=0
- *          pages stored outgoing rows for a verified playthrough and source. Each item is
- *          target_character_id, target_name, affinity (baseline_affinity), relation_type
- *          (baseline_type), relation_detail and validated authored signals. Private notes
- *          are not selected.
- * - DELETE /edit/playthrough/{playthrough_id}/relationships/{source}   tombstones every current outgoing
- *          row of that exact scope from {"confirm": true}, including rows outside the page.
- *          Same-origin, marker npc-relationships, checked before the body is read. The answer is
- *          playthrough_id, source_character_id and removed_count.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   reads how one NPC sees another.
- * - PUT    /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   replaces it from the six fields
- *          and "expected_revision", with an optional signals object. No origin marker.
- * - PATCH  /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   moves it from
- *          {"target_character_id", "expected_revision"}. Same-origin, marker npc-relationships.
- * - DELETE /edit/playthrough/{playthrough_id}/relationships/{source}/{target}   tombstones it from {"expected_revision"}.
- *          Same-origin, marker npc-relationships. Answers are never cached and failures are logged without their details.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/history
- *          reads the 10 newest committed visible changes for that exact source.
- *          Automatic rows are included only while their checkpoint is reachable from the applied
- *          checkpoint, or the retained pointer when this playthrough has no session.
- *          An exposed offer's staged row is settled from the current baselines when that offer
- *          is first applied or adopted by a save. An already applied automatic row stays.
- *          Each item is id, kind (add, remove, affinity or type), target_character_id,
- *          target_name, before_affinity, after_affinity, before_type, after_type, reason,
- *          game_time and created_at. Unavailable fields are null. Private notes, authored
- *          detail and dialogue are not selected. No query parameters. Answers are never cached.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-sentiments
- *          reads the sentiment relationship (trial) of that source NPC toward the player: enabled,
+ * - GET    /edit/playthrough/{playthrough_id}/sentiments/{source}/player
+ *          reads the sentiments (trial) of that source NPC toward the player: enabled,
  *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
- *          to 12 earlier vectors) or none. No query parameters. Answers are never cached.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/player-attitude
- *          reads how that source NPC currently sees the player: status applied (learned affinity
- *          and type), neutral (nothing learned: 0, neutral) or not_loaded (null values, this
- *          playthrough is not the loaded one). Only the active playthrough's applied checkpoint
- *          counts. No token, evidence, reason or prompt. No query parameters. Never cached.
- * - GET    /edit/playthrough/{playthrough_id}/relationships/{source}/automatic-lock
- *          reads the outgoing automatic-update lock for that source. No row is unlocked at revision 0.
- * - PUT    /edit/playthrough/{playthrough_id}/relationships/{source}/automatic-lock
- *          sets it from {"locked", "expected_revision"}. Same-origin, marker relationship-automatic-lock,
- *          checked before the body is read. Pair rows are not written.
- * - POST   /edit/playthrough/{playthrough_id}/relationships/{source}/build-preview
- *          previews affinity, type, public reason and the current pair revision from visible history.
- *          Body is {"event_limit"?: 25..400, "direction"?: string}. Same-origin, marker
- *          npc-relationship-build, checked before the body is read. Nothing is stored. Applying a
- *          proposal is a later relationship PUT at that revision.
+ *          to 12 earlier vectors) or none, and toward_npcs (its feelings toward other NPCs seeded from
+ *          its bio). No query parameters. Answers are never cached.
  * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
  *          connector for that chat mode; null uses the mode's connector.
  * - PATCH  /edit/gesture-variants/enabled                stores your on/off choice for one animation variant.
@@ -158,7 +118,6 @@ use Chim\Core\Entities\System\HomeSummaryRead;
 use Chim\Core\Entities\System\EventCalendarRead;
 use Chim\Core\DbManager\Dao\RequestOutcomeReadDAO;
 use Chim\Core\Entities\System\DialogueWordsRead;
-use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\NpcFavorite;
 use Chim\Core\Entities\System\PronunciationPreview;
 use Chim\Core\Entities\System\ApiKeyAdmin;
@@ -175,11 +134,8 @@ use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
 use Chim\Managers\OghmaManager\NpcOghmaMap;
 use Chim\Managers\OghmaManager\OghmaManager;
-use Chim\Managers\Relationships\RelationshipBuildPreview;
-use Chim\Managers\Relationships\RelationshipBuildRefused;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
-use Chim\Managers\ContextManager\NpcRecentHistory;
 use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
@@ -380,20 +336,6 @@ try {
         $showDiary = LocalAccess::allows($_SERVER)
             && SameOriginRequest::check($_SERVER, 'home-summary');
         sendJsonResponse(200, HomeSummaryRead::read($_GET, $showDiary));
-        return;
-    }
-
-    // The active learned branch is selected by the current grant, never by a request parameter.
-    if ($editEntity === 'relationship-logs') {
-        header('Cache-Control: no-store');
-        requireEditMethod($editMethod, ['GET']);
-        if ($editKey !== []) {
-            throw EditError::notFound('Unknown relationship logs path.');
-        }
-        if ($_GET !== []) {
-            throw EditError::invalid('Relationship logs do not accept query options.');
-        }
-        sendJsonResponse(200, RelationshipSession::currentHistory());
         return;
     }
 
@@ -1164,38 +1106,21 @@ try {
         return;
     }
 
-    // A directed relationship of a playthrough, by its exact key; it holds private notes, so it is handled apart.
-    if (count($editKey) >= 2 && $editKey[1] === EntityEditor::RELATIONSHIPS_PATH && $editor->hasRelationships($editEntity)) {
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_HISTORY_PATH) {
-            handleRelationshipHistory($editor, $editEntity, $editMethod, $editKey);
+    // An NPC's sentiments toward the player in a playthrough.
+    if (count($editKey) >= 2 && $editKey[1] === EntityEditor::SENTIMENTS_PATH && $editor->hasSentiments($editEntity)) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::PLAYER_SENTIMENTS_PATH) {
+            handlePlayerSentiments($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_ATTITUDE_PATH) {
-            handleRelationshipPlayerAttitude($editor, $editEntity, $editMethod, $editKey);
-            return;
-        }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_PLAYER_SENTIMENTS_PATH) {
-            handleRelationshipPlayerSentiments($editor, $editEntity, $editMethod, $editKey);
-            return;
-        }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_REPORT_PATH) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::SENTIMENTS_REPORT_PATH) {
             handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_SENTIMENTS_RECALCULATION_PATH) {
+        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::SENTIMENTS_RECALCULATION_PATH) {
             handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_AUTOMATIC_LOCK_PATH) {
-            handleRelationshipAutomaticLock($editor, $editEntity, $editMethod, $editKey);
-            return;
-        }
-        if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_BUILD_PREVIEW_PATH) {
-            handleRelationshipBuildPreview($editMethod, $editKey);
-            return;
-        }
-        handleRelationshipEdit($editor, $editEntity, $editMethod, $editKey);
-        return;
+        throw EditError::notFound('Only the player sentiments of an NPC are addressed under ' . EntityEditor::SENTIMENTS_PATH . '.');
     }
 
     // Roleplay's global request views use a bounded metadata projection; full payloads are read only on demand.
@@ -1356,129 +1281,27 @@ try {
     if ($editEntity === 'playthrough' && ($editKey[1] ?? null) === 'memory-evidence') {
         $failure = 'memory_evidence_read_failed (' . $exception::class . ')';
     }
-    if ($editEntity === 'playthrough' && ($editKey[1] ?? null) === EntityEditor::RELATIONSHIPS_PATH
-        && ($editKey[3] ?? null) === EntityEditor::RELATIONSHIP_BUILD_PREVIEW_PATH
-    ) {
-        $failure = 'relationship_build_preview_failed (' . $exception::class . ')';
-    }
     Logger::log(Logger::ERROR, 'EditApi', $failure);
     sendJsonResponse(500, ['error' => 'The edit could not be completed.']);
 }
 
 /**
- * Reads, replaces, tombstones or clears directed relationships, answering without caching and never logging what failed.
- *
- * Refusals keep their status (400, 404, 405, 409). Any other failure is a
- * 500 whose outcome is unknown; only a fixed marker and the exception class
- * are logged, because database messages can hold the private notes.
- *
- * @param list<string> $key
- */
-function handleRelationshipEdit(EntityEditor $editor, string $entity, string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    $collection = count($key) === 3;
-    requireEditMethod($method, $collection ? ['GET', 'DELETE'] : ['GET', 'PUT', 'PATCH', 'DELETE']);
-    if ($method === 'DELETE' || $method === 'PATCH') {
-        $originRefusal = EntityEditor::relationshipOriginRefusal($_SERVER, $method);
-        if ($originRefusal !== null) {
-            sendJsonResponse(403, ['error' => $originRefusal]);
-            return;
-        }
-    }
-    $values = $method === 'PUT' || $method === 'PATCH' || $method === 'DELETE' ? readEditBody() : [];
-    try {
-        if ($collection && $method === 'DELETE') {
-            $answer = $editor->clearOutgoingRelationships($entity, $key, $values, $_GET);
-        } elseif ($collection) {
-            $answer = $editor->listRelationships($entity, $key, $_GET);
-        } elseif ($method === 'GET') {
-            $answer = $editor->readRelationship($entity, $key);
-        } elseif ($method === 'DELETE') {
-            $answer = $editor->removeRelationship($entity, $key, $values);
-        } elseif ($method === 'PATCH') {
-            $answer = $editor->retargetRelationship($entity, $key, $values);
-        } else {
-            $answer = $editor->updateRelationship($entity, $key, $values);
-        }
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_edit_failed (' . $exception::class . ')');
-        sendJsonResponse(500, ['error' => 'The relationship could not be read or saved. A save, removal, clear or move may or may not have been stored.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
-}
-
-/**
- * Reads the ten newest committed relationship changes for one source, without caching.
- *
- * GET is the only method. Query parameters are refused. A database failure is
- * logged by exception class only, because stored rows must not reach the log.
- *
- * @param list<string> $key
- */
-function handleRelationshipHistory(EntityEditor $editor, string $entity, string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    requireEditMethod($method, ['GET']);
-    try {
-        $answer = $editor->listRelationshipHistory($entity, $key, $_GET);
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_history_failed (' . $exception::class . ')');
-        sendJsonResponse(500, ['error' => 'The relationship history could not be read.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
-}
-
-/**
- * Reads how one source NPC currently sees the player in the loaded save, without caching.
- *
- * GET is the only method and query parameters are refused. A database failure is
- * logged by exception class only, so no stored state reaches the log.
- *
- * @param list<string> $key
- */
-function handleRelationshipPlayerAttitude(EntityEditor $editor, string $entity, string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    requireEditMethod($method, ['GET']);
-    try {
-        $answer = $editor->readRelationshipPlayerAttitude($entity, $key, $_GET);
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_attitude_failed (' . $exception::class . ')');
-        sendJsonResponse(500, ['error' => 'The current attitude toward the player could not be read.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
-}
-
-/**
- * Reads the sentiment relationship (trial) of one source NPC toward the player, without caching.
+ * Reads the sentiments (trial) of one source NPC toward the player, without caching.
  *
  * GET only, no query parameters. A database failure is logged by exception class only.
  *
  * @param list<string> $key
  */
-function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
+function handlePlayerSentiments(EntityEditor $editor, string $entity, string $method, array $key): void
 {
     header('Cache-Control: no-store');
     requireEditMethod($method, ['GET']);
     try {
-        $answer = $editor->readRelationshipPlayerSentiments($entity, $key, $_GET);
+        $answer = $editor->readPlayerSentiments($entity, $key, $_GET);
     } catch (EditError $exception) {
         throw $exception;
     } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_player_sentiments_failed (' . $exception::class . ')');
+        Logger::log(Logger::ERROR, 'EditApi', 'player_sentiments_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The sentiments toward the player could not be read.']);
         return;
     }
@@ -1490,7 +1313,7 @@ function handleRelationshipPlayerSentiments(EntityEditor $editor, string $entity
  * Answers the detailed sentiment report of one NPC toward the player as an HTML page (never cached).
  *
  * GET reads only the reply cache and asks no model. POST {"confirm": true} also asks the model for missing answers
- * and must be same-origin with X-Chim-Request relationship-sentiments-report, checked before the body is read.
+ * and must be same-origin with X-Chim-Request sentiments-report, checked before the body is read.
  * X-Chim-Sentiment-Uncached tells how many evaluations the report could not include (with "+" when at least).
  * The page is self-contained, escapes every text and runs no script. A failure is logged by exception class only.
  *
@@ -1532,10 +1355,10 @@ function handleSentimentsReport(EntityEditor $editor, string $entity, string $me
 }
 
 /**
- * Estimates, queues or cancels the recalculation of one NPC's sentiment relationship toward the player.
+ * Estimates, queues or cancels the recalculation of the sentiments of one NPC toward the player.
  *
  * GET needs no marker and asks no model. POST ({"confirm": true}) and DELETE must be same-origin with
- * X-Chim-Request relationship-sentiments-recalculation, checked before the body is read. Answers are never
+ * X-Chim-Request sentiments-recalculation, checked before the body is read. Answers are never
  * cached. A database failure is logged by exception class only.
  *
  * @param list<string> $key
@@ -1560,101 +1383,6 @@ function handleSentimentsRecalculation(EntityEditor $editor, string $entity, str
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'EditApi', 'sentiments_recalculation_failed (' . $exception::class . ')');
         sendJsonResponse(500, ['error' => 'The recalculation could not be estimated, queued or cancelled. A change may or may not have been stored.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
-}
-
-/**
- * Reads or sets one source NPC's outgoing automatic-update lock.
- *
- * GET needs no marker. PUT must be same-origin JSON with X-Chim-Request
- * relationship-automatic-lock, checked before the body is read. The path is
- * not a pair: automatic-lock is not a character ID. Answers are never cached.
- * A database failure is logged by exception class only.
- *
- * @param list<string> $key
- */
-function handleRelationshipAutomaticLock(EntityEditor $editor, string $entity, string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    requireEditMethod($method, ['GET', 'PUT']);
-    if ($_GET !== []) {
-        throw EditError::invalid('The automatic-update lock does not accept query parameters.');
-    }
-    if ($method === 'PUT') {
-        $originRefusal = EntityEditor::relationshipAutomaticLockRefusal($_SERVER, $method);
-        if ($originRefusal !== null) {
-            sendJsonResponse(403, ['error' => $originRefusal]);
-            return;
-        }
-    }
-    $values = $method === 'PUT' ? readEditBody() : [];
-    try {
-        $answer = $method === 'GET'
-            ? $editor->readRelationshipAutomaticLock($entity, $key)
-            : $editor->updateRelationshipAutomaticLock($entity, $key, $values);
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_automatic_lock_failed (' . $exception::class . ')');
-        sendJsonResponse(500, ['error' => 'The automatic-update lock could not be read or saved. A change may or may not have been stored.']);
-        return;
-    }
-
-    sendJsonResponse(200, $answer);
-}
-
-/**
- * Previews relationship proposals for one source NPC. It writes nothing.
- *
- * POST must be same-origin JSON with X-Chim-Request npc-relationship-build, checked
- * before the body is read. The path is not a pair: build-preview is not a character ID.
- * A malformed request is 400. Any other failure is logged by exception class only and
- * answered with a fixed message. Nothing is stored.
- *
- * @param list<string> $key
- */
-function handleRelationshipBuildPreview(string $method, array $key): void
-{
-    header('Cache-Control: no-store');
-    requireEditMethod($method, ['POST']);
-    if ($_GET !== []) {
-        throw EditError::invalid('The relationship preview does not accept query parameters.');
-    }
-    $originRefusal = RelationshipBuildPreview::originRefusal($_SERVER);
-    if ($originRefusal !== null) {
-        sendJsonResponse(403, ['error' => $originRefusal]);
-        return;
-    }
-    $playthroughId = $key[0];
-    $sourceText = $key[2];
-    if (preg_match('/\A[1-9][0-9]{0,9}\z/', $sourceText) !== 1 || (int) $sourceText > 2147483647) {
-        throw EditError::invalid('The source character ID must be a positive integer of at most 2147483647.');
-    }
-    if (NpcRecentHistory::parsePlaythroughId($playthroughId) !== $playthroughId) {
-        throw EditError::invalid('The preview requires one playthrough and one positive source character ID.');
-    }
-    try {
-        $body = readEditBody(8192);
-        RelationshipBuildPreview::readRequest($body);
-    } catch (EditError $exception) {
-        throw $exception;
-    } catch (JsonException) {
-        throw EditError::invalid('The request body must be a JSON object.');
-    } catch (InvalidArgumentException $exception) {
-        throw EditError::invalid($exception->getMessage());
-    }
-    try {
-        $answer = (new RelationshipBuildPreview())->preview($playthroughId, (int) $sourceText, $body);
-    } catch (RelationshipBuildRefused $refusal) {
-        $status = $refusal->reason === RelationshipBuildRefused::NOT_FOUND ? 404 : 409;
-        sendJsonResponse($status, ['error' => $refusal->getMessage(), 'reason' => $refusal->reason]);
-        return;
-    } catch (Throwable $exception) {
-        Logger::log(Logger::ERROR, 'EditApi', 'relationship_build_preview_failed (' . $exception::class . ')');
-        sendJsonResponse(502, ['error' => 'The relationship preview could not be completed. Nothing was stored.']);
         return;
     }
 

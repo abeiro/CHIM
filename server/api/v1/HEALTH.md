@@ -9,7 +9,7 @@ speaks, so the plugin can tell which server it reached:
   "status": "ok",
   "server": {
     "version": "unknown",
-    "product_version": "0.1.0",
+    "product_version": "4.0.0",
     "protocol": 1,
     "min_client_protocol": 1,
     "capabilities": {
@@ -335,14 +335,14 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   are Global only.
   All three settings use the generic settings routes. An inactive or invalid
   mode, a non-boolean effective flag, or a failed read keeps single speech lines.
-  Journal, relationship, book, observation and scene turns are never changed.
+  Journal, book, observation and scene turns are never changed.
   A direct request without `inline_narration_parts`, or with anything but `true`,
   still uses the single-speech payload without presentation parts.
   In Off mode known-emote removal does not depend on that flag. Rechat uses
   parts only when the root request also sends `inline_narration_part_receipts`
   as `true`; a continuation repeats both flags and may send a fresh
   `inline_narration_checkpoint`. In `narrator` mode a request that names that
-  checkpoint, with or without receipts, uses the selected non-object narrator's
+  checkpoint, with or without receipts, uses the selected narrator's
   stored voice and profile from that checkpoint in the same playthrough, and a
   receipt-capable request without one leaves the direction as text. A blank
   configured voice uses that selected narrator connector's default voice. Only

@@ -31,7 +31,9 @@ final class RuntimeLogRecord
     /**
      * Returns the folder this server's runtime logs are in: the folder of PHP's error_log when that is an absolute
      * php-errors.log path (Logger writes there), else DIRECTORY. A second runtime on the same machine (a lab or
-     * test server with its own log folder) so reads its own lines, never the main install's.
+     * test server with its own log folder) so reads its own lines, never the main install's. Without DIRECTORY
+     * (a DwemerDistro install, whose bin/distro-deploy.sh keeps these logs in the installation's log/ folder),
+     * a command-line run without that error_log reads the installation's log/ folder.
      */
     public static function directory(): string
     {
@@ -40,7 +42,7 @@ final class RuntimeLogRecord
             return dirname($file);
         }
 
-        return self::DIRECTORY;
+        return is_dir(self::DIRECTORY) ? self::DIRECTORY : dirname(__DIR__) . '/log';
     }
 
     private const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE'];

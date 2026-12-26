@@ -22,6 +22,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/DiariesView.h"
+#include "ui/PluginsView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
@@ -173,6 +174,9 @@ namespace chim {
         argVm->RegisterFunction("GetPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("IsPluginEnabled", SCRIPT_NAME, isPluginEnabled, true);
         argVm->RegisterFunction("GetPluginSetting", SCRIPT_NAME, getPluginSetting, true);
+        argVm->RegisterFunction("GetPluginSettingInt", SCRIPT_NAME, getPluginSettingInt, true);
+        argVm->RegisterFunction("GetPluginSettingFloat", SCRIPT_NAME, getPluginSettingFloat, true);
+        argVm->RegisterFunction("GetPluginSettingBool", SCRIPT_NAME, getPluginSettingBool, true);
         argVm->RegisterFunction("SetActorState", SCRIPT_NAME, setActorState, true);
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
         argVm->RegisterFunction("ClearActorStateForAll", SCRIPT_NAME, clearActorStateForAll, true);
@@ -312,7 +316,7 @@ namespace chim {
     bool PluginApi::inputCaptured() {
         // Each of these windows takes the keyboard while it is open.
         return ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || MasterMenuView::isVisible() ||
-            ConfigManagerView::isVisible() || DiariesView::isVisible() || BrowserView::isVisible() ||
+            ConfigManagerView::isVisible() || DiariesView::isVisible() || PluginsView::isVisible() || BrowserView::isVisible() ||
             BackgroundLifeView::isVisible() || UtilitiesView::isVisible();
     }
 
@@ -544,6 +548,19 @@ namespace chim {
             return {};
         }
         return value->is_string() ? value->get<std::string>() : value->dump();
+    }
+
+    std::int32_t PluginApi::getPluginSettingInt(RE::StaticFunctionTag*, std::string argId, std::string argKey, std::int32_t argDefault) {
+        // The same typed rules as GetSettingInt, read from the status cache GetPluginSetting reads.
+        return intValue(PluginSync::get().setting(Text::folded(argId), Text::folded(argKey)), argDefault);
+    }
+
+    float PluginApi::getPluginSettingFloat(RE::StaticFunctionTag*, std::string argId, std::string argKey, float argDefault) {
+        return floatValue(PluginSync::get().setting(Text::folded(argId), Text::folded(argKey)), argDefault);
+    }
+
+    bool PluginApi::getPluginSettingBool(RE::StaticFunctionTag*, std::string argId, std::string argKey, bool argDefault) {
+        return boolValue(PluginSync::get().setting(Text::folded(argId), Text::folded(argKey)), argDefault);
     }
 
     bool PluginApi::setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds) {

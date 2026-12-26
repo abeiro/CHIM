@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
-use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use InvalidArgumentException;
 
@@ -15,6 +14,8 @@ final class DialogueContextRequest
 {
     public const DEFAULT_MAX_EVENTS = 30;
     public const DEFAULT_MAX_TOKENS = 2000;
+    // The most other placed NPCs of the scene a request names for memory recall.
+    public const SCENE_CHARACTER_MAX = 8;
     // A conversation_id is the DLL's lowercase UUID, compared exactly.
     private const CONVERSATION_ID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 
@@ -35,9 +36,8 @@ final class DialogueContextRequest
      * @param DialogueIntent $intent What MiniMe said about the line; the default has no answers.
      * @param array<string, mixed>|null $listenerInventory What the NPC carried when the player spoke, as checked by
      *     InventoryObservation; null when the game sent none, which means unknown, not empty.
-     * @param array<int, int> $relationshipTargetIds Placed NPCs of the scene, by character_id, whose stored relationship
-     *     with $npcCharacterId the prompt may show; different, never the NPC itself, at most
-     *     RelationshipConfig::PROMPT_MAX_TARGETS. They do not change which history is selected.
+     * @param array<int, int> $sceneCharacterIds Other placed NPCs of the scene, by character_id, that memory recall may
+     *     favour; different, never the NPC itself, at most SCENE_CHARACTER_MAX. They do not change which history is selected.
      * @param array<string, mixed>|null $conditionSnapshot The player's and the NPC's health, stamina and magicka when the
      *     player spoke, as checked by ConditionObservation and allowed for this player and NPC; null when unknown.
      * @param array<int, array<string, mixed>> $nearbyCreatures Creatures, enemies and bodies near the player this turn,
@@ -133,7 +133,7 @@ final class DialogueContextRequest
         public readonly ?string $playerText = null,
         public readonly DialogueIntent $intent = new DialogueIntent(),
         public readonly ?array $listenerInventory = null,
-        public readonly array $relationshipTargetIds = [],
+        public readonly array $sceneCharacterIds = [],
         public readonly ?array $conditionSnapshot = null,
         public readonly ?array $nearbyItemObservation = null,
         public readonly bool $talksToPlayer = false,
@@ -199,14 +199,14 @@ final class DialogueContextRequest
                 throw new InvalidArgumentException('Characters must be given by positive character_id.');
             }
         }
-        // Each relationship target is read once, and the NPC's view of itself is not a relationship.
-        if (!array_is_list($relationshipTargetIds) || count($relationshipTargetIds) > RelationshipConfig::PROMPT_MAX_TARGETS) {
-            throw new InvalidArgumentException('At most ' . RelationshipConfig::PROMPT_MAX_TARGETS . ' relationship targets can be given, as a list.');
+        // Each scene character is named once, and never the NPC itself.
+        if (!array_is_list($sceneCharacterIds) || count($sceneCharacterIds) > self::SCENE_CHARACTER_MAX) {
+            throw new InvalidArgumentException('At most ' . self::SCENE_CHARACTER_MAX . ' scene characters can be given, as a list.');
         }
-        foreach ($relationshipTargetIds as $index => $characterId) {
+        foreach ($sceneCharacterIds as $index => $characterId) {
             if (!is_int($characterId) || $characterId < 1 || $characterId === $npcCharacterId
-                || array_search($characterId, $relationshipTargetIds, true) !== $index) {
-                throw new InvalidArgumentException('Relationship targets must be different positive character_ids other than the NPC.');
+                || array_search($characterId, $sceneCharacterIds, true) !== $index) {
+                throw new InvalidArgumentException('Scene characters must be different positive character_ids other than the NPC.');
             }
         }
     }

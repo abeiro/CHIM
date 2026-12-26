@@ -32,8 +32,9 @@
  * every PHP file (any syntax error fails it), and prints the file list and
  * folder hash the game will send when it syncs that folder. "pack" and
  * "link" also warn, without failing, about hooks the manifest declares
- * that the entry class never registers, and hooks it registers that the
- * manifest leaves out. "list"
+ * that the entry class never registers, hooks it registers that the
+ * manifest leaves out, and setting labels, groups and option labels that
+ * are not in Title Case. "list"
  * also shows where each plugin came from (mod, bundled, dev) and why it
  * is in its state.
  *
@@ -55,6 +56,7 @@ use Chim\Core\Entities\System\PluginEvent;
 use Chim\Managers\PluginManager\PluginHookCheck;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginScaffold;
+use Chim\Managers\PluginManager\PluginSettings;
 use Chim\Managers\PluginManager\PluginSync;
 use Chim\Managers\PluginManager\ManifestReader;
 
@@ -145,8 +147,8 @@ try {
             'folder_hash' => $folder['folder_hash'],
             'files' => $folder['files'],
             'size' => $folder['size'],
-            // Hooks declared but never registered. They never fail pack.
-            'warnings' => $hookCheck['warnings'],
+            // Hooks declared but never registered, and setting labels not in Title Case. They never fail pack.
+            'warnings' => [...$hookCheck['warnings'], ...PluginSettings::labelWarnings($manifest->settings)],
         ]);
         exit(0);
     }
@@ -266,8 +268,9 @@ try {
         case 'link':
             // $id is the folder here: the plugin folder itself, named after the plugin id.
             $status = $manager->link($id);
+            $linked = (new ManifestReader())->read($id);
             $print(['folder' => realpath($id), 'state' => $status['state'], 'version' => $status['version'], 'source' => $status['source'],
-                'warnings' => PluginHookCheck::warnings((new ManifestReader())->read($id))]);
+                'warnings' => [...PluginHookCheck::warnings($linked), ...PluginSettings::labelWarnings($linked->settings)]]);
             break;
         case 'unlink':
             $status = $manager->unlink($id);
