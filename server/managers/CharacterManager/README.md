@@ -163,16 +163,14 @@ A reading the line does not carry leaves that part as it was; other
 
 `InventoryObservation` checks the `listener_inventory` a `dialogue.request`
 carries (the listener's items, gold and `truncated` flag, read by the DLL when
-the player spoke) and returns its canonical form; see
-`api/v1/dialogue/PLAN.md` section 4 for the limits and ownership rules. It is
+the player spoke) and returns its canonical form. It is
 a value check; `NpcGameState` stores the checked copy as described above. While a valid snapshot is in the prompt, `PromptManager` leaves the
 stored `equipment` out of `<character>`.
 
 `ConditionObservation` checks the `condition_snapshot` a `dialogue.request`
 carries (the player's health and stamina and the listener's health, stamina
 and magicka, each as `current` and `max`, read by the DLL when the player
-spoke) and returns its canonical form; see `api/v1/dialogue/PLAN.md` section
-4. `describe()` turns one actor's values into words by share of the maximum,
+spoke) and returns its canonical form. `describe()` turns one actor's values into words by share of the maximum,
 limited to 0..1 for the words only:
 
 | Share | Health | Stamina | Magicka |
@@ -219,7 +217,7 @@ store a field it does not recognize.
 ## Idle bored line instruction
 
 `NpcBoredInstruction` makes the one Director model call behind an idle NPC's bored line
-(`dialogue.npc_bored`, see `api/v1/dialogue/PLAN.md`). It sends the chosen NPC's name, the
+(`dialogue.npc_bored`). It sends the chosen NPC's name, the
 profile fields a companion comment uses as dialogue shows them, the scene and the recent history, and asks for `character`, `listener` and `instruction`
 (`BoredInstructionParser`, strict schema). The NPC's exact name and `player` are the only allowed
 values; a different actor or listener, an empty, multi-line or over-300-character instruction, a failure
@@ -268,6 +266,5 @@ voice (connector, voice, provider options and voice filter of Speak my lines). I
 line into the facial expression the game can show: `name` (game expression), `emotion` (one of `happy`, `sad`,
 `angry`, `fearful`, `surprised`, `puzzled`, `disgusted`, `neutral`), `intensity` (0 to 1), `strength` (for the
 expression override) and `clear_on_end`. It returns null for an empty or unknown mood. `api/v1/dialogue/request.php`
-sends the result as `speech.expression`; the field list and the resolution rules are in
-[`api/v1/dialogue/PLAN.md`](../../api/v1/dialogue/PLAN.md#10-result-payload). Add new mood words to its `MOODS`
+sends the result as `speech.expression`. Add new mood words to its `MOODS`
 table; a cap there keeps sly moods (`sarcastic`, `smug`) to a smirk.

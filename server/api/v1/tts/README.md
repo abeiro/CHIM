@@ -7,7 +7,7 @@ sample per voice type, and the DLL also sends one by itself the first time an
 NPC of a voice type without a sample registers; the server converts it and keeps it in
 `cache/voices/<voice>.wav`, with `<voice>.json` beside it saying where it
 came from. The code is `TTSWrapper::storeVoiceSample()`, `VoiceSampleCache`
-and `VoiceSampleConverter` (see [`drivers/tts/PLAN.md`](../../../drivers/tts/PLAN.md)).
+and `VoiceSampleConverter`.
 
 ## `POST /api/v1/tts/voice-sample`
 

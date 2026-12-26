@@ -23,8 +23,7 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
 7. Shows the line as a forced subtitle (marked `pad04 = 0xABCD`), mutes the vanilla voice
    (`NullVoiceType`), applies the expression, and calls Papyrus `AIAgentAIMind.FakeDialogue(With)` for
    head tracking and animation.
-   The expression comes from the server's `speech.expression` when it sends one (see
-   `server/api/v1/dialogue/PLAN.md` §10): its `name`, its `strength` for the expression override, and
+   The expression comes from the server's `speech.expression` when it sends one: its `name`, its `strength` for the expression override, and
    `clear_on_end`, which releases the face (`ClearExpressionOverride`) `[LipSync] ExpressionHoldSeconds`
    (default 5) after the line ends: while the NPC talks the engine's mouth movement hides most of a smile,
    so the expression shows best right after the words. A later line of the same NPC that sets or drops the
@@ -206,8 +205,7 @@ attenuation) and `_bfa_dialogue`.
    follow each other without a download pause. Only one line is fetched ahead. A line dropped meanwhile
    (stop, combat, microphone hold, new load) never plays: every check in `speak()` still runs, and the
    download is simply discarded. Without the thread, each line downloads its own audio as before. The
-   server voices the next line while the current one is generated (chim `api/v1/dialogue/PLAN.md`,
-   "Next line voiced ahead"), so the file is usually ready before it is fetched.
+   server voices the next line while the current one is generated, so the file is usually ready before it is fetched.
 
 ## Former open questions
 

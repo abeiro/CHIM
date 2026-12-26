@@ -2,8 +2,7 @@
 
 The location catalog: every `BGSLocation` the DLL exports, stored by plugin and
 local FormID so it survives load-order changes, with its markers, its parent
-and hold, and its position on a global map. Design and later phases:
-[`PLAN.md`](./PLAN.md).
+and hold, and its position on a global map.
 
 ## What is stored
 

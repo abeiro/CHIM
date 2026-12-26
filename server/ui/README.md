@@ -450,8 +450,7 @@ retried from that dialog; check the saved profile list first.
 
 This is an initial settings adapter, not full legacy parity. Preset and
 provider-test dialogs are not ported here; profile deletion has its own
-guarded confirmation (see [evidence](evidence/profile-delete.md)).
-See [settings evidence](evidence/settings.md) for checks and acceptance limits.
+guarded confirmation.
 
 ## Shared keys and connector readiness
 
@@ -484,9 +483,7 @@ Successful writes clear the credential draft; unknown outcomes keep it and
 block retries. No existing key characters or fragments are shown or exported.
 Show reveals only the new credential draft typed on this page, never a saved key.
 This page currently uses explicit saves. Saved LLM and TTS connectors have
-Clone and Delete, and a CSV transfer script is loaded for connector pages (see
-[connector actions](evidence/connector-actions.md) and
-[CSV evidence](evidence/connector-csv.md)). Legacy preset grouping and
+Clone and Delete, and a CSV transfer script is loaded for connector pages. Legacy preset grouping and
 autosave and provider-specific lookup remain port work outside OpenRouter. In
 the LLM editor, focusing Model or Provider reads OpenRouter's public catalog
 from the browser without a key, cookie or referrer. A selection fills the field.
@@ -496,9 +493,7 @@ availability and revision there, and sends one bounded request only after
 Run test is selected. All four tests share one Request / Result layout and
 status words. When another test holds the shared lock (429), the result says
 Busy and that nothing was sent. Nothing is retried automatically; choose Run
-test again. See
-[AI & Voice evidence](evidence/ai-voice.md) and
-[LLM connector menu evidence](evidence/llm-connector-menu.md).
+test again.
 
 A new connector's form offers a **Named setup** list: DwemerDistro LLM Studio
 (local), Nano-GPT and Ploofy for LLM connectors; DwemerDistro LLM Studio (local
@@ -661,7 +656,7 @@ setting. The Decisions switch and confidence floor are unchanged.
 
 Configuration > Player opens the active playthrough's bio and global player
 voice settings. Use the Playthrough selector for another timeline, or the
-Playthroughs entity editor for the full paged list. See [evidence and limits](evidence/player.md).
+Playthroughs entity editor for the full paged list.
 
 ### Narrators
 
@@ -746,7 +741,7 @@ back to either page, so no forward can loop.
 
 The Oghma page separates supplied articles from authored additions. Search or
 open a topic, then edit only your own basic/advanced text and tags. Supplied
-text stays read-only. See [evidence and remaining workflows](evidence/knowledge.md).
+text stays read-only.
 
 ### Assignment rules
 
@@ -756,14 +751,13 @@ rules down to "Otherwise Global"; right, the selected rule as one sentence
 (Basic) or its exact fields (Advanced), with a live preview of the NPCs it
 catches. "Apply to existing NPCs" lists exactly what would change and can be
 undone. Under 760 px the panes swap with "← All rules"; at 480 px and below the
-dialog fills the screen. See [the rules](../managers/NpcRegistration/profile-rules.md)
-and [evidence and limits](evidence/profile-rules.md).
+dialog fills the screen. See [the rules](../managers/NpcRegistration/profile-rules.md).
 
 ### New profiles
 
 Profiles > New creates a blank New Profile and opens it for editing. Creation
 checks unsaved edits and blocks duplicate/uncertain submissions. Import/Clone
-creation dialogs stay open during writes. See [evidence](evidence/profile-create.md).
+creation dialogs stay open during writes.
 
 ### Control Panel
 
@@ -802,12 +796,11 @@ sent until you ask, and each question appears in Request Logs.
 Request Logs remains available for model payloads.
 A tab that starts no group joins the group before it. Request Logs
 has a read-only table and request/result payload dialogs. Other tabs identify
-their unfinished contracts; Clear Log remains unavailable. See
-[the action audit and evidence](evidence/control-actions.md).
+their unfinished contracts; Clear Log remains unavailable.
 
 Response Queue is also available in Control Panel. It inspects stored messages
 without consuming delivery. View includes the original request, response payload,
-timestamps and notification state. See [queue evidence](evidence/response-queue.md).
+timestamps and notification state.
 
 The former Latency tab is retired. Its bookmarks
 (`/ui/?section=control&tab=latency`) redirect to Request Logs.
@@ -821,14 +814,13 @@ paged and live results across saves in this browser. Use **Show** to restore a
 type or **Show all types** to clear several. Recording, AI history, direct links
 and Delete latest are unaffected. View includes the full record; names are
 current catalog labels and game time uses the server formatter. Other Roleplay
-destinations and unsupported event operations remain explicit gaps. See
-[evidence and action mapping](evidence/roleplay-events.md).
+destinations and unsupported event operations remain explicit gaps.
 
 ### Shell browser evidence
 
 The integrated shell has real-browser checks for donor tab dimensions/fonts,
 header emblem size, responsive wrapping and NPC card/detail routing against an
-isolated database. See [scope and limits](evidence/shell-browser.md). Those measurements describe the earlier tab labels.
+isolated database. Those measurements describe the earlier tab labels.
 
 ### Integration status
 
@@ -845,8 +837,7 @@ and overrides. Phase 2 (#272) remains a draft.
 Memories shows stored long-term records in a selected playthrough. Filter by
 public/private owner, participant, text/tags or source; View opens full literal
 text and provenance under those same filters. IDs retain full precision. The
-page is read-only: Edit/Delete/Sync need separate native contracts. See
-[the action map and validation limits](evidence/roleplay-memories.md).
+page is read-only: Edit/Delete/Sync need separate native contracts.
 
 ### Roleplay Background Life
 
@@ -876,7 +867,7 @@ Custom CSV or JSON downloads the complete custom set; JSON preserves nulls.
 Reset requires a complete JSON backup download request and explicit confirmation.
 Legacy four-column exports and creator files with `form_id` work too.
 Omitted columns preserve existing values. Transfers are capped at 2,000 rows
-and 4 MiB without partial results. See [evidence and limits](evidence/descriptions.md).
+and 4 MiB without partial results.
 
 ### Animations
 
@@ -900,8 +891,7 @@ category chips with counts, and **Test an NPC**. `action-catalog.js` groups the
 rows by category and filters them locally; without JavaScript every entry is
 shown in one list. The page edits the metadata and offer rules of every built-in
 and plugin content action (a plugin's `content.actions`); the donor editor's
-other write operations remain out of scope (see
-[the authoring boundary](evidence/action-editor-contract.md)).
+other write operations remain out of scope.
 The Narrator group's switches and caps are global; one narrator can still have
 narrator actions off on its Narrators page (Behaviour tab).
 
@@ -1001,7 +991,7 @@ block further syncs until reload while still allowing a status refresh.
 Authored additions stay unchanged. Factory replacement/hiding and authored
 metadata/dynamic quest actions remain explicit compatibility blockers under the
 user-approved CHIM model. Existing browsing and author forms keep their own
-page/script. See [the action map and evidence](evidence/oghma-administration.md).
+page/script.
 
 ### Authored Oghma transfers and recovery
 
@@ -1057,7 +1047,7 @@ Home → CHIM Stats → Detected Mods shows the server's latest recorded full/li
 plugin load order in pages of 50. The count excludes retained plugins with empty
 recorded prefixes; those rows are counted separately. Refresh restarts at the
 first page. This is a read-only, server-wide manifest viewer, independent of the
-active playthrough and game liveness. See [evidence and limits](evidence/home-actions.md).
+active playthrough and game liveness.
 
 ### Home Locations
 
@@ -1065,4 +1055,4 @@ Home → CHIM Stats → Locations browses shared game/curated locations plus pla
 locations in the selected playthrough, 50 at a time. With no active playthrough,
 only shared locations are shown. Game identities use plugin/local FormID;
 curated/player places use catalog IDs. This read-only list does not validate or
-trigger travel. See [scope and evidence](evidence/home-actions.md).
+trigger travel.

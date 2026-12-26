@@ -109,6 +109,4 @@ CHIM window for each still needs:
 | background_life.html | Enrollment/scheduler, actual activity/letters producer, scoped history, actor tracking/map calibration, spawn/delivery acknowledgements and recovery. Rumors are served by Dynamic Oghma (Add Rumor, lifetimes, rewind). |
 | debugger.html | Allowlisted byte-bounded redacted diagnostic reads and explicit timing provenance. The donor packaged page has no shipped caller; its Logs shortcut opens the remote control panel instead. |
 
-Current chim documents these boundaries in `ui/evidence/adventure-diary-contract.md`,
-`background-life-contract.md`, `quest-agent-contract.md` and `debug-view-api-contract.md`.
 The service browser does not modify the memory, diary or worker owners' systems.

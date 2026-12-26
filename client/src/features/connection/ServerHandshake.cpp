@@ -13,7 +13,6 @@
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/plugins/PluginSync.h"
-#include "features/imports/AutoImportSync.h"
 #include "features/bgl/BglNavGraph.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
@@ -222,8 +221,6 @@ namespace chim {
             }
             const auto pluginSync = capabilities->find("plugin_sync");
             result.pluginSync = pluginSync != capabilities->end() && pluginSync->is_boolean() && pluginSync->get<bool>();
-            const auto csvAutoImport = capabilities->find("csv_auto_import");
-            result.csvAutoImport = csvAutoImport != capabilities->end() && csvAutoImport->is_boolean() && csvAutoImport->get<bool>();
             const auto openMic = capabilities->find("open_mic");
             result.openMic = openMic != capabilities->end() && openMic->is_boolean() && openMic->get<bool>();
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
@@ -606,7 +603,6 @@ namespace chim {
         // The lock is released first. A dropped connection does not post an Interact receipt.
         InteractCompositions::get().onConnectionLost();
         PluginSync::get().onConnectionLost();
-        AutoImportSync::get().onConnectionLost();
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -683,7 +679,6 @@ namespace chim {
             }
         }
         PluginSync::get().onHandshake(toldGeneration, support, std::move(warning), incompatible);
-        AutoImportSync::get().onHandshake(toldGeneration, result.state == State::Compatible && result.csvAutoImport);
     }
 
     std::string ServerHandshake::serverVersion() const {

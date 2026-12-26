@@ -13,7 +13,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | Group | Settings |
 | --- | --- |
 | `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset` |
-| `director` | `llm.director_connector_id` is global. Director Mode is always on. It uses Standard when unassigned in Single Model Mode. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
+| `director` | `llm.director_connector_id` is global. Director Mode is always on. It uses Standard when unassigned in Single Model Mode. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the automatic director. |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
@@ -368,8 +368,7 @@ The two old Rechat decision settings (`ConfigManager::OLD_DECISION_SETTING_KEYS`
 definitions, connector settings or readable values. Rows and old global or
 profile presets that name them exactly stay stored and are skipped. A fresh
 preset write that names one is refused. Rechat order, strict replies and
-in-game authority are unchanged. See
-[Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
+in-game authority are unchanged.
 
 - Settings → Global → Conversations controls NPC turns and nearby groups.
   Mode, follow-up limit and chance rows remain stored for rollback.
@@ -585,11 +584,9 @@ current-turn level and skills message; the turn stays private),
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`
-(the NPC's recollections), `scene_notes` (the Director's scene notes for the current load, see
-[Dialogue API, "Director scene notes"](../../api/v1/dialogue/PLAN.md#director-scene-notes)), and
+(the NPC's recollections), `scene_notes` (the Director's scene notes for the current load), and
 `dialogue_target.equipment` (the equipped items the game read for the NPC the
-player addresses, independent of `nearby_actors` and its keys, see
-[Dialogue API, "Addressed NPC equipment"](../../api/v1/dialogue/PLAN.md#addressed-npc-equipment)),
+player addresses, independent of `nearby_actors` and its keys),
 and `nearby_actors.custom_state` (a short public fact a plugin attached to
 one admitted nearby actor; `nearby_actors` leaves those facts out as well, see
 Plugins, "Nearby actor custom state" (CHIM [`client/docs/plugins/`](../../../client/docs/plugins/README.md))).
@@ -954,7 +951,7 @@ All Global. See [`VisionManager`](../VisionManager/README.md).
 ### Speech input
 
 The push-to-talk route `POST /api/v1/speech/transcribe` reads this setting
-once per request (see `drivers/stt/PLAN.md`).
+once per request.
 
 | Key | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
@@ -963,8 +960,7 @@ once per request (see `drivers/stt/PLAN.md`).
 ### TTS pronunciation
 
 `TTSWrapper` respells words before a line is spoken, so the voice says them
-right while subtitles keep the written word (see `drivers/tts/PLAN.md`,
-"Speech text and pronunciation").
+right while subtitles keep the written word.
 
 | Key | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1126,7 +1122,7 @@ unassigned NPC's fallback.
 
 `dialogue.auto_greeting.enabled` (off by default) is a profile and NPC boolean.
 An explicit NPC Off replaces the profile. It does not follow the bored-line or
-post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/v1/dialogue/PLAN.md#npc-auto-greeting).
+post-combat comment settings.
 
 ## Auto Diary
 

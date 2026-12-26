@@ -31,7 +31,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 | `tools/oghma-npcs/` | Offline tooling that builds the `npcs` supplement from a game data dump; never run by the server. |
 | `resources/oghma/updates/skyrim-vanilla-v1/` | The pinned dynamic Oghma rules: `rules.json` and its `manifest.json`. |
 
-Storage follows the two-layer entity design (`core/dbmanager/PLAN.MD`):
+Storage follows the two-layer entity design:
 `OghmaArticle`, `OghmaCustom`, `OghmaCatalogState` and `OghmaSubject` in
 `core/entities/system`, their mapped bases in `core/entities/base`, and DAOs in
 `core/dbmanager/dao`.

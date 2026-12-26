@@ -15,8 +15,7 @@ the player's line, and the same cancellation. Push-to-talk keeps working beside 
    more calibrates the microphone (see Calibration). Both act when the key is released. It gives way
    to every other CHIM key.
 2. On the server, Settings > Models > Speech input: an STT connector (as for push-to-talk) and
-   **Open mic** on. The other settings there are described in the server's
-   `drivers/stt/PLAN.md` ("Open mic").
+   **Open mic** on.
 
 The plugin reads the settings from `GET /api/v1/speech/open-mic` after a compatible handshake that
 reports the `open_mic` capability. A server without it, a lost connection or an incompatible server
@@ -51,7 +50,7 @@ turns open mic off.
   first candidate frame (pre-roll), so the first word is kept.
 - **End.** `end_delay_ms` (default 800) of non-speech frames. 200 ms of that quiet is kept; the
   rest is trimmed. Less than `min_speech_ms` (default 400) of speech is dropped without a word.
-- **Length.** At 15 s the utterance is ended and **sent** (nobody is holding a key by mistake).
+- **Length.** At 30 s the utterance is ended and **sent** (nobody is holding a key by mistake).
 - **CPU.** One RMS and one libfvad call per 20 ms frame: well under 1% of one core.
 
 ## Not hearing NPCs or the game
@@ -65,7 +64,7 @@ turns open mic off.
   stops, every voice line is lowered to 35% (`AudioManager::setDuck`; no face or mouth change), so a
   false start only dips the NPC. A confirmed onset starts a take, and the take's hold stops the NPC (exactly
   what a push-to-talk key press does).
-- The server adds the **echo guard** and **filler filter** (`drivers/stt/PLAN.md`), and caps open
+- The server adds the **echo guard** and **filler filter**, and caps open
   mic uploads per minute.
 - No utterance starts while the game is paused, a CHIM window or the chat is open (the Prisma text
   field owns input), the game is not in front, the narrator is the chat target, a push-to-talk take

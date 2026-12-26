@@ -7,8 +7,7 @@ version is untested: it has not been run in game, with a microphone or with a sp
 evidence under "Earlier evidence" belongs to `5f19ef5` only.
 
 Hold `[Voice] PushToTalkKey`, speak, release. The server turns the recording into text and the
-text is sent to the NPC as if it had been typed. Off by default (`PushToTalkKey=0`). The server
-side is described in the chim server repository's `drivers/stt/PLAN.md`.
+text is sent to the NPC as if it had been typed. Off by default (`PushToTalkKey=0`).
 
 Scope: one physical NPC listener, chosen like a typed line. Narrators and other non-NPC characters
 are not supported by push-to-talk. Open mic (hands-free) reuses this take pipeline and is described
@@ -51,7 +50,7 @@ does not trigger a retry. Set the option back to 0 to use completed recordings e
 | Key | Meaning |
 | --- | --- |
 | `[Voice] PushToTalkKey` | DirectInput code held while speaking; `0` (default) turns push-to-talk off. A value equal to `[Chat] ToggleKey`, `[Utilities] ToggleKey`, `[Npcs] ActivateKey` or `[Npcs] ResetKey` is refused at load (logged) and push-to-talk stays off |
-| `[Voice] MaxSeconds` | Longest recording, 1 to 15 (default 15). Reaching it with the key still down discards the recording |
+| `[Voice] MaxSeconds` | Longest recording, 1 to 30 (default 30). Reaching it with the key still down discards the recording |
 | `[Voice] MicrophoneDeviceId` | Windows endpoint ID of the microphone to record from. Empty (default) uses the Windows default recording device. See "Choosing the microphone" |
 
 ### Choosing the microphone
@@ -94,7 +93,7 @@ The client has no speech provider setting. On the server, the recogniser is an S
 `stt.connector_id`. The choice is install-wide, with no profile or NPC override. The default `0`
 turns speech input off, and the server answers 503 until an administrator creates and chooses a
 connector; installation and migration choose none. The server no longer reads an `stt` block from
-`config/config.inc.php`. See "Configuration" in the server's `drivers/stt/PLAN.md`.
+`config/config.inc.php`.
 
 ## One take
 
@@ -153,8 +152,7 @@ same request as before. The client never sends the listener's name, recent words
 server looks up the name and decides whether to use it. A runtime (`FF`) listener's rid is sent, but
 the server never uses it for a name, and an NPC not registered yet (registration happens when the line
 is sent) gets no name. The upload's cancellation, focus checks, take and load checks and the NPC the
-line is finally sent to are unchanged. The server's rules, limits and privacy note are in "Listener
-name hint" in its `drivers/stt/PLAN.md`.
+line is finally sent to are unchanged.
 
 ## Cancellation
 
@@ -224,7 +222,7 @@ and the transcript's words are never logged.
   only when it writes, and the route does not poll the connection while cURL runs). The server allows
   one transcription at a time, so an immediate new take or retry may get 429 until the earlier
   provider call finishes or reaches its time limit (at most 20 seconds). The player is told the take
-  failed; nothing retries. See "Limitations" in the server's `drivers/stt/PLAN.md`.
+  failed; nothing retries.
 - `dialogue.cancel` covers the player's scopes only (`player`, `user_input`); replies of other scopes
   are not cancelled on the server and are only held back by the epoch while the hold lasts.
 - Any menu that opens and pauses the game ends a take, so reading a book while holding the key ends it.

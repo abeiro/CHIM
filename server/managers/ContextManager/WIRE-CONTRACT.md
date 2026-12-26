@@ -1,8 +1,8 @@
 # Context event wire contract
 
 What the DLL sends to `POST /api/v1/context/event` and what it gets back.
-The field-by-field rules of each event type are in [`README.md`](./README.md);
-the reasons and history are in [`PLAN.md`](./PLAN.md). This is the only wire
+The field-by-field rules of each event type are in [`README.md`](./README.md).
+This is the only wire
 the endpoint has: the captured "protocol 2" carriers described in older
 commits are not supported (see the last section).
 
@@ -189,7 +189,7 @@ What the server does:
 
 ## Not supported: protocol 2 (retired 2026-11-06)
 
-The B3 batch (see PLAN, "Retired batches") added a second carrier on this
+The B3 batch added a second carrier on this
 endpoint: `context.event` bodies with `origin` and `references`, and
 `type: context.physical_fact` bodies for item transfers and equipment
 changes, stored in `core_physical_observation`. Those bodies were refused

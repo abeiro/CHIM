@@ -77,8 +77,7 @@ characters removed, are trimmed and cut to 160 bytes, and become
 FormID. When the reader stopped at 500 stacks, `gold` is `null` (unknown)
 and `truncated` is true; `truncated` is also true when items were left out
 to stay within the limits. Reading the inventory is not bounded in frame
-time: `GetInventory` builds the whole engine inventory first. The server's
-rules are in CHIM `api/v1/dialogue/PLAN.md`, section 4.
+time: `GetInventory` builds the whole engine inventory first.
 
 The actor is named by `plugin` + `refid`, the FormID local to the plugin, as
 the server stores actors; `TESDataHandler::LookupForm` places it in the

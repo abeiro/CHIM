@@ -6,8 +6,6 @@ the payload produced by dialogue, health, or other application subsystems.
 
 The implementation is in
 [`MessageHandler.php`](MessageHandler.php).
-The architectural decisions and full implementation plan are documented in
-[`PLAN.md`](PLAN.md).
 
 ## Responsibilities
 
@@ -403,7 +401,6 @@ as completed.
 managers/MessageHandler/
 ├── MessageHandler.php
 ├── README.md
-├── PLAN.md
 ├── Message/
 │   ├── MessageDelivery.php
 │   ├── MessageEnvelope.php

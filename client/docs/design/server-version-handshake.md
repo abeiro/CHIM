@@ -399,8 +399,7 @@ as do legacy, mismatch, malformed, pending and offline answers.
 `ServerHandshake::timeSkipNearbyGeneration()` returns the connection number under the same
 conditions as `actionReceiptsGeneration()`. `ActionEvents` asks before it reads actors and again
 in the event's prepare step; a different generation, or a session that no longer matches, removes
-only `diary_nearby`. The skip, its identity, party and audience stay. The list contract and its
-gates are in [Context events](context-events-plan.md#time-skips-timeskip).
+only `diary_nearby`. The skip, its identity, party and audience stay.
 
 `smart_wait` is read by the same rule. `ServerHandshake::smartWaitGeneration()` returns the connection
 number only while it is exactly JSON `true`. The chat offers Smart Wait only then (and only with a selected

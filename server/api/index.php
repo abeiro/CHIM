@@ -220,11 +220,6 @@ if ($route === 'plugins/sync' || $route === 'plugins/sync/problem' || str_starts
     require __DIR__ . '/v1/plugins-sync.php';
     return;
 }
-// Automatic Data/CHIM/ CSV and JSON imports from the game run before plugin filters too.
-if ($route === 'imports/sync' || $route === 'imports/upload') {
-    require __DIR__ . '/v1/imports-sync.php';
-    return;
-}
 // The game's reports of plugin actions, overrides and actor state, comment results and the routes an
 // plugin's own plugin calls through CHIM run before any plugin filter too, so none can fake one.
 if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route', 'plugins/ask'], true)) {

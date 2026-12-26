@@ -1254,7 +1254,7 @@ violent and nonviolent deltas match the published amount and zero on the other
 pool. It does not write a compensating correction and it does not retry. A receipt
 that does not match the stored message, or that arrives after cancel, supersession,
 reconnect or a new load, is refused. The action-specific reasons are
-`bounty_added` and `bounty_overflow`. The dialogue plan lists shared reasons.
+`bounty_added` and `bounty_overflow`.
 
 Not verified with a live model or in game.
 
@@ -1295,7 +1295,7 @@ current Gold001 at least equal to the quote, and no int32 overflow. It calls
 pools to read zero and the player's gold to fall by the bound quote. Confiscation
 is requested by that call and is not a separate observation. A partial or unread
 result is not retried and is not corrected. The action-specific reason is
-`bounty_paid`. The dialogue plan lists the shared reasons.
+`bounty_paid`.
 
 Not verified with a live model or in game.
 
@@ -1376,7 +1376,7 @@ field. It is bound to `owner_rid`, `character_id`, `origin_request_id`,
 `chain_id` and `session_id`. A line that still holds `action_receipts` also
 gets top-level `action_receipt: 1`. There is no observation. The native peer
 opens `TrainingMenu` and reports `menu_opened` only for the captured trainer.
-The dialogue plan lists the other reasons. The donor handler has no range gate
+The donor handler has no range gate
 or cooldown. The game owns the skill change and the fee.
 
 Not verified with a live model or in game.

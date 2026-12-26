@@ -1,7 +1,7 @@
 # BglManager: Background Life
 
 Background Life (BGL) lets chosen NPCs live their own day while the player is
-elsewhere. The full design and the phases are in [PLAN.md](PLAN.md). This file
+elsewhere. This file
 describes what is built: phase 1, the roster and position tracking, and
 phase 2, the inner life (thoughts, diaries and letters). Nearby participants can fight
 and take loot when their encounter rules allow it. Letters stay stored; courier handoff

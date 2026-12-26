@@ -1,19 +1,16 @@
 # AGENT.md: documentation index
 
-Where to find each document in this repository. Start with `README.md`,
-`PLAN.md` and the architecture, build and code rules below, then read the document of the
+Where to find each document in this repository. Start with `README.md`
+and the architecture, build and code rules below, then read the document of the
 component you work on.
 
 ## Project-wide
 
 - [`README.md`](./README.md): **Overview.** What CHIM is, its design principles, links to all docs and recent changes.
-- [`PLAN.md`](./PLAN.md): **Architecture plan.** Components, request/response flow via notify-server, persistence rules and directory layout.
 - [Architecture](#architecture), [Build, test and lint](#build-test-and-lint) and [Code conventions](#code-conventions) below: **Coding guidelines.** Architecture summary, how to test and lint, and the code conventions.
 
 ## Core, API and UI
 
-- [`core/dbmanager/PLAN.MD`](./core/dbmanager/PLAN.MD): **Database and entities.** Doctrine ORM and Migrations, the two-layer entity design and DAO bridges.
-- [`api/v1/dialogue/PLAN.md`](./api/v1/dialogue/PLAN.md): **Dialogue API.** Request contract, LLM/TTS generation, result payload, spoken/cancel reports, freshness, conversation continuity (`conversation_id`), explicit group conversations, Director instructions, scene notes, and the multi-actor Director scene plan and spoken-line preparation.
 - [`api/v1/tts/README.md`](./api/v1/tts/README.md): **Voice samples and preview API.** `POST /api/v1/tts/voice-sample` from the DLL's voice export, conversion to WAV and how cloning TTS providers use the samples; `/api/v1/tts/voice-preview` for hearing an NPC's saved voice from the UI.
 - [`core/entities/GESTURE_CATALOG.md`](./core/entities/GESTURE_CATALOG.md): **Gesture catalog.** Global `core_gesture_variant`: the 36 shipped Skyrim gesture variants and their Enabled switches.
 - [`core/entities/NPC_TASKS.md`](./core/entities/NPC_TASKS.md): **NPC persistent tasks.** Reminder or destination tasks per NPC and playthrough: authored definitions kept across loads, explicit completions rewound to the loaded save, the published local `/api/v1/edit/npc-tasks` route, the NPC's own `create_task` / `resolve_task` dialogue actions and the same-time save limits.
@@ -23,8 +20,6 @@ component you work on.
 
 ## Drivers and workers
 
-- [`drivers/llm/PLAN.md`](./drivers/llm/PLAN.md): **LLM drivers.** `LLMWrapper`, OpenAI/OpenRouter drivers, streaming lifecycle, JSON response parsing and logging.
-- [`drivers/tts/PLAN.md`](./drivers/tts/PLAN.md): **TTS drivers.** `TTSWrapper`, PocketTTS, Inworld, Chatterbox, XTTS, OmniVoice, Cartesia and ElevenLabs drivers, async lifecycle, audio cache rules and voice filters.
 - [`workers/README.md`](./workers/README.md): **Background workers.** Worker rules, `bin/worker.php`, and the plugin-events and NPC memory workers.
 
 ## Plugins
@@ -36,39 +31,31 @@ component you work on.
 
 - [`managers/README.md`](./managers/README.md): **Managers overview.** Table of all managers, design rules, namespaces and how to add a new one.
 - [`managers/ActionsManager/README.md`](./managers/ActionsManager/README.md): **ActionsManager.** Actions offered in the prompt, and the Follow, Wait, Sit, Sleep and Release companion orders: request flag, reply field and checks.
-- [`managers/BglManager/README.md`](./managers/BglManager/README.md): **Background Life (BGL).** Phases 1 and 2 are built: roster from NPC settings, `bgl/roster` and `bgl/positions` APIs, `core_bgl_position` with place resolution, the `bgl-track` worker; the `bgl-life` worker with thoughts (`bgl.thought`), diaries and letters, their memory sources, and the `bgl/run` (Run now) and `bgl/journal` APIs, and the Roleplay → Background Life UI page. The full design and roadmap are in [`PLAN.md`](./managers/BglManager/PLAN.md).
+- [`managers/BglManager/README.md`](./managers/BglManager/README.md): **Background Life (BGL).** Phases 1 and 2 are built: roster from NPC settings, `bgl/roster` and `bgl/positions` APIs, `core_bgl_position` with place resolution, the `bgl-track` worker; the `bgl-life` worker with thoughts (`bgl.thought`), diaries and letters, their memory sources, and the `bgl/run` (Run now) and `bgl/journal` APIs, and the Roleplay → Background Life UI page.
 - [`managers/BookManager/README.md`](./managers/BookManager/README.md): **BookManager.** Stores books the player reads in `core_book` and records `book.read` events; book summary, companion reading and the private narrator book reading (`generate` with `book`).
 - [`managers/CharacterManager/README.md`](./managers/CharacterManager/README.md): **CharacterManager.** NPC profile and current state (`extended_data.state`) for the prompt, and the checks of the listener inventory and the condition snapshot a dialogue request carries.
 - [`managers/ConfigManager/README.md`](./managers/ConfigManager/README.md): **ConfigManager.** Declared settings, dotted keys, global/profile/NPC scopes and their resolution.
-- [`managers/ConfigManager/PLAN.md`](./managers/ConfigManager/PLAN.md): **Settings hierarchy plan.** Decisions taken (implemented) and next steps for the edit API and UI.
 - [`managers/ContextManager/README.md`](./managers/ContextManager/README.md): **ContextManager.** Game event taxonomy, DLL event contract, dialogue lifecycle and context selection.
-- [`managers/ContextManager/PLAN.md`](./managers/ContextManager/PLAN.md): **ContextManager plan.** Event table design, references, context assembly, status, retired batches (W0, B2, B3), the archive migration, and inventory and physical facts (server path implemented, DLL sender not yet; wire rules in `WIRE-CONTRACT.md`).
 - [`managers/ContextManager/WIRE-CONTRACT.md`](./managers/ContextManager/WIRE-CONTRACT.md): **Context event wire.** The `POST /api/v1/context/event` body, player examples, physical facts (item transfers, equipment changes), answers, and the retired protocol 2.
 - [`managers/Diary/PLAYER.md`](./managers/Diary/PLAYER.md): **Player diary.** Switches, provider consent, manual entries and the completed time-skip consumer.
 - [`managers/DecisionManager/README.md`](./managers/DecisionManager/README.md): **DecisionManager.** `TypedChoice`: one short LLM call that picks from a closed list of options, with probabilities, a time limit and the caller's fallback; rules for callers and the answer format.
 - [`managers/PluginManager/README.md`](./managers/PluginManager/README.md): **Plugin host.** Host classes, how hooks run and fail safely, deferred events and plugin states.
-- [`managers/PluginManager/PLAN.md`](./managers/PluginManager/PLAN.md): **Plugins plan.** Agreed decisions and phases; phases 1 to 5 done, distribution pending.
 - [`managers/FactionManager/README.md`](./managers/FactionManager/README.md): **FactionManager.** Faction memberships from npc.add, their names and visibility, prompt blocks, profile rule matching and the Factions page.
 - [`managers/GameRpc/README.md`](./managers/GameRpc/README.md): **GameRpc.** Synchronous calls to the running game through notify-server `/rpc`, methods and errors.
 - [`managers/ListenerManager/README.md`](./managers/ListenerManager/README.md): **ListenerManager.** Splits a reply among several listeners; rotation rules and player aliases.
 - [`managers/LocationManager/README.md`](./managers/LocationManager/README.md): **LocationManager.** Location catalog by plugin + local FormID, markers, hierarchy, holds and global positions; the DLL's `locations/batch` and `locations/upsert` contract.
-- [`managers/LocationManager/PLAN.md`](./managers/LocationManager/PLAN.md): **LocationManager plan.** Stable location catalog built by the DLL export (nothing imported from the legacy table), load-order-independent references, curated and player rows, global map positions, DLL export from the Utilities window and future "near X" placement.
 - [`managers/MemoryManager/README.md`](./managers/MemoryManager/README.md): **MemoryManager.** Builds the prompt's memories section; recall via MiniMe or full-text search; the per-request memory recall audit (`core_memory_recall_audit`).
 - [`managers/McpAdapter/README.md`](./managers/McpAdapter/README.md): **McpAdapter.** The `/api/v1/mcp` endpoint for an AI agent, including administrator access, who may call it and the edit API route each tool uses.
 - [`managers/AssistantManager/README.md`](./managers/AssistantManager/README.md): **AssistantManager.** The distro assistant: the chat bubble on every page and the in-game target, its tools (reads, direct changes, SQL and game actions), Core operations client and routes.
 - [`managers/MessageHandler/README.md`](./managers/MessageHandler/README.md): **MessageHandler.** Durable outbound message queue for the DLL: lifecycle, public API and notifications.
-- [`managers/MessageHandler/PLAN.md`](./managers/MessageHandler/PLAN.md): **MessageHandler plan.** Data model, states, request IDs, timestamp cancellation and status.
 - [`managers/NpcRegistration/README.md`](./managers/NpcRegistration/README.md): **NPC registration contract.** `POST /api/v1/npc/add`, the WebSocket result, voices and activation.
-- [`managers/NpcRegistration/PLAN.md`](./managers/NpcRegistration/PLAN.md): **NPC registration plan.** Identity, two-step flow, data changes and runtime (FF) references.
 - [`managers/NpcPlanManager/README.md`](./managers/NpcPlanManager/README.md): **NPC plans.** The assistant's multi-step NPC errands: steps, tools, the `npc-plan` worker, the `npc_plan.step.*` game calls and save/load rewinds.
 - [`managers/OghmaManager/README.md`](./managers/OghmaManager/README.md): **OghmaManager.** Skyrim knowledge articles for the prompt: catalog import, access tags, authored additions and retrieval limits.
 - [`managers/PromptManager/README.md`](./managers/PromptManager/README.md): **PromptManager.** Renders a `DialogueContext` into LLM messages from editable templates.
 - [`managers/SentimentManager/README.md`](./managers/SentimentManager/README.md): **Sentiments.** NPC → player feelings vector and labels learned by the `sentiments` worker with the decision model, snapshots in `core_npc_sentiment_snapshot`, the decision reply cache `tmp_sentiment_decision_cache`, the prompt block, the editor route, the NPC → NPC start rows from bio seeds and the Phase 2 (NPC → NPC learning) design.
 - [`managers/ReferenceResolver/README.md`](./managers/ReferenceResolver/README.md): **ReferenceResolver contract.** Load order from the DLL and how runtime IDs are sent and resolved.
-- [`managers/ReferenceResolver/PLAN.md`](./managers/ReferenceResolver/PLAN.md): **ReferenceResolver plan.** Turning runtime IDs into stable references: model, FormID decoding and status.
 - [`managers/ReplyReview/README.md`](./managers/ReplyReview/README.md): **ReplyReview.** Player ratings of stored NPC replies, the rating summary per connector and model, and side-by-side replays on other connectors that never reach the game.
 - [`managers/SaveState/README.md`](./managers/SaveState/README.md): **SaveState contract.** What the DLL sends so NPC data follows saves and loads on one timeline.
-- [`managers/SaveState/PLAN.md`](./managers/SaveState/PLAN.md): **SaveState plan.** Save points, NPC history, restoring on load, retention and status.
 - [`managers/WorldManager/README.md`](./managers/WorldManager/README.md): **WorldManager.** Location, game date/time and crosshair item for the prompt; hold and weather pending.
 
 ## Architecture

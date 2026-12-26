@@ -95,6 +95,7 @@ use Chim\Managers\BglManager\BglEncounterBroker;
 use Chim\Managers\BglManager\BglEncounterResolution;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\BglManager\BglMerchants;
@@ -1220,6 +1221,9 @@ final class BglLifeWorker implements WorkerInterface
                 . json_encode($options, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)
                 . ($nearby ? '. Otherwise omit action.' : '. Otherwise use your usual actions or omit action.')];
         }
+        // Plugins that name the bgl_thought turn kind add notes for the run and may change its messages.
+        $messages = (new DialogueTurnHooks(TurnKind::BGL_THOUGHT, (string) $capture['playthrough_id'], (int) $input['gamets'],
+            $unit['character_id'], $input['name']))->prompt("npc:{$unit['character_id']}", $messages);
         $answer = $completion->complete($messages, true, [
             'purpose' => self::PURPOSE,
             'request_id' => "npc:{$unit['character_id']}",
@@ -1752,7 +1756,7 @@ final class BglLifeWorker implements WorkerInterface
             $result['action'] = null;
         }
         $runId = BglRun::insert($run + ['status' => 'done', 'thought' => $result['thought'], 'error' => null]);
-        ContextEvent::record(
+        CoreEvents::bglRecorded(ContextEvent::record(
             $run['playthrough_id'],
             ContextEventType::BglThought->value,
             $run['gamets'],
@@ -1770,7 +1774,7 @@ final class BglLifeWorker implements WorkerInterface
             null,
             null,
             new DateTimeImmutable('now', new DateTimeZone('UTC'))
-        );
+        ));
         if ($result['diary'] !== null && ($input['diary_due'] ?? true)) {
             BglDiary::insert([
                 'playthrough_id' => $run['playthrough_id'],
@@ -1780,7 +1784,7 @@ final class BglLifeWorker implements WorkerInterface
                 'location_id' => $input['location_id'],
                 'text' => $result['diary'],
             ]);
-            ContextEvent::record(
+            CoreEvents::bglRecorded(ContextEvent::record(
                 $run['playthrough_id'],
                 ContextEventType::BglDiary->value,
                 $run['gamets'],
@@ -1794,7 +1798,7 @@ final class BglLifeWorker implements WorkerInterface
                 null,
                 null,
                 new DateTimeImmutable('now', new DateTimeZone('UTC'))
-            );
+            ));
         }
         $letterId = null;
         if ($result['letter'] !== null) {

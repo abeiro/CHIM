@@ -2,6 +2,7 @@
 
 #include "net/ApiClient.h"
 
+#include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 
@@ -352,7 +353,7 @@ namespace chim {
     }
 
     void ApiClient::SpeechStream::append(std::string_view argSamples, const Headers& argHeaders) {
-        // The recorder bounds the entire take to 15 seconds. Never block it on network I/O.
+        // The recorder bounds the entire take to 30 seconds. Never block it on network I/O.
         std::lock_guard lock(mutex);
         pending.append(argSamples);
         if (attempted) {
@@ -419,7 +420,7 @@ namespace chim {
             // Allow the normal WAV budget so a slow CPU does not trigger a duplicate upload.
             const int finalSeconds = probe->get_header_value("X-Chim-Speech-Mode") == "local" ? UPLOAD_TIMEOUT_SECONDS : 6;
             client.set_read_timeout(finalSeconds);
-            client.set_max_timeout(std::chrono::seconds(17 + finalSeconds));
+            client.set_max_timeout(std::chrono::seconds(static_cast<int>(Config::MAX_VOICE_SECONDS) + 2 + finalSeconds));
             std::uint32_t sent = 0;
             const auto send = [&](std::size_t, httplib::DataSink& argSink) {
                 std::string chunk;
@@ -554,18 +555,6 @@ namespace chim {
         // The graph is about a megabyte of JSON; the answer is one short status object.
         return postBinary("/api/v1/bgl/nav-graph", argBody, "application/json", argStop, {}, std::chrono::seconds(NAV_GRAPH_TIMEOUT_SECONDS),
             16 * 1024);
-    }
-
-    ApiResponse ApiClient::postAutoImportSync(const std::string& argBody, std::stop_token argStop) const {
-        // Sends the scanned Data/CHIM/ hash list and reads which filenames the server wants uploaded.
-        return postBinary("/api/v1/imports/sync", argBody, "application/json", argStop, {},
-            std::chrono::seconds(AUTO_IMPORT_SYNC_TIMEOUT_SECONDS), 64 * 1024);
-    }
-
-    ApiResponse ApiClient::postAutoImportFile(const std::string& argPath, const std::string& argBytes, const char* argMime,
-        std::stop_token argStop) const {
-        // Uploads one bounded CSV or JSON file and reads the compact JSON summary answer.
-        return postBinary(argPath, argBytes, argMime, argStop, {}, std::chrono::seconds(AUTO_IMPORT_UPLOAD_TIMEOUT_SECONDS), 64 * 1024);
     }
 
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,

@@ -1306,8 +1306,6 @@ use explicit actor/base identities; labels never identify NPCs. Registration
 application now runs only inside new-NPC creation. The dedicated browser editor
 supports authoring and recovery. `GET /npc/{id}/biography-application` returns its durable
 application report or null when no authored template matched; it never reapplies.
-See [the contract and evidence](../../../ui/evidence/biography-templates.md) for
-routes, document fields, caps, conflict behavior and remaining integration work.
 
 `POST /npc/{id}/biography/generate` with body `{}` writes the NPC's biography
 (core, background, personality, occupation, speech style) and returns it as
@@ -1468,8 +1466,7 @@ source values or malformed containers. It includes at most 2,000 profiles and
 4 MiB of combined metadata/labels, checked before fetching, with no partial
 batch. No destinations returns 409. Only POST, exact paths/body properties and
 no query filters are accepted; responses are `no-store`. This is not a connector
-copy, whole-profile clone, preset application or default-profile switch. See
-[the evidence and limits](../../../ui/evidence/profile-setting-copy.md).
+copy, whole-profile clone, preset application or default-profile switch.
 
 ### Named profile settings presets
 
@@ -1501,8 +1498,7 @@ malformed metadata returns 409 and changes nothing. A key that is not a native
 profile setting is refused by name, never dropped. Original CHIM files
 (`chim-profile-settings-preset`) are refused with the names of their settings,
 which have no exact native equivalent. Answers are `no-store`; writes accept no
-query parameters. There is no delete operation, as in the original page. See
-[the evidence and limits](../../../ui/evidence/profile-settings-presets.md).
+query parameters. There is no delete operation, as in the original page.
 
 ## Scoped memory records
 
@@ -1526,8 +1522,7 @@ Unknown timeline/row or an excluded detail returns 404; oversized detail returns
 
 Both paths are GET-only, `no-store`, snapshot reads. No memory worker, retrieval,
 embedding, source or save/load behavior is invoked or changed. Generic memory
-CRUD is separate and is not this port's reconciliation/recovery contract. See
-[the action map and evidence](../../../ui/evidence/roleplay-memories.md).
+CRUD is separate and is not this port's reconciliation/recovery contract.
 
 GET `/playthrough/{uuid}/memory-characters` accepts only `q` (literal
 case-insensitive name search, at most 128 characters; empty lists the first
@@ -1721,8 +1716,7 @@ their listed methods. PostgreSQL custom table locks exclude existing custom
 writers across review checks and writes; failures roll back the whole operation.
 There are no schema, runtime lookup, catalog import, worker or provider changes.
 The Descriptions web screen adapts the donor's four-column UTF-8 CSV to this
-native contract; JSON is used for null-preserving backups. See
-[validation and remaining gates](../../../ui/evidence/descriptions.md).
+native contract; JSON is used for null-preserving backups.
 
 ## Animation packs and switches
 
@@ -1785,8 +1779,7 @@ bundle errors do not expose paths or raw filesystem warnings.
 CHIM's additive authored model remains intact. Donor replacement, factory
 hiding/restoration, authored aliases/categories and dynamic quest entries are
 explicit incompatible actions, as approved for this port; they are not silently
-translated into additions. The native transfer contract follows below; see
-[the action map and UI evidence](../../../ui/evidence/oghma-administration.md).
+translated into additions. The native transfer contract follows below.
 
 ## Native authored Oghma transfer and recovery
 
@@ -1842,7 +1835,6 @@ never accepted. Unsupported saved provenance refuses transfer/removal without
 conversion. These endpoints preserve CHIM's additive model; donor whole-article
 CSV replacement and other incompatible actions remain blocked. The authored
 management page adapts these operations without reserializing document numbers.
-See [evidence and limits](../../../ui/evidence/oghma-administration.md).
 
 ### Dynamic Oghma appends and quest milestones
 
@@ -2070,8 +2062,7 @@ automatically retry an unknown write outcome. The DAO refuses an enclosing
 caller transaction rather than report an uncommitted card write as complete.
 The card control sends only explicit typed intent/expectation, verifies the
 reply, and blocks stale/unknown outcomes until a full reload. It updates the
-confirmed flag in place; Reload NPCs refreshes ordering and filters. See
-`ui/evidence/npc-favorite.md` for source/API/DOM evidence and open browser gates.
+confirmed flag in place; Reload NPCs refreshes ordering and filters.
 
 ### Pronunciation catalog and draft text preview
 
@@ -2100,7 +2091,7 @@ and scoped pronunciation are not supplied by these routes.
 Native output-overflow fallback is preserved: when replacements would exceed
 65536 bytes, the original text is returned with changed:false. That value means
 no output change, not proof that no rule matched. Unexpected failures log only
-a fixed pronunciation marker and exception class. See `ui/evidence/pronunciations.md`.
+a fixed pronunciation marker and exception class.
 
 ## Event-calendar month counts
 
@@ -2115,11 +2106,10 @@ The response contains every day (at most 31), counts and explicit time bounds.
 Pre-epoch game dates are unavailable/null, not empty observed history. Pending/
 cancelled dialogue, memory recalls and unknown types are excluded. This is a
 read prerequisite, not Adventure's narrated day view, export or Diaries.
-See [calendar evidence](../../../ui/evidence/event-calendar-read.md).
 
 Days with events: GET /api/v1/edit/event-calendar/days?playthrough={uuid}&clock=game|utc lists the most recent days that have happened observations, newest first, for the Adventure journal. Optional `limit` (1–100, default 60) and `before` (a game day, or a UTC date YYYY-MM-DD) page back; `after` (same forms, not with `before`) instead lists the next days after it, oldest first, so the journal can step to the following day. Each day has `game_day` and its Tamrielic `label` (game clock) or `date` (UTC), plus `events` and `quests` (quest objectives shown) counts; `more` says whether earlier days exist. The selection matches month counts. It is one grouped read in a read-only snapshot; unknown scope is 404 and invalid arguments are 400.
 
-Calendar day records: GET /api/v1/edit/event-calendar/day requires explicit playthrough plus clock=utc and date=YYYY-MM-DD, or clock=game and day=0. Optional limit (1–100, default 50) and offset (0–1000000, default 0) bound the page. Selection matches month counts. IDs/game times are strings. Stored narrative previews are capped at 4000 Unicode characters with text_length/text_truncated; no other payload is exposed. See ui/evidence/event-calendar-day-read.md for scope and evidence limits.
+Calendar day records: GET /api/v1/edit/event-calendar/day requires explicit playthrough plus clock=utc and date=YYYY-MM-DD, or clock=game and day=0. Optional limit (1–100, default 50) and offset (0–1000000, default 0) bound the page. Selection matches month counts. IDs/game times are strings. Stored narrative previews are capped at 4000 Unicode characters with text_length/text_truncated; no other payload is exposed.
 
 Day records also return `label_source=current_catalog`, `location_id` (string or null),
 `location_name` (string or null), and `location_name_truncated`. A location name is
@@ -2129,8 +2119,7 @@ available only for shared locations or locations belonging to the selected playt
 order and unresolved entries. Each preview includes `character_id` (exact string or null),
 `player`, `role`, `role_truncated`, `name` and `name_truncated`. Names are current catalog
 labels, not historical snapshots. Name previews stop at 255 Unicode characters, roles at
-64. Runtime reference IDs and arbitrary participant metadata are not projected. See
-`ui/evidence/adventure-day-presentation.md` for validation and remaining UI limits.
+64. Runtime reference IDs and arbitrary participant metadata are not projected.
 
 Day records also include `game_clock` (the existing native clock's date, time,
 period; null for negative legacy game ticks) and `recorded_at_utc` (UTC ISO time
@@ -2184,7 +2173,7 @@ after headers logs a fixed marker and never appends JSON to the CSV.
 
 Roleplay offers Current Day and Entire Adventure Log links to these native
 downloads. Browser transfer/keyboard/layout acceptance is separate from API and
-simulated DOM checks. See `ui/evidence/adventure-exports.md` for evidence/limits.
+simulated DOM checks.
 
 ## AI Quest Manager
 
@@ -2253,7 +2242,7 @@ unchanged.
 While a revision is active and the game reports it as not complete, each cast
 NPC gets one `current_quest` section with the quest's title and briefing. The
 NPC gets it only when answering the player's ordinary typed or spoken line
-addressed directly to it (see `api/v1/dialogue/PLAN.md`). An active quest
+addressed directly to it. An active quest
 cannot gain a cast, because its revision is locked; stop it from the game
 first (below), then edit and activate the new revision.
 

@@ -5,7 +5,7 @@ relevant events when a dialogue prompt is generated.
 
 The implementation lives in
 [`ContextManager/`](../ContextManager/). This directory contains
-the architectural plan and this contract/implementation document.
+this contract/implementation document.
 
 ## Responsibilities
 
@@ -373,8 +373,7 @@ manager.
 [`WIRE-CONTRACT.md`](./WIRE-CONTRACT.md) is the reference for this endpoint:
 every body is the ordinary `context.event` above. The captured "protocol 2"
 bodies (`origin`, `references`, `type: context.physical_fact`) and the old
-`core_physical_observation` store were never reachable and were removed; see
-[`PLAN.md`](./PLAN.md), "Retired batches (W0, B2, B3)". Item transfers and
+`core_physical_observation` store were never reachable and were removed. Item transfers and
 equipment changes are now ordinary `npc.action` events with a detail row
 (`npc.action` below and the wire contract, "Physical facts"); the DLL does
 not send them yet.
@@ -630,8 +629,7 @@ related to or cancelled with its exchange.
 `dialogue` events through
 [`DialogueEventRecorder`](DialogueEventRecorder.php), in the playthrough the
 request was spoken in: its validated `playthrough_id`, admitted only while
-that playthrough was the active one (see `api/v1/dialogue/PLAN.md`, sections
-4 and 12). That route never falls back to the active playthrough. Only
+that playthrough was the active one. That route never falls back to the active playthrough. Only
 admission checks it: these events, and the context read for the reply, are
 written and read after the `202` without checking it again.
 
@@ -690,14 +688,13 @@ messages of the `player` and `user_input` scopes (all of them, one
 `cancelDialogueForMessages($ids, $reason, ['cancel_gamets' => ..., 'cancel_gametm' => ...])`
 with the reason from the body (default `player_cancel`). A reply still being
 generated cannot complete its cancelled message, so its own request cancels
-its event too. See [dialogue/PLAN.md §10c](../../api/v1/dialogue/PLAN.md).
+its event too.
 
 ## Playback report (`dialogue/spoken`)
 
 `POST /api/v1/dialogue/spoken` closes the NPC reply when the game reports
 playback. [`DialogueSpokenHandler`](DialogueSpokenHandler.php) holds the
-rules; see [dialogue/PLAN.md §10b](../../api/v1/dialogue/PLAN.md) for the
-full contract.
+rules.
 
 ```json
 {"type": "dialogue.spoken", "playthrough_id": "<uuid>", "message_id": 62,
@@ -949,7 +946,7 @@ candidates. The candidate pool is `max_events` × 4.
 
 ## Prompt sections
 
-`buildContext()` also fills `DialogueContext::$sections` (see the plan). When
+`buildContext()` also fills `DialogueContext::$sections`. When
 `DialogueContextRequest::$npcCharacterId` is set, only `dialogue`,
 `ambient_dialogue` and `menu_dialogue` events where that NPC is in
 `characters_present` are candidates. The NPC's profile, the world, knowledge,
@@ -983,7 +980,7 @@ section is `''`, so neither the plugin hooks that receive the sections nor
 the prompt see private text. Shown text is kept exactly as stored; only
 `PromptManager` escapes it, and it drops a blank one. Callers that do not set
 the flag, such as Background Life and the dynamic biography worker, get no
-player background (see the plan).
+player background.
 
 On the dialogue route the playthrough ID is the request's validated origin,
 fixed before the `202`; the active playthrough is never read. The text is read
