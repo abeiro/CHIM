@@ -11,8 +11,10 @@
  * picks one of a fixed list of genres or none; a genre becomes a fixed, server-written cue, never
  * provider text. An ordinary reply never waits for it: genreAfterReply() asks once the reply is out, the genre is kept on
  * that reply's event, and storedCue() gives the next turn of the conversation its cue. Only a Multichat follow-up asks
- * before the reply (cue()), because the same decision picks its timing. Nothing of the request or reply is written to the LLM request log or the driver's
- * payload log; only TypedChoice's usual INFO line is logged.
+ * before the reply (cue()), because the same decision picks its timing. Each call writes TypedChoice's usual INFO line. On the
+ * dedicated decision connector the request and reply are also kept in the LLM request log under the purpose
+ * "decision.scene.classifier" ("decision.dialogue.rechat.turn" for a Multichat timing request), without recent_dialogue.
+ * Small writes neither to the request log nor to the chat driver's payload log.
  */
 declare(strict_types=1);
 
@@ -99,6 +101,18 @@ final class SceneClassifier
      */
     public static function dialogueLines(DialogueContext $context, ?string $conversationId, string $requestId): array
     {
+        return array_column(self::dialogueEntries($context, $conversationId, $requestId), 'line');
+    }
+
+    /**
+     * The same lines as dialogueLines(), oldest first, each with its speaker, its listener and its full text.
+     *
+     * The listener is the name the history line stored, or an empty string when it has none.
+     *
+     * @return list<array{line: string, speaker: string, listener: string, text: string}>
+     */
+    public static function dialogueEntries(DialogueContext $context, ?string $conversationId, string $requestId): array
+    {
         if ($conversationId === null) {
             return [];
         }
@@ -132,7 +146,12 @@ final class SceneClassifier
                 break;
             }
             $budgetBytes -= strlen($text);
-            $lines[] = $text;
+            $lines[] = [
+                'line' => $text,
+                'speaker' => $line['speaker'],
+                'listener' => is_string($line['listener'] ?? null) ? $line['listener'] : '',
+                'text' => $line['text'],
+            ];
         }
 
         return array_reverse($lines);
