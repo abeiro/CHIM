@@ -7224,9 +7224,23 @@ function processDialogue(
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
             // ($rechat, an NPC's follow-up turn) is not. See DialogueActions::resolverRuns().
+            // The reply named no action. Every action offered to the reply model is asked about (ActionResolver::resolve()
+            // agreed mode), by the decision model or the chat connector alike: the player's line and the reply may still
+            // agree on one, or, on a follow-up turn, the NPC's own line may say it does one. With no connector at all, the
+            // narrower agreed-order check below runs.
+            $agreedMode = null;
+            if ($actionIntent === '' && $twoStep && $groupProposals === null && $resolvable !== []
+                && is_string($modelData['message'] ?? null) && trim($modelData['message']) !== ''
+                && array_filter(ActionResolver::decisionConnectors($config), static fn (?int $id): bool => $id !== null) !== []
+                && DialogueActions::resolverRuns('order', $resolvable, $listener !== null, $rechat !== null, $observation !== null,
+                    false, $journalGrounded)) {
+                $agreedMode = ActionFollowUp::isTurn($pluginTurn) ? (string) $pluginTurn['instruction'] : '';
+                $actionIntent = trim($modelData['message']);
+            }
             if ($groupProposals === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
                 $readsGuardActions, $journalGrounded)) {
-                $resolverIntent = $actionIntent;
+                // Agreed mode names no action of the reply's own, so nothing is noted as unfulfilled when none is chosen.
+                $resolverIntent = $agreedMode === null ? $actionIntent : '';
                 // On the shared model, let the game play validated words while the decision runs.
                 // Only a separate, cancellable message may carry the action. Rechat, songs and
                 // plugin actions can still change the ending, so keep their original ordering.
@@ -7246,7 +7260,7 @@ function processDialogue(
                         $queueSegments($lines, false);
                     }
                     $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
-                    $showPlayerSpeech($actionIntent);
+                    $showPlayerSpeech($agreedMode === null ? $actionIntent : '');
                     $sendRemainingLines($lines, ['action' => '', 'gesture' => ''] + $fields);
                     $release?->__invoke();
                     $release = null;
@@ -7285,9 +7299,11 @@ function processDialogue(
                     $offersRemove ? $removeGearInventory : null,
                     order: PlayerLineDelivery::isCheatLine($input),
                     toastAsDrink: $seatedToast,
-                    amountHistory: $rendered['sceneEntries'] ?? []
+                    amountHistory: $rendered['sceneEntries'] ?? [],
+                    agreed: $agreedMode
                 );
-                $actionFeedback = match ($decisionFailure) {
+                // In agreed mode the player asked for nothing the game must explain, so a failed or unsure answer is silent.
+                $actionFeedback = $agreedMode !== null ? null : match ($decisionFailure) {
                     ChoiceResult::REASON_LOW_CONFIDENCE => 'unclear',
                     ChoiceResult::REASON_CALL_FAILED, ChoiceResult::REASON_TIMEOUT,
                     ChoiceResult::REASON_NO_CONNECTOR, ChoiceResult::REASON_INVALID_ANSWER => 'unavailable',
