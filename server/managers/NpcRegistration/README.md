@@ -5,7 +5,7 @@ manages it, and whether it is active. Send the load order first (see `../Referen
 
 See [Automatic NPC profiles](profile-rules.md) to choose an initial profile for newly registered NPCs.
 
-Authored [biography templates](../../ui/evidence/biography-templates.md) can also
+Authored [biography templates](../../api/v1/editing/README.md#authored-npc-biography-templates) can also
 fill a newly created NPC inside its registration transaction. They match explicit
 stable actor/base identities, never names. Existing registrations are not
 rewritten. `GET /api/v1/edit/npc/{character_id}/biography-application` reads the

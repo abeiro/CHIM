@@ -2,7 +2,7 @@
 
 Status: implemented 2026-11-09 (`features/locations/LocationExport`, `ui/UtilitiesView`). Not built or tested in game yet.
 Server side: `POST /api/v1/locations/batch` and `POST /api/v1/locations/upsert` in chim
-(`managers/LocationManager/README.md`, plan in `managers/LocationManager/PLAN.md`).
+(`managers/LocationManager/README.md`).
 
 ## Why
 

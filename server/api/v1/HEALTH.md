@@ -149,25 +149,22 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
 - `server.capabilities.npc_auto_greeting`: the JSON literal `true` on a server that
   admits `dialogue.npc_greeting` on `POST /api/v1/dialogue/request`, queues it
   in the companion-comment slot, returns `result.kind` `npc_greeting`, accepts
-  `npc_greeting_only: true` on cancel, and keeps the lease described in
-  [Dialogue API, "NPC auto greeting"](./dialogue/PLAN.md#npc-auto-greeting).
+  `npc_greeting_only: true` on cancel, and keeps the lease.
   An older server would treat the request as an ordinary dialogue turn, so the
   game sends it only after this value is `true`.
 - `server.capabilities.continue_speaking`: the JSON literal `true` on a server
   whose `dialogue/observe` route answers `dialogue.input_mode` `continue` with
-  no text or observation, as described in
-  [Dialogue API, "Continue Speaking"](./dialogue/PLAN.md#continue-speaking). An
+  no text or observation. An
   older server refuses that input mode with 400.
 - `server.capabilities.continue_scene_note`: the JSON literal `true` on a server
   whose Continue Speaking turn accepts `dialogue.scene_note`, the `chain_id` of
   a Director scene note of the same load, and has the NPC react to that note
-  (the chat's Inject & Chat, see
-  [Dialogue API, "Inject & Chat"](./dialogue/PLAN.md#inject--chat)). An older
+  (the chat's Inject & Chat). An older
   server ignores the field and only carries the conversation on.
 - `server.capabilities.chat_delivery_extras`: the JSON literal `true` on a server
   whose `dialogue.request` accepts `dialogue.speech_mode` `close`,
   `dialogue.player_mood_custom` and a game-sent `rechat_mode` of `group` or
-  `random` (see [Dialogue API](./dialogue/PLAN.md)). An older server refuses
+  `random`. An older server refuses
   `close`, `group` and `random` with 400, so the game sends them only after
   this value is `true`.
 - `server.capabilities.auto_chat_suggestions`: when true, the chat can call
@@ -175,8 +172,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   Without it the game keeps typed Auto Chat and never requests previews.
 - `server.capabilities.auto_chat`: the JSON literal `true` on a server whose
   `dialogue.request` accepts `dialogue.auto_chat` and answers the player line
-  it writes from the typed instruction (see
-  [Dialogue API, "Auto Chat"](./dialogue/PLAN.md#auto-chat)). An older server
+  it writes from the typed instruction. An older server
   refuses the field with 400, so the game sends it only after this value is
   `true`. A line no player line could be written for is refused with 409
   `{"error": "auto_chat_unavailable"}`.
@@ -189,8 +185,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   field, so the game sends it only after this value is `true`.
 - `server.capabilities.cheat_console` is retired and no longer reported: Cheat
   Mode is never offered a console command. Console commands are the in-game
-  assistant's (`server.capabilities.assistant_console`). See
-  [Dialogue API, "Console commands"](./dialogue/PLAN.md#console-commands).
+  assistant's (`server.capabilities.assistant_console`).
 - `server.capabilities.npc_hypnosis`: the JSON literal `true` on a server that
   answers `POST /api/v1/npc/hypnosis` (the chat's Hypnosis): `npc.hypnosis.apply`
   rewrites the addressed NPC's personality, speech style and active goals from the player's
@@ -259,8 +254,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   that, on a direct line carrying the integer flag `take_held_item: 1` and
   `held_item` `{"rid", "name"}` (the object the player holds with the grab key),
   tells the NPC what the player holds, offers the action `take_held_item` and
-  publishes `dialogue.action` with `result.take_held_item` `{"item_rid"}` (see
-  [Dialogue API, "Take the held item"](./dialogue/PLAN.md#take-the-held-item)).
+  publishes `dialogue.action` with `result.take_held_item` `{"item_rid"}`.
   The game sends the flag only after this value is `true`.
 - `server.capabilities.narrator_actions`: the JSON literal `true` on a server
   that reads `narrator_actions` (a list of `narrator_spawn_item`,
@@ -274,17 +268,14 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `spawn_npc`. The game lists them only after this value is `true`.
 - `server.capabilities.director_scene_notes`: `true` on a server that accepts
   `dialogue.director.note` on `POST /api/v1/dialogue/director-note` and keeps
-  its text from request hooks (see
-  [Dialogue API, "Director scene notes"](./dialogue/PLAN.md#director-scene-notes)).
+  its text from request hooks.
   An older server answers that route with 404 only after its request hooks
   saw the body, so the game sends a note only on the same `true` rule as below.
 - `server.capabilities.director_scene`: `true` on a server that accepts
   `dialogue.director.scene` on `POST /api/v1/dialogue/director-scene`,
   publishes one checked plan on `dialogue.director.scene` with each line's
   `audio_file`, and accepts a spoken line on
-  `POST /api/v1/dialogue/director-scene/line` (see
-  [Dialogue API, "Director scene plan"](./dialogue/PLAN.md#director-scene-plan)
-  and [Dialogue API, "Director scene line"](./dialogue/PLAN.md#director-scene-line)).
+  `POST /api/v1/dialogue/director-scene/line`.
   The plan route does not dispatch actions. The line route prepares the
   existing argument-free `dialogue.action` envelopes for that line,
   `follow_actor` or `inspect` only when that actor's scene offer included
@@ -311,8 +302,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   dialogue route reads `dialogue_target_equipment` (the addressed NPC's own
   equipped items) from a direct player turn, validates it against that turn
   and NPC, and removes it from the body before the body is stored, logged or
-  passed to request and prompt hooks (see
-  [Dialogue API, "Addressed NPC equipment"](./dialogue/PLAN.md#addressed-npc-equipment)).
+  passed to request and prompt hooks.
   It is independent of `nearby_equipped_items`; the game sends the field only
   on the same `true` rule as below.
 - `server.capabilities.time_skip_nearby`: the JSON literal `true` when native
@@ -383,8 +373,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   top-level integer `action_receipt: 1` on a core `inspect`, `inspect_surroundings`,
   `check_inventory`, `end_conversation`, `sheathe_weapon`, `come_closer`, `equip_gear`, `remove_gear`, `forgive_crime`, `open_inventory`, `accept_gift`, `add_bounty`, `pay_bounty`, `training` or companion-order `dialogue.action` from that line. The game then reports one terminal outcome
   to `POST /api/v1/dialogue/action-receipt`. An older server does not know the
-  field. The game sends it only on the same `true` rule as below. See
-  [Dialogue API, "Action receipts"](./dialogue/PLAN.md#action-receipts).
+  field. The game sends it only on the same `true` rule as below.
 - `server.capabilities.npc_perception`: the JSON literal `true` on a server that
   reads `npc_perception` (an NPC's point-of-view scan: `{owner_rid, cell?, tags}`) on a
   request for that NPC's reply: `dialogue.request` (owner `routing.listener_rid`),
@@ -411,8 +400,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   request hooks, and may publish `dialogue.action` with
   `result.action` `inspect_surroundings` and `result.inspect_surroundings`
   `true`. An older server has no such field. An older game omits the flag, and
-  targeted `inspect` is unchanged. See
-  [Dialogue API, "Inspect surroundings"](./dialogue/PLAN.md#inspect-surroundings).
+  targeted `inspect` is unchanged.
 - `server.capabilities.check_inventory`: the JSON literal `true` on a
   server that reads integer `check_inventory: 1` from an original direct
   player line, removes it before the body is stored, logged or passed to
@@ -423,8 +411,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   so the server sends no target, item or amount. `ListInventory` is an alias of
   donor `CheckInventory` and is not a second action. An older server has no such
   field. An older game omits the flag. Targeted `inspect` and
-  `inspect_surroundings` are unchanged. See
-  [Dialogue API, "Check inventory"](./dialogue/PLAN.md#check-inventory).
+  `inspect_surroundings` are unchanged.
 - `server.capabilities.sheathe_weapon`: the JSON literal `true` on a server
   that reads integer `sheathe_weapon: 1` from an original direct player line,
   removes it before the body is stored, logged or passed to request hooks, and
@@ -432,8 +419,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `result.sheathe_weapon` `true`. The result has no target, amount or closing
   message id. The native peer checks that the answering actor is still a drawn,
   awake, conscious follower before it sheathes. An older server has no such
-  field. An older game omits the flag. See
-  [Dialogue API, "Sheathe weapon"](./dialogue/PLAN.md#sheathe-weapon).
+  field. An older game omits the flag.
 - `server.capabilities.come_closer`: the JSON literal `true` on a server
   that reads integer `come_closer: 1` from an original direct player line,
   removes it before the body is stored, logged or passed to request hooks, and
@@ -442,7 +428,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   closing message id. The client walks that NPC toward the player. The donor
   seed pins cooldown 120 in-game seconds from the published action, for that
   character and playthrough. Publication starts the hold. Older clients
-  omit the flag and receive no offer. See [Come Closer](./dialogue/PLAN.md#come-closer).
+  omit the flag and receive no offer.
 - `server.capabilities.use_soulgaze`: the JSON literal `true` on a server
   that reads integer `use_soulgaze: 1` from an original direct player line,
   removes it before the body is stored, logged or passed to request hooks, and
@@ -453,8 +439,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   connector. The hold is 300 in-game seconds from the published action, for
   that character and playthrough. The JPEG is a later
   `POST /api/v1/vision/describe` and does not start a follow-up line. Older
-  clients omit the flag and receive no offer. See
-  [Use Soul Gaze](./dialogue/PLAN.md#use-soul-gaze).
+  clients omit the flag and receive no offer.
 - `server.capabilities.toast`: the JSON literal `true` on a server that
   reads integer `toast: 1` from an original direct player line, removes it
   before the body is stored, logged or passed to request hooks, and may
@@ -465,8 +450,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   standing and awake. The donor seed at HerikaServer `015c076e` pins cooldown
   60 in-game seconds from the published action, for that character and
   playthrough, on the same issued timeline as come closer and stored as
-  action `toast`. Older clients omit the flag and receive no offer. See
-  [Toast](./dialogue/PLAN.md#toast).
+  action `toast`. Older clients omit the flag and receive no offer.
 
 - `server.capabilities.remove_gear` must be JSON `true` for the game to send integer
   `remove_gear: 1` on a direct line. The listener must be outside combat and have a worn
@@ -478,8 +462,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `result.action` `equip_gear` and `result.equip_gear` set to the offered
   `{base_rid, base_plugin}`. The form comes from the fenced listener inventory.
   The native peer equips that form on the same actor and does not create an
-  item. An older server has no such field. An older game omits the flag. See
-  [Dialogue API, "Equip gear"](./dialogue/PLAN.md#equip-gear).
+  item. An older server has no such field. An older game omits the flag.
 
 - `server.capabilities.forgive_crime`: the JSON literal `true` on a server
   that reads integer `forgive_crime: 1` from an original direct player line,
@@ -491,8 +474,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   closing message id. The native peer uses synchronous TESFaction setters for
   that same guard and faction, then reads both crime-gold components and keeps
   the change only when both are zero. It does not take a payment or arrest.
-  An older server has no such field. An older game omits the flag. See
-  [Dialogue API, "Forgive crime"](./dialogue/PLAN.md#forgive-crime).
+  An older server has no such field. An older game omits the flag.
 
 - `server.capabilities.open_inventory`: the JSON literal `true` on a server
   that reads integer `open_inventory: 1` from an original direct player line,
@@ -501,8 +483,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `result.open_inventory` `true`. The result has no target, item, amount or
   closing message id. The native peer chooses the menu. A negotiated receipt
   may use reason `menu_opened`, `menu_not_observed`, `throttled` or `pending`.
-  An older server has no such field. An older game omits the flag. See
-  [Dialogue API, "Open inventory"](./dialogue/PLAN.md#open-inventory).
+  An older server has no such field. An older game omits the flag.
 - `server.capabilities.add_bounty`: the JSON literal `true` on a server
   that reads integer `add_bounty: 1` from an original direct player line,
   removes it before the body is stored, logged or passed to request hooks, and
@@ -515,8 +496,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   nonviolent. Custom is nonviolent. The native peer adds that gold on the game
   thread and reports `applied` only when both crime-gold deltas match.
   The action-specific reasons are `bounty_added` and `bounty_overflow`.
-  An older server has no such field. An older game omits the flag. See
-  [Dialogue API, "Add bounty"](./dialogue/PLAN.md#add-bounty).
+  An older server has no such field. An older game omits the flag.
 - `server.capabilities.pay_bounty`: the JSON literal `true` on a server
   that reads integer `pay_bounty: 1` from an original direct player line,
   removes it before the body is stored, logged or passed to request hooks, and
@@ -528,8 +508,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `PlayerPayCrimeGold(true, false)` once and reports `applied` only when both
   debt pools read zero and the player's gold fell by the quote. The
   action-specific reason is `bounty_paid`.
-  An older server has no such field. An older game omits the flag. See
-  [Dialogue API, "Pay bounty"](./dialogue/PLAN.md#pay-bounty).
+  An older server has no such field. An older game omits the flag.
 
 - `server.capabilities.accept_gift`: the JSON literal `true` on a server
   that reads integer `accept_gift: 1` from an original direct player line,
@@ -538,8 +517,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   `result.accept_gift` `true`. The result has no target, item, amount or
   closing message id. The native peer opens the gift menu. Receipt reasons
   match `open_inventory`. An older server has no such field. An older game
-  omits the flag. See
-  [Dialogue API, "Accept gift"](./dialogue/PLAN.md#accept-gift).
+  omits the flag.
 
 - `server.capabilities.training`: the JSON literal `true` on a server
   that reads integer `training: 1` from an original direct player line,
@@ -550,8 +528,7 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   fee or closing message id. `menu_opened` requires a fresh `TrainingMenu`
   for the same trainer. The server does not apply a
   distance gate or a cooldown. An older server has no such field. An older
-  game omits the flag. See
-  [Dialogue API, "Training"](./dialogue/PLAN.md#training).
+  game omits the flag.
 
 - `server.capabilities.interact_compositions`: the JSON literal `true` on a
   server that serves code-owned player Interact compositions. The value is
@@ -722,31 +699,31 @@ this route once more. This keeps the server stateless; see the plugin's
 A mismatch is only logged. No request is refused because of it: dialogue and
 every other route work as before. An older plugin ignores the new fields.
 
-- `server.capabilities.end_conversation` is JSON literal `true` when direct player dialogue can negotiate `end_conversation: 1`. Both action resolution modes publish a separate `dialogue.action` identifying the exact closing reply. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#end-conversation).
-- `server.capabilities.sheathe_weapon` is JSON literal `true` when direct player dialogue can negotiate `sheathe_weapon: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.sheathe_weapon` true and no closing message id. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#sheathe-weapon).
-- `server.capabilities.come_closer` is JSON literal `true` when direct player dialogue can negotiate `come_closer: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.come_closer` true and no target, cooldown or closing message id. Rechat is excluded. The action is offered only after the client sends the flag and the actor's in-game hold is clear. See [the dialogue protocol](dialogue/PLAN.md#come-closer).
-- `server.capabilities.use_soulgaze` is JSON literal `true` when direct player dialogue can negotiate `use_soulgaze: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.use_soulgaze` true and no target, cooldown or closing message id. Rechat and Director are excluded. The action is offered only after the client sends the flag, the server switch is on, the listener has a vision connector, and the actor's 300-second in-game hold is clear. See [the dialogue protocol](dialogue/PLAN.md#use-soul-gaze).
-- `server.capabilities.equip_gear` is JSON literal `true` when direct player dialogue can negotiate `equip_gear: 1` beside `dialogue_actions: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.equip_gear` set to one fenced base form. Rechat, Director and ambient turns are excluded. See [the dialogue protocol](dialogue/PLAN.md#equip-gear).
+- `server.capabilities.end_conversation` is JSON literal `true` when direct player dialogue can negotiate `end_conversation: 1`. Both action resolution modes publish a separate `dialogue.action` identifying the exact closing reply. Rechat is excluded.
+- `server.capabilities.sheathe_weapon` is JSON literal `true` when direct player dialogue can negotiate `sheathe_weapon: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.sheathe_weapon` true and no closing message id. Rechat is excluded.
+- `server.capabilities.come_closer` is JSON literal `true` when direct player dialogue can negotiate `come_closer: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.come_closer` true and no target, cooldown or closing message id. Rechat is excluded. The action is offered only after the client sends the flag and the actor's in-game hold is clear.
+- `server.capabilities.use_soulgaze` is JSON literal `true` when direct player dialogue can negotiate `use_soulgaze: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.use_soulgaze` true and no target, cooldown or closing message id. Rechat and Director are excluded. The action is offered only after the client sends the flag, the server switch is on, the listener has a vision connector, and the actor's 300-second in-game hold is clear.
+- `server.capabilities.equip_gear` is JSON literal `true` when direct player dialogue can negotiate `equip_gear: 1` beside `dialogue_actions: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.equip_gear` set to one fenced base form. Rechat, Director and ambient turns are excluded.
 
-- `server.capabilities.forgive_crime` is JSON literal `true` when direct player dialogue can negotiate `forgive_crime: 1` beside a fenced guard bounty with a known positive total in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.forgive_crime` `{faction_rid, faction_plugin}` and no closing message id. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#forgive-crime).
-- `server.capabilities.open_inventory` is JSON literal `true` when direct player dialogue can negotiate `open_inventory: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.open_inventory` true and no target, item, amount or closing message id. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#open-inventory).
-- `server.capabilities.accept_gift` is JSON literal `true` when direct player dialogue can negotiate `accept_gift: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.accept_gift` true and no target, item, amount or closing message id. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#accept-gift).
-- `server.capabilities.add_bounty` is JSON literal `true` when direct player dialogue can negotiate `add_bounty: 1` beside a fenced guard bounty with a known total, including zero, in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.add_bounty` `{faction_rid, faction_plugin, crime_type, amount, violent}`. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#add-bounty).
-- `server.capabilities.consume` is JSON literal `true` when direct player dialogue can offer a bound inventory item for Consume. See [the dialogue protocol](dialogue/PLAN.md#consume).
-- `server.capabilities.give_gold_to` is JSON literal `true` when direct player dialogue can negotiate `give_gold_to: 1` beside `dialogue_actions: 1`. Both resolution modes publish a separate `dialogue.action` with `result.give_gold_to` set to `{recipient_rid, amount}`. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#give-gold-to).
-- `server.capabilities.give_item_to` is JSON literal `true` when direct player dialogue can negotiate `give_item_to: 1` beside `dialogue_actions: 1`. Both resolution modes publish a separate `dialogue.action` with `result.give_item_to` set to `{recipient_rid, base_rid, amount}`. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#give-item-to).
-- `server.capabilities.follow_actor` is JSON literal `true` when direct player dialogue can negotiate `follow_actor: 1` beside `dialogue_actions: 1`. Both resolution modes publish one `dialogue.action` with `result.follow_actor` set to `{target_rid}`. Selecting the player publishes `target_rid: "00000014"` and uses the existing Follow Player execution in the client. A published follow claims the donor 60-second hold without blocking that order. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#follow-actor).
-- `server.capabilities.combat_actions` is JSON literal `true` when direct player dialogue can negotiate `attack: 1`, `brawl: 1` and `surrender: 1` (with `combat_targets` for attack) beside `dialogue_actions: 1` and `action_receipts: 1`. Each action is still off until its metadata switch is turned on. Resolver lines publish one receipt-marked `dialogue.action` with `result.<action>` set to `{target_rid}`; the game confirms with the player first. See [the dialogue protocol](dialogue/PLAN.md#combat-actions).
+- `server.capabilities.forgive_crime` is JSON literal `true` when direct player dialogue can negotiate `forgive_crime: 1` beside a fenced guard bounty with a known positive total in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.forgive_crime` `{faction_rid, faction_plugin}` and no closing message id. Rechat is excluded.
+- `server.capabilities.open_inventory` is JSON literal `true` when direct player dialogue can negotiate `open_inventory: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.open_inventory` true and no target, item, amount or closing message id. Rechat is excluded.
+- `server.capabilities.accept_gift` is JSON literal `true` when direct player dialogue can negotiate `accept_gift: 1`. Both action resolution modes publish a separate `dialogue.action` with `result.accept_gift` true and no target, item, amount or closing message id. Rechat is excluded.
+- `server.capabilities.add_bounty` is JSON literal `true` when direct player dialogue can negotiate `add_bounty: 1` beside a fenced guard bounty with a known total, including zero, in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.add_bounty` `{faction_rid, faction_plugin, crime_type, amount, violent}`. Rechat is excluded.
+- `server.capabilities.consume` is JSON literal `true` when direct player dialogue can offer a bound inventory item for Consume.
+- `server.capabilities.give_gold_to` is JSON literal `true` when direct player dialogue can negotiate `give_gold_to: 1` beside `dialogue_actions: 1`. Both resolution modes publish a separate `dialogue.action` with `result.give_gold_to` set to `{recipient_rid, amount}`. Rechat is excluded.
+- `server.capabilities.give_item_to` is JSON literal `true` when direct player dialogue can negotiate `give_item_to: 1` beside `dialogue_actions: 1`. Both resolution modes publish a separate `dialogue.action` with `result.give_item_to` set to `{recipient_rid, base_rid, amount}`. Rechat is excluded.
+- `server.capabilities.follow_actor` is JSON literal `true` when direct player dialogue can negotiate `follow_actor: 1` beside `dialogue_actions: 1`. Both resolution modes publish one `dialogue.action` with `result.follow_actor` set to `{target_rid}`. Selecting the player publishes `target_rid: "00000014"` and uses the existing Follow Player execution in the client. A published follow claims the donor 60-second hold without blocking that order. Rechat is excluded.
+- `server.capabilities.combat_actions` is JSON literal `true` when direct player dialogue can negotiate `attack: 1`, `brawl: 1` and `surrender: 1` (with `combat_targets` for attack) beside `dialogue_actions: 1` and `action_receipts: 1`. Each action is still off until its metadata switch is turned on. Resolver lines publish one receipt-marked `dialogue.action` with `result.<action>` set to `{target_rid}`; the game confirms with the player first.
 - `server.capabilities.travel_to` is JSON literal `true` when direct player dialogue can negotiate `travel_to: 1` with `travel_to_destinations` beside `dialogue_actions: 1`. The chosen attested place becomes a Background Life dialogue drive (`bgl.drive.for_dialogue`), as Return home does; no `dialogue.action` is published. See the ActionsManager README.
 - `server.capabilities.move_to` is JSON literal `true` when direct player dialogue can negotiate `move_to: 1` with `move_to_targets` beside `dialogue_actions: 1`. The resolver path publishes one receipt-marked `dialogue.action` with `result.move_to` set to `{target_rid}`.
 - `server.capabilities.set_pace` is JSON literal `true` when direct player dialogue can negotiate `set_pace: 1` with `set_pace_options` beside `dialogue_actions: 1`. The resolver path publishes one receipt-marked `dialogue.action` with `result.set_pace` set to `{pace}`.
-- `server.capabilities.cast_spell` is JSON literal `true` when this server strips `cast_spell`, `cast_spell_executor`, and `cast_spell_offer` from an original dialogue line. It does not mean the client can cast. `cast_known_spell` is listed only when that line also sends integer `cast_spell_executor: 1` and bound action receipts. A published cast is one marked `dialogue.action` whose `result.cast_known_spell` is a complete selection. An unmarked or incomplete cast is not sent. See [the dialogue protocol](dialogue/PLAN.md#cast-known-spell).
+- `server.capabilities.cast_spell` is JSON literal `true` when this server strips `cast_spell`, `cast_spell_executor`, and `cast_spell_offer` from an original dialogue line. It does not mean the client can cast. `cast_known_spell` is listed only when that line also sends integer `cast_spell_executor: 1` and bound action receipts. A published cast is one marked `dialogue.action` whose `result.cast_known_spell` is a complete selection. An unmarked or incomplete cast is not sent.
 - `server.capabilities.take_gold_from_player` is JSON boolean `true` when the server supports confirmed gold requests. A direct player line can negotiate integer `take_gold_from_player: 1` beside `dialogue_actions: 1`. The action is disabled by default in Action Catalog metadata. Enabled requests can return a bound `gold_request` on the first NPC reply or, in two-step mode, on `dialogue.action`. The client asks the player before attempting the transfer.
 - `server.capabilities.rent_room` is JSON boolean `true` when the server supports confirmed room rentals. The native client negotiates integer `rent_room: 1` beside `dialogue_actions: 1` on a direct player line after qualifying the innkeeper and exact bed. The room fee is the server policy value, 10 gold by default. A `room_offer` on `dialogue.action` is a proposal for confirmation, regardless of decision mode.
 - `server.capabilities.hire_carriage` is JSON boolean `true` when the server supports confirmed carriage rides. The client negotiates integer `hire_carriage: 1` and a nonempty `carriage_destinations` list beside `dialogue_actions: 1` on the original direct player line. Both decision modes send one `carriage_offer` tied to the closing reply. The client confirms the fare and verifies arrival before it attempts payment.
 - `server.capabilities.hire_ferry` is JSON boolean `true` when the server supports confirmed ferry rides. The client sends integer `hire_ferry: 1` and a nonempty `ferry_destinations` list beside `dialogue_actions: 1` on the original direct player line. The `ferry_offer` identifies the selected destination and fare and is bound to the ferryman's closing reply.
-- `server.capabilities.arrest_player` is JSON literal `true` when direct player dialogue can negotiate integer `arrest_player: 1` for a current guard with a known crime jurisdiction. Both resolution modes bind the jurisdiction and final NPC reply. See [the dialogue protocol](dialogue/PLAN.md#arrest-player).
-- `server.capabilities.pay_bounty` is JSON literal `true` when direct player dialogue can negotiate `pay_bounty: 1` beside a fenced guard bounty with a known positive total in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.pay_bounty` `{faction_rid, faction_plugin, amount}` and `result.closing_message_id` set to the last NPC reply. Rechat is excluded. See [the dialogue protocol](dialogue/PLAN.md#pay-bounty).
+- `server.capabilities.arrest_player` is JSON literal `true` when direct player dialogue can negotiate integer `arrest_player: 1` for a current guard with a known crime jurisdiction. Both resolution modes bind the jurisdiction and final NPC reply.
+- `server.capabilities.pay_bounty` is JSON literal `true` when direct player dialogue can negotiate `pay_bounty: 1` beside a fenced guard bounty with a known positive total in a faction the active manifest owns. Both action resolution modes publish a separate `dialogue.action` with `result.pay_bounty` `{faction_rid, faction_plugin, amount}` and `result.closing_message_id` set to the last NPC reply. Rechat is excluded.
 - `server.capabilities.make_follower` is JSON boolean `true` when the server supports explicit follower recruitment. The client sends integer `make_follower: 1` beside `dialogue_actions: 1` on the original direct player line. The action binds the speaking NPC and the closing reply, and it carries no model-supplied target or arguments.
 
 A compatible client sends the optional `nearby_actor_factions` sample only when this

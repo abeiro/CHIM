@@ -20,16 +20,12 @@ Design principles:
 
 ## Documentation
 
-Architecture and project-wide guidance are in [`PLAN.md`](./PLAN.md).
 Component documentation lives alongside its code:
 
-- API: [`api/v1/dialogue/PLAN.md`](./api/v1/dialogue/PLAN.md); the generic edit API
+- API: the generic edit API
   for the UI and MCP is in [`api/v1/editing/README.md`](./api/v1/editing/README.md).
-- AI integrations: [`drivers/llm/PLAN.md`](./drivers/llm/PLAN.md),
-  [`drivers/tts/PLAN.md`](./drivers/tts/PLAN.md) and
-  [`drivers/stt/PLAN.md`](./drivers/stt/PLAN.md) (push-to-talk speech input).
-- Managers: [`managers/README.md`](./managers/README.md), with local plans
-  and contracts in `managers/<Name>/PLAN.md` and `README.md` (including
+- Managers: [`managers/README.md`](./managers/README.md), with local
+  contracts in `managers/<Name>/README.md` (including
   ContextManager, MessageHandler, NpcRegistration, ReferenceResolver,
   SaveState, CharacterManager, PromptManager, WorldManager, and
   ConfigManager).
@@ -41,11 +37,11 @@ Component documentation lives alongside its code:
 
 - **Follow-up turn after an action.** Every built-in action that reports a receipt (except the ones with a comment of their own: inspect, surroundings, inventory, Soul Gaze, bounties, and end conversation, arrest, attack, brawl, vampire feed and the narrator actions) has a **Follow-Up Turn** switch and a **Follow-Up Direction** text in Configuration > Actions. With the switch on, once the game reports the action `applied`, the NPC gets one more turn of its own with its actions offered, so it can go on from the result: take the item the player holds, then eat or equip it. The turn is a full core turn (`GameBridge::startTurn`, no Rechat), so no client change is needed. Off by default; at most one follow-up per player line. See [`managers/ActionsManager/README.md`](managers/ActionsManager/README.md#follow-up-turn).
 
-- **Reply moods resolved for the face.** Each `npc_reply` `dialogue.result` now carries `speech.expression`: the game expression (`name`), canonical `emotion`, `intensity` (0 to 1), override `strength` and `clear_on_end`, resolved on the server from the model's mood and `emotion_intensity` with a wide synonym table (`sarcastic`, `smug`, `playful`, `worried`, `slightly annoyed`...). It is `null` for an unknown mood. `mood` and `emotion_intensity` are unchanged, so the current plugin works as before; a later plugin change can use the new fields. See [`api/v1/dialogue/PLAN.md`](api/v1/dialogue/PLAN.md#10-result-payload).
+- **Reply moods resolved for the face.** Each `npc_reply` `dialogue.result` now carries `speech.expression`: the game expression (`name`), canonical `emotion`, `intensity` (0 to 1), override `strength` and `clear_on_end`, resolved on the server from the model's mood and `emotion_intensity` with a wide synonym table (`sarcastic`, `smug`, `playful`, `worried`, `slightly annoyed`...). It is `null` for an unknown mood. `mood` and `emotion_intensity` are unchanged, so the current plugin works as before; a later plugin change can use the new fields.
 
 - **Dynamic profiles no longer evolve from nothing.** The `dynamic-biography` worker skips any update with fewer than `biography.dynamic.min_update_events` (5) new events: a newer version of the NPC’s Recollections (internally middle-term) alone no longer makes an NPC due, and "Update profile now" is refused (`too_few_events`). The NPC editor adds **Force update** (`POST .../biography/dynamic/refresh` with `{"force": true}`), which updates anyway; the prompt then says little happened, and the recent developments may answer `UNCHANGED` to keep the previous note. Each update now also shows how the NPC sees the player (the learned attitude dialogue uses). See [`workers/README.md`](workers/README.md#dynamic-biography).
 
-- **The answering NPC looks at the player at once.** The `202` answer of `POST /api/v1/dialogue/request` now carries `responder_rid` for a typed or spoken player line to an NPC: the NPC that will answer, after plugins and admission. The DLL turns that NPC's head to the player right away, while the player's subtitle shows and the reply is generated. Older clients ignore it. See [`api/v1/dialogue/PLAN.md`](api/v1/dialogue/PLAN.md).
+- **The answering NPC looks at the player at once.** The `202` answer of `POST /api/v1/dialogue/request` now carries `responder_rid` for a typed or spoken player line to an NPC: the NPC that will answer, after plugins and admission. The DLL turns that NPC's head to the player right away, while the player's subtitle shows and the reply is generated. Older clients ignore it.
 
 - **NPC profile versions.** Ordinary edits of an NPC's biography, profile text and structured goals keep the previous allowlisted values in `core_npc_profile_revision`, in the same transaction as the edit. A write that does not change those fields stores nothing. `core_npc_history` remains the game-save copy and is not used here. Identity, actor links, voice, profile assignment, settings, the legacy relationships text, playthrough relationships, plugin state and other metadata are left as they are.
   - `GET /api/v1/edit/npc/{character_id}/profile-revisions` returns `character_id`, `revision` (integer witness: `0` when no previous version is stored, otherwise the newest `revision_id`), `profile_hash` (64 lowercase hex, SHA-256 of the canonical current allowlisted values), `retention` (`30`), `count` and `versions`. Each version is `revision_id`, `created_at` and `profile` (the allowlisted fields only, never the legacy `relationships` text). The list is newest first, at most 30 versions, and does not include the current profile. No query parameters. The response is `no-store`.

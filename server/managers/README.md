@@ -52,7 +52,7 @@ Current managers include:
 | [`ServerStatus`](./ServerStatus/) | Checks PHP extensions, pending migrations, server plugins and the notification server for the root page, which redirects to the UI when all is ready. |
 
 Each manager should document its contract and implementation in a local
-`README.md` and, where useful, maintain a `PLAN.md` for architectural work.
+`README.md`.
 
 ## What belongs in `lib/`
 
@@ -166,7 +166,6 @@ When adding a manager:
 4. Define typed input/output contracts.
 5. Inject external collaborators where practical.
 6. Add a local `README.md` describing the public contract.
-7. Add or update a `PLAN.md` when the design is not yet complete.
 8. Add targeted tests under `tests/<Name>/`.
 9. Run `composer dump-autoload` after changing Composer mappings.
 10. Validate the API and command-line callers that use the manager.

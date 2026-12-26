@@ -6,8 +6,7 @@ once the LLM reply is validated.
 
 It splits one reply among listeners; it does not keep a conversation across
 exchanges. An explicit group conversation narrows only who may answer a Rechat
-turn, not who a line is spoken to: see
-[`api/v1/dialogue/PLAN.md`](../../api/v1/dialogue/PLAN.md), section 19.
+turn, not who a line is spoken to.
 
 `ReplyChunker` cuts the reply first and asks the router about each sentence.
 See [Long replies](#long-replies).
@@ -76,7 +75,7 @@ WHERE character_id = 42;
 its own voice request and its own `dialogue.result`, so the first line can
 play before the model has finished. A short reply stays one line. A Rechat
 reply is cut the same way, while it arrives only for a game that sends
-`rechat_streaming: true` (see the dialogue plan, "Streamed Rechat").
+`rechat_streaming: true`.
 
 The numbers in these rules are the defaults of the
 [line limits](#line-limits), and the marks of [other scripts](#other-scripts)

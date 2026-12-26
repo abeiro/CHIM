@@ -1,7 +1,7 @@
 # Background Life drive mode: Travel, Stay, Sleep and Eat (phase 5)
 
 Status: built (records, game side); server side in progress. Background: `docs/design/background-life.md` (roster, package watcher,
-positions) and chim `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
+positions) and chim `managers/BglManager/README.md`.
 
 An NPC whose `bgl.control` is `drive` can be sent by the server to a place (Travel) and kept there
 (Stay). Everything else stays vanilla. The NPC is moved only by packages of CHIM-owned quest aliases,
@@ -119,6 +119,6 @@ travel; the server then switches to stay or releases the slot (a return home).
   there; the next run sees it is in the new place (and a sale there can go through).
 - A travel that is not done after twice its estimated time (straight-line distance at walking
   speed) is marked `stuck` and released. Placing the NPC at the destination (`bgl.arrive`) comes
-  later, with the time-skip handling of the plan.
+  later, with the time-skip handling.
 - Setting `bgl.control` back to `observe`, or taking the NPC off the roster, releases its slot at
   the next pass.

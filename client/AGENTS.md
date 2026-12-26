@@ -1,6 +1,6 @@
 # Coding standards for CHIM
 
-The parent MonoRepo/AGENTS.md applies. These instructions add the user's repository-specific coding standards.
+The root [AGENTS.md](../AGENTS.md) applies. These instructions add the repository's coding standards.
 
 ## Required build and review checklist
 
@@ -12,7 +12,7 @@ The parent MonoRepo/AGENTS.md applies. These instructions add the user's reposit
 ## C++ guidance
 
 - Read the C++ Coding Principles section, including formatting, thread safety, ownership and game-thread requirements.
-- New first-party code follows the supplied camelCase, UPPER_SNAKE_CASE, four-space and same-line brace rules. Existing naming differences are recorded gaps, not a reason to ask the user to choose the standard again.
+- New first-party code follows the supplied camelCase, UPPER_SNAKE_CASE, four-space and same-line brace rules. Existing naming differences are recorded gaps, not a reason to choose the standard again.
 - Preserve external SDK overrides, entry points and protocol names. Do not reformat the supplied PrismaUI_API.h SDK header for style.
 - Inspect the target's C++ version and build configuration. Respect Skyrim thread affinity, resource lifetimes, bounded queues and cancellation.
 - Build affected targets when implementation changes. A successful build is not in-game verification; do not launch the game without authorization.
@@ -41,11 +41,11 @@ window shows a load error even though the server answered 200.
 
 ## Scope and existing gaps
 
-The supplied coding standards are kept in both `client/coding_standards.txt` and `server/coding-standards.txt`. Keep both copies synchronized when the user changes the standards.
+The supplied coding standards are kept in both `client/coding_standards.txt` and `server/coding-standards.txt`. Keep both copies synchronized when the standards change.
 
-Keep external/API-required identifiers and wire formats stable. The suggested folder layout is guidance, not an instruction to move files automatically. Avoid mass formatting or architectural rewrites during unrelated feature work. Address existing gaps in focused changes and report deviations explicitly; the user has already selected these standards for new work.
+Keep external/API-required identifiers and wire formats stable. The suggested folder layout is guidance, not an instruction to move files automatically. Avoid mass formatting or architectural rewrites during unrelated feature work. Address existing gaps in focused changes and report deviations explicitly; these standards are already selected for new work.
 
-The review report is dated evidence, not additional policy. Do not turn speculative review findings into permanent architectural rules. Never claim deployed, runtime-tested or in-game verified without matching evidence.
+Do not turn speculative review findings into permanent architectural rules. Never claim deployed, runtime-tested or in-game verified without matching evidence.
 
 ## Testing budget and shared test resources
 

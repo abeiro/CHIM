@@ -317,8 +317,7 @@ template `letter_correspondence` and one escaped letter block each, oldest
 first. Non-string and blank entries are left out; none writes nothing.
 
 The `$sceneNotes` argument of `render()` (the Director's unexpired scene notes
-of the request's load, oldest first; see
-[Dialogue API, "Director scene notes"](../../api/v1/dialogue/PLAN.md#director-scene-notes))
+of the request's load, oldest first)
 writes a `<scene_notes>` section right after `<letter_correspondence>`: the template
 `scene_notes` and one escaped `- note` line each. Every note is put on one
 line again, so it cannot close the section, open a tag or start a Markdown

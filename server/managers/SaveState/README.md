@@ -216,7 +216,7 @@ load is dropped by the DLL instead:
   `dialogue.result` (player line and NPC lines) and `npc.add.result`
   (managed, rejected and failed). `npc.add` also carries a `request_id` the
   DLL makes for each attempt; it is echoed the same way. See
-  `../NpcRegistration/README.md` and `api/v1/dialogue/PLAN.md`.
+  `../NpcRegistration/README.md`.
 - It may send `session_id` with `save/created` and `save/loaded` too; there
   it is optional and only logged.
 - The DLL drops any result whose `session_id` is not the current one, and an
@@ -265,8 +265,7 @@ character, up to 4000 characters, stored exactly as written. It belongs to the
 It is edited in the configuration UI (View on a playthrough) or through
 `GET`/`PUT /api/v1/edit/playthrough/{playthrough_id}/background`, which call
 `Playthrough::readBackground()` and `Playthrough::updateBackground()` with
-the revision last read; see `api/v1/editing/README.md` and `PLAN.md`,
-"Player background".
+the revision last read; see `api/v1/editing/README.md`.
 
 ### Player info on save and load (2026-12-08)
 

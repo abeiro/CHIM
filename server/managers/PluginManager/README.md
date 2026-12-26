@@ -3,7 +3,7 @@
 Loads, runs and manages server plugins (the successor of the old `ext/`
 plugins). Authors should read CHIM
 [`client/docs/plugins/`](../../../client/docs/plugins/README.md); this page
-describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
+describes how the host works.
 
 ## Pieces
 

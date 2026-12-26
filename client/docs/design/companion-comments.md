@@ -20,7 +20,7 @@ These events can get one remark from a nearby NPC:
 | `fast_travel_arrival` | `TESFastTravelEndEvent`, with `hours`. Vanilla carriages and carriages hired through CHIM travel this way too. The location's name is read when the comment is asked for, after the destination has loaded. |
 | `location_entered` | A settled change to a named location, other than the first location of a load |
 | `overheard_conversation` | Two NPCs talking near the player (see below), offered to followers only |
-| `mighty_kill` | The player or a follower brought down a dragon or a far stronger foe (context-events-plan.md), offered to followers only, with `foe`, `victim`, `killer_rid`, `finisher` and `means` |
+| `mighty_kill` | The player or a follower brought down a dragon or a far stronger foe, offered to followers only, with `foe`, `victim`, `killer_rid`, `finisher` and `means` |
 
 Each is also recorded as a `player.action` context event (or `time.skip` and `location`), whatever the server's comment settings.
 
