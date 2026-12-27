@@ -115,6 +115,17 @@ final class DialogueRechatTurnsTest extends TestCase
             DialogueRechat::turnOrder($hearers, [307 => 338], $distances));
     }
 
+    /** Only a reply with no line for the responder names someone else, the last line's listener. */
+    public function testOtherAddresseeIsNamedOnlyWhenTheResponderWasNotAddressed(): void
+    {
+        $varek = ['rid' => '00000014', 'character_id' => null, 'name' => 'Varek'];
+        $seren = ['rid' => '0000A2C8', 'character_id' => 7, 'name' => 'Seren'];
+
+        $this->assertSame($varek, DialogueRechat::otherAddressee([$varek, $varek], '0000A2C8', '000813BA'));
+        $this->assertNull(DialogueRechat::otherAddressee([$seren, $varek], '0000A2C8', '000813BA'));
+        $this->assertNull(DialogueRechat::otherAddressee([['rid' => null, 'character_id' => null, 'name' => null]], '0000A2C8', '000813BA'));
+    }
+
     /** Builds one delivered reply line as the next turn reads it, played and heard by Lydia unless told otherwise. */
     private static function line(int $index, ?int $count, ?string $target = null, string $status = 'spoken'): array
     {

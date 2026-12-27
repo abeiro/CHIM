@@ -62,6 +62,11 @@ final class PromptTemplateCatalog
             'part' => 'turn',
             'use' => 'Starts the turn message when an NPC answers speech another NPC just delivered.',
         ],
+        'rechat_join_turn' => [
+            'label' => 'Rechat turn, not addressed',
+            'part' => 'turn',
+            'use' => 'Replaces the Rechat turn when the delivered speech was spoken to someone else, so the NPC joins in on their own.',
+        ],
         'response_format' => [
             'label' => 'Response format',
             'part' => 'format',
@@ -645,7 +650,7 @@ final class PromptTemplateCatalog
         $templates = [];
         foreach (self::TEMPLATES + self::ADDITIONAL_TEMPLATES as $id => $meta) {
             $feature = $meta['feature'] ?? match ($id) {
-                'rechat_turn', 'rechat_response_format' => 'rechat',
+                'rechat_turn', 'rechat_join_turn', 'rechat_response_format' => 'rechat',
                 'response_format_two_step' => 'actions',
                 default => 'dialogue',
             };
