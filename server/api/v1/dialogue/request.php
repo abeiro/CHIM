@@ -4912,7 +4912,9 @@ function processDialogue(
             && $listener->rid === ($openInventoryOrigin['owner_rid'] ?? null);
         // Accepting a gift uses that same direct line, in either resolution mode.
         $offersAcceptGift = $readsActions && $acceptGiftOrigin !== null
-            && $listener->rid === ($acceptGiftOrigin['owner_rid'] ?? null);
+            && $listener->rid === ($acceptGiftOrigin['owner_rid'] ?? null)
+            // An object in the player's hands is taken with take_held_item; the gift menu beside it confuses the reply.
+            && PlayerHeldObject::fromRequest($input, $takeHeldItem['name'] ?? null) === null;
         if (($offersOpenInventory || $offersAcceptGift)
             && !OpenInventoryAction::available($playthroughId, $npcId, requiredGameTimestamp($input['gamets'] ?? null, 'gamets'))) {
             $offersOpenInventory = false;

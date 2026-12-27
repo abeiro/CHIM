@@ -6,7 +6,8 @@
  * Donor name OpenInventory2, seed action Accept_Gift. The native peer sends
  * accept_gift: 1 on the original direct line and opens GiftMenu itself. This
  * server does not read distance or the native throttle, and it does not take an item.
- * Offered in either resolution mode. Rechat is excluded. The model names no
+ * Offered in either resolution mode. Rechat is excluded. Not
+ * offered while the player holds an object (held_item or player_held_object). The model names no
  * target, item or amount. The published dialogue.action carries
  * result.accept_gift true and no closing message id. A negotiated receipt may
  * report menu_opened, menu_not_observed, throttled or pending under the
