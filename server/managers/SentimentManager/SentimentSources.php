@@ -3,12 +3,13 @@
 /**
  * Turns one NPC's stored events and diary entries into the ordered items the sentiment engine evaluates.
  *
- * Phase 1 reads the NPC -> player direction only:
- * - a dialogue chain (rows sharing chain_id) with at least one line the NPC said to the player is one "chain"
+ * It reads one direction, from the NPC toward its target: the player, or another NPC (Phase 2, see forNpc()):
+ * - a dialogue chain (rows sharing chain_id) with at least one line the NPC said to the target is one "chain"
  *   item: those lines are evaluated together, the chain's other lines are context only (as in the POC);
- * - a background thought (bgl.thought, NPC actor) or a written diary entry that names the player is a "reflection";
- * - a combat_start with the NPC as actor and the player as target is a "combat";
- * - an items_transferred between the NPC and the player that is a trade or moves gold is a "transfer" (no model).
+ * - a background thought (bgl.thought, NPC actor) or a written diary entry that names the target is a "reflection";
+ *   the player is named by the generic words, the full name or its first word, another NPC only by a full name;
+ * - a combat_start with the NPC as actor and the target as target is a "combat";
+ * - an items_transferred between the NPC and the target that is a trade or moves gold is a "transfer" (no model).
  * Every spoken line the NPC took part in is also kept as a "line" for the combat context.
  *
  * A chain is only evaluated once it has settled: its last line was recorded at least SETTLE_SECONDS ago. The
@@ -33,13 +34,47 @@ final class SentimentSources
      * @param string $playerName The player's display name.
      * @param string $playerMatchName The player's name for the save (PlayerName::forSave()), or '' when unknown: then
      *     only the generic words ("the player") mark a reflection as being about the player, and are left as they are.
+     * @param int|null $targetId The NPC the feelings are toward, or null for the player.
+     * @param string $targetName That NPC's display name.
+     * @param list<string> $targetMatchNames That NPC's full names that mark a reflection as being about it.
      */
     public function __construct(
         private readonly int $characterId,
         private readonly string $npcName,
         private readonly string $playerName,
         private readonly string $playerMatchName,
+        private readonly ?int $targetId = null,
+        private readonly string $targetName = '',
+        private readonly array $targetMatchNames = [],
     ) {
+    }
+
+    /**
+     * Sources of an NPC's feelings toward another NPC. Its diaries and thoughts count when they name the target by one
+     * of its full names ($targetMatchNames, from NpcSentimentDAO::findMatchNames()); the player's name is still
+     * written for the generic words.
+     *
+     * @param list<string> $targetMatchNames
+     */
+    public static function forNpc(int $characterId, string $npcName, int $targetId, string $targetName, array $targetMatchNames, string $playerName, string $playerMatchName): self
+    {
+        return new self($characterId, $npcName, $playerName, $playerMatchName, $targetId, $targetName, $targetMatchNames);
+    }
+
+    /**
+     * The display name of the target.
+     */
+    public function targetName(): string
+    {
+        return $this->targetId === null ? $this->playerName : $this->targetName;
+    }
+
+    /**
+     * Tells whether a side of an event (a character ID or 'player') is the target.
+     */
+    private function isTarget(int|string|null $side): bool
+    {
+        return $this->targetId === null ? $side === 'player' : $side === $this->targetId;
     }
 
     /**
@@ -102,7 +137,7 @@ final class SentimentSources
         }
         foreach ($diaries as $diary) {
             $ordered[] = [
-                'kind' => $this->mentionsPlayer($diary['text']) ? 'reflection' : 'skip',
+                'kind' => $this->mentionsTarget($diary['text']) ? 'reflection' : 'skip',
                 'thought' => false,
                 'text' => $this->named(trim($diary['text'])),
                 'gamets' => $diary['gamets'],
@@ -128,20 +163,20 @@ final class SentimentSources
     }
 
     /**
-     * Returns the chain item's evaluation input: the NPC's lines to the player, combined, and the other lines.
+     * Returns the chain item's evaluation input: the NPC's lines to the target, combined, and the other lines.
      *
      * @param array<string, mixed> $item
      * @return array{text: string, history: list<array<string, mixed>>, mood: ?string, intensity: ?string, context: string}|null
      */
     public static function chainInput(array $item): ?array
     {
-        $evaluated = array_values(array_filter($item['lines'], static fn (array $line): bool => $line['to_player'] && $line['by_npc']));
+        $evaluated = array_values(array_filter($item['lines'], static fn (array $line): bool => $line['to_target'] && $line['by_npc']));
         if ($evaluated === []) {
             return null;
         }
         $history = [];
         foreach ($item['lines'] as $line) {
-            if (!($line['to_player'] && $line['by_npc'])) {
+            if (!($line['to_target'] && $line['by_npc'])) {
                 $history[] = ['speaker' => $line['speaker'], 'listener' => $line['listener'], 'text' => $line['text'], 'mood' => $line['mood']];
             }
         }
@@ -208,7 +243,7 @@ final class SentimentSources
             'mood' => $mood === '' ? null : $mood,
             'intensity' => $mood !== '' && isset($payload['emotion_intensity']) ? (string) $payload['emotion_intensity'] : null,
             'by_npc' => $speaker === $this->characterId,
-            'to_player' => $listener === 'player',
+            'to_target' => $this->isTarget($listener),
             'context' => match ($row['event_type']) {
                 'menu_dialogue' => 'Real in-game menu dialogue' . ($topic === '' ? '.' : ' (topic: ' . $topic . ').'),
                 'bgl.conversation' => 'Real NPC-to-NPC conversation.',
@@ -219,7 +254,7 @@ final class SentimentSources
     }
 
     /**
-     * A thought that names the player, else a skipped item.
+     * A thought that names the target, else a skipped item.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>|null
@@ -227,7 +262,7 @@ final class SentimentSources
     private function thought(array $row): ?array
     {
         $text = trim((string) ($row['payload']['text'] ?? ''));
-        if ($text === '' || $this->side($row['characters_present'], 'actor') !== $this->characterId || !$this->mentionsPlayer($text)) {
+        if ($text === '' || $this->side($row['characters_present'], 'actor') !== $this->characterId || !$this->mentionsTarget($text)) {
             return null;
         }
 
@@ -235,7 +270,7 @@ final class SentimentSources
     }
 
     /**
-     * A combat start by the NPC against the player, else null.
+     * A combat start by the NPC against the target, else null.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>|null
@@ -243,7 +278,7 @@ final class SentimentSources
     private function combat(array $row): ?array
     {
         if ($this->side($row['characters_present'], 'actor') !== $this->characterId
-            || $this->side($row['characters_present'], 'target') !== 'player') {
+            || !$this->isTarget($this->side($row['characters_present'], 'target'))) {
             return null;
         }
 
@@ -251,7 +286,7 @@ final class SentimentSources
     }
 
     /**
-     * A trade or gold transfer between the NPC and the player, else null.
+     * A trade or gold transfer between the NPC and the target, else null.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>|null
@@ -260,7 +295,7 @@ final class SentimentSources
     {
         $actor = $this->side($row['characters_present'], 'actor');
         $target = $this->side($row['characters_present'], 'target');
-        if (!(($actor === $this->characterId && $target === 'player') || ($actor === 'player' && $target === $this->characterId))) {
+        if (!(($actor === $this->characterId && $this->isTarget($target)) || ($this->isTarget($actor) && $target === $this->characterId))) {
             return null;
         }
         $payload = $row['payload'];
@@ -275,10 +310,11 @@ final class SentimentSources
             return null;
         }
         $giver = ($payload['direction'] ?? null) === PhysicalFact::TAKE ? $target : $actor;
-        $from = $giver === 'player' ? $this->playerName : $this->npcName;
-        $to = $giver === 'player' ? $this->npcName : $this->playerName;
+        $other = $this->targetName();
+        $from = $this->isTarget($giver) ? $other : $this->npcName;
+        $to = $this->isTarget($giver) ? $this->npcName : $other;
         $evidence = $trade
-            ? sprintf('Recorded items_transferred event #%d records a trade between %s and %s.', $row['id'], $this->npcName, $this->playerName)
+            ? sprintf('Recorded items_transferred event #%d records a trade between %s and %s.', $row['id'], $this->npcName, $other)
             : sprintf('Recorded items_transferred event #%d records a transfer of %d Gold from %s to %s.', $row['id'], $gold, $from, $to);
 
         return ['kind' => 'transfer', 'id' => (int) $row['id'], 'evidence' => $evidence];
@@ -314,6 +350,7 @@ final class SentimentSources
         return match (true) {
             $side === 'player' => $this->playerName,
             $side === $this->characterId => $this->npcName,
+            $this->targetId !== null && $side === $this->targetId => $this->targetName,
             default => 'Someone',
         };
     }
@@ -324,6 +361,32 @@ final class SentimentSources
     private function named(string $text): string
     {
         return PlayerName::substituteWith($text, $this->playerMatchName);
+    }
+
+    /**
+     * Tells whether a private text names the target: for the player see mentionsPlayer(); another NPC only by one of
+     * its full names, as a whole word sequence and compared without case.
+     */
+    private function mentionsTarget(string $text): bool
+    {
+        if ($this->targetId === null) {
+            return $this->mentionsPlayer($text);
+        }
+        foreach ($this->targetMatchNames as $name) {
+            if (self::namesWord($text, $name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Tells whether a text holds a name as whole words, compared without case.
+     */
+    private static function namesWord(string $text, string $name): bool
+    {
+        return $name !== '' && preg_match('/(?<![\p{L}\p{N}])' . preg_quote($name, '/') . '(?![\p{L}\p{N}])/iu', $text) === 1;
     }
 
     /**
@@ -343,7 +406,7 @@ final class SentimentSources
             $names[] = $first;
         }
         foreach ($names as $name) {
-            if (preg_match('/(?<![\p{L}\p{N}])' . preg_quote($name, '/') . '(?![\p{L}\p{N}])/iu', $text) === 1) {
+            if (self::namesWord($text, $name)) {
                 return true;
             }
         }

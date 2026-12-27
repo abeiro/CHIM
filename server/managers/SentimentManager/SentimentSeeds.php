@@ -12,8 +12,9 @@
  * - labels: SentimentClassifier on that vector and evidence, with the NPC's effective thresholds;
  * - interactions 0, so the first learned evaluation would react at full strength;
  * - the target's name, relation and a digest of the seed target are kept in state.seed.
- * The note, best and worst texts and targets that name no single known NPC stay in the seed only. NPC -> NPC learning
- * is not built yet, so seeded feelings do not fade and change only when the seed does.
+ * The note, best and worst texts and targets that name no single known NPC stay in the seed only. A seed-only row does
+ * not fade and changes only when the seed does; once the worker learns the pair (sentiments.npc_learning), it starts
+ * from the seed and the seed no longer replaces it.
  *
  * A snapshot must name a cursor event, so the rows sit on the playthrough's oldest event: loading an older save keeps
  * them, and a playthrough without events gets none yet. Rows are written when an NPC is registered (npc.add), for
@@ -139,12 +140,13 @@ final class SentimentSeeds
     }
 
     /**
-     * Tells whether a stored state is still only a seed: started from one and never evaluated.
+     * Tells whether a stored state is still only a seed: started from one, never evaluated and not yet taken over by the
+     * worker's NPC -> NPC learning (state.learned).
      *
      * @param array<string, mixed> $state
      */
-    private static function seedOnly(array $state): bool
+    public static function seedOnly(array $state): bool
     {
-        return is_array($state['seed'] ?? null) && (int) ($state['interactions'] ?? 0) === 0;
+        return is_array($state['seed'] ?? null) && (int) ($state['interactions'] ?? 0) === 0 && ($state['learned'] ?? false) !== true;
     }
 }

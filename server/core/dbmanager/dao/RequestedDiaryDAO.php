@@ -1187,6 +1187,29 @@ final class RequestedDiaryDAO
         ], $rows);
     }
 
+    /**
+     * Tells whether an NPC wrote a diary entry after a cursor that holds one of the names, compared without case (a rough
+     * pre-check of the sentiments worker; SentimentSources matches the names as whole words).
+     *
+     * @param list<string> $names
+     */
+    public static function hasWrittenAfterNaming(string $playthroughId, int $characterId, array $names, int $gamets, int $gametm, int $id): bool
+    {
+        if ($names === []) {
+            return false;
+        }
+        $patterns = array_map(static fn (string $name): string => '%' . addcslashes($name, '%_\\') . '%', $names);
+
+        return self::connection()->fetchOne(
+            'SELECT 1 FROM core_npc_diary WHERE playthrough_id = :playthrough AND character_id = :character AND status = :written '
+            . 'AND text ILIKE ANY (ARRAY[:names]) '
+            . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) LIMIT 1',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'written' => self::WRITTEN, 'names' => $patterns,
+                'gamets' => $gamets, 'gametm' => $gametm, 'id' => $id],
+            ['names' => ArrayParameterType::STRING]
+        ) !== false;
+    }
+
     private static function connection(): Connection
     {
         return (self::$entityManager ?? throw new LogicException('Database::boot() must be called before the database is used.'))

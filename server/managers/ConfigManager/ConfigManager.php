@@ -169,6 +169,10 @@ final class ConfigManager
     public const SENTIMENTS_REQUESTS_PER_HOUR = 'sentiments.requests_per_hour';
     public const SENTIMENTS_BACKFILL = 'sentiments.backfill';
     public const SENTIMENTS_BACKFILL_DAYS = 'sentiments.backfill_days';
+    // Learning between NPCs (Phase 2), Global only: the switch, its own hourly budget and how far back a new pair reads.
+    public const SENTIMENTS_NPC_LEARNING = 'sentiments.npc_learning';
+    public const SENTIMENTS_NPC_REQUESTS_PER_HOUR = 'sentiments.npc_requests_per_hour';
+    public const SENTIMENTS_NPC_BACKFILL_DAYS = 'sentiments.npc_backfill_days';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
     // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
@@ -1420,7 +1424,7 @@ final class ConfigManager
         ],
         self::SENTIMENTS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its sentiment labels reach the dialogue prompt. Feelings between NPCs are not learned yet.',
+            'description' => 'This NPC keeps 17 feelings toward the player, learned in the background by a decision model from its dialogue, diaries, thoughts, fights and trades, and its sentiment labels reach the dialogue prompt. Feelings between NPCs are learned only with Learn Between NPCs on.',
         ],
         self::SENTIMENTS_CONNECTOR_ID => [
             'unit' => 'connector',
@@ -1471,6 +1475,20 @@ final class ConfigManager
             'unit' => 'days',
             'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 30.0, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiments is first turned on for it.',
+        ],
+        self::SENTIMENTS_NPC_LEARNING => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Learn the feelings between NPCs too: what one NPC says to another, its diary entries and thoughts that name the other by full name, and its fights with the other. A pair learns when either NPC has Sentiments on, starting from the bio seed when there is one. It uses its own hourly budget.',
+        ],
+        self::SENTIMENTS_NPC_REQUESTS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [0, 100000], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most model requests the sentiments worker makes in any hour for feelings between NPCs; it does not take from the requests for the player. Answers from the cache do not count. 0 sets no limit.',
+        ],
+        self::SENTIMENTS_NPC_BACKFILL_DAYS => [
+            'unit' => 'days',
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 1.0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'How many in-game days before the newest event a pair of NPCs starts learning from the first time it is learned. 0 starts from now on.',
         ],
         self::TIMELINE_ROLLBACK_PROMPT_DAYS => [
             'unit' => 'days',

@@ -204,6 +204,36 @@ final class SentimentRulesTest extends TestCase
             'without a known player name a diary that names someone is not read as being about the player');
     }
 
+    /** Toward another NPC: only its lines, fights and the diaries that name it by a full name count; generic player words do not. */
+    public function testNpcTargetSourceItems(): void
+    {
+        $now = 1_000_000;
+        $me = ['character_id' => 7];
+        $faendal = ['character_id' => 9];
+        $line = static fn (int $id, int $gamets, string $chain, array $speaker, array $listener, string $text): array => [
+            'id' => $id, 'event_type' => 'dialogue', 'gamets' => $gamets, 'gametm' => 0, 'recorded_at' => gmdate('Y-m-d H:i:s', $now - 600) . '+00',
+            'chain_id' => $chain, 'characters_present' => [$speaker + ['role' => 'speaker'], $listener + ['role' => 'listener']], 'payload' => ['text' => $text],
+        ];
+        $sources = SentimentSources::forNpc(7, 'Lydia', 9, 'Faendal', ['Faendal'], 'Varek', 'Varek');
+        $events = [
+            $line(1, 10, 'a', $me, $faendal, 'You hunt well.'),
+            $line(2, 11, 'b', $me, ['player' => true], 'Hello, Thane.'),
+            ['id' => 3, 'event_type' => 'npc.action', 'gamets' => 12, 'gametm' => 0, 'recorded_at' => '2026-01-01 00:00:00+00', 'chain_id' => null,
+                'characters_present' => [$me + ['role' => 'actor'], $faendal + ['role' => 'target']], 'payload' => ['action' => 'combat_start']],
+        ];
+        $diaries = [
+            ['id' => 1, 'source' => 'requested', 'gamets' => 15, 'gametm' => 0, 'text' => 'faendal and the player hunted.'],
+            ['id' => 2, 'source' => 'requested', 'gamets' => 16, 'gametm' => 0, 'text' => 'Faen was there.'],
+            ['id' => 3, 'source' => 'requested', 'gamets' => 17, 'gametm' => 0, 'text' => 'The player smiled.'],
+        ];
+        $items = $sources->items($events, $diaries, $now);
+        self::assertSame(['chain', 'chain', 'combat', 'reflection', 'skip', 'skip'], array_column($items, 'kind'));
+        self::assertSame('You hunt well.', SentimentSources::chainInput($items[0])['text']);
+        self::assertNull(SentimentSources::chainInput($items[1]), 'a line to the player is not about Faendal');
+        self::assertSame('faendal and Varek hunted.', $items[3]['text'], 'the player is still named');
+        self::assertSame('Faendal', $sources->targetName());
+    }
+
     /** The player is named as CHIM names it: "the player" counts as a mention and is written as the save's name. */
     public function testGenericPlayerWords(): void
     {
