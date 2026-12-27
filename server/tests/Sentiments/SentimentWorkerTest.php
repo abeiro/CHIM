@@ -57,6 +57,20 @@ final class SentimentWorkerTest extends TestCase
         PlayerName::set('');
     }
 
+    /** An NPC deleted after it spoke is no candidate: its lines keep its id, but no snapshot can be stored for it. */
+    public function testDeletedNpcIsNoCandidate(): void
+    {
+        $gone = $this->database->addNpc('Sven');
+        $this->chain('d1', 1000, [[null, $gone, 'Hello, Sven.'], [$gone, null, 'Hello.']]);
+        $this->chain('d2', 1100, [[$gone, $this->lydia, 'Lydia, a song?'], [$this->lydia, $gone, 'No.']]);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->connection->executeStatement('DELETE FROM core_npc WHERE character_id = ?', [$gone]);
+        self::assertNotContains($gone, \Chim\Core\DbManager\Dao\ContextEventDAO::findPlayerConversationPartners(WorkerDatabase::PLAYTHROUGH, 100));
+        self::assertSame([], \Chim\Core\DbManager\Dao\ContextEventDAO::findNpcConversationPairs(WorkerDatabase::PLAYTHROUGH, 100));
+        $report = $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(0, $report->unitsFailed, implode('; ', $report->toArray(0)['errors'] ?? []));
+    }
+
     /** Only an enabled NPC is evaluated; each chain is one logged request with its cost, and a replay is free. */
     public function testEnabledNpcLearnsAndRepliesAreCached(): void
     {

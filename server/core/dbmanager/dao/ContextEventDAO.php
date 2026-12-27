@@ -802,19 +802,20 @@ final class ContextEventDAO
     /**
      * Returns the NPCs that spoke with the player, or were spoken to by the player, in the newest $scan dialogue lines.
      *
-     * The sentiments worker's candidates; the bounded scan keeps the read cheap on a long playthrough.
+     * The sentiments worker's candidates; the bounded scan keeps the read cheap on a long playthrough. An NPC that was
+     * deleted since is left out: its lines keep its id, but nothing can be stored for it.
      *
      * @return list<int>
      */
     public static function findPlayerConversationPartners(string $playthroughId, int $scan): array
     {
         $ids = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
-            'SELECT DISTINCT (c->>\'character_id\')::int FROM (SELECT characters_present FROM core_context_event '
+            'SELECT ids.id FROM (SELECT DISTINCT (c->>\'character_id\')::int AS id FROM (SELECT characters_present FROM core_context_event '
             . "WHERE playthrough_id = :playthrough AND event_type IN ('dialogue', 'menu_dialogue') "
             . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) AND characters_present @> CAST(:player AS jsonb) '
             . 'ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . max(1, min(20000, $scan)) . ') recent, '
             . "jsonb_array_elements(recent.characters_present) c WHERE c->>'role' IN ('speaker', 'listener') "
-            . "AND jsonb_typeof(c->'character_id') = 'number'",
+            . "AND jsonb_typeof(c->'character_id') = 'number') ids JOIN core_npc n ON n.character_id = ids.id ORDER BY ids.id",
             ['playthrough' => $playthroughId, 'spoken' => self::SPOKEN, 'player' => json_encode([['player' => true]], JSON_THROW_ON_ERROR)]
         );
 
@@ -823,7 +824,7 @@ final class ContextEventDAO
 
     /**
      * Returns the NPC -> NPC pairs (speaker, listener) of the newest $scan spoken lines between two NPCs, as
-     * [source, target], for the sentiments worker's NPC -> NPC learning.
+     * [source, target], for the sentiments worker's NPC -> NPC learning. A pair with an NPC deleted since is left out.
      *
      * @return list<array{0: int, 1: int}>
      */
@@ -839,7 +840,9 @@ final class ContextEventDAO
             . 'AND (e.dialogue_status IS NULL OR e.dialogue_status = :spoken) '
             . "AND e.characters_present @> '[{\"role\": \"speaker\"}]'::jsonb AND e.characters_present @> '[{\"role\": \"listener\"}]'::jsonb "
             . 'ORDER BY e.gamets DESC, e.gametm DESC, e.id DESC LIMIT ' . max(1, min(20000, $scan)) . ') recent '
-            . 'WHERE speaker IS NOT NULL AND listener IS NOT NULL AND speaker <> listener ORDER BY speaker, listener',
+            . 'WHERE speaker IS NOT NULL AND listener IS NOT NULL AND speaker <> listener '
+            . 'AND EXISTS (SELECT 1 FROM core_npc n WHERE n.character_id = recent.speaker) '
+            . 'AND EXISTS (SELECT 1 FROM core_npc n WHERE n.character_id = recent.listener) ORDER BY speaker, listener',
             ['playthrough' => $playthroughId, 'dialogue' => self::SENTIMENT_DIALOGUE_TYPES, 'spoken' => self::SPOKEN],
             ['dialogue' => ArrayParameterType::STRING]
         );
