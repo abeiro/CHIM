@@ -787,6 +787,57 @@ final class SentimentWorkerTest extends TestCase
         self::assertStringContainsString('From the game&#039;s relationship record (rank 3) (relation: father): Love 70, Affection 70', SentimentReport::html([$entry], 'Faendal', []));
     }
 
+    /**
+     * Nothing stored: the start asks the game (npc.relationships.get) by the NPC's base record and stores the answer, so
+     * a later read works without the game; a failed ask is no "no relationship" and is asked again later; page reads
+     * never ask.
+     */
+    public function testGameRelationshipsAskedFromTheGame(): void
+    {
+        $games = \Chim\Managers\SentimentManager\SentimentGameRelationships::class;
+        $this->database->connection->executeStatement("INSERT INTO core_game_files (canonical_name, reported_name, is_light, compile_index, small_file_compile_index, partial_index, formid_prefix, updated_at) "
+            . "VALUES ('skyrim.esm', 'Skyrim.esm', false, 0, 0, 0, '00', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING");
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '00013BBA' WHERE character_id = ?", [$this->faendal]);
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '00013BB9' WHERE character_id = ?", [$this->lydia]);
+        $this->chain('r0', 1000, [[$this->lydia, $this->faendal, 'Good morning, father.'], [$this->faendal, $this->lydia, 'Good morning.']]);
+        $calls = [];
+        $games::forgetFailures();
+        $games::$call = static function (string $method, array $params, int $timeoutMs) use (&$calls): array {
+            $calls[] = [$method, $params];
+            throw new \Chim\Managers\GameRpc\GameNotConnectedException('no_game_client');
+        };
+        try {
+            self::assertNull(SentimentManager::inverseKinship(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+            self::assertSame([], $calls, 'page reads never ask the game');
+            self::assertNull(\Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+            self::assertSame([['npc.relationships.get', ['plugin' => 'skyrim.esm', 'base_formid' => '00013BB9']], ['npc.relationships.get', ['plugin' => 'skyrim.esm', 'base_formid' => '00013BBA']]], $calls);
+            self::assertNull($this->database->connection->fetchOne("SELECT extended_data -> 'relationships' FROM core_npc WHERE character_id = ?", [$this->lydia]),
+                'a failed ask stores nothing');
+            \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+            self::assertCount(2, $calls, 'not asked again right away');
+
+            $games::forgetFailures();
+            $calls = [];
+            $games::$call = static function (string $method, array $params, int $timeoutMs) use (&$calls): array {
+                $calls[] = $params['base_formid'];
+                return $params['base_formid'] === '00013BB9'
+                    ? ['base_rid' => '00013BB9', 'relationships' => [['rid' => '00013BBA', 'plugin' => 'Skyrim.esm', 'name' => 'Faendal', 'role' => 'parent', 'label' => 'Father', 'family' => true, 'rank' => 3]]]
+                    : ['base_rid' => '00013BBA', 'relationships' => []];
+            };
+            $start = \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+            self::assertSame(['game', 'parent', 70], [$start['state']['seed']['source'], \Chim\Managers\SentimentManager\SentimentKinship::own($start['state']), $start['vector']['Love']]);
+
+            $games::$call = static fn (): array => throw new \RuntimeException('the game is closed');
+            $games::forgetFailures();
+            self::assertSame('child', \Chim\Managers\SentimentManager\SentimentKinship::own(
+                \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia)['state']), 'stored: works without the game');
+            self::assertSame('parent', SentimentManager::inverseKinship(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        } finally {
+            $games::$call = null;
+            $games::forgetFailures();
+        }
+    }
+
     /** npc.add reads npc.relationships and leaves out entries it cannot use. */
     public function testRegistrationReadsRelationships(): void
     {

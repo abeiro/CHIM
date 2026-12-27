@@ -27,7 +27,6 @@ final class NpcRegistrationRequest
     private const MAX_FACTIONS = 128;
     private const MAX_FACTION_NAME_LENGTH = 128;
     private const MAX_FACTION_RANK = 127;
-    private const MAX_RELATIONSHIP_LABEL_LENGTH = 64;
     // npc.kind of a world object the player turned into an NPC; any other value is refused.
     public const KIND_OBJECT = 'object';
     private const MAX_BIO_LENGTH = 2000;
@@ -266,43 +265,18 @@ final class NpcRegistrationRequest
     }
 
     /**
-     * Reads the reported relationship records of the actor's base: {rid, plugin, name, role ("parent" or "child", the
-     * other NPC's member in the record), label (the association's title for the other NPC), family, rank (-4..4)}.
-     * Unusable entries are left out.
+     * Reads the reported relationship records of the actor's base; see SentimentGameRelationships::read().
      *
      * @return list<array{rid: RuntimeId, plugin: string, name: string, role: string, label: string, family: bool, rank: int}>|null
      * @throws InvalidArgumentException When relationships is sent and is not a list.
      */
     private static function relationships(mixed $relationships): ?array
     {
-        if ($relationships === null) {
-            return null;
-        }
-        if (!is_array($relationships) || !array_is_list($relationships)) {
+        try {
+            return \Chim\Managers\SentimentManager\SentimentGameRelationships::read($relationships);
+        } catch (InvalidArgumentException) {
             throw new InvalidArgumentException('The npc.relationships field must be a list.');
         }
-        $read = [];
-        foreach (array_slice($relationships, 0, \Chim\Managers\SentimentManager\SentimentGameRelationships::MAX) as $entry) {
-            if (!is_array($entry)) {
-                continue;
-            }
-            $rid = RuntimeId::tryParse($entry['rid'] ?? null);
-            $plugin = $entry['plugin'] ?? null;
-            $name = $entry['name'] ?? '';
-            $label = $entry['label'] ?? '';
-            $rank = $entry['rank'] ?? null;
-            if ($rid === null || $rid->isRuntime() || !is_string($plugin) || trim($plugin) === '' || mb_strlen($plugin) > self::MAX_NAME_LENGTH
-                || !in_array($entry['role'] ?? null, \Chim\Managers\SentimentManager\SentimentGameRelationships::ROLES, true)
-                || !is_string($name) || !mb_check_encoding($name, 'UTF-8') || !is_string($label) || !mb_check_encoding($label, 'UTF-8')
-                || !is_int($rank) || $rank < -4 || $rank > 4) {
-                continue;
-            }
-            $clean = static fn (string $text, int $max): string => trim(mb_substr(trim((string) preg_replace(['/\p{Cf}+/u', '/[\s\p{Cc}]+/u'], ['', ' '], $text)), 0, $max));
-            $read[] = ['rid' => $rid, 'plugin' => trim($plugin), 'name' => $clean($name, self::MAX_FACTION_NAME_LENGTH), 'role' => $entry['role'],
-                'label' => $clean($label, self::MAX_RELATIONSHIP_LABEL_LENGTH), 'family' => ($entry['family'] ?? null) === true, 'rank' => $rank];
-        }
-
-        return $read;
     }
 
     /**

@@ -128,7 +128,7 @@ final class SentimentSeeds
     public static function gameStartOf(string $playthroughId, int $sourceId, int $targetId): ?array
     {
         $start = $sourceId === $targetId ? null
-            : SentimentGameRelationships::start(SentimentGameRelationships::find($sourceId, $targetId), SentimentManager::npcName($targetId));
+            : SentimentGameRelationships::start(SentimentGameRelationships::find($sourceId, $targetId, true), SentimentManager::npcName($targetId));
         $anchor = $start === null ? null : ContextEventDAO::findEarliestEvent($playthroughId);
         if ($anchor === null) {
             return null;
