@@ -17,7 +17,7 @@ namespace chim {
         static void install();
 
     private:
-        // Game thread (the SKSE task queue, which also runs while a menu pauses the game). params is {"plugin",
+        // Socket thread (see install()), so it answers while the game window is in the background. params is {"plugin",
         // "base_formid"} (the NPC's base record, local to the plugin, as the server stores it) or {"plugin",
         // "refid"} (a placed reference; its base is read). Only forms are read, never an actor's live state.
         // Answers bad_params or npc_not_found, or {"base_rid", "relationships": [{rid, plugin, name, role,

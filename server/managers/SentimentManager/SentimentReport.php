@@ -58,6 +58,7 @@ final class SentimentReport
         $startAt = (int) ($state['anchor']['gamets'] ?? $state['cursor']['event']['gamets'] ?? 0);
         $start = ['vector' => SentimentEngine::vectorAt($state, $startAt, $parameters, $inverse), 'labels' => SentimentEngine::labelsAt($state, $startAt, 0, $parameters, $inverse),
             'seed' => is_array($state['seed'] ?? null) ? $state['seed'] : null];
+        $start['unknown'] = $targetId !== null && $start['seed'] === null && SentimentGameRelationships::unknown($characterId, $targetId);
         $requests = $evaluator->requests;
         $timeline = [];
         $stopped = null;
@@ -206,7 +207,9 @@ final class SentimentReport
                     : 'From the bio seed';
                 $html .= '<h3>Start</h3><p>' . $e(($start['seed'] !== null
                     ? $source . (($start['seed']['relation'] ?? null) !== null ? ' (relation: ' . $start['seed']['relation'] . ')' : '') . ': '
-                    : 'No bio seed or family record from the game: ') . ($felt === [] ? 'no feelings.' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($felt), $felt)) . '.'))
+                    : (($start['unknown'] ?? false) === true
+                        ? 'No bio seed, and the game has not answered for their relationship records yet (it is closed or did not reply); a later Recalculate asks again: '
+                        : 'No bio seed or family record from the game: ')) . ($felt === [] ? 'no feelings.' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($felt), $felt)) . '.'))
                     . ($start['labels'] === [] ? '' : ' ' . $chips($start['labels'])) . '</p>';
             }
             $html .= '<h3>Timeline</h3>';

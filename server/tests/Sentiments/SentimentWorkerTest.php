@@ -833,6 +833,7 @@ final class SentimentWorkerTest extends TestCase
             self::assertSame([['npc.relationships.get', ['plugin' => 'skyrim.esm', 'base_formid' => '00013BB9']], ['npc.relationships.get', ['plugin' => 'skyrim.esm', 'base_formid' => '00013BBA']]], $calls);
             self::assertNull($this->database->connection->fetchOne("SELECT extended_data -> 'relationships' FROM core_npc WHERE character_id = ?", [$this->lydia]),
                 'a failed ask stores nothing');
+            self::assertTrue($games::unknown($this->lydia, $this->faendal), 'the report says the game has not answered');
             \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
             self::assertCount(2, $calls, 'not asked again right away');
 
@@ -851,6 +852,7 @@ final class SentimentWorkerTest extends TestCase
             $games::forgetFailures();
             self::assertSame('child', \Chim\Managers\SentimentManager\SentimentKinship::own(
                 \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia)['state']), 'stored: works without the game');
+            self::assertFalse($games::unknown($this->lydia, $this->faendal), 'an empty list stored is known');
             self::assertSame('parent', SentimentManager::inverseKinship(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
         } finally {
             $games::$call = null;
