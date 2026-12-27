@@ -64,6 +64,7 @@ The methods notify-server lets through are listed in `RPC_METHODS` in
 |---|---|---|
 | `ping` | none | `{"pong": true}`, answered without touching the game |
 | `actor.inventory.get` | `plugin` + `refid` (as in `core_npc_actor`), or `rid` for a runtime `FF` reference | `actor` (`rid`, `name`), `items` (`rid`, `plugin`, `name`, `type`, `count`, `equipped`, `value`, `weight`), `gold`, `truncated` |
+| `npc.relationships.get` | `plugin` + `base_formid` (the NPC's base record, as in `core_npc_actor`), or `plugin` + `refid` | `base_rid`, `relationships` (`rid`, `plugin`, `name`, `role`, `label`, `family`, `rank`, as `npc.add` sends them); `npc_not_found`. Reads forms only, on the game thread (SKSE task queue, also while a menu pauses the game); see `../SentimentManager/README.md` |
 | `bgl.position.get` | `actors`: up to 20 of `{plugin, refid}`, or `{rid}` for a runtime actor | `samples`: one position sample per actor the game found, as described in `managers/BglManager/README.md` |
 | `quests.active.get` | `playthrough_id`, `session_id`, `request_id` | the same three fields, `complete` and `quests`; see "Active quests" below |
 | `player.summary.get` | `playthrough_id`, `session_id`, `request_id` | the same three fields, `name`, `inventory`, `stats` and `skills`; see "Player summary" below |

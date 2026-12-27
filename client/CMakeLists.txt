@@ -215,6 +215,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/RpcDispatcher.cpp src/features/rpc/RpcDispatcher.h
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
+		src/features/rpc/RelationshipRpc.cpp src/features/rpc/RelationshipRpc.h
 		src/features/rpc/NpcTravelRpc.cpp src/features/rpc/NpcTravelRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
 		src/features/rpc/BookTitleMatch.cpp src/features/rpc/BookTitleMatch.h

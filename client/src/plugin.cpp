@@ -28,6 +28,7 @@
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/GameStateRpc.h"
 #include "features/rpc/InventoryRpc.h"
+#include "features/rpc/RelationshipRpc.h"
 #include "features/rpc/NpcTravelRpc.h"
 #include "features/rpc/BookLookupRpc.h"
 #include "features/quests/QuestAssets.h"
@@ -86,6 +87,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::InteractActions::get().start();
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
+    chim::RelationshipRpc::install();
     chim::NpcTravelRpc::install();
     chim::BookLookupRpc::install();
     chim::BglPositionRpc::install();

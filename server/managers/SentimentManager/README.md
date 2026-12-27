@@ -190,7 +190,13 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   Steward, Boss and Employee, Courting) start nothing. The bio wins when it names the other NPC. It is the same start
   as a bio seed (`SentimentSeeds::startOf()`, `state.seed.source` "game"): learning, Recalculate, the script and the
   report ("Start: From the game's relationship record (rank 3) (relation: father)"), and the tie blocks romance as
-  above. NPCs already registered send their records with their next `npc.add`, at the next load where they are met.
+  above. When a start is needed and an NPC of the pair has nothing stored, the game is asked
+  (`npc.relationships.get` through notify-server, by the NPC's base record, else its reference): the DLL reads the
+  records on the game thread through the SKSE task queue, which also runs while a menu pauses the game, whether or not
+  the NPC is loaded. The answer is stored like `npc.add`'s, so later reads work without the game. The worker starting a
+  pair, Recalculate, the script and the report ask; page reads never do. A closed, busy or late game stores nothing (it
+  is not taken as "no relationship"): the next start asks again, at most once a minute per NPC in one process.
+  `npc.add` still sends the records, as a fallback that also refreshes them.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
   `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it
   as romantic or sexual desire."; a spouse or an unknown tie gets only the first sentence), so the model does not
