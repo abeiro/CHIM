@@ -54,10 +54,11 @@ namespace chim {
             return static_cast<RE::BGSRefAlias*>(alias);
         }
 
-        // Asks the AI to choose its package again now, when the actor has a process to do it.
-        void reevaluate(RE::Actor& argActor) {
+        // Asks the AI to choose its package again now, when the actor has a process to do it. argResetAI also
+        // drops what the actor is doing, such as a walk the previous package started.
+        void reevaluate(RE::Actor& argActor, bool argResetAI = false) {
             if (argActor.Is3DLoaded() && argActor.GetActorRuntimeData().currentProcess) {
-                argActor.EvaluatePackage(true, false);
+                argActor.EvaluatePackage(true, argResetAI);
             }
         }
 
@@ -660,7 +661,8 @@ namespace chim {
         }
         mode->value = static_cast<float>(argMode);
         QuestAliasHelpers::putFirst(argActor, quest);
-        reevaluate(argActor);
+        // The Wait package only holds position and never ends a walk already under way, so the AI is reset.
+        reevaluate(argActor, argMode == Mode::WAIT);
         return true;
     }
 
