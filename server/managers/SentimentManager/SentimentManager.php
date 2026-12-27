@@ -85,13 +85,13 @@ final class SentimentManager
      * The kinship of a pair known outside its own snapshot state, seen from the source (what the target is to it): the
      * source's bio seed for the target (core_npc.sentiments, read directly, so it counts even when no seed row was
      * written: an NPC registered before its seed, or with Sentiments off), else the other direction's snapshot state or
-     * bio seed, inverted. Null when none. Engines and readers use it when the pair's own state knows no tie.
+     * bio seed, inverted, else the game's family relationship between them (SentimentGameRelationships). Null when none. Engines and readers use it when the pair's own state knows no tie.
      */
     public static function inverseKinship(string $playthroughId, int $sourceId, int $targetId): ?string
     {
         return self::seedKinship($sourceId, $targetId) ?? SentimentKinship::inverse(
             SentimentKinship::own(NpcSentimentDAO::latest($playthroughId, $targetId, $sourceId)['state'] ?? null) ?? self::seedKinship($targetId, $sourceId)
-        );
+        ) ?? SentimentGameRelationships::kinship(SentimentGameRelationships::find($sourceId, $targetId));
     }
 
     /**

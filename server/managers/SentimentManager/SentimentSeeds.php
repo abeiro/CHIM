@@ -108,12 +108,42 @@ final class SentimentSeeds
     }
 
     /**
-     * The seeded start snapshot of one pair, read from the source's seed without writing it, whatever the switches;
-     * null when the seed does not name the target (by canonical name, as seed()) or the playthrough has no event.
+     * The seeded start snapshot of one pair, read without writing it, whatever the switches: from the source's bio seed
+     * (when it names the target by canonical name, as seed()), else from the game's family relationship between the
+     * two (SentimentGameRelationships::start(); state.seed.source "game"). Null when neither gives one or the
+     * playthrough has no event.
      *
      * @return array<string, mixed>|null
      */
     public static function startOf(string $playthroughId, int $sourceId, int $targetId): ?array
+    {
+        return self::bioStartOf($playthroughId, $sourceId, $targetId) ?? self::gameStartOf($playthroughId, $sourceId, $targetId);
+    }
+
+    /**
+     * The start snapshot the game's family relationship between two NPCs gives; see startOf().
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function gameStartOf(string $playthroughId, int $sourceId, int $targetId): ?array
+    {
+        $start = $sourceId === $targetId ? null
+            : SentimentGameRelationships::start(SentimentGameRelationships::find($sourceId, $targetId), SentimentManager::npcName($targetId));
+        $anchor = $start === null ? null : ContextEventDAO::findEarliestEvent($playthroughId);
+        if ($anchor === null) {
+            return null;
+        }
+        $snapshot = self::snapshotOf($playthroughId, $sourceId, $targetId, $start['seed']['name'],
+            ['vector' => $start['vector'], 'evidence' => $start['evidence'], 'relation' => $start['seed']['relation']], $start['seed']['digest'], $anchor, new SentimentParameters());
+        $snapshot['state']['seed'] = $start['seed'];
+
+        return $snapshot;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function bioStartOf(string $playthroughId, int $sourceId, int $targetId): ?array
     {
         try {
             $seed = NpcProfileValues::validateSentimentSeed(NpcSentimentDAO::findSeed($sourceId)['seed'] ?? null);

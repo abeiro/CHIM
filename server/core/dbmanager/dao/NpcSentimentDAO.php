@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Core\Entities\System\NpcDataKeys;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -333,6 +334,39 @@ final class NpcSentimentDAO
     /**
      * Returns the DBAL connection of the shared EntityManager.
      */
+    /**
+     * Replaces an NPC's game relationships, extended_data.relationships {entries: [...]} (SentimentGameRelationships).
+     *
+     * @param list<array<string, mixed>> $entries
+     */
+    public static function storeGameRelationships(int $characterId, array $entries): void
+    {
+        self::connection()->executeStatement(
+            "UPDATE core_npc SET extended_data = jsonb_set(CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END, "
+            . "'{" . NpcDataKeys::EXTENDED_RELATIONSHIPS . "}', CAST(:entries AS jsonb)) WHERE character_id = :id",
+            ['entries' => json_encode(['entries' => $entries], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'id' => $characterId]
+        );
+    }
+
+    /**
+     * The game relationships of some NPCs and their base records: character_id, entries (JSON text or null) and bases
+     * (JSON text of [{plugin, formid}] or null).
+     *
+     * @param list<int> $characterIds
+     * @return list<array<string, mixed>>
+     */
+    public static function findGameRelationships(array $characterIds): array
+    {
+        return self::connection()->fetchAllAssociative(
+            "SELECT n.character_id, n.extended_data -> '" . NpcDataKeys::EXTENDED_RELATIONSHIPS . "' -> 'entries' AS entries, "
+            . "(SELECT json_agg(json_build_object('plugin', a.base_plugin, 'formid', a.base_formid)) FROM core_npc_actor a "
+            . 'WHERE a.character_id = n.character_id AND a.base_plugin IS NOT NULL AND a.base_formid IS NOT NULL) AS bases '
+            . 'FROM core_npc n WHERE n.character_id IN (?)',
+            [$characterIds],
+            [ArrayParameterType::INTEGER]
+        );
+    }
+
     private static function connection(): Connection
     {
         return (self::$entityManager ?? throw new LogicException('Database::boot() must be called before sentiment snapshots are used.'))

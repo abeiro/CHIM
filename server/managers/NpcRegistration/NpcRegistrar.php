@@ -51,6 +51,7 @@ use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Chim\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Managers\SentimentManager\SentimentGameRelationships;
 use Chim\Managers\TtsStudio\StudioFallbackOverrides;
 use Throwable;
 
@@ -249,6 +250,7 @@ final class NpcRegistrar
             $this->fillMissingDescription($request, $formId, $base);
         }
         NpcFactions::store($registration['character_id'], $factions);
+        SentimentGameRelationships::store($registration['character_id'], $request->relationships, $this->resolver);
         // A new NPC has no voice yet, so the same fill rule stores it on creation too.
         Npc::fillMissingVoice($registration['character_id'], $request->voiceId);
         if ($request->isObject) {
@@ -303,6 +305,7 @@ final class NpcRegistrar
             }
             $characterId = NpcDAO::bindCreatedActor($request, $base->baseId, $base->plugin);
             NpcFactions::store($characterId, $factions);
+            SentimentGameRelationships::store($characterId, $request->relationships, $this->resolver);
             if ($request->essential !== null) {
                 NpcActor::setEssential(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->essential);
             }
@@ -328,6 +331,7 @@ final class NpcRegistrar
             $factions['matchKeys'] ?? []
         );
         NpcFactions::store($registration['character_id'], $factions);
+        SentimentGameRelationships::store($registration['character_id'], $request->relationships, $this->resolver);
         if ($registration['replaced_character_id'] !== null) {
             Logger::log(Logger::INFO, self::LOG_CLASSIFIER, sprintf(
                 'Runtime actor %s now belongs to "%s"; it was NPC %d before the game reused the FormID.',

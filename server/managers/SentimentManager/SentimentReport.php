@@ -201,9 +201,12 @@ final class SentimentReport
             if (is_array($start)) {
                 $felt = array_filter(array_map('intval', $start['vector']), static fn (int $value): bool => $value > 0);
                 arsort($felt);
+                $source = ($start['seed']['source'] ?? null) === 'game'
+                    ? "From the game's relationship record" . (isset($start['seed']['rank']) ? ' (rank ' . $start['seed']['rank'] . ')' : '')
+                    : 'From the bio seed';
                 $html .= '<h3>Start</h3><p>' . $e(($start['seed'] !== null
-                    ? 'From the bio seed' . (($start['seed']['relation'] ?? null) !== null ? ' (relation: ' . $start['seed']['relation'] . ')' : '') . ': '
-                    : 'No bio seed: ') . ($felt === [] ? 'no feelings.' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($felt), $felt)) . '.'))
+                    ? $source . (($start['seed']['relation'] ?? null) !== null ? ' (relation: ' . $start['seed']['relation'] . ')' : '') . ': '
+                    : 'No bio seed or family record from the game: ') . ($felt === [] ? 'no feelings.' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($felt), $felt)) . '.'))
                     . ($start['labels'] === [] ? '' : ' ' . $chips($start['labels'])) . '</p>';
             }
             $html .= '<h3>Timeline</h3>';
