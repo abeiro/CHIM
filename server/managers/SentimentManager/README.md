@@ -192,8 +192,8 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   report ("Start: From the game's relationship record (rank 3) (relation: father)"), and the tie blocks romance as
   above. When a start is needed and an NPC of the pair has nothing stored, the game is asked
   (`npc.relationships.get` through notify-server, by the NPC's base record, else its reference): the DLL reads the
-  records on the game thread through the SKSE task queue, which also runs while a menu pauses the game, whether or not
-  the NPC is loaded. The answer is stored like `npc.add`'s, so later reads work without the game. The worker starting a
+  records on its socket thread, so it answers while the game is paused or its window is in the background (the game
+  thread stops then), whether or not the NPC is loaded. The report says when the game has not answered yet. The answer is stored like `npc.add`'s, so later reads work without the game. The worker starting a
   pair, Recalculate, the script and the report ask; page reads never do. A closed, busy or late game stores nothing (it
   is not taken as "no relationship"): the next start asks again, at most once a minute per NPC in one process.
   `npc.add` still sends the records, as a fallback that also refreshes them.
