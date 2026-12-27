@@ -12,7 +12,6 @@ declare(strict_types=1);
 
 namespace Chim\Managers\SentimentManager;
 
-use Chim\Core\Entities\System\Npc;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\Sentiments\SentimentWorker;
 use Closure;
@@ -25,7 +24,7 @@ final class SentimentReport
     private const HOSTILE = ['Fear', 'Distrust', 'Resentment', 'Hate', 'Contempt', 'Jealousy'];
 
     /**
-     * Replays the history of one NPC toward the player from $state.
+     * Replays the history of one NPC toward the player (or, with $targetId, toward another NPC) from $state.
      *
      * $maxEvaluations stops after that many evaluations, $maxRequests after that many model requests (null: no
      * limit). $onStep receives each timeline row with its item, as it happens. $atGamets is the game time "now" for
@@ -48,11 +47,11 @@ final class SentimentReport
         ?Closure $onStep = null,
         ?int $now = null,
         ?int $atGamets = null,
+        ?int $targetId = null,
     ): array {
-        $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        $names = SentimentManager::playerNamesFor($playthroughId);
-        $player = $names['display'];
-        $sources = new SentimentSources($characterId, $npcName, $player, $names['match']);
+        $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
+        $npcName = $sources->npcName();
+        $player = $sources->targetName();
         $engine = new SentimentEngine($evaluator, $parameters);
         $requests = $evaluator->requests;
         $timeline = [];
@@ -98,7 +97,7 @@ final class SentimentReport
                 }
             }
         }
-        $remaining = $stopped === null ? ['evaluations' => 0, 'complete' => true] : SentimentRecalculation::countAfter($playthroughId, $characterId, $state['cursor']);
+        $remaining = $stopped === null ? ['evaluations' => 0, 'complete' => true] : SentimentRecalculation::countAfter($playthroughId, $characterId, $state['cursor'], $targetId);
         $cursor = $state['cursor'];
         $at = max((int) $cursor['event']['gamets'], (int) $cursor['diary']['gamets']);
 

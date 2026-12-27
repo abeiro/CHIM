@@ -153,8 +153,9 @@ Recalculates the sentiments (trial) of one NPC, or of every NPC that talked with
 the start of a save, like the proof of concept's `skyrim_dialogue_sentiment_test.php --from= --to=`. It uses the same
 reading, player name, decision connector and each NPC's sentiment settings (printed first) as the `sentiments` worker. It prints each evaluated item with the
 feelings it moved and the labels when they change, the final vector and labels, the real requests, cache reads and
-their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` accepts only the player for
-now. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
+their logged cost, and writes an HTML report (default `<temp>/chim-sentiments/`). `--to` is the player (default) or,
+with `--from`, another NPC: `--from="Lydia" --to="Faendal"` replays that NPC → NPC pair from where its learned history
+starts (its seed, if any), as the worker's recalculation, and logs its requests as NPC sentiments. `--dry-run` answers neutrally offline; `--no-cache` skips the temporary cache; `--write` replaces the stored
 snapshots of each NPC with the result; `--playthrough=UUID` picks another save. See
 [SentimentManager](../managers/SentimentManager/README.md).
 

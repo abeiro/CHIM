@@ -62,6 +62,14 @@ final class SentimentSources
     }
 
     /**
+     * The display name of the NPC whose feelings are read.
+     */
+    public function npcName(): string
+    {
+        return $this->npcName;
+    }
+
+    /**
      * The display name of the target.
      */
     public function targetName(): string

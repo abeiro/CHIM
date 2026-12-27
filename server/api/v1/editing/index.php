@@ -70,8 +70,12 @@
  * - GET    /edit/playthrough/{playthrough_id}/sentiments/{source}/player
  *          reads the sentiments (trial) of that source NPC toward the player: enabled,
  *          status learned (vector, labels without evidence text, evaluations, updated_gamets and up
- *          to 12 earlier vectors) or none, and toward_npcs (its feelings toward other NPCs seeded from
- *          its bio). No query parameters. Answers are never cached.
+ *          to 12 earlier vectors) or none, npc_learning, and toward_npcs (its feelings toward other NPCs,
+ *          seeded from its bio or learned between NPCs, with fade and recalculation). No query parameters.
+ *          Answers are never cached.
+ * - GET|POST /edit/playthrough/{playthrough_id}/sentiments/{source}/npc/{target}/report and
+ *   GET|POST|DELETE .../npc/{target}/recalculation: the detailed report and the recalculation of one NPC -> NPC
+ *          pair, as player-report and player-recalculation (same markers, the NPC hourly budget).
  * - PATCH  /edit/profile/{id}/chat-mode/{mode_key}      sets {"connector_id": int|null}, the profile's own chat
  *          connector for that chat mode; null uses the mode's connector.
  * - PATCH  /edit/gesture-variants/enabled                stores your on/off choice for one animation variant.
@@ -1116,11 +1120,20 @@ try {
             handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
             return;
         }
+        $npcPair = count($editKey) === 6 && $editKey[3] === EntityEditor::NPC_SENTIMENTS_PATH;
+        if ($npcPair && $editKey[5] === EntityEditor::NPC_SENTIMENTS_REPORT_PATH) {
+            handleSentimentsReport($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
+        if ($npcPair && $editKey[5] === EntityEditor::NPC_SENTIMENTS_RECALCULATION_PATH) {
+            handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
+            return;
+        }
         if (count($editKey) === 4 && ($editKey[3] ?? null) === EntityEditor::SENTIMENTS_RECALCULATION_PATH) {
             handleSentimentsRecalculation($editor, $editEntity, $editMethod, $editKey);
             return;
         }
-        throw EditError::notFound('Only the player sentiments of an NPC are addressed under ' . EntityEditor::SENTIMENTS_PATH . '.');
+        throw EditError::notFound('Only the sentiments of an NPC toward the player or another NPC are addressed under ' . EntityEditor::SENTIMENTS_PATH . '.');
     }
 
     // Roleplay's global request views use a bounded metadata projection; full payloads are read only on demand.
