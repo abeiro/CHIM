@@ -52,7 +52,7 @@ final class SentimentReport
         $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
         $npcName = $sources->npcName();
         $player = $sources->targetName();
-        $engine = new SentimentEngine($evaluator, $parameters);
+        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null);
         $requests = $evaluator->requests;
         $timeline = [];
         $stopped = null;
@@ -276,7 +276,9 @@ final class SentimentReport
             return 'none';
         }
 
+        // A kinship (Familial between NPCs) names its label too: "Sibling (Familial)".
         return implode(', ', array_map(static fn (array $label): string => ($label['displayName'] ?? $label['type'])
+            . ($label['type'] === 'Familial' && ($label['displayName'] ?? 'Familial') !== 'Familial' ? ' (Familial)' : '')
             . ($strength && isset($label['strength']) ? ' (' . $label['strength'] . ')' : ''), $labels));
     }
 

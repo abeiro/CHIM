@@ -8,8 +8,8 @@
  *   faded for the silence since (SentimentRules::decay), so no write is needed while nothing happens;
  * - interactions: evaluations so far, which shrink the reaction multiplier;
  * - combat_offsets: what combat changed and has not recovered yet;
- * - evidence: the explicit label records (Transactional, Foe, Enthralled and the diary labels), each with its
- *   game time; attitude_streaks: consecutive diary confirmations of a relational attitude; attitude_windows: for
+ * - evidence: the explicit label records (Transactional, Foe, Enthralled, the diary labels and, toward another NPC,
+ *   Familial with its kinship), each with its game time; attitude_streaks: consecutive diary confirmations of a relational attitude; attitude_windows: for
  *   the attitudes confirmed by a window (Obsessed), whether each of the pair's last diary records showed it;
  * - reflections: the pair's last two private reflections, sent as context and used to damp repeats;
  * - recent: the NPC's last spoken lines, the context of a combat start;
@@ -45,7 +45,10 @@ final class SentimentEngine
 
     private readonly SentimentParameters $parameters;
 
-    public function __construct(private readonly SentimentEvaluator $evaluator, ?SentimentParameters $parameters = null)
+    /**
+     * @param bool $towardNpc The target is another NPC: the dialogue and diary requests also ask the kinship question.
+     */
+    public function __construct(private readonly SentimentEvaluator $evaluator, ?SentimentParameters $parameters = null, private readonly bool $towardNpc = false)
     {
         $this->parameters = $parameters ?? new SentimentParameters();
     }
@@ -154,7 +157,7 @@ final class SentimentEngine
         $text = self::clip($input['text'], self::MAX_TEXT);
         $build = static fn (array $history, string $text): array => SentimentQuestions::dialogueState(
             $npc, $player, $text, $input['context'], $history, $input['mood'], $input['intensity']);
-        $answers = $this->evaluator->ask($build($history, $text), SentimentQuestions::dialogueQuestions(),
+        $answers = $this->evaluator->ask($build($history, $text), SentimentQuestions::dialogueQuestions($this->towardNpc),
             static function () use (&$history, &$text, $build): ?array {
                 if ($history !== []) {
                     array_shift($history);
@@ -174,6 +177,7 @@ final class SentimentEngine
         foreach (SentimentQuestions::presentLabels($answers, 'dialogue', SentimentQuestions::DIALOGUE_EVIDENCE_LABELS) as $label) {
             $state = $this->addEvidence($state, $label, $text, 'dialogue', $time);
         }
+        $state = $this->kinship($state, $answers, $text, 'dialogue', $time);
         $state['combat_offsets'] = $recovered['offsets'];
 
         return $this->settle($state, $recovered['after'], $item['gamets']);
@@ -191,7 +195,7 @@ final class SentimentEngine
         $text = self::clip($item['text'], self::MAX_TEXT);
         $previous = array_map(static fn (array $entry): array => ['speaker' => $npc, 'listener' => $player, 'text' => self::clip($entry['text'], 1500)], $state['reflections']);
         $build = static fn (array $previous, string $text): array => SentimentQuestions::diaryState($npc, $player, $text, $previous, $item['thought']);
-        $answers = $this->evaluator->ask($build($previous, $text), SentimentQuestions::diaryQuestions(),
+        $answers = $this->evaluator->ask($build($previous, $text), SentimentQuestions::diaryQuestions($this->towardNpc),
             static function () use (&$previous, &$text, $build): ?array {
                 if ($previous !== []) {
                     array_shift($previous);
@@ -227,6 +231,7 @@ final class SentimentEngine
             }
             $state = $this->addEvidence($state, $label, $text, $item['thought'] ? 'thought' : 'diary', $time);
         }
+        $state = $this->kinship($state, $answers, $text, $item['thought'] ? 'thought' : 'diary', $time);
         foreach (array_keys($state['attitude_streaks']) as $label) {
             if (!in_array($label, $present, true)) {
                 unset($state['attitude_streaks'][$label]);
@@ -282,6 +287,36 @@ final class SentimentEngine
     private function transfer(array $state, array $item): array
     {
         return $this->addEvidence($state, 'Transactional', $item['evidence'], null, ['gamets' => $item['gamets'], 'gametm' => $item['gametm']]);
+    }
+
+    /**
+     * Records the kinship answer of an NPC -> NPC request as Familial evidence with its kinship. One explicit
+     * statement is enough (the question is strict). A Familial record already there (the bio seed's, or an earlier
+     * one) is kept: it only gains the kinship when it had none.
+     *
+     * @param array<string, mixed> $state
+     * @param array<string, array<string, mixed>> $answers
+     * @param array{gamets: int, gametm: int} $time
+     * @return array<string, mixed>
+     */
+    private function kinship(array $state, array $answers, string $text, string $origin, array $time): array
+    {
+        if (!$this->towardNpc || ($kinship = SentimentQuestions::kinshipFrom($answers)) === null) {
+            return $state;
+        }
+        foreach ($state['evidence'] as $index => $entry) {
+            if ($entry['type'] === 'Familial') {
+                if (!isset(SentimentQuestions::KINSHIP[$entry['kinship'] ?? ''])) {
+                    $state['evidence'][$index]['kinship'] = $kinship;
+                }
+
+                return $state;
+            }
+        }
+        $state = $this->addEvidence($state, 'Familial', $text, $origin, $time);
+        $state['evidence'][array_key_last($state['evidence'])]['kinship'] = $kinship;
+
+        return $state;
     }
 
     /**

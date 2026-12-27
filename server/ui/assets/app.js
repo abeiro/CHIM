@@ -1993,7 +1993,9 @@
                 const feelings = SENTIMENT_DIMENSIONS.filter(feeling => row.vector[feeling] > 0 || was(feeling) !== null)
                     .sort((left, right) => Math.max(row.vector[right], was(right) ?? 0) - Math.max(row.vector[left], was(left) ?? 0))
                     .slice(0, 3).map(feeling => was(feeling) === null ? `${feeling} ${row.vector[feeling]}` : `${feeling} ${was(feeling)}→${row.vector[feeling]}`);
-                const labels = (Array.isArray(row.labels) ? row.labels : []).map(label => typeof label?.displayName === 'string' ? label.displayName : null).filter(Boolean);
+                // A kinship learned between NPCs reads "Sibling (Familial)".
+                const labels = (Array.isArray(row.labels) ? row.labels : []).map(label => typeof label?.displayName !== 'string' ? null
+                    : label.type === 'Familial' && label.displayName !== 'Familial' ? `${label.displayName} (Familial)` : label.displayName).filter(Boolean);
                 const count = Number.isSafeInteger(row.evaluations) ? row.evaluations : 0;
                 const fade = row.learned === true && Number.isSafeInteger(row.fade?.faded_percent) && Number.isSafeInteger(row.fade?.elapsed_gamets) && row.fade.elapsed_gamets > 0
                     && typeof row.fade.elapsed === 'string' ? `last met ${row.fade.elapsed} ago, ${row.fade.faded_percent}% faded` : null;

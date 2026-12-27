@@ -145,6 +145,20 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
 - **Cost.** Requests are logged as `decision.worker.sentiments.npc` and limited by `npc_requests_per_hour` (60), apart
   from the player's budget; `evaluations_per_pass` and the reply cache apply as for the player. Locks and failure backoff
   use the unit name `sentiments.npc` with the key `source:target`.
+- **Kinship.** The dialogue and diary/thought requests of a pair (never the player's, so their cached answers stay
+  valid) carry one more choice, `npc_kinship` (`SentimentQuestions::kinshipQuestion()`): what the target is to the
+  source (`parent`, `child`, `sibling`, `spouse`, `relative`) or `none`, the last choice and the default. It is strict:
+  only a literal tie between these two characters, stated as fact or shown by unmistakable family address; figurative
+  kinship (shield-brothers, brothers in arms, a faction or temple's brother/sister/father/mother/child, an elder's
+  "child", pet names), relatives of others, questions, jokes, insults, hypotheticals, rumours and lies are `none`. One
+  such answer adds a `Familial` evidence record with `kinship`; the classifier then names the label by it
+  (`displayName` "Sibling"; the page, prompt and report show "Sibling (Familial)"). A `Familial` record already there,
+  such as the bio seed's, is kept and only gains the kinship, so there is never a second one. The other direction is
+  not written: each direction learns it from its own requests (a chain is judged with the other side's lines as
+  context, so both usually see the same words), and writing into another pair's state would bypass its cursor, lock
+  and recalculation. No request is added; existing pairs keep their state until new items or a recalculation, and
+  since NPC request bodies changed, an NPC pair's recalculation or report asks the model again for items it had
+  cached (within the NPC budget).
 - **Origin.** The first learned state also keeps what it started from in `state.origin` (the seed's anchor, evidence,
   interactions and `seed`), so a recalculation starts from it again (`SentimentWorker::pairStartState()`): from
   `state.start` with the origin, or, for a pair not learned yet, from the backfill start and its seed row.

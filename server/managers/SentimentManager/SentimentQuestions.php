@@ -6,6 +6,8 @@
  * Three kinds of request: a dialogue chain (17 score questions and the Enthralled evidence question), a private
  * reflection, diary entry or thought (17 scores and the diary evidence questions), and a combat start (one choice,
  * friendly or hostile). The texts are the POC's, so its cached answers stay comparable; only names come from CHIM.
+ * Toward another NPC (Learn Between NPCs) the dialogue and diary requests also carry the kinship question
+ * (KINSHIP_ID); requests toward the player never do, so their cached answers stay valid.
  */
 declare(strict_types=1);
 
@@ -20,6 +22,11 @@ final class SentimentQuestions
         'Hirer', 'Colleague', 'Professional', 'Shared Intimacy', 'Bedmate',
     ];
     public const DIALOGUE_EVIDENCE_LABELS = ['Enthralled'];
+
+    // The kinship question of NPC -> NPC requests: what the listener is to the speaker, or none.
+    public const KINSHIP_ID = 'npc_kinship';
+    // Kinship answer => the Familial label's descriptor ("Faendal: Sibling (Familial)").
+    public const KINSHIP = ['parent' => 'Parent', 'child' => 'Child', 'sibling' => 'Sibling', 'spouse' => 'Spouse', 'relative' => 'Relative'];
 
     private const LEGEND = [
         '0: Strong decrease in the sentiment.',
@@ -68,7 +75,7 @@ final class SentimentQuestions
      *
      * @return array<string, array<string, mixed>>
      */
-    public static function dialogueQuestions(): array
+    public static function dialogueQuestions(bool $towardNpc = false): array
     {
         $questions = self::scoreQuestions();
         foreach (self::DIALOGUE_EVIDENCE_LABELS as $label) {
@@ -82,7 +89,49 @@ final class SentimentQuestions
             ];
         }
 
-        return $questions;
+        return $towardNpc ? $questions + self::kinshipQuestion('dialogue') : $questions;
+    }
+
+    /**
+     * The strict kinship question of an NPC -> NPC request: present only for an explicit, literal family tie between
+     * these two characters. The last choice is none, so an unsure or offline answer records nothing.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function kinshipQuestion(string $kind): array
+    {
+        $where = $kind === 'dialogue' ? 'this conversation' : 'this private entry';
+
+        return [self::KINSHIP_ID => [
+            'type' => 'choice',
+            'instructions' => "Does {$where} state or show, explicitly and unambiguously, that the speaker and the listener are literally related by blood or marriage? If so, what is the listener to the speaker? "
+                . 'Count only a literal family tie between these two characters, stated as fact or shown by unmistakable family address between them. '
+                . "Figurative kinship does not count: shield-brothers, brothers or sisters in arms, a guild, faction, temple or priesthood calling its members brother, sister, father, mother or child, an elder calling a younger person child, or a lover's pet name. "
+                . 'Relatives of anyone else, questions, jokes, insults, wishes, hypotheticals, rumours and lies do not count. When in doubt, choose none.',
+            'criteria' => [
+                'parent' => "The listener is explicitly the speaker's father or mother (also step-parent or adoptive parent, when stated).",
+                'child' => "The listener is explicitly the speaker's son or daughter (also step-child or adopted child, when stated).",
+                'sibling' => "The listener is explicitly the speaker's brother or sister by blood, adoption or half-blood, not in arms or in faith.",
+                'spouse' => "The listener is explicitly the speaker's husband or wife, married to the speaker.",
+                'relative' => 'The listener is explicitly another blood or marriage relative of the speaker: grandparent, grandchild, aunt, uncle, niece, nephew, cousin or in-law.',
+                'none' => 'No explicit literal family tie between these two characters, or it is only figurative, about someone else, or unclear.',
+            ],
+        ]];
+    }
+
+    /**
+     * The kinship answer of an NPC -> NPC request: a KINSHIP key, or null for none.
+     *
+     * @param array<string, array<string, mixed>> $answers
+     */
+    public static function kinshipFrom(array $answers): ?string
+    {
+        $choice = $answers[self::KINSHIP_ID]['choice'] ?? null;
+        if (($answers[self::KINSHIP_ID]['type'] ?? null) !== 'choice' || ($choice !== 'none' && !isset(self::KINSHIP[$choice]))) {
+            throw new InvalidArgumentException('The reply has no kinship answer.');
+        }
+
+        return $choice === 'none' ? null : $choice;
     }
 
     /**
@@ -90,7 +139,7 @@ final class SentimentQuestions
      *
      * @return array<string, array<string, mixed>>
      */
-    public static function diaryQuestions(): array
+    public static function diaryQuestions(bool $towardNpc = false): array
     {
         $questions = self::scoreQuestions();
         foreach (self::DIARY_EVIDENCE_LABELS as $label) {
@@ -109,7 +158,7 @@ final class SentimentQuestions
             ];
         }
 
-        return $questions;
+        return $towardNpc ? $questions + self::kinshipQuestion('diary') : $questions;
     }
 
     /**
