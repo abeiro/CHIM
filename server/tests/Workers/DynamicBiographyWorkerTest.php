@@ -416,6 +416,20 @@ final class DynamicBiographyWorkerTest extends TestCase
     }
 
     /**
+     * Speech style keeps at most five quoted example phrases, and every rule around them.
+     */
+    public function testSpeechStyleKeepsAtMostFiveExamplePhrases(): void
+    {
+        $phrases = array_map(static fn (int $number): string => "- \"Phrase {$number}.\"", range(1, 8));
+        $this->update(100, ['speechstyle' => "Blunt.\nExample phrases:\n" . implode("\n", $phrases) . "\nNever swears."]);
+
+        $this->assertSame(
+            "Blunt.\nExample phrases:\n" . implode("\n", array_slice($phrases, 0, 5)) . "\nNever swears.",
+            $this->document($this->lydia)['profile']['speechstyle']
+        );
+    }
+
+    /**
      * A part nobody wrote is asked for as a first text; a written one may stay UNCHANGED.
      */
     public function testEmptyFieldsAreAskedForAsAFirstText(): void

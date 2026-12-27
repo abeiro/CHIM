@@ -81,6 +81,9 @@ final class DynamicBiographyWorker implements WorkerInterface
     // Background decisions can wait longer than a player-facing choice.
     private const DECISION_TIMEOUT_SECONDS = 5.0;
 
+    // Quoted example phrases an evolved speech style may hold.
+    private const MAX_EXAMPLE_PHRASES = 5;
+
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
     // Labels the model reads for each field, in sheet order.
@@ -338,6 +341,7 @@ final class DynamicBiographyWorker implements WorkerInterface
                 '{{max_characters}}' => (string) $limit,
                 '{{max_new_goals}}' => (string) NpcDynamicBiography::MAX_NEW_GOALS,
                 '{{unchanged}}' => self::UNCHANGED,
+                '{{max_example_phrases}}' => (string) self::MAX_EXAMPLE_PHRASES,
             ];
             $called[] = $field;
             $messages = [
@@ -354,6 +358,9 @@ final class DynamicBiographyWorker implements WorkerInterface
                 : self::parseText($answer, $field, $limit, "npc:{$characterId}");
             if (is_string($next)) {
                 $next = $this->withoutChanges($next, self::authoredText($work, $field), $limit, $messages, $fieldValues, $fieldCompletion, $meta);
+            }
+            if ($field === 'speechstyle' && $next !== null) {
+                $next = self::limitExamplePhrases($next);
             }
             if ($next !== null) {
                 $profile[$field] = $next;
@@ -693,6 +700,20 @@ final class DynamicBiographyWorker implements WorkerInterface
         Logger::log(Logger::INFO, 'DynamicBiographyWorker', "Warning: {$unitKey} '{$field}' answer cut from {$length} to " . mb_strlen($short, 'UTF-8') . ' characters');
 
         return $short;
+    }
+
+    /**
+     * Drops the list lines that are only a quoted phrase after the first MAX_EXAMPLE_PHRASES: models keep adding to that list.
+     */
+    private static function limitExamplePhrases(string $text): string
+    {
+        $count = 0;
+        $lines = array_filter(preg_split('/\R/u', $text), static function (string $line) use (&$count): bool {
+            return preg_match('/^\s*(?:[-*•]|\d+[.)])\s*["“][^"“”]*["”][.,;]?\s*$/u', $line) !== 1
+                || ++$count <= self::MAX_EXAMPLE_PHRASES;
+        });
+
+        return rtrim(implode("\n", $lines));
     }
 
     /**
