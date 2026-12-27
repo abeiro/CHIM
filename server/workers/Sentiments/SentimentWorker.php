@@ -48,6 +48,7 @@ use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentSeeds;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
@@ -353,7 +354,8 @@ final class SentimentWorker implements WorkerInterface
      */
     public static function pairStartState(ConfigManager $config, string $playthroughId, int $sourceId, int $targetId): array
     {
-        $latest = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
+        // A pair with no row yet starts from its bio seed all the same (the seed row is written only on npc.add).
+        $latest = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId) ?? SentimentSeeds::startOf($playthroughId, $sourceId, $targetId);
         if (($latest['state']['learned'] ?? false) !== true) {
             return self::pairState($latest, self::npcBackfillStart($config, $playthroughId));
         }
@@ -501,7 +503,7 @@ final class SentimentWorker implements WorkerInterface
             if ($control['playthrough_id'] !== $playthroughId) {
                 return null;
             }
-            $latest = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
+            $latest = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId) ?? SentimentSeeds::startOf($playthroughId, $sourceId, $targetId);
             $fresh = ($latest['state']['learned'] ?? false) !== true;
             $state = self::pairState($latest, $fresh ? self::npcBackfillStart($config, $playthroughId) : null);
 

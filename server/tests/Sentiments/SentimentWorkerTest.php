@@ -691,6 +691,42 @@ final class SentimentWorkerTest extends TestCase
         self::assertStringContainsString('Sibling (Familial)', SentimentReport::labelText($entry['labels'], false));
     }
 
+    /**
+     * NPCs registered before their seeds were written (no seed rows): the bio seeds still give the tie, so a father and
+     * daughter learn from their seeds, Desire stays 0 and their requests carry the tie.
+     */
+    public function testKinshipFromSeedsWithoutSeedRows(): void
+    {
+        $zero = array_fill_keys(SentimentClassifier::DIMENSIONS, 0);
+        $seed = static fn (string $name, string $relation, string $word): string => json_encode(['format' => 'chim-sentiment-seed-1', 'targets' => [$name => [
+            'kind' => 'npc', 'vector' => ['Love' => 65, 'Affection' => 65] + $zero, 'relation' => $relation,
+            'evidence' => [['type' => 'Familial', 'source' => 'Context', 'evidence' => $word, 'strength' => 70]]]]], JSON_THROW_ON_ERROR);
+        $this->database->connection->update('core_npc', ['sentiments' => $seed('Faendal', 'father', 'father')], ['character_id' => $this->lydia]);
+        $this->database->connection->update('core_npc', ['sentiments' => $seed('Lydia', 'daughter', 'daughter')], ['character_id' => $this->faendal]);
+        self::assertSame(['parent', 'child'], [SentimentManager::seedKinship($this->lydia, $this->faendal), SentimentManager::seedKinship($this->faendal, $this->lydia)]);
+
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->transport = new SentimentTransport(['desire' => 4.0, 'love' => 4.0]);
+        $this->chain('r0', 1000, [[null, $this->lydia, 'Hello, Lydia.'], [$this->lydia, null, 'Greetings.']]);
+        $this->chain('r1', 1100, [[$this->lydia, $this->faendal, 'Good morning, how did you sleep?'], [$this->faendal, $this->lydia, 'Well enough, thank you.']]);
+        self::assertSame(0, $this->database->count('core_npc_sentiment_snapshot'), 'no seed rows');
+        $this->worker()->run(new WorkerLimits(5, 60));
+
+        $byPair = [];
+        foreach ($this->transport->bodies as $body) {
+            $byPair[$body['state']['speaker'] . '>' . $body['state']['listener']] = $body['state'];
+        }
+        self::assertStringStartsWith("Faendal is Lydia's parent", $byPair['Lydia>Faendal']['known_relationship']);
+        self::assertStringStartsWith("Lydia is Faendal's child", $byPair['Faendal>Lydia']['known_relationship']);
+        foreach ([[$this->lydia, $this->faendal, 'Parent'], [$this->faendal, $this->lydia, 'Child']] as [$source, $target, $name]) {
+            $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $source, $target);
+            self::assertSame(0, $pair['vector']['Desire']);
+            self::assertGreaterThanOrEqual(65, $pair['vector']['Love'], 'learned on top of the seed');
+            self::assertSame($name, array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
+            self::assertIsArray($pair['state']['origin']['seed'] ?? null, 'started from the seed');
+        }
+    }
+
     /** Stores a written diary entry of an NPC. */
     private function diary(int $characterId, int $gamets, string $text): void
     {

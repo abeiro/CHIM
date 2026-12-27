@@ -82,11 +82,40 @@ final class SentimentManager
     }
 
     /**
-     * The kinship the other direction of a pair knows (target -> source), seen from the source; null when none.
+     * The kinship of a pair known outside its own snapshot state, seen from the source (what the target is to it): the
+     * source's bio seed for the target (core_npc.sentiments, read directly, so it counts even when no seed row was
+     * written: an NPC registered before its seed, or with Sentiments off), else the other direction's snapshot state or
+     * bio seed, inverted. Null when none. Engines and readers use it when the pair's own state knows no tie.
      */
     public static function inverseKinship(string $playthroughId, int $sourceId, int $targetId): ?string
     {
-        return SentimentKinship::inverse(SentimentKinship::own(NpcSentimentDAO::latest($playthroughId, $targetId, $sourceId)['state'] ?? null));
+        return self::seedKinship($sourceId, $targetId) ?? SentimentKinship::inverse(
+            SentimentKinship::own(NpcSentimentDAO::latest($playthroughId, $targetId, $sourceId)['state'] ?? null) ?? self::seedKinship($targetId, $sourceId)
+        );
+    }
+
+    /**
+     * The kinship an NPC's bio seed gives for another NPC: its relation, else its Familial evidence (SentimentKinship::own()),
+     * matching the target by canonical name without case. Null when the seed does not name it or names no tie.
+     */
+    public static function seedKinship(int $sourceId, int $targetId): ?string
+    {
+        $seed = NpcSentimentDAO::findSeed($sourceId)['seed'] ?? null;
+        if (is_string($seed)) {
+            $seed = json_decode($seed, true);
+        }
+        $targets = is_array($seed) && is_array($seed['targets'] ?? null) ? $seed['targets'] : [];
+        $name = mb_strtolower(trim(self::npcName($targetId)));
+        foreach ($targets as $targetName => $target) {
+            if (is_array($target) && mb_strtolower(trim((string) $targetName)) === $name) {
+                return SentimentKinship::own([
+                    'evidence' => array_values(array_filter(is_array($target['evidence'] ?? null) ? $target['evidence'] : [], 'is_array')),
+                    'seed' => ['relation' => is_string($target['relation'] ?? null) ? $target['relation'] : null],
+                ]);
+            }
+        }
+
+        return null;
     }
 
     /**
