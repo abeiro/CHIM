@@ -1211,6 +1211,9 @@ The model names no one. A target, an item or a nonzero amount drops it. The
 observation. The native peer opens the gift menu and may report the same four
 reason codes as `open_inventory`, and shares the hold described there.
 
+It is not listed while the player holds an object (`held_item` of a `take_held_item` offer, or
+`player_held_object`), where it confused the reply model.
+
 Not verified with a live model or in game.
 
 ### Forgive crime
