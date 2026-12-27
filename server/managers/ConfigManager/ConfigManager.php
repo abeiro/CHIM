@@ -413,7 +413,7 @@ final class ConfigManager
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
-        'quest_journal' => "the player's quest journal, tracked quests first, for a follower who was with the player",
+        'quest_journal' => "the player's tracked quests, for a follower who was with the player",
         'letter_correspondence' => 'letters the player and the NPC exchanged by courier and have not talked through yet',
         'task_reminders' => "the author's open reminders for the NPC on a direct line",
         'action_outcomes' => "what the game did with the NPC's recent actions, and actions it named that were never carried out",
@@ -2086,7 +2086,7 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_QUEST_PROGRESS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => "Lets the followers who were with the player know the quest journal: objectives shown, completed or failed "
-                . "(quest.objective_displayed) in their history and memories, and the player's journal quests, tracked ones first. Other NPCs never learn them.",
+                . "(quest.objective_displayed) in their history and memories, and the player's tracked quests. Other NPCs never learn them.",
         ],
         self::CONTEXT_INCLUDE_EDITOR_EVENT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

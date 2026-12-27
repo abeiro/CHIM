@@ -1198,39 +1198,36 @@ final class PromptManager
     }
 
     /**
-     * Writes the journal quests an NPC holds, one quest per line with its displayed objectives; '' when there are none.
+     * Writes the tracked journal quests an NPC holds, one quest per line with its displayed objectives; '' when there are none.
      *
-     * The quests the player tracks come first, marked (active), then the rest in journal order. A quest stored
-     * without active (an older plugin, which sent tracked quests only) counts as active.
+     * Only the quests the player tracks in the journal are written, in journal order. A quest stored without
+     * active (an older plugin, which sent tracked quests only) counts as tracked.
      *
      * @param mixed $journal {complete, quests: list of {name, objectives, active}} as ContextManager reads it.
      */
     private static function questJournal(mixed $journal): string
     {
-        $active = [];
-        $other = [];
+        $lines = [];
+        $untracked = false;
         foreach (is_array($journal) && is_array($journal['quests'] ?? null) ? $journal['quests'] : [] as $quest) {
+            if (is_array($quest) && ($quest['active'] ?? true) === false) {
+                $untracked = true;
+                continue;
+            }
             $name = is_array($quest) && is_string($quest['name'] ?? null) ? trim($quest['name']) : '';
             $objectives = is_array($quest) && is_array($quest['objectives'] ?? null) ? array_filter($quest['objectives'], 'is_string') : [];
             if ($name === '' || $objectives === []) {
                 continue;
             }
-            $tracked = ($quest['active'] ?? true) !== false;
-            $line = '- ' . self::escape($name) . ($tracked ? ' (active)' : '') . ': ' . implode('; ', array_map(self::escape(...), $objectives));
-            if ($tracked) {
-                $active[] = $line;
-            } else {
-                $other[] = $line;
-            }
+            $lines[] = '- ' . self::escape($name) . ': ' . implode('; ', array_map(self::escape(...), $objectives));
         }
-        $lines = [...$active, ...$other];
         if ($lines === []) {
             return '';
         }
         $player = self::escape(PlayerName::forDisplay());
-        $partial = ($journal['complete'] ?? null) === true ? '' : ' (partial list)';
-        $intro = "The quests in the journal of {$player}, whom you travel with, with their open objectives{$partial}. "
-            . "Those marked (active) are the ones {$player} is pursuing now. "
+        // The game reads the tracked quests first, so a reading cut after an untracked one still holds all of them.
+        $partial = ($journal['complete'] ?? null) === true || $untracked ? '' : ' (partial list)';
+        $intro = "The quests {$player}, whom you travel with, is pursuing now, with their open objectives{$partial}. "
             . 'Use them only where they fit the conversation, and do not invent other quest details.';
 
         return self::section('quest_journal', $intro . "\n" . implode("\n", $lines));

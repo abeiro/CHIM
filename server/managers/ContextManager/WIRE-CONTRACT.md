@@ -182,8 +182,7 @@ What the server does:
   NPC. The memory worker keeps it from the LLM and stores its lines as a
   memory only those followers remember.
 - The newest `quest.journal` is the `quest_journal` prompt section of the
-  followers listed with it, under the same switch: active quests first,
-  marked `(active)`, then the others.
+  followers listed with it, under the same switch: the active quests only.
 - A server before this change refuses the worded form and `quest.journal`
   with a `400`; update the server before the plugin.
 
