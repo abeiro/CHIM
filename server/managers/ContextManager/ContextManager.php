@@ -1466,6 +1466,9 @@ final class ContextManager
             && ($fold = HistoryFold::lineData($event, $this->nameOf($event, 'actor', null), $text)) !== null) {
             $line[HistoryFold::LINE_KEY] = $fold;
         }
+        if ($text !== '' && ($place = HistoryFold::placeKey($event, $npcId)) !== null) {
+            $line[HistoryFold::PLACE_KEY] = $place;
+        }
         foreach (self::REPLY_FIELDS as $field) {
             if (is_string($payload[$field] ?? null) && trim($payload[$field]) !== '') {
                 $line[$field] = trim($payload[$field]);
