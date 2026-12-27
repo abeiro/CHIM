@@ -4,7 +4,8 @@
  * Application-facing access to the sentiment snapshots of directed pairs.
  *
  * NPC -> player rows are written only by the sentiments worker, through NpcSentimentDAO::append() (insert, then prune
- * the pair to its newest snapshots); NPC -> NPC rows only by SentimentSeeds, from bio seeds. The prompt and the UI read
+ * the pair to its newest snapshots); NPC -> NPC rows by SentimentSeeds, from bio seeds, and by the worker when it
+ * learns between NPCs. The prompt and the UI read
  * the newest one. This class adds no second way to save the rows.
  */
 declare(strict_types=1);

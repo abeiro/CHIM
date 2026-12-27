@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Sentiments;
 
+use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Editor\EntityEditor;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\NpcSentiment;
@@ -15,12 +16,14 @@ use Chim\Drivers\Llm\DriverSettings;
 use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\SentimentManager\SentimentClassifier;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
 use Chim\Managers\SentimentManager\SentimentQuestions;
 use Chim\Managers\SentimentManager\SentimentReport;
+use Chim\Managers\SentimentManager\SentimentSeeds;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Sentiments\Support\SentimentTransport;
 use Chim\Tests\Workers\Support\WorkerDatabase;
@@ -402,6 +405,77 @@ final class SentimentWorkerTest extends TestCase
                 [$side($speaker, 'speaker'), $side($listener ?? ($speaker === null ? $this->lydia : null), 'listener')], null, [], ['text' => $text], [],
                 null, $chain, new DateTimeImmutable("-{$ageSeconds} seconds"));
         }
+    }
+
+    /**
+     * Feelings between NPCs: learned only with Learn Between NPCs on and while either NPC has Sentiments, from the bio
+     * seed, from a day before the newest event, from lines and diaries that name the other, within their own budget.
+     */
+    public function testNpcToNpcLearning(): void
+    {
+        $config = new ConfigManager();
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->chain('n0', 1000, [[$this->lydia, $this->faendal, 'Too old to read.']]);
+        $earliest = ContextEventDAO::findEarliestEvent(WorkerDatabase::PLAYTHROUGH);
+        $seed = SentimentEngine::initialState($earliest);
+        $seed['anchor'] = ['vector' => ['Trust' => 30] + SentimentClassifier::zeroVector(), 'gamets' => 1000];
+        $seed['seed'] = ['name' => 'Faendal', 'relation' => 'friend', 'digest' => 'test'];
+        NpcSentiment::replace(['playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'source_character_id' => $this->lydia,
+            'target_character_id' => $this->faendal, 'cursor_gamets' => 1000, 'cursor_gametm' => 0, 'cursor_event_id' => $earliest['id'],
+            'cursor_diary_id' => null, 'state' => $seed, 'vector' => $seed['anchor']['vector'], 'labels' => [], 'evaluations' => 0]);
+        $later = 1000 + 3 * WorldManager::GAMETS_PER_DAY;
+        $this->chain('n1', $later, [[$this->lydia, $this->faendal, 'You hunt well, Faendal.'], [$this->faendal, $this->lydia, 'Thank you.']]);
+        $this->diary($this->lydia, $later + 10, 'Faendal shared his arrows with me.');
+        $this->diary($this->lydia, $later + 20, 'Faen is a word I do not know.');
+
+        self::assertSame(0, $this->worker()->pendingUnits(), 'off by default');
+        $config->set(ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        self::assertSame(2, $this->worker()->pendingUnits(), 'both directions, though only Faendal has Sentiments on');
+        $report = $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(2, $report->unitsDone, implode('; ', $report->toArray(0)['errors'] ?? []));
+        self::assertSame(0, $this->worker()->pendingUnits());
+
+        $toFaendal = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame(['npc', 2, true, 'friend'], [$toFaendal['target_kind'], $toFaendal['evaluations'], $toFaendal['state']['learned'],
+            $toFaendal['state']['seed']['relation']], 'the line and the diary that names Faendal, on top of the seed');
+        self::assertGreaterThan(38, $toFaendal['vector']['Trust'], 'seed 30, then round(2 * 4) and more');
+        self::assertFalse(SentimentSeeds::seedOnly($toFaendal['state']), 'the seed no longer replaces a learned pair');
+        $toLydia = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
+        self::assertSame([1, 8], [$toLydia['evaluations'], $toLydia['vector']['Trust']]);
+        $sent = json_encode($this->transport->bodies, JSON_THROW_ON_ERROR);
+        self::assertCount(3, $this->transport->bodies);
+        self::assertStringNotContainsString('Too old to read.', $sent, 'older than the backfill day');
+        self::assertStringContainsString('Faendal shared his arrows', $sent);
+        self::assertStringNotContainsString('Faen is a word', $sent, 'a short name is not a mention');
+        self::assertNull(NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'nothing toward the player');
+        self::assertSame(3, $this->database->count('core_llm_request_log', 'purpose = ?', [SentimentEvaluator::NPC_LOG_PURPOSE]));
+        self::assertSame(0, $this->database->count('core_llm_request_log', 'purpose = ?', [SentimentEvaluator::LOG_PURPOSE]));
+
+        // Their own hourly budget: used up, it stops the pairs and leaves the player's budget whole.
+        $config->set(ConfigManager::SENTIMENTS_NPC_REQUESTS_PER_HOUR, 3);
+        self::assertSame([0, 200], [SentimentWorker::remainingNpcBudget($config), SentimentWorker::remainingBudget($config)]);
+        $this->chain('n2', $later + 100, [[$this->lydia, $this->faendal, 'Shall we hunt again?']]);
+        self::assertSame('hourly_request_budget_used', $this->worker()->run(new WorkerLimits(5, 60))->toArray(0)['reason'] ?? null);
+        $config->set(ConfigManager::SENTIMENTS_NPC_REQUESTS_PER_HOUR, 0);
+        self::assertNull(SentimentWorker::remainingNpcBudget($config), '0 sets no limit');
+
+        // With Sentiments off for both NPCs the pair waits.
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        self::assertSame(0, $this->worker()->pendingUnits());
+    }
+
+    /** Stores a written diary entry of an NPC. */
+    private function diary(int $characterId, int $gamets, string $text): void
+    {
+        $event = ContextEventDAO::findLatestEventAtOrBefore(WorkerDatabase::PLAYTHROUGH, $gamets)['id'];
+        $this->database->connection->executeStatement(
+            'INSERT INTO core_npc_diary (source, playthrough_id, character_id, source_digest, operation_id, status, connector_id, '
+            . 'source_event_ids, first_event_id, last_event_id, source_count, gamets, gametm, text, started_at, written_at) '
+            . "VALUES ('requested', ?, ?, ?, gen_random_uuid(), 'written', (SELECT MIN(id) FROM core_llm_connector), CAST(? AS JSONB), ?, ?, 1, ?, 0, ?, "
+            . 'CLOCK_TIMESTAMP(), CLOCK_TIMESTAMP())',
+            [WorkerDatabase::PLAYTHROUGH, $characterId, hash('sha256', $text), json_encode([$event], JSON_THROW_ON_ERROR), $event, $event, $gamets, $text]
+        );
     }
 
     /** A worker that sends to the test transport, at the given time. */

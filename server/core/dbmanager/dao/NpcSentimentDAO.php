@@ -6,8 +6,9 @@
  * A snapshot is append-only: the sentiments worker inserts one after each run that read new events for a pair and
  * keeps the newest KEEP rows of the pair. The newest surviving row is the pair's current state; loading an older
  * save removes newer rows through the cursor foreign keys. Phase 1 learns NPC -> player pairs (target_character_id
- * null). NPC -> NPC pairs (target_kind npc) hold only the start state SentimentSeeds writes from a bio seed so far;
- * every NPC -> player read and write here names the player kind, so it never sees them.
+ * null). NPC -> NPC pairs (target_kind npc) hold the start state SentimentSeeds writes from a bio seed and, with
+ * sentiments.npc_learning on, the worker's learned rows (state.learned); every NPC -> player read and write here names
+ * the player kind, so it never sees them.
  */
 declare(strict_types=1);
 
@@ -109,6 +110,43 @@ final class NpcSentimentDAO
         );
 
         return array_map(static fn (array $row): array => self::decode($row) + ['target_name' => (string) $row['target_name']], $rows);
+    }
+
+    /**
+     * Returns the NPC -> NPC pairs of a playthrough that the worker has learned (state.learned), as [source, target].
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function learnedNpcPairs(string $playthroughId): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT source_character_id, target_character_id FROM core_npc_sentiment_snapshot '
+            . "WHERE playthrough_id = ? AND target_kind = ? AND state @> '{\"learned\": true}'::jsonb "
+            . 'ORDER BY source_character_id, target_character_id',
+            [$playthroughId, self::TARGET_NPC]
+        );
+
+        return array_map(static fn (array $row): array => [(int) $row['source_character_id'], (int) $row['target_character_id']], $rows);
+    }
+
+    /**
+     * Returns the full names that name an NPC in a private text: its canonical name and its actors' names, at least
+     * three letters long, without the names another NPC also has (compared without case).
+     *
+     * @return list<string>
+     */
+    public static function findMatchNames(int $characterId): array
+    {
+        $names = self::connection()->fetchFirstColumn(
+            'WITH named AS (SELECT character_id, btrim(canonical_name) AS name FROM core_npc '
+            . 'UNION SELECT character_id, btrim(name) FROM core_npc_actor WHERE name IS NOT NULL) '
+            . 'SELECT DISTINCT ON (lower(name)) name FROM named WHERE character_id = :character AND char_length(name) >= 3 '
+            . 'AND NOT EXISTS (SELECT 1 FROM named other WHERE other.character_id <> :character AND lower(other.name) = lower(named.name)) '
+            . 'ORDER BY lower(name), name',
+            ['character' => $characterId]
+        );
+
+        return array_values(array_map('strval', $names));
     }
 
     /**

@@ -822,6 +822,73 @@ final class ContextEventDAO
     }
 
     /**
+     * Returns the NPC -> NPC pairs (speaker, listener) of the newest $scan spoken lines between two NPCs, as
+     * [source, target], for the sentiments worker's NPC -> NPC learning.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function findNpcConversationPairs(string $playthroughId, int $scan): array
+    {
+        $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
+            'SELECT DISTINCT speaker, listener FROM (SELECT '
+            . "(SELECT (c->>'character_id')::int FROM jsonb_array_elements(e.characters_present) c WHERE c->>'role' = 'speaker' "
+            . "AND jsonb_typeof(c->'character_id') = 'number' LIMIT 1) AS speaker, "
+            . "(SELECT (c->>'character_id')::int FROM jsonb_array_elements(e.characters_present) c WHERE c->>'role' = 'listener' "
+            . "AND jsonb_typeof(c->'character_id') = 'number' LIMIT 1) AS listener "
+            . 'FROM core_context_event e WHERE e.playthrough_id = :playthrough AND e.event_type IN (:dialogue) AND e.expires_gamets IS NULL '
+            . 'AND (e.dialogue_status IS NULL OR e.dialogue_status = :spoken) '
+            . "AND e.characters_present @> '[{\"role\": \"speaker\"}]'::jsonb AND e.characters_present @> '[{\"role\": \"listener\"}]'::jsonb "
+            . 'ORDER BY e.gamets DESC, e.gametm DESC, e.id DESC LIMIT ' . max(1, min(20000, $scan)) . ') recent '
+            . 'WHERE speaker IS NOT NULL AND listener IS NOT NULL AND speaker <> listener ORDER BY speaker, listener',
+            ['playthrough' => $playthroughId, 'dialogue' => self::SENTIMENT_DIALOGUE_TYPES, 'spoken' => self::SPOKEN],
+            ['dialogue' => ArrayParameterType::STRING]
+        );
+
+        return array_map(static fn (array $row): array => [(int) $row['speaker'], (int) $row['listener']], $rows);
+    }
+
+    /**
+     * Tells whether an NPC -> NPC pair has something to learn after a cursor: a spoken line of the source to the target,
+     * a fight or transfer between them, or a thought of the source that holds one of the target's names (a rough
+     * pre-check; SentimentSources matches the names as whole words).
+     *
+     * @param list<string> $names
+     */
+    public static function hasNpcPairSourceAfter(string $playthroughId, int $sourceId, int $targetId, array $names, int $gamets, int $gametm, int $id): bool
+    {
+        $role = static fn (int $characterId, string $role): string => json_encode([['character_id' => $characterId, 'role' => $role]], JSON_THROW_ON_ERROR);
+        $present = static fn (int $characterId): string => json_encode([['character_id' => $characterId]], JSON_THROW_ON_ERROR);
+        $patterns = array_map(static fn (string $name): string => '%' . addcslashes($name, '%_\\') . '%', $names);
+        $thought = $patterns === [] ? '' : " OR (event_type = 'bgl.thought' AND characters_present @> CAST(:actor AS jsonb) AND payload->>'text' ILIKE ANY (ARRAY[:names]))";
+
+        return self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT 1 FROM core_context_event WHERE playthrough_id = :playthrough AND event_type IN (:types) AND expires_gamets IS NULL '
+            . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) '
+            . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
+            . "AND (payload->>'source' IS NULL OR payload->>'source' NOT IN ('companion_comment', 'combat_bark', 'npc_greeting')) "
+            . 'AND ((event_type IN (:dialogue) AND characters_present @> CAST(:speaker AS jsonb) AND characters_present @> CAST(:listener AS jsonb)) '
+            . "OR (event_type = 'npc.action' AND (payload->>'action') IN (:actions) AND characters_present @> CAST(:source AS jsonb) "
+            . 'AND characters_present @> CAST(:target AS jsonb))' . $thought . ') LIMIT 1',
+            [
+                'playthrough' => $playthroughId,
+                'types' => [...self::SENTIMENT_DIALOGUE_TYPES, 'bgl.thought', 'npc.action'],
+                'dialogue' => self::SENTIMENT_DIALOGUE_TYPES,
+                'actions' => self::SENTIMENT_ACTIONS,
+                'spoken' => self::SPOKEN,
+                'gamets' => $gamets,
+                'gametm' => $gametm,
+                'id' => $id,
+                'speaker' => $role($sourceId, 'speaker'),
+                'listener' => $role($targetId, 'listener'),
+                'source' => $present($sourceId),
+                'target' => $present($targetId),
+            ] + ($patterns === [] ? [] : ['actor' => $role($sourceId, 'actor'), 'names' => $patterns]),
+            ['types' => ArrayParameterType::STRING, 'dialogue' => ArrayParameterType::STRING, 'actions' => ArrayParameterType::STRING]
+                + ($patterns === [] ? [] : ['names' => ArrayParameterType::STRING])
+        ) !== false;
+    }
+
+    /**
      * Returns the location of the playthrough's newest location event at or before a game time, or null when that
      * event's location is not resolved or there is none. Ordered by gamets, gametm and id (core_context_event_type_idx).
      */

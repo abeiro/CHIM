@@ -1,8 +1,9 @@
 # SentimentManager: sentiments
 
 CHIM's sentiment system, ported from the sentiments proof of concept and on by default. Phase 1 learns
-**NPC → player** only. Between NPCs, only the start feelings from the NPCs' bio seeds are stored (see
-[Bio seeds](#bio-seeds-npc--npc-start)); learning between NPCs (Phase 2) is not built yet.
+**NPC → player**. Phase 2 also learns **NPC → NPC** when `sentiments.npc_learning` is on (off by default), starting
+from the NPCs' bio seeds (see [Bio seeds](#bio-seeds-npc--npc-start) and [Between NPCs](#between-npcs-phase-2)).
+Feelings between NPCs do not reach the dialogue prompt or the NPC page as learned yet.
 
 Each directed pair has a vector of 17 independent feelings, 0 to 100: Love, Affection, Desire, Trust, Respect,
 Gratitude, Loyalty, Protectiveness, Admiration, Submission, Rivalry, Fear, Distrust, Resentment, Hate, Contempt
@@ -15,6 +16,7 @@ turns the vector, plus explicit evidence, into labels such as "Close Ally", "Com
 | --- | --- | --- | --- |
 | `sentiments.enabled` | Global, profile, NPC | on | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
 | `sentiments.connector_id` | Global | empty | Decision connector of the worker. Empty uses `llm.decisions_connector_id`; 0 is Off. A chat connector is never used. |
+| `sentiments.npc_learning` | Global | off | **Learn Between NPCs**: the worker also learns NPC → NPC pairs (see [Between NPCs](#between-npcs-phase-2)). |
 
 ## Settings
 
@@ -33,6 +35,8 @@ answered from the reply cache.
 | `sentiments.requests_per_hour` | Global | 200 | Model requests of the worker in any hour (rows of `decision.worker.sentiments` in `core_llm_request_log`), recalculations included; 0 = no limit. |
 | `sentiments.backfill` | Global | `all` | Where an NPC never evaluated starts: `all` (whole history), `days` (the last `backfill_days`), `now`. |
 | `sentiments.backfill_days` | Global | 30 | Days read with `backfill` = `days`. |
+| `sentiments.npc_requests_per_hour` | Global | 60 | Model requests about feelings between NPCs in any hour (rows of `decision.worker.sentiments.npc`); they never take from `requests_per_hour`. 0 = no limit. |
+| `sentiments.npc_backfill_days` | Global | 1 | In-game days before the newest event a pair learned for the first time starts reading; 0 starts from now. |
 
 `SentimentParameters` also carries combat strength, combat recovery, the repeated-diary weight and the Hirer fade
 (today the POC constants). To make one of them a setting, add the ConfigManager key, read it in `forCharacter()` and
@@ -47,14 +51,14 @@ threshold sensitivity slider would scale `SentimentClassifier::DEFAULT_THRESHOLD
 | `SentimentRules` | Arithmetic: score deltas, reaction multiplier, combat, combat recovery, silence decay. Pure. |
 | `SentimentQuestions` | The decision questions and states (the POC's texts) and reading the answers. |
 | `SentimentEvaluator` | Asks `DecisionModelDriver::askMany()` with the decision reply cache in front. |
-| `SentimentSources` | Turns one NPC's events and diary entries into ordered items. |
+| `SentimentSources` | Turns one NPC's events and diary entries into ordered items, toward the player or (`forNpc()`) another NPC. |
 | `SentimentEngine` | Advances the stored state item by item. |
 | `SentimentParameters` | The tunable numbers of one NPC, from its settings, with the POC constants as defaults. |
 | `SentimentManager` | Reads the current feelings for the prompt and the editor; the backfill start. |
 | `SentimentRecalculation` | Estimates and queues a recalculation. |
 | `SentimentSeeds` | Writes the NPC → NPC start states from bio seeds (`core_npc.sentiments`). |
 | `SentimentReport` | Replays one NPC's history step by step and renders the detailed HTML report (script and editor). |
-| `workers/Sentiments/SentimentWorker` | The `sentiments` background worker. |
+| `workers/Sentiments/SentimentWorker` | The `sentiments` background worker: NPC → player units, then NPC → NPC pairs. |
 
 ## What is read
 
@@ -106,11 +110,40 @@ and biography templates fill it.
 It runs when an NPC is registered (`npc.add`), in the active save, for the NPC's own seed and for every seed that
 names it, while `sentiments.enabled` is on for the seed's NPC. A seed-only row is replaced when its target changes in
 the seed and removed when the target leaves it. A snapshot must name a cursor, so the rows sit on the save's oldest
-event: loading an older save keeps them, and a save with no event yet gets them at the next registration. Nothing
-learns between NPCs yet, so seeded feelings do not fade or change, and they are not in the dialogue prompt.
+event: loading an older save keeps them, and a save with no event yet gets them at the next registration. A seed-only
+row does not fade or change. Once the worker learns the pair (`state.learned`), the learned rows start from the seed
+and a later seed change no longer replaces them (`SentimentSeeds::seedOnly()`).
 
 The NPC → player worker, prompt, report and recalculation read and write only `target_kind = 'player'` rows, so they
 never see these.
+
+## Between NPCs (Phase 2)
+
+With `sentiments.npc_learning` on, each worker run, after the NPC → player units, learns NPC → NPC pairs with the same
+engine, questions, labels and fade, and the source NPC's settings (`SentimentParameters::forCharacter()`).
+
+- **Pairs.** A source NPC that spoke to a target NPC in the newest 3000 spoken lines
+  (`ContextEventDAO::findNpcConversationPairs()`), and every pair learned before (`NpcSentimentDAO::learnedNpcPairs()`).
+  A pair learns when **either** NPC has `sentiments.enabled`; each direction is its own pair.
+- **Pending.** After the pair's cursor the source said a line to the target, they fought or traded
+  (`ContextEventDAO::hasNpcPairSourceAfter()`), or the source wrote a diary entry or thought holding one of the target's
+  names (`RequestedDiaryDAO::hasWrittenAfterNaming()`). A diary or thought alone does not start a pair.
+- **Items.** `SentimentSources::forNpc()`: the source's lines to the target (a chain), its `combat_start` against the
+  target, trades or gold between them, and diary entries and thoughts naming the target. The target is named only by a
+  full name: its canonical name or an actor name, at least three letters, that no other NPC has
+  (`NpcSentimentDAO::findMatchNames()`), as whole words without case. The player's generic words do not mark a text as
+  being about another NPC; they are still written as the player's name.
+- **Start.** A pair learned for the first time starts at the newest event at or before `npc_backfill_days` (1) before
+  the save's newest event, so turning the switch on reads about one in-game day, not the whole history. When the pair
+  has a seed row, the learned state keeps its feelings, evidence and `state.seed`, with the anchor moved to the start,
+  so the seed has not faded for the time before learning began. A load that removes the learned rows goes back to the
+  seed row and starts again from the backfill start. Snapshots are `target_kind = 'npc'` rows with `state.learned`.
+- **Cost.** Requests are logged as `decision.worker.sentiments.npc` and limited by `npc_requests_per_hour` (60), apart
+  from the player's budget; `evaluations_per_pass` and the reply cache apply as for the player. Locks and failure backoff
+  use the unit name `sentiments.npc` with the key `source:target`.
+- **Not yet (PR B).** The dialogue prompt, the NPC page ("Feelings Toward Others" still says Seeded), the detailed report
+  and recalculation read only NPC → player rows. Reading vanilla relationship ranks from the game through `GameRpc` as
+  a start for NPCs without a bio seed is parked.
 
 ## Storage
 
@@ -197,18 +230,11 @@ interaction" line.
 pieces and the same decision connector, prints and reports every step, and with `--write` replaces the stored
 snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp).
 
-## Phase 2 (not built): NPC → NPC
+## Parked: vanilla relationships as a start
 
-1. **Pairs.** The worker also evaluates chains whose evaluated lines go from an enabled NPC to another NPC
-   (`by_npc` and a resolved NPC listener), and reflections naming another NPC, writing `target_kind = 'npc'` rows.
-   `SentimentSources` already keeps the listener of each line; the engine state is per pair, so the unit becomes
-   (source, target). Mentions of NPCs in diaries need a stricter match than the POC's regex (full names, aliases
-   from `core_npc_actor`, no short names).
-2. **Vanilla seed.** Bio seeds already start the NPC → NPC rows (see Bio seeds); learning would continue
-   from them, from their cursor on the save's oldest event. The first time an NPC speaks to another NPC (typically in Multichat) the server asks the game,
-   through `GameRpc`, for `GetRelationshipRank`, `GetFactionRank` of shared factions, `HasFamilyRelationship`,
-   `HasAssociation` (spouse, courting, sibling) and whether one is the other's follower, and turns them into a start
-   vector and evidence (for example rank 4 "Lover" → Love 60, Affection 50; rank 1 "Friend" → Affection 30, Trust 25;
-   rank −4 "Archnemesis" → Hate 60; family → `Familial` evidence; shared faction → `Colleague`). This needs a new
-   server route and a client change (a `GameRpc` method in the DLL) in the same PR.
-3. **Cost.** NPC → NPC chains are many more; keep the cache and add a per-hour budget like `bgl.budget.calls_per_hour`.
+Not built. For a pair without a bio seed, the first time an NPC speaks to another NPC (typically in Multichat) the
+server would ask the game, through `GameRpc`, for `GetRelationshipRank`, `GetFactionRank` of shared factions, `HasFamilyRelationship`,
+`HasAssociation` (spouse, courting, sibling) and whether one is the other's follower, and turn them into a start
+vector and evidence (for example rank 4 "Lover" → Love 60, Affection 50; rank 1 "Friend" → Affection 30, Trust 25;
+rank −4 "Archnemesis" → Hate 60; family → `Familial` evidence; shared faction → `Colleague`). This needs a new
+server route and a client change (a `GameRpc` method in the DLL) in the same PR.

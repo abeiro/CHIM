@@ -6,7 +6,8 @@
  * The cache key is the SHA-256 of the exact request body (model, state and questions), as the proof of concept
  * keyed its cache files. A hit returns the stored, already checked answers: no request, no request log row and no
  * cost. A miss goes through DecisionModelDriver::askMany(), which records the request in core_llm_request_log with
- * the purpose "decision.worker.sentiments" (background priority) and the provider's usage and cost, then the
+ * the purpose "decision.worker.sentiments" ("decision.worker.sentiments.npc" between NPCs; background priority) and
+ * the provider's usage and cost, then the
  * answers are cached. A state over the model's size cap is shrunk by the caller's callback until it fits.
  */
 declare(strict_types=1);
@@ -21,6 +22,8 @@ use Closure;
 final class SentimentEvaluator
 {
     public const LOG_PURPOSE = 'decision.worker.sentiments';
+    // Requests about feelings between NPCs, counted against their own hourly budget.
+    public const NPC_LOG_PURPOSE = 'decision.worker.sentiments.npc';
 
     // A sentiment request has 18 to 31 questions; the reply is small, but a provider may add annotations.
     private const MAX_RESPONSE_BYTES = 131072;
@@ -34,13 +37,15 @@ final class SentimentEvaluator
     /**
      * Uses the given decision driver; the cache can be switched off (tests of the request log do), and so can the
      * request log (a dry run of tests/sentiments-recalculate.php sends nothing real). A cache-only evaluator (the
-     * free report of the editor) never asks: a missing answer throws SentimentNotCached.
+     * free report of the editor) never asks: a missing answer throws SentimentNotCached. The purpose labels the request
+     * log rows (LOG_PURPOSE or NPC_LOG_PURPOSE).
      */
     public function __construct(
         private readonly DecisionModelDriver $driver,
         private readonly bool $cache = true,
         private readonly bool $record = true,
         private readonly bool $cacheOnly = false,
+        private readonly string $purpose = self::LOG_PURPOSE,
     ) {
     }
 
@@ -85,7 +90,7 @@ final class SentimentEvaluator
             throw new SentimentNotCached('The answer is not in the sentiment reply cache.');
         }
         $this->requests++;
-        $answers = $this->driver->askMany($stateJson, $questions, self::LIMIT_SECONDS, self::MAX_RESPONSE_BYTES, self::LOG_PURPOSE, $this->record);
+        $answers = $this->driver->askMany($stateJson, $questions, self::LIMIT_SECONDS, self::MAX_RESPONSE_BYTES, $this->purpose, $this->record);
         if ($this->cache) {
             SentimentDecisionCacheDAO::store($key, $this->driver->getModel(), ['answers' => $answers]);
         }
