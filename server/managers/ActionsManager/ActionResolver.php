@@ -995,6 +995,16 @@ final class ActionResolver
         if ($directed !== null) {
             $byName = [$directed => $byName[$directed]];
         }
+        // The reply named consume and exactly one offered item: nothing is left to choose. A second model read the
+        // player's older line and turned a follow-up's "consume Wine" into accept_gift (log 17875).
+        $namedItem = is_string($reply['action_item'] ?? null) ? $reply['action_item'] : '';
+        if ($named === ConsumeAction::ACTION && isset($byName[ConsumeAction::ACTION]) && $namedItem !== '') {
+            $forms = ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null);
+            $matched = ConsumeAction::match($namedItem, $forms) ?? self::consumeByName($namedItem, $forms);
+            if ($matched !== null) {
+                return ['action' => ConsumeAction::ACTION, ConsumeAction::ITEM_FIELD => '0x' . $matched['base_rid']];
+            }
+        }
         // In agreed mode the chat connector gets the same offered actions, with its own agreed prompt.
         $viaChat = fn (): array => $this->chatResolved(
             $deadline, $byName, $intent, $input, $reply, $inspectCandidates, $nearbyFact, $meta, $cancelWhen,

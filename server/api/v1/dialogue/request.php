@@ -8283,6 +8283,9 @@ function processDialogue(
                 $historyActions[] = [$actionMessageId, $dialogueAction['action'], match (true) {
                     $dialogueAction['action'] === ConsumeAction::ACTION => ConsumeAction::itemName($historyItem, $consumeForms),
                     $dialogueAction['action'] === TakeHeldItemAction::ACTION && is_string($takeHeldItem['name'] ?? null) => $takeHeldItem['name'],
+                    // A picked-up object is named by the reference sent to the game: a corrected action has no item.
+                    $dialogueAction['action'] === PickUpItemAction::ACTION => PickUpItemAction::nameOf(
+                        $dialogueAction['fields'], $movementChoices[PickUpItemAction::ACTION] ?? []),
                     default => $historyItem,
                 }];
                 $resolverIntent = '';

@@ -285,6 +285,32 @@ final class DecisionActionResolverTest extends TestCase
     /**
      * With only the chat connector, its own prompt asks for the order, and a request the player did not say gives none.
      */
+    public function testAConsumeReplyNamingOneOfferedItemNeedsNoQuestion(): void
+    {
+        $inventory = InventoryObservation::canonical([
+            'owner_rid' => self::NPC,
+            'items' => [
+                ['name' => 'Wine', 'count' => 1, 'equipped' => false, 'base_rid' => '0003133C', 'base_plugin' => 'skyrim.esm', 'consume_kind' => 'drink'],
+                ['name' => 'Alto Wine', 'count' => 1, 'equipped' => false, 'base_rid' => '0003133B', 'base_plugin' => 'skyrim.esm', 'consume_kind' => 'drink'],
+            ],
+            'gold' => 0,
+            'truncated' => false,
+        ], 'listener_inventory');
+        $offered = DialogueActions::resolvable(ConsumeAction::actions());
+        $asked = false;
+        $resolver = $this->resolver($this->weights(static fn (): bool => false), $asked);
+
+        $resolved = $resolver->resolve($offered, 'consume', $this->input('Take the wine as well'),
+            ['message' => 'Aye.', 'action_item' => 'Wine'], self::NPC, consumeInventory: $inventory);
+        $this->assertSame(['action' => 'consume', 'action_item' => '0x0003133C'], $resolved);
+        $this->assertFalse($asked);
+
+        // An item the NPC does not carry is still a question.
+        $resolver->resolve($offered, 'consume', $this->input('Have some mead.'),
+            ['message' => 'Aye.', 'action_item' => 'Nord Mead'], self::NPC, consumeInventory: $inventory);
+        $this->assertTrue($asked);
+    }
+
     public function testAgreedOrderOnTheChatConnectorNeedsThePlayersOwnWords(): void
     {
         $live = static fn (): bool => false;
