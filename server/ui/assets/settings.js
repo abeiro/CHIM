@@ -1403,7 +1403,7 @@ window.ChimSettings = (() => {
         ]],
         ['General instruction subsections',[
             ['standing_orders','Standing orders','Lasting orders the player gave the NPC that it is still carrying out.'],
-            ['quest_journal','Quest journal','The player’s quest journal, tracked quests first, for a follower who was with the player.'],
+            ['quest_journal','Quest journal','The player’s tracked quests, for a follower who was with the player.'],
             ['letter_correspondence','Letter correspondence','Letters the player and the NPC exchanged by courier and have not talked through yet.'],
             ['task_reminders','Task reminders','The author\'s open reminders for the NPC on a direct line.'],
             ['action_outcomes','Action outcomes','What the game did with the NPC\'s recent actions, and actions it named that were never carried out.'],

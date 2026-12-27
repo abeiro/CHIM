@@ -566,7 +566,7 @@ or a memory become one line (`QuestProgressText`).
 the journal's tracked flag; it is optional and a quest without it (an older
 plugin) is stored as active. The newest reading up to the dialogue's game
 time is the `quest_journal` prompt section of the followers listed with it,
-active quests first and marked `(active)`; an empty one with no `party` ends
+which shows its active quests only; an empty one with no `party` ends
 it. It is never a history line or a memory.
 
 ### `location`
