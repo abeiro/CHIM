@@ -285,11 +285,12 @@ namespace chim {
                 continue;
             }
             const auto rid = ReferenceResolver::toRid(actor->GetFormID());
-            // Recruitment can happen without a load event. Recheck discovery on the existing
-            // nearby scan and only send a new request when the policy changed.
+            // A nearby NPC can be missing from the registry: its load event never arrived, or it was
+            // recruited without one. The existing nearby scan takes it in, and only sends a new
+            // request for a known NPC when the policy changed.
             const auto entry = registry.discovery(rid, actor->GetHandle().native_handle());
             if (!entry) {
-                if (ReferenceResolver::isRuntimeForm(actor->GetFormID()) || PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
+                if (actor->Is3DLoaded()) {
                     onActorLoaded(actor.get());
                 }
                 continue;

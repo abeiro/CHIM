@@ -186,7 +186,8 @@ namespace chim {
         // those unloaded or dead, and restarts the wait of those renamed (game thread).
         static void registerSettled();
 
-        // Finds known NPCs near the player whose display name changed after registration, updates
+        // Takes in any nearby loaded NPC the registry does not have (through onActorLoaded), and
+        // finds known NPCs near the player whose display name changed after registration, updates
         // them and sends npc.add again with previous_name (game thread).
         static void checkRenames();
 
