@@ -713,6 +713,7 @@
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
         const sentimentsKey = 'sentiments.enabled';
+        const npcLearningKey = 'sentiments.npc_learning';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1313,6 +1314,18 @@
                     const thoughts = generalPanel.querySelector(':scope > [data-npc-private-thoughts]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (thoughts) thoughts.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Learn Between NPCs (sentiments.npc_learning), right after Sentiments: this NPC's own choice over its profile, NPC
+            // defaults and Global, Off by default. A pair learns when either of its NPCs has it on, whatever Sentiments says.
+            toggle({key:npcLearningKey,name:'Learn Between NPCs',icon:'\u{1F465}',uid:'npc-sentiments-npc',cellClass:'npc-sentiments-npc-cell',optional:true,exactBoolean:true,
+                attrs:{cell:'npcSentimentsNpc',status:'npcSentimentsNpcStatus',choice:'npcSentimentsNpcChoice'},
+                hint:'Learns this NPC\'s feelings toward other NPCs, and theirs toward it, from what they say and do. A pair learns when either NPC has this on; it does not need Sentiments.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'Stays off for this NPC even when its profile or Global is On; a pair with an NPC that has it on still learns.',
+                place: cell => {
+                    const sentiments = generalPanel.querySelector(':scope > [data-npc-sentiments]');
+                    const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (sentiments) sentiments.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             guidanceEditor();
             // Context Selections (context.prompt_excluded_sections), the Global and Profile grouped section cards for this NPC.

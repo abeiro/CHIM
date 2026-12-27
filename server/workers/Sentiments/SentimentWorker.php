@@ -120,10 +120,6 @@ final class SentimentWorker implements WorkerInterface
      */
     private static function enabledNpcJobs(string $playthroughId, ConfigManager $config): array
     {
-        if (!self::npcLearningOn($config)) {
-            return [];
-        }
-
         return array_values(array_filter(
             NpcSentimentRecalculationDAO::pendingTowardNpcs($playthroughId),
             static fn (array $pair): bool => SentimentManager::pairEnabled($config, $pair[0], $pair[1])
@@ -292,14 +288,6 @@ final class SentimentWorker implements WorkerInterface
         }
 
         return max(0, $perHour - LlmRequestLogDAO::countRecent(SentimentEvaluator::NPC_LOG_PURPOSE, 3600));
-    }
-
-    /**
-     * Tells whether feelings between NPCs are learned (Global sentiments.npc_learning, off by default).
-     */
-    public static function npcLearningOn(ConfigManager $config): bool
-    {
-        return $config->get(ConfigManager::SENTIMENTS_NPC_LEARNING) === true;
     }
 
     /**
@@ -549,9 +537,6 @@ final class SentimentWorker implements WorkerInterface
      */
     private function pendingPairs(string $playthroughId, ConfigManager $config, array $skip = []): array
     {
-        if (!self::npcLearningOn($config)) {
-            return [];
-        }
         $pairs = [];
         foreach ([...ContextEventDAO::findNpcConversationPairs($playthroughId, self::CANDIDATE_SCAN), ...NpcSentimentDAO::learnedNpcPairs($playthroughId)] as [$sourceId, $targetId]) {
             $pairs["{$sourceId}:{$targetId}"] = [$sourceId, $targetId];
@@ -564,8 +549,8 @@ final class SentimentWorker implements WorkerInterface
         $start = null;
         $pending = [];
         foreach ($pairs as $key => [$sourceId, $targetId]) {
-            $enabled[$sourceId] ??= SentimentManager::enabledFor($config, $sourceId);
-            $enabled[$targetId] ??= SentimentManager::enabledFor($config, $targetId);
+            $enabled[$sourceId] ??= SentimentManager::npcLearningFor($config, $sourceId);
+            $enabled[$targetId] ??= SentimentManager::npcLearningFor($config, $targetId);
             if (!$enabled[$sourceId] && !$enabled[$targetId]) {
                 continue;
             }

@@ -476,7 +476,8 @@ final class EntityEditor
      * the game time of the last snapshot and up to 12 earlier vectors (history, newest first). Label evidence text
      * is never returned. Status none means no snapshot yet. toward_npcs lists the NPC's feelings toward other NPCs
      * (seeded from its bio or learned between NPCs, whatever the status); npc_learning tells whether Learn Between NPCs
-     * is on. A missing source NPC is 404 not_found.
+     * is on for this NPC (a pair also learns when it is on for the other NPC: each row's enabled). A missing source NPC is
+     * 404 not_found.
      *
      * @param list<string> $key
      * @param array<string, mixed> $query
@@ -522,7 +523,7 @@ final class EntityEditor
             'updated_gamets' => null,
             'history' => [],
             'fade' => null,
-            'npc_learning' => SentimentWorker::npcLearningOn($config),
+            'npc_learning' => SentimentManager::npcLearningFor($config, $source),
             'toward_npcs' => self::towardNpcs($playthroughId, $source, $now, $parameters, $config),
         ];
         $current = SentimentManager::currentTowardPlayer($playthroughId, $source, $now, $parameters);
@@ -629,7 +630,7 @@ final class EntityEditor
     /**
      * Estimates (GET), queues (POST {"confirm": true}) or cancels (DELETE) the recalculation of the sentiments
      * of one NPC toward the player, or of one NPC -> NPC pair (.../npc/{target}/recalculation, while that pair is learned:
-     * Learn Between NPCs on and Sentiments on for either NPC; its budget is the NPC one). GET asks no model; the estimate counts the items the replay would evaluate,
+     * Learn Between NPCs on for either NPC; its budget is the NPC one). GET asks no model; the estimate counts the items the replay would evaluate,
      * an upper bound of its model requests (cached answers are free). POST replaces a pending job.
      *
      * @param list<string> $key
@@ -648,7 +649,7 @@ final class EntityEditor
                 throw EditError::invalid('Sentiments is off for this NPC.');
             }
             if ($target !== null && !SentimentManager::pairEnabled($config, $source, $target)) {
-                throw EditError::invalid('This pair is not learned: turn on Learn Between NPCs and Sentiments for either NPC.');
+                throw EditError::invalid('This pair is not learned: turn on Learn Between NPCs for either NPC (or its profile, or Global).');
             }
 
             return ['queued' => true, 'recalculation' => SentimentRecalculation::queue($playthroughId, $source, $target)];

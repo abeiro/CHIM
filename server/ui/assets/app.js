@@ -1981,8 +1981,8 @@
         function drawOthers(others, npcLearning) {
             const box = find('[data-sent-others]');
             box.querySelector('[data-sent-others-note]').textContent = npcLearning
-                ? `The feelings of ${sourceName} toward other NPCs in this save: seeded ones start from its biography; learned ones change with what they say and do, and fade when they do not meet (Learn Between NPCs is on). Read-only.`
-                : `The feelings ${sourceName} starts with toward other NPCs in this save, from its biography's sentiments. Turn on Learn Between NPCs in Settings to learn them from what they say and do. Read-only.`;
+                ? `The feelings of ${sourceName} toward other NPCs in this save: seeded ones start from its biography; learned ones change with what they say and do, and fade when they do not meet (Learn Between NPCs is on for ${sourceName}). Read-only.`
+                : `The feelings of ${sourceName} toward other NPCs in this save. Seeded ones come from its biography; a pair is learned from what they say and do when Learn Between NPCs is on for either NPC (this NPC, its profile, or Global). Read-only.`;
             const rows = Array.isArray(others) ? others.filter(row => Number.isSafeInteger(row?.target_character_id) && row.vector && typeof row.vector === 'object'
                 && SENTIMENT_DIMENSIONS.every(name => Number.isSafeInteger(row.vector[name]) && row.vector[name] >= 0 && row.vector[name] <= 100)) : [];
             box.querySelector('[data-sent-others-list]').replaceChildren(...rows.map(row => {

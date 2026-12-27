@@ -1483,8 +1483,8 @@ final class ConfigManager
             'description' => 'With Backfill on Last days: how many in-game days of history an NPC learns from when Sentiments is first turned on for it.',
         ],
         self::SENTIMENTS_NPC_LEARNING => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Learn the feelings between NPCs too: what one NPC says to another, its diary entries and thoughts that name the other by full name, and its fights with the other. A pair learns when either NPC has Sentiments on, starting from the bio seed when there is one. It uses its own hourly budget.',
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Learn the feelings between NPCs: what one NPC says to another, its diary entries and thoughts that name the other by full name, and its fights with the other. A pair learns, both ways, when either NPC has this on (its own choice, else its profile, else Global); Sentiments, the feelings toward the player, does not matter. It starts from the bio seed when there is one and uses its own hourly budget.',
         ],
         self::SENTIMENTS_NPC_REQUESTS_PER_HOUR => [
             'unit' => 'count',
