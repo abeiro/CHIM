@@ -622,6 +622,75 @@ final class SentimentWorkerTest extends TestCase
         SentimentQuestions::kinshipFrom([]);
     }
 
+    /**
+     * A blood or family tie blocks romance between two NPCs: Desire stays 0 (also what was there before) and no romantic
+     * label shows; the requests of the pair carry the tie, also when only the other direction knows it; a spouse blocks
+     * nothing; requests toward the player never carry it.
+     */
+    public function testKinshipBlocksRomance(): void
+    {
+        self::assertSame(['sibling', 'parent', 'child', null, 'relative', 'spouse', 'relative', null],
+            array_map(static fn (string $text): ?string => \Chim\Managers\SentimentManager\SentimentKinship::fromText($text, true),
+                ['sister', 'Father', 'daughter', 'shield-brother', 'brother-in-law', 'husband', 'cousin', 'friend']));
+        self::assertSame('relative', \Chim\Managers\SentimentManager\SentimentKinship::fromText('He is her father.', false), 'a text gives no direction');
+        self::assertSame(['Desire' => 30], \Chim\Managers\SentimentManager\SentimentKinship::vector(['Desire' => 30], 'spouse'), 'a spouse blocks nothing');
+        self::assertSame('family', \Chim\Managers\SentimentManager\SentimentKinship::own(['evidence' => [['type' => 'Familial', 'evidence' => 'They are kin.']]]),
+            'a Familial record that names no tie blocks nothing');
+
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, 0);
+        $this->transport = new SentimentTransport(['desire' => 4.0, 'love' => 4.0, 'affection' => 4.0]);
+        // Faendal's bio says Lydia is his sister, with some Desire already in the seed; Lydia -> Faendal has no seed.
+        $this->chain('r0', 1000, [[null, $this->lydia, 'Hello, Lydia.'], [$this->lydia, null, 'You look well, my Thane.']]);
+        $earliest = ContextEventDAO::findEarliestEvent(WorkerDatabase::PLAYTHROUGH);
+        $seed = SentimentEngine::initialState($earliest);
+        $seed['anchor'] = ['vector' => ['Love' => 50, 'Desire' => 40] + SentimentClassifier::zeroVector(), 'gamets' => 1000];
+        $seed['seed'] = ['name' => 'Lydia', 'relation' => 'sister', 'digest' => 'test'];
+        NpcSentiment::replace(['playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'source_character_id' => $this->faendal,
+            'target_character_id' => $this->lydia, 'cursor_gamets' => 1000, 'cursor_gametm' => 0, 'cursor_event_id' => $earliest['id'],
+            'cursor_diary_id' => null, 'state' => $seed, 'vector' => $seed['anchor']['vector'], 'labels' => [], 'evaluations' => 0]);
+        $seeded = SentimentManager::currentTowardNpc(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia, 1000);
+        self::assertSame([0, 50, 'sibling'], [$seeded['vector']['Desire'], $seeded['vector']['Love'], $seeded['kinship']], 'read with the tie, before any learning');
+
+        $this->chain('r1', 1100, [[$this->lydia, $this->faendal, 'I missed you so much.'], [$this->faendal, $this->lydia, 'And I you, dear one.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+
+        $byListener = [];
+        foreach ($this->transport->bodies as $body) {
+            $byListener[$body['state']['speaker'] . '>' . $body['state']['listener']] = $body['state'];
+        }
+        self::assertArrayNotHasKey('known_relationship', $byListener['Lydia>Varek'], 'the player\'s requests are unchanged');
+        self::assertStringStartsWith("Lydia is Faendal's sibling", $byListener['Faendal>Lydia']['known_relationship']);
+        self::assertStringStartsWith("Faendal is Lydia's sibling", $byListener['Lydia>Faendal']['known_relationship'], 'known from the other direction only');
+        self::assertStringContainsString('never read it as romantic', $byListener['Lydia>Faendal']['known_relationship']);
+
+        self::assertGreaterThan(0, NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->lydia)['vector']['Desire'], 'nothing changes toward the player');
+        foreach ([[$this->faendal, $this->lydia], [$this->lydia, $this->faendal]] as [$source, $target]) {
+            $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $source, $target);
+            self::assertSame(0, $pair['vector']['Desire']);
+            self::assertSame(0, $pair['state']['anchor']['vector']['Desire'], 'blocked when applied, not only when read');
+            self::assertGreaterThan(0, $pair['vector']['Love'], 'family love stays');
+            self::assertSame([], array_intersect(array_column($pair['labels'], 'type'), \Chim\Managers\SentimentManager\SentimentKinship::ROMANTIC_LABELS));
+            self::assertSame('Sibling', array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
+        }
+        $lydiaState = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['state'];
+        self::assertNotContains('Familial', array_column($lydiaState['evidence'], 'type'), 'nothing was written into Lydia\'s state from Faendal\'s');
+
+        $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1200, 'Lydia', [$this->faendal]);
+        self::assertStringContainsString('Faendal: Sibling (Familial)', $line);
+        self::assertStringNotContainsString('desire', $line);
+        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
+        $row = array_values(array_filter($answer['toward_npcs'], fn (array $row): bool => $row['target_character_id'] === $this->faendal))[0];
+        self::assertSame(['sibling', 0], [$row['kinship'], $row['vector']['Desire']]);
+        $entry = SentimentReport::replay(WorkerDatabase::PLAYTHROUGH, $this->lydia, new SentimentEvaluator(new DecisionModelDriver(new DriverSettings(driver: 'openrouterjson',
+            url: DecisionModelDriver::DEFAULT_ENDPOINT, model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport)), new SentimentParameters(),
+            SentimentWorker::pairStartState(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), null, null, null, null, null, $this->faendal);
+        self::assertSame(0, $entry['vector']['Desire']);
+        self::assertStringContainsString('Sibling (Familial)', SentimentReport::labelText($entry['labels'], false));
+    }
+
     /** Stores a written diary entry of an NPC. */
     private function diary(int $characterId, int $gamets, string $text): void
     {

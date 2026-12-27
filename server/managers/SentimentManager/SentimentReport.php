@@ -52,7 +52,10 @@ final class SentimentReport
         $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
         $npcName = $sources->npcName();
         $player = $sources->targetName();
-        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null);
+        // Toward another NPC: the tie the other direction knows, inverted, when this pair's own state knows none.
+        $inverse = $targetId === null ? null
+            : SentimentKinship::inverse(SentimentKinship::own(\Chim\Core\DbManager\Dao\NpcSentimentDAO::latest($playthroughId, $targetId, $characterId)['state'] ?? null));
+        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null, $inverse);
         $requests = $evaluator->requests;
         $timeline = [];
         $stopped = null;
@@ -69,8 +72,8 @@ final class SentimentReport
                     $stopped = self::STOP_LIMIT;
                     break;
                 }
-                $before = SentimentEngine::vectorAt($state, $item['gamets'], $parameters);
-                $labelsBefore = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters);
+                $before = SentimentEngine::vectorAt($state, $item['gamets'], $parameters, $inverse);
+                $labelsBefore = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters, $inverse);
                 try {
                     $state = $engine->apply($state, $item, $npcName, $player);
                 } catch (SentimentNotCached) {
@@ -80,8 +83,8 @@ final class SentimentReport
                 if ($item['kind'] === 'skip') {
                     continue;
                 }
-                $after = SentimentEngine::vectorAt($state, $item['gamets'], $parameters);
-                $labels = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters);
+                $after = SentimentEngine::vectorAt($state, $item['gamets'], $parameters, $inverse);
+                $labels = SentimentEngine::labelsAt($state, $item['gamets'], $item['gametm'], $parameters, $inverse);
                 $changes = [];
                 foreach (SentimentClassifier::DIMENSIONS as $key) {
                     if ($after[$key] !== $before[$key]) {
@@ -105,8 +108,8 @@ final class SentimentReport
             'npc' => $npcName,
             'id' => $characterId,
             'player' => $player,
-            'vector' => SentimentEngine::vectorAt($state, $at, $parameters),
-            'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters),
+            'vector' => SentimentEngine::vectorAt($state, $at, $parameters, $inverse),
+            'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters, $inverse),
             'evaluations' => (int) $state['interactions'],
             'timeline' => $timeline,
             'state' => $state,
@@ -115,7 +118,7 @@ final class SentimentReport
             'remaining_complete' => $remaining['complete'],
             'settings' => $parameters->summary(),
             // Shown only for a replay that reached the end: stopped early, "now" would mix in feelings not learned yet.
-            'fade' => $stopped === null ? self::fade($state, max($at, $atGamets ?? $at), $parameters) : null,
+            'fade' => $stopped === null ? self::fade($state, max($at, $atGamets ?? $at), $parameters, $inverse) : null,
         ];
     }
 
@@ -218,7 +221,7 @@ final class SentimentReport
      *     now: array{gamets: int, time: string, vector: array<string, int>, labels: list<array<string, mixed>>},
      *     elapsed_gamets: int, elapsed: string, faded_percent: int, fade_days: float}|null
      */
-    public static function fade(array $state, int $gamets, SentimentParameters $parameters): ?array
+    public static function fade(array $state, int $gamets, SentimentParameters $parameters, ?string $inverseKinship = null): ?array
     {
         $anchor = $state['anchor'] ?? null;
         if (!is_array($anchor)) {
@@ -228,7 +231,7 @@ final class SentimentReport
         $gamets = max($gamets, $last);
         $elapsed = $gamets - $last;
         $point = static fn (int $at): array => ['gamets' => $at, 'time' => self::gameTime($at),
-            'vector' => SentimentEngine::vectorAt($state, $at, $parameters), 'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters)];
+            'vector' => SentimentEngine::vectorAt($state, $at, $parameters, $inverseKinship), 'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters, $inverseKinship)];
 
         return [
             'last' => $point($last),

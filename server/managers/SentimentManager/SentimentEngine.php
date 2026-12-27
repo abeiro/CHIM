@@ -47,9 +47,15 @@ final class SentimentEngine
 
     /**
      * @param bool $towardNpc The target is another NPC: the dialogue and diary requests also ask the kinship question.
+     * @param string|null $inverseKinship Toward another NPC: the kinship the other direction knows, already inverted
+     *                                     (SentimentKinship::inverse()), used when this pair's own state knows none.
      */
-    public function __construct(private readonly SentimentEvaluator $evaluator, ?SentimentParameters $parameters = null, private readonly bool $towardNpc = false)
-    {
+    public function __construct(
+        private readonly SentimentEvaluator $evaluator,
+        ?SentimentParameters $parameters = null,
+        private readonly bool $towardNpc = false,
+        private readonly ?string $inverseKinship = null,
+    ) {
         $this->parameters = $parameters ?? new SentimentParameters();
     }
 
@@ -90,15 +96,16 @@ final class SentimentEngine
      * @param array<string, mixed> $state
      * @return array<string, int>
      */
-    public static function vectorAt(array $state, int $gamets, ?SentimentParameters $parameters = null): array
+    public static function vectorAt(array $state, int $gamets, ?SentimentParameters $parameters = null, ?string $inverseKinship = null): array
     {
         $anchor = $state['anchor'] ?? null;
         if (!is_array($anchor)) {
             return SentimentClassifier::zeroVector();
         }
 
-        return SentimentRules::decay(array_map('intval', $anchor['vector']), $gamets - (int) $anchor['gamets'],
-            ($parameters ?? new SentimentParameters())->fadeGamets);
+        // A blood or family tie keeps Desire at 0, also what was learned before the tie was known.
+        return SentimentKinship::vector(SentimentRules::decay(array_map('intval', $anchor['vector']), $gamets - (int) $anchor['gamets'],
+            ($parameters ?? new SentimentParameters())->fadeGamets), SentimentKinship::own($state) ?? $inverseKinship);
     }
 
     /**
@@ -107,11 +114,22 @@ final class SentimentEngine
      * @param array<string, mixed> $state
      * @return list<array<string, mixed>>
      */
-    public static function labelsAt(array $state, int $gamets, int $gametm = 0, ?SentimentParameters $parameters = null): array
+    public static function labelsAt(array $state, int $gamets, int $gametm = 0, ?SentimentParameters $parameters = null, ?string $inverseKinship = null): array
     {
         $parameters ??= new SentimentParameters();
 
-        return $parameters->classifier()->classify(self::vectorAt($state, $gamets, $parameters), $state['evidence'] ?? [], ['gamets' => $gamets, 'gametm' => $gametm]);
+        return SentimentKinship::labels($parameters->classifier()->classify(self::vectorAt($state, $gamets, $parameters, $inverseKinship), $state['evidence'] ?? [],
+            ['gamets' => $gamets, 'gametm' => $gametm]), SentimentKinship::own($state) ?? $inverseKinship);
+    }
+
+    /**
+     * The kinship of the pair being evaluated: its own state's, else the other direction's; always null toward the player.
+     *
+     * @param array<string, mixed> $state
+     */
+    private function kinshipOf(array $state): ?string
+    {
+        return $this->towardNpc ? SentimentKinship::own($state) ?? $this->inverseKinship : null;
     }
 
     /**
@@ -155,8 +173,9 @@ final class SentimentEngine
         }
         $history = array_map(static fn (array $line): array => ['text' => self::clip($line['text'], 600)] + $line, $input['history']);
         $text = self::clip($input['text'], self::MAX_TEXT);
+        $known = $this->kinshipOf($state);
         $build = static fn (array $history, string $text): array => SentimentQuestions::dialogueState(
-            $npc, $player, $text, $input['context'], $history, $input['mood'], $input['intensity']);
+            $npc, $player, $text, $input['context'], $history, $input['mood'], $input['intensity'], $known);
         $answers = $this->evaluator->ask($build($history, $text), SentimentQuestions::dialogueQuestions($this->towardNpc),
             static function () use (&$history, &$text, $build): ?array {
                 if ($history !== []) {
@@ -180,7 +199,8 @@ final class SentimentEngine
         $state = $this->kinship($state, $answers, $text, 'dialogue', $time);
         $state['combat_offsets'] = $recovered['offsets'];
 
-        return $this->settle($state, $recovered['after'], $item['gamets']);
+        // A tie found in this very answer already applies to it.
+        return $this->settle($state, SentimentKinship::vector($recovered['after'], $this->kinshipOf($state)), $item['gamets']);
     }
 
     /**
@@ -194,7 +214,8 @@ final class SentimentEngine
     {
         $text = self::clip($item['text'], self::MAX_TEXT);
         $previous = array_map(static fn (array $entry): array => ['speaker' => $npc, 'listener' => $player, 'text' => self::clip($entry['text'], 1500)], $state['reflections']);
-        $build = static fn (array $previous, string $text): array => SentimentQuestions::diaryState($npc, $player, $text, $previous, $item['thought']);
+        $known = $this->kinshipOf($state);
+        $build = static fn (array $previous, string $text): array => SentimentQuestions::diaryState($npc, $player, $text, $previous, $item['thought'], $known);
         $answers = $this->evaluator->ask($build($previous, $text), SentimentQuestions::diaryQuestions($this->towardNpc),
             static function () use (&$previous, &$text, $build): ?array {
                 if ($previous !== []) {
@@ -240,7 +261,7 @@ final class SentimentEngine
         $state['reflections'][] = ['text' => $text, 'gamets' => $item['gamets']];
         $state['reflections'] = array_slice($state['reflections'], -self::REFLECTIONS);
 
-        return $this->settle($state, $recovered['after'], $item['gamets']);
+        return $this->settle($state, SentimentKinship::vector($recovered['after'], $this->kinshipOf($state)), $item['gamets']);
     }
 
     /**
@@ -253,14 +274,15 @@ final class SentimentEngine
     private function combat(array $state, array $item, string $npc, string $player): array
     {
         $before = $state['recent'];
-        $answers = $this->evaluator->ask(SentimentQuestions::combatState($npc, $player, $before), SentimentQuestions::combatQuestions(),
-            static function () use (&$before, $npc, $player): ?array {
+        $known = $this->kinshipOf($state);
+        $answers = $this->evaluator->ask(SentimentQuestions::combatState($npc, $player, $before, $known), SentimentQuestions::combatQuestions(),
+            static function () use (&$before, $npc, $player, $known): ?array {
                 if ($before === []) {
                     return null;
                 }
                 array_shift($before);
 
-                return SentimentQuestions::combatState($npc, $player, $before);
+                return SentimentQuestions::combatState($npc, $player, $before, $known);
             });
         $friendly = SentimentQuestions::friendlyFrom($answers);
         $vector = self::vectorAt($state, $item['gamets'], $this->parameters);
@@ -271,7 +293,7 @@ final class SentimentEngine
                 null, ['gamets' => $item['gamets'], 'gametm' => $item['gametm']]);
         }
         // A combat start is not an interaction: the multiplier keeps its value, as in the POC.
-        $state['anchor'] = ['vector' => $applied['after'], 'gamets' => $item['gamets']];
+        $state['anchor'] = ['vector' => SentimentKinship::vector($applied['after'], $known), 'gamets' => $item['gamets']];
         $this->evaluations++;
 
         return $state;

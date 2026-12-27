@@ -159,6 +159,23 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   and recalculation. No request is added; existing pairs keep their state until new items or a recalculation, and
   since NPC request bodies changed, an NPC pair's recalculation or report asks the model again for items it had
   cached (within the NPC budget).
+- **Family blocks romance** (`SentimentKinship`). A pair's tie is its own state's: a `Familial` record's `kinship`,
+  else the bio seed's relation ("sister", "father": the target's role, so it gives the direction; "shield-brother"
+  and other figurative words give none), else the text of a `Familial` record (no direction there, so a parent or
+  child reads as `relative`), else `family` for a `Familial` record that names no tie. A pair whose own state knows
+  nothing takes the other direction's tie, inverted (parent ↔ child), when it is read or evaluated; nothing is written
+  into the other pair's state. A blood or family tie (parent, child, sibling, relative) keeps **Desire at 0**, when a
+  reaction is applied (also in the answer that found the tie) and when the feelings are read, so Desire learned before
+  the tie was known is not shown or used either; and it leaves out the romantic and sexual labels (Lover, Crush,
+  Romantic Attachment, Secret Admirer, Bedmate, Shared Intimacy, Ex-Lover). Love stays, as family love. A spouse, and a
+  `family` tie of unknown kind, block nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
+  prompt and report read the same: the Familial label is named by the tie ("Sibling (Familial)"), also when it is
+  known only from the other direction; the page's `toward_npcs` rows carry `kinship`.
+- **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
+  `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it
+  as romantic or sexual desire."; a spouse or an unknown tie gets only the first sentence), so the model does not
+  misread it. Requests toward the player never carry it. Only kin pairs' request bodies change, so only their cached
+  answers are asked again.
 - **Origin.** The first learned state also keeps what it started from in `state.origin` (the seed's anchor, evidence,
   interactions and `seed`), so a recalculation starts from it again (`SentimentWorker::pairStartState()`): from
   `state.start` with the origin, or, for a pair not learned yet, from the backfill start and its seed row.

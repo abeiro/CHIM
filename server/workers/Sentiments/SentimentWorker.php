@@ -472,7 +472,8 @@ final class SentimentWorker implements WorkerInterface
         $state = $input['state'];
         $items = $this->itemsOf($playthroughId, $characterId, $input, $names, $targetId);
         $requests = $evaluator->requests;
-        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null);
+        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null,
+            $targetId === null ? null : SentimentManager::inverseKinship($playthroughId, $characterId, $targetId));
         $state = self::evaluate($engine, $evaluator, $state, $items, $names['npc'], $names['player'], $limit, $complete);
         // Caught up: nothing was left to read, or every item was applied and neither batch was full.
         $caughtUp = $items === [] || ($complete && count($input['events']) < self::EVENT_BATCH && count($input['diaries']) < self::DIARY_BATCH);
@@ -517,7 +518,8 @@ final class SentimentWorker implements WorkerInterface
         if ($items === [] && !$input['fresh']) {
             return false;
         }
-        $state = self::evaluate(new SentimentEngine($evaluator, $parameters, true), $evaluator, $state, $items, $npcName, $targetName, $limit);
+        $engine = new SentimentEngine($evaluator, $parameters, true, SentimentManager::inverseKinship($playthroughId, $sourceId, $targetId));
+        $state = self::evaluate($engine, $evaluator, $state, $items, $npcName, $targetName, $limit);
         $cursor = $state['cursor'];
         if ($cursor['event']['id'] <= 0 && $cursor['diary']['id'] <= 0) {
             return false;
@@ -600,6 +602,7 @@ final class SentimentWorker implements WorkerInterface
         $cursor = $state['cursor'];
         $last = [$cursor['event']['gamets'], $cursor['event']['gametm']] >= [$cursor['diary']['gamets'], $cursor['diary']['gametm']]
             ? $cursor['event'] : $cursor['diary'];
+        $inverse = $targetId === null ? null : SentimentManager::inverseKinship($playthroughId, $characterId, $targetId);
 
         return [
             'playthrough_id' => $playthroughId,
@@ -610,8 +613,8 @@ final class SentimentWorker implements WorkerInterface
             'cursor_event_id' => $cursor['event']['id'] > 0 ? (int) $cursor['event']['id'] : null,
             'cursor_diary_id' => $cursor['diary']['id'] > 0 ? (int) $cursor['diary']['id'] : null,
             'state' => $state,
-            'vector' => SentimentEngine::vectorAt($state, (int) $last['gamets'], $parameters),
-            'labels' => SentimentEngine::labelsAt($state, (int) $last['gamets'], (int) $last['gametm'], $parameters),
+            'vector' => SentimentEngine::vectorAt($state, (int) $last['gamets'], $parameters, $inverse),
+            'labels' => SentimentEngine::labelsAt($state, (int) $last['gamets'], (int) $last['gametm'], $parameters, $inverse),
             'evaluations' => (int) $state['interactions'],
         ];
     }
