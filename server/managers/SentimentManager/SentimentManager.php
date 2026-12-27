@@ -78,7 +78,15 @@ final class SentimentManager
     {
         $row = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
 
-        return $row === null ? null : self::currentOfNpcRow($row, $gamets, $parameters);
+        return $row === null ? null : self::currentOfNpcRow($row, $gamets, $parameters, self::inverseKinship($playthroughId, $sourceId, $targetId));
+    }
+
+    /**
+     * The kinship the other direction of a pair knows (target -> source), seen from the source; null when none.
+     */
+    public static function inverseKinship(string $playthroughId, int $sourceId, int $targetId): ?string
+    {
+        return SentimentKinship::inverse(SentimentKinship::own(NpcSentimentDAO::latest($playthroughId, $targetId, $sourceId)['state'] ?? null));
     }
 
     /**
@@ -87,23 +95,25 @@ final class SentimentManager
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    public static function currentOfNpcRow(array $row, int $gamets, ?SentimentParameters $parameters = null): array
+    public static function currentOfNpcRow(array $row, int $gamets, ?SentimentParameters $parameters = null, ?string $inverseKinship = null): array
     {
         $state = $row['state'];
+        $kinship = SentimentKinship::own($state) ?? $inverseKinship;
         $learned = ($state['learned'] ?? false) === true && is_array($state['anchor'] ?? null);
         $at = max($gamets, (int) $row['cursor_gamets']);
         $seed = is_array($state['seed'] ?? null) ? $state['seed'] : (is_array($state['origin']['seed'] ?? null) ? $state['origin']['seed'] : null);
 
         return [
-            'vector' => $learned ? SentimentEngine::vectorAt($state, $at, $parameters) : array_map('intval', $row['vector']),
-            'labels' => $learned ? SentimentEngine::labelsAt($state, $at, 0, $parameters) : $row['labels'],
+            'vector' => $learned ? SentimentEngine::vectorAt($state, $at, $parameters, $inverseKinship) : SentimentKinship::vector(array_map('intval', $row['vector']), $kinship),
+            'labels' => $learned ? SentimentEngine::labelsAt($state, $at, 0, $parameters, $inverseKinship) : SentimentKinship::labels($row['labels'], $kinship),
+            'kinship' => $kinship,
             'evaluations' => (int) ($state['interactions'] ?? 0),
             'learned' => $learned,
             'seeded' => $seed !== null,
             'relation' => is_string($seed['relation'] ?? null) ? $seed['relation'] : null,
             'gamets' => $at,
             'updated_gamets' => (int) $row['cursor_gamets'],
-            'fade' => $learned ? SentimentReport::fade($state, $at, $parameters ?? new SentimentParameters()) : null,
+            'fade' => $learned ? SentimentReport::fade($state, $at, $parameters ?? new SentimentParameters(), $inverseKinship) : null,
         ];
     }
 

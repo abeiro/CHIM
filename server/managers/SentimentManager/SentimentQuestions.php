@@ -184,7 +184,7 @@ final class SentimentQuestions
      * @param list<array{speaker: string, listener: string, text: string, mood?: ?string}> $history Other lines of the chain.
      * @return array<string, mixed>
      */
-    public static function dialogueState(string $speaker, string $listener, string $text, string $context, array $history, ?string $mood, ?string $intensity): array
+    public static function dialogueState(string $speaker, string $listener, string $text, string $context, array $history, ?string $mood, ?string $intensity, ?string $kinship = null): array
     {
         $state = ['universe' => 'The Elder Scrolls V: Skyrim (real in-game dialogue)', 'scene_context' => $context];
         if ($history !== []) {
@@ -198,6 +198,10 @@ final class SentimentQuestions
         $state['dialogue'] = $text;
         if ($mood !== null) {
             $state['speaker_mood'] = $intensity !== null ? sprintf('%s (intensity %s)', $mood, $intensity) : $mood;
+        }
+        // Only NPC -> NPC requests of a pair whose kinship is known (SentimentKinship); never toward the player.
+        if ($kinship !== null) {
+            $state['known_relationship'] = SentimentKinship::context($speaker, $listener, $kinship);
         }
         $state['instruction'] = sprintf(
             'Judge how %s\'s dialogue in this chain changes %s\'s feelings toward %s, '
@@ -222,9 +226,9 @@ final class SentimentQuestions
      * @param list<array{speaker: string, listener: string, text: string}> $previous The pair's last reflections.
      * @return array<string, mixed>
      */
-    public static function diaryState(string $speaker, string $listener, string $text, array $previous, bool $thought): array
+    public static function diaryState(string $speaker, string $listener, string $text, array $previous, bool $thought, ?string $kinship = null): array
     {
-        return [
+        return ($kinship === null ? [] : ['known_relationship' => SentimentKinship::context($speaker, $listener, $kinship)]) + [
             'universe' => $thought ? 'The Elder Scrolls V: Skyrim (private NPC inner thought)' : 'The Elder Scrolls V: Skyrim (private NPC diary)',
             'speaker' => $speaker,
             'listener' => $listener,
@@ -247,9 +251,9 @@ final class SentimentQuestions
      * @param list<string> $before Formatted surrounding lines, oldest first.
      * @return array<string, mixed>
      */
-    public static function combatState(string $actor, string $target, array $before): array
+    public static function combatState(string $actor, string $target, array $before, ?string $kinship = null): array
     {
-        return [
+        return ($kinship === null ? [] : ['known_relationship' => SentimentKinship::context($actor, $target, $kinship)]) + [
             'universe' => 'The Elder Scrolls V: Skyrim (recorded in-game events)',
             'event' => 'npc.action combat_start',
             'actor' => $actor,

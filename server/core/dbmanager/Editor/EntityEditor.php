@@ -561,12 +561,13 @@ final class EntityEditor
 
         return array_map(static function (array $row) use ($playthroughId, $source, $now, $parameters, $config, $order, $labels): array {
             $target = (int) $row['target_character_id'];
-            $current = SentimentManager::currentOfNpcRow($row, $now, $parameters);
+            $current = SentimentManager::currentOfNpcRow($row, $now, $parameters, SentimentManager::inverseKinship($playthroughId, $source, $target));
 
             return [
                 'target_character_id' => $target,
                 'target_name' => $row['target_name'],
                 'relation' => $current['relation'],
+                'kinship' => $current['kinship'],
                 'seeded' => $current['seeded'],
                 'learned' => $current['learned'],
                 'enabled' => SentimentManager::pairEnabled($config, $source, $target),
