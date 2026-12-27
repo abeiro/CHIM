@@ -175,85 +175,78 @@ final class SentimentWorker implements WorkerInterface
             return WorkerReport::failed(self::NAME, 'decision_connector_unusable');
         }
         $evaluator = new SentimentEvaluator($driver, $this->cache);
+        $npcEvaluator = new SentimentEvaluator($driver, $this->cache, true, false, SentimentEvaluator::NPC_LOG_PURPOSE);
         $report = new WorkerReport(self::NAME);
         $waiting = array_map('intval', WorkerUnit::findWaitingKeys(self::NAME));
+        $waitingPairs = WorkerUnit::findWaitingKeys(self::NPC_UNIT);
         $attempted = 0;
-        $units = $budget === 0 ? []
-            : [...array_map(static fn (int $id): array => [$id, true], $jobs), ...array_map(static fn (int $id): array => [$id, false], $pending)];
-        foreach ($units as [$characterId, $isJob]) {
+        // Recalculations first, toward the player and between NPCs, then ordinary learning: the supervisor runs one
+        // unit at a time, so a Recalculate the user asked for would otherwise wait behind every new line.
+        $units = [];
+        if ($budget !== 0) {
+            $units = array_map(static fn (int $id): array => [$id, null, true], $jobs);
+        }
+        if ($npcBudget !== 0) {
+            array_push($units, ...array_map(static fn (array $pair): array => [$pair[0], $pair[1], $pair[2]], array_filter($pairs, static fn (array $pair): bool => $pair[2])));
+        }
+        if ($budget !== 0) {
+            array_push($units, ...array_map(static fn (int $id): array => [$id, null, false], $pending));
+        }
+        if ($npcBudget !== 0) {
+            array_push($units, ...array_map(static fn (array $pair): array => [$pair[0], $pair[1], $pair[2]], array_filter($pairs, static fn (array $pair): bool => !$pair[2])));
+        }
+        foreach ($units as [$sourceId, $targetId, $isJob]) {
             if ($limits->reached($attempted) || $limits->stopRequested()) {
                 break;
             }
-            // Read again for each NPC: the request log counts every process's requests (this run's included) as they
+            // Read again for each unit: the request log counts every process's requests (this run's included) as they
             // start, so a report from the editor or another run spends from the same hourly budget.
-            $remaining = $budget === null ? null : self::remainingBudget($config);
+            $remaining = $targetId === null
+                ? ($budget === null ? null : self::remainingBudget($config))
+                : ($npcBudget === null ? null : self::remainingNpcBudget($config));
             $limit = $remaining === null ? $perPass : min($perPass, $remaining);
             if ($limit <= 0) {
-                break;
+                continue;
             }
-            if (in_array($characterId, $waiting, true) || !WorkerUnit::tryLock(self::NAME, $characterId)) {
+            if ($targetId === null) {
+                $unit = self::NAME;
+                $key = (string) $sourceId;
+                [$lock, $lockKey] = [self::NAME, $sourceId];
+                $isWaiting = in_array($sourceId, $waiting, true);
+                $label = 'npc #' . $sourceId;
+            } else {
+                $unit = self::NPC_UNIT;
+                $key = "{$sourceId}:{$targetId}";
+                [$lock, $lockKey] = [self::NPC_UNIT . ':' . $sourceId, $targetId];
+                $isWaiting = in_array($key, $waitingPairs, true);
+                $label = "npc #{$sourceId} -> npc #{$targetId}";
+            }
+            if ($isWaiting || !WorkerUnit::tryLock($lock, $lockKey)) {
                 $report->unitsSkipped++;
                 continue;
             }
             try {
                 $attempted++;
-                $done = $isJob
-                    ? $this->runJob($playthroughId, $characterId, $evaluator, $config, $limit)
-                    : $this->runUnit($playthroughId, $characterId, $evaluator, $config, $limit);
+                $done = match (true) {
+                    $targetId === null && $isJob => $this->runJob($playthroughId, $sourceId, $evaluator, $config, $limit),
+                    $targetId === null => $this->runUnit($playthroughId, $sourceId, $evaluator, $config, $limit),
+                    $isJob => $this->runJob($playthroughId, $sourceId, $npcEvaluator, $config, $limit, $targetId),
+                    default => $this->runPair($playthroughId, $sourceId, $targetId, $npcEvaluator, $config, $limit),
+                };
                 if ($done) {
                     $report->unitsDone++;
                 } else {
                     $report->unitsSkipped++;
                 }
-                WorkerUnit::clear(self::NAME, (string) $characterId);
+                WorkerUnit::clear($unit, $key);
             } catch (ModelDeferred) {
                 return $report->deferred();
             } catch (Throwable $exception) {
                 // Only the class is kept: a provider or database message could repeat a line.
-                WorkerUnit::recordFailure(self::NAME, (string) $characterId, $exception::class);
-                $report->addFailure('npc #' . $characterId, $exception::class);
+                WorkerUnit::recordFailure($unit, $key, $exception::class);
+                $report->addFailure($label, $exception::class);
             } finally {
-                WorkerUnit::unlock(self::NAME, $characterId);
-            }
-        }
-
-        if ($npcBudget !== 0 && $pairs !== []) {
-            $npcEvaluator = new SentimentEvaluator($driver, $this->cache, true, false, SentimentEvaluator::NPC_LOG_PURPOSE);
-            $waitingPairs = WorkerUnit::findWaitingKeys(self::NPC_UNIT);
-            foreach ($pairs as [$sourceId, $targetId, $isJob]) {
-                if ($limits->reached($attempted) || $limits->stopRequested()) {
-                    break;
-                }
-                $remaining = $npcBudget === null ? null : self::remainingNpcBudget($config);
-                $limit = $remaining === null ? $perPass : min($perPass, $remaining);
-                if ($limit <= 0) {
-                    break;
-                }
-                $key = "{$sourceId}:{$targetId}";
-                $lock = self::NPC_UNIT . ':' . $sourceId;
-                if (in_array($key, $waitingPairs, true) || !WorkerUnit::tryLock($lock, $targetId)) {
-                    $report->unitsSkipped++;
-                    continue;
-                }
-                try {
-                    $attempted++;
-                    $done = $isJob
-                        ? $this->runJob($playthroughId, $sourceId, $npcEvaluator, $config, $limit, $targetId)
-                        : $this->runPair($playthroughId, $sourceId, $targetId, $npcEvaluator, $config, $limit);
-                    if ($done) {
-                        $report->unitsDone++;
-                    } else {
-                        $report->unitsSkipped++;
-                    }
-                    WorkerUnit::clear(self::NPC_UNIT, $key);
-                } catch (ModelDeferred) {
-                    return $report->deferred();
-                } catch (Throwable $exception) {
-                    WorkerUnit::recordFailure(self::NPC_UNIT, $key, $exception::class);
-                    $report->addFailure("npc #{$sourceId} -> npc #{$targetId}", $exception::class);
-                } finally {
-                    WorkerUnit::unlock($lock, $targetId);
-                }
+                WorkerUnit::unlock($lock, $lockKey);
             }
         }
 

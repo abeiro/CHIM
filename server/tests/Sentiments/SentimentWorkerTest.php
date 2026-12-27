@@ -521,7 +521,13 @@ final class SentimentWorkerTest extends TestCase
         $editor->sentimentsRecalculation('playthrough', $key, 'POST', ['confirm' => true]);
         self::assertSame(1, $this->worker()->pendingUnits(), 'the job, not also the ordinary pair');
         self::assertNull(\Chim\Managers\SentimentManager\SentimentRecalculation::status(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'nothing toward the player was queued');
-        $this->worker()->run(new WorkerLimits(5, 60));
+        // Ordinary learning toward the player waits behind the recalculation: the supervisor runs one unit at a time.
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->chain('p2', 1100, [[null, $this->faendal, 'Good hunting today?'], [$this->faendal, null, 'The best in weeks.']]);
+        $this->worker()->run(new WorkerLimits(1, 60));
+        self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'), 'the recalculation went first');
+        self::assertNull(NpcSentiment::latestTowardPlayer(WorkerDatabase::PLAYTHROUGH, $this->faendal));
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
         self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'));
         self::assertCount(1, $this->transport->bodies, 'answered from the cache');
         $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
