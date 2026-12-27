@@ -27,6 +27,7 @@ answered from the reply cache.
 | Setting | Scope | Default | Meaning |
 | --- | --- | --- | --- |
 | `sentiments.reaction_strength` | every | 4.0 | Multiplier of the first interaction; later ones divide it by `sqrt(n + 1)`. New evaluations only; recalculate for the past. |
+| `sentiments.npc_reaction_strength` | every | 6.0 | The same for feelings toward other NPCs (`SentimentParameters::forCharacter(..., $targetId)`, `towardNpc()`): NPCs meet less, so each interaction weighs more. The player's strength is unchanged. |
 | `sentiments.min_reaction` | every | 0.9 | The multiplier never falls below this. New evaluations only. |
 | `sentiments.fade_days` | every | 90 | In-game days to fade to zero without contact; 0 never fades. Applies at once (computed from the anchor). |
 | `sentiments.prompt_min_feeling` | every | 15 | Feelings below this stay out of the prompt. |

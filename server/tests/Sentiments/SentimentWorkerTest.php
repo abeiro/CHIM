@@ -168,7 +168,7 @@ final class SentimentWorkerTest extends TestCase
 
         $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
             [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
-        self::assertSame(['reaction_strength' => 8.0, 'min_reaction' => 0.9, 'fade_days' => 0.0, 'prompt_min_feeling' => 0, 'prompt_feelings' => 5], $answer['settings']);
+        self::assertSame(['reaction_strength' => 8.0, 'npc_reaction_strength' => 6.0, 'min_reaction' => 0.9, 'fade_days' => 0.0, 'prompt_min_feeling' => 0, 'prompt_feelings' => 5], $answer['settings']);
         self::assertNull($answer['recalculation']);
     }
 
@@ -439,10 +439,10 @@ final class SentimentWorkerTest extends TestCase
         $toFaendal = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
         self::assertSame(['npc', 2, true, 'friend'], [$toFaendal['target_kind'], $toFaendal['evaluations'], $toFaendal['state']['learned'],
             $toFaendal['state']['seed']['relation']], 'the line and the diary that names Faendal, on top of the seed');
-        self::assertGreaterThan(38, $toFaendal['vector']['Trust'], 'seed 30, then round(2 * 4) and more');
+        self::assertGreaterThan(42, $toFaendal['vector']['Trust'], 'seed 30, then round(2 * 6) (NPC reaction strength) and more');
         self::assertFalse(SentimentSeeds::seedOnly($toFaendal['state']), 'the seed no longer replaces a learned pair');
         $toLydia = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
-        self::assertSame([1, 8], [$toLydia['evaluations'], $toLydia['vector']['Trust']]);
+        self::assertSame([1, 12], [$toLydia['evaluations'], $toLydia['vector']['Trust']], 'round(2 * 6): the NPC reaction strength, not the player\'s 4');
         $sent = json_encode($this->transport->bodies, JSON_THROW_ON_ERROR);
         self::assertCount(3, $this->transport->bodies);
         self::assertStringNotContainsString('Too old to read.', $sent, 'older than the backfill day');
@@ -478,17 +478,17 @@ final class SentimentWorkerTest extends TestCase
         $this->chain('p1', 1000, [[$this->lydia, $this->faendal, 'You hunt well, Faendal.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
-        self::assertSame([1, 8], [$pair['evaluations'], $pair['vector']['Trust']]);
+        self::assertSame([1, 12], [$pair['evaluations'], $pair['vector']['Trust']], 'round(2 * 6)');
         self::assertCount(1, $this->transport->bodies);
 
         // The prompt: nothing under the floor, then one short line; no line for a pair that was never learned.
         self::assertNull(SentimentManager::npcPromptBlock($config, WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal]),
-            'feelings of 8 are under the floor of 15 and there is no label');
+            'feelings of 12 are under the floor of 15 and there is no label');
         $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, 0);
         $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal, $this->lydia]);
         self::assertStringStartsWith("Lydia's feelings toward others here", $line);
         self::assertStringContainsString('Faendal: ', $line);
-        self::assertStringContainsString('trust 8/100', $line);
+        self::assertStringContainsString('trust 12/100', $line);
         self::assertSame(3, substr_count($line, '/100'), 'at most three feelings per NPC');
         $stranger = $this->database->addNpc('Sven');
         self::assertNull(SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$stranger]));
@@ -499,16 +499,18 @@ final class SentimentWorkerTest extends TestCase
             [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
         self::assertTrue($answer['npc_learning']);
         $row = $answer['toward_npcs'][0];
-        self::assertSame([$this->faendal, true, false, true, 1, 8, null], [$row['target_character_id'], $row['learned'], $row['seeded'],
+        self::assertSame([$this->faendal, true, false, true, 1, 12, null], [$row['target_character_id'], $row['learned'], $row['seeded'],
             $row['enabled'], $row['evaluations'], $row['vector']['Trust'], $row['recalculation']]);
-        self::assertSame(8, $row['fade']['last']['vector']['Trust']);
+        self::assertSame(12, $row['fade']['last']['vector']['Trust']);
 
         // Recalculation of the pair: estimate, queue, replay from the cache with the new settings, replace the snapshots.
         $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::NPC_SENTIMENTS_PATH,
             (string) $this->faendal, EntityEditor::NPC_SENTIMENTS_RECALCULATION_PATH];
         $estimate = $editor->sentimentsRecalculation('playthrough', $key, 'GET', []);
         self::assertSame([1, true, null], [$estimate['estimated_evaluations'], $estimate['complete'], $estimate['recalculation']]);
-        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_REACTION_STRENGTH, 8.0);
+        // The player's reaction strength does not touch the pair; the NPC one does.
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_REACTION_STRENGTH, 1.0);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_REACTION_STRENGTH, 8.0);
         $editor->sentimentsRecalculation('playthrough', $key, 'POST', ['confirm' => true]);
         self::assertSame(1, $this->worker()->pendingUnits(), 'the job, not also the ordinary pair');
         self::assertNull(\Chim\Managers\SentimentManager\SentimentRecalculation::status(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'nothing toward the player was queued');

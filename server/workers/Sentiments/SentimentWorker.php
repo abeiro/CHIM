@@ -480,7 +480,7 @@ final class SentimentWorker implements WorkerInterface
         if (!is_array($input)) {
             return false;
         }
-        $parameters = SentimentParameters::forCharacter($config, $characterId);
+        $parameters = SentimentParameters::forCharacter($config, $characterId, $targetId);
         $state = $input['state'];
         $items = $this->itemsOf($playthroughId, $characterId, $input, $names, $targetId);
         $requests = $evaluator->requests;
@@ -522,7 +522,7 @@ final class SentimentWorker implements WorkerInterface
         if (!is_array($input)) {
             return false;
         }
-        $parameters = SentimentParameters::forCharacter($config, $sourceId);
+        $parameters = SentimentParameters::forCharacter($config, $sourceId, $targetId);
         $state = $input['state'];
         $items = $this->itemsOf($playthroughId, $sourceId, $input, $names, $targetId);
         [$npcName, $targetName] = [$names['npc'], $names['player']];
