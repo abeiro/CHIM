@@ -52,9 +52,8 @@ final class SentimentReport
         $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
         $npcName = $sources->npcName();
         $player = $sources->targetName();
-        // Toward another NPC: the tie the other direction knows, inverted, when this pair's own state knows none.
-        $inverse = $targetId === null ? null
-            : SentimentKinship::inverse(SentimentKinship::own(\Chim\Core\DbManager\Dao\NpcSentimentDAO::latest($playthroughId, $targetId, $characterId)['state'] ?? null));
+        // Toward another NPC: the tie known outside this pair's state (bio seeds, the other direction), when its own knows none.
+        $inverse = $targetId === null ? null : SentimentManager::inverseKinship($playthroughId, $characterId, $targetId);
         $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null, $inverse);
         $requests = $evaluator->requests;
         $timeline = [];

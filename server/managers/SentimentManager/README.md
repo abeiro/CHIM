@@ -168,7 +168,11 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   reaction is applied (also in the answer that found the tie) and when the feelings are read, so Desire learned before
   the tie was known is not shown or used either; and it leaves out the romantic and sexual labels (Lover, Crush,
   Romantic Attachment, Secret Admirer, Bedmate, Shared Intimacy, Ex-Lover). Love stays, as family love. A spouse, and a
-  `family` tie of unknown kind, block nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
+  `family` tie of unknown kind, block nothing. The bio seeds in `core_npc.sentiments` are also read directly
+  (`SentimentManager::seedKinship()`, either direction), and a pair the worker starts learning without a seed row
+  starts from its seed all the same (`SentimentSeeds::startOf()`): seed rows are written only on `npc.add`, so NPCs
+  registered before the switches were on (or before their bio had a seed) would otherwise lose the seed and its tie;
+  `npc.add` now writes them with either Sentiments or Learn Between NPCs on. An unclear tie blocks nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
   prompt and report read the same: the Familial label is named by the tie ("Sibling (Familial)"), also when it is
   known only from the other direction; the page's `toward_npcs` rows carry `kinship`.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry

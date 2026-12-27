@@ -18,8 +18,10 @@
  *
  * A snapshot must name a cursor event, so the rows sit on the playthrough's oldest event: loading an older save keeps
  * them, and a playthrough without events gets none yet. Rows are written when an NPC is registered (npc.add), for
- * its own seed and every seed that names it, while sentiments.enabled is on for the seed's NPC. A seed-only row is
- * replaced when its seed target changes and removed when the target leaves the seed.
+ * its own seed and every seed that names it, while sentiments.enabled or sentiments.npc_learning is on for the seed's
+ * NPC. A seed-only row is replaced when its seed target changes and removed when the target leaves the seed. A pair
+ * the worker starts learning without a seed row (NPCs registered before the switches were on) starts from its seed
+ * all the same (startOf()).
  */
 declare(strict_types=1);
 
@@ -57,7 +59,8 @@ final class SentimentSeeds
      */
     public static function seed(ConfigManager $config, string $playthroughId, int $sourceId): int
     {
-        if (!SentimentManager::enabledFor($config, $sourceId)) {
+        // Seeds start the feelings toward other NPCs: Sentiments or Learn Between NPCs on for the seed's NPC.
+        if (!SentimentManager::enabledFor($config, $sourceId) && !SentimentManager::npcLearningFor($config, $sourceId)) {
             return 0;
         }
         try {
@@ -102,6 +105,34 @@ final class SentimentSeeds
         }
 
         return $changed;
+    }
+
+    /**
+     * The seeded start snapshot of one pair, read from the source's seed without writing it, whatever the switches;
+     * null when the seed does not name the target (by canonical name, as seed()) or the playthrough has no event.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function startOf(string $playthroughId, int $sourceId, int $targetId): ?array
+    {
+        try {
+            $seed = NpcProfileValues::validateSentimentSeed(NpcSentimentDAO::findSeed($sourceId)['seed'] ?? null);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+        $targets = $seed['targets'] ?? [];
+        $ids = NpcSentimentDAO::findCharactersNamed(array_map('strval', array_keys($targets)));
+        foreach ($targets as $name => $target) {
+            if (($ids[mb_strtolower((string) $name)] ?? []) === [$targetId] && $targetId !== $sourceId) {
+                $anchor = ContextEventDAO::findEarliestEvent($playthroughId);
+                $digest = hash('sha256', json_encode($target, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+                return $anchor === null ? null
+                    : self::snapshotOf($playthroughId, $sourceId, $targetId, (string) $name, $target, $digest, $anchor, new SentimentParameters());
+            }
+        }
+
+        return null;
     }
 
     /**
