@@ -179,6 +179,18 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   shows where it starts ("Start: From the bio seed (relation: father): …"). An unclear tie blocks nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
   prompt and report read the same: the Familial label is named by the tie ("Sibling Of (Familial)"), also when it is
   known only from the other direction; the page's `toward_npcs` rows carry `kinship`.
+- **Game relationships** (`SentimentGameRelationships`). Without a bio seed for the other NPC, the game's own
+  relationship records start the pair. Each `npc.add` sends the records of the actor's base (`npc.relationships`, see
+  `../NpcRegistration/README.md`), kept in `core_npc.extended_data.relationships` and matched to the other NPC by its
+  base record (`core_npc_actor.base_plugin`, `base_formid`) when read, so it may register later; the other NPC's own
+  entry, inverted, counts too. Only a family association starts something: the tie from the label (Father → parent,
+  Daughter → child, Wife → spouse, Cousin or Brother-in-Law → relative), a Familial evidence record and, with a rank of
+  0 or more, warm feelings by rank (Love and Affection 45 at rank 0 up to 75 at rank 4 Lover; Trust, Loyalty and
+  Protectiveness lower; never Desire). A negative rank keeps the tie and starts no feeling. Other records (Jarl and
+  Steward, Boss and Employee, Courting) start nothing. The bio wins when it names the other NPC. It is the same start
+  as a bio seed (`SentimentSeeds::startOf()`, `state.seed.source` "game"): learning, Recalculate, the script and the
+  report ("Start: From the game's relationship record (rank 3) (relation: father)"), and the tie blocks romance as
+  above. NPCs already registered send their records with their next `npc.add`, at the next load where they are met.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
   `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it
   as romantic or sexual desire."; a spouse or an unknown tie gets only the first sentence), so the model does not

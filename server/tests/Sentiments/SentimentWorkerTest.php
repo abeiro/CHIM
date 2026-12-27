@@ -738,6 +738,69 @@ final class SentimentWorkerTest extends TestCase
         self::assertStringContainsString('Child Of', $html);
     }
 
+    /**
+     * No bio seed: the game's relationship records start the pair. Adrianne's record names Proventus as "Father"
+     * (rank 3, family); her start is warm with the tie, his is read from her record inverted; a negative rank keeps
+     * the tie and starts no feeling; a relationship that is no family one starts nothing.
+     */
+    public function testGameRelationshipStart(): void
+    {
+        $this->database->connection->executeStatement("INSERT INTO core_game_files (canonical_name, reported_name, is_light, compile_index, small_file_compile_index, partial_index, formid_prefix, updated_at) "
+            . "VALUES ('skyrim.esm', 'Skyrim.esm', false, 0, 0, 0, '00', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING");
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69A' WHERE character_id = ?", [$this->faendal]);
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69B' WHERE character_id = ?", [$this->lydia]);
+        $store = fn (int $rank, bool $family = true, string $label = 'Father') => \Chim\Core\DbManager\Dao\NpcSentimentDAO::storeGameRelationships($this->lydia,
+            [['plugin' => 'Skyrim.esm', 'formid' => '0001a69a', 'name' => 'Faendal', 'role' => 'parent', 'label' => $label, 'family' => $family, 'rank' => $rank]]);
+        $store(3);
+        $this->chain('r0', 1000, [[$this->lydia, $this->faendal, 'Good morning, father.'], [$this->faendal, $this->lydia, 'Good morning.']]);
+
+        $lydia = \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame(['game', 'father', 3], [$lydia['state']['seed']['source'], $lydia['state']['seed']['relation'], $lydia['state']['seed']['rank']]);
+        self::assertSame([70, 70, 0], [$lydia['vector']['Love'], $lydia['vector']['Affection'], $lydia['vector']['Desire']]);
+        self::assertSame('parent', \Chim\Managers\SentimentManager\SentimentKinship::own($lydia['state']));
+        $faendal = \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
+        self::assertSame(['child', 70], [\Chim\Managers\SentimentManager\SentimentKinship::own($faendal['state']), $faendal['vector']['Love']], 'read from her record');
+
+        // The bio wins when it names the other NPC.
+        $this->database->connection->update('core_npc', ['sentiments' => json_encode(['format' => 'chim-sentiment-seed-1', 'targets' => ['Faendal' => [
+            'kind' => 'npc', 'vector' => ['Love' => 20] + array_fill_keys(SentimentClassifier::DIMENSIONS, 0), 'relation' => 'friend', 'evidence' => []]]])], ['character_id' => $this->lydia]);
+        self::assertSame([20, null], [($bio = \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal))['vector']['Love'], $bio['state']['seed']['source'] ?? null]);
+        $this->database->connection->update('core_npc', ['sentiments' => null], ['character_id' => $this->lydia]);
+
+        $store(-2);
+        $cold = \Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([0, 0, 'parent'], [$cold['vector']['Love'], $cold['vector']['Affection'], \Chim\Managers\SentimentManager\SentimentKinship::own($cold['state'])]);
+        $store(4, false, 'Jarl');
+        self::assertNull(\Chim\Managers\SentimentManager\SentimentSeeds::startOf(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        self::assertNull(SentimentManager::inverseKinship(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+
+        // Learned from the game's start; the report says where it starts.
+        $store(3);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertGreaterThanOrEqual(70, $pair['vector']['Love']);
+        self::assertSame('Child Of', array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
+        $entry = SentimentReport::replay(WorkerDatabase::PLAYTHROUGH, $this->lydia, new SentimentEvaluator(new DecisionModelDriver(new DriverSettings(driver: 'openrouterjson',
+            url: DecisionModelDriver::DEFAULT_ENDPOINT, model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport)), new SentimentParameters(),
+            SentimentWorker::pairStartState(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), null, null, null, null, null, $this->faendal);
+        self::assertStringContainsString('From the game&#039;s relationship record (rank 3) (relation: father): Love 70, Affection 70', SentimentReport::html([$entry], 'Faendal', []));
+    }
+
+    /** npc.add reads npc.relationships and leaves out entries it cannot use. */
+    public function testRegistrationReadsRelationships(): void
+    {
+        $request = \Chim\Managers\NpcRegistration\NpcRegistrationRequest::fromArray(['rid' => '0001A69B', 'plugin' => 'Skyrim.esm', 'name' => 'Adrianne Avenicci',
+            'relationships' => [
+                ['rid' => '0001A69A', 'plugin' => 'Skyrim.esm', 'name' => 'Proventus Avenicci', 'role' => 'parent', 'label' => 'Father', 'family' => true, 'rank' => 3],
+                ['rid' => '0001A69C', 'plugin' => 'Skyrim.esm', 'name' => 'Ulfberth', 'role' => 'uncle', 'label' => 'Husband', 'family' => true, 'rank' => 4],
+                ['rid' => 'FF000001', 'plugin' => 'Skyrim.esm', 'name' => 'Spawned', 'role' => 'child', 'label' => 'Son', 'family' => true, 'rank' => 0],
+            ]], 0, '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
+        self::assertCount(1, $request->relationships);
+        self::assertSame(['Proventus Avenicci', 'parent', 'Father', true, 3], [$request->relationships[0]['name'], $request->relationships[0]['role'],
+            $request->relationships[0]['label'], $request->relationships[0]['family'], $request->relationships[0]['rank']]);
+    }
+
     /** Stores a written diary entry of an NPC. */
     private function diary(int $characterId, int $gamets, string $text): void
     {

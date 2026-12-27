@@ -62,6 +62,8 @@ namespace chim {
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
         static constexpr auto FACTIONS_FIELD = "factions";
+        // npc.add list of the base record's relationship records. Name agreed with CHIM.
+        static constexpr auto RELATIONSHIPS_FIELD = "relationships";
         // npc.add boolean: whether the actor is essential now. Name agreed with CHIM.
         static constexpr auto ESSENTIAL_FIELD = "is_essential";
         // npc.add boolean: whether the game reports the actor as a vampire now. Sent on every registration.

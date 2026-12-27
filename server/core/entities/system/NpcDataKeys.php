@@ -40,6 +40,10 @@ final class NpcDataKeys
     // extended_data: historical guild-name lists {"names": [...], "gamets": N}. Nothing reads or writes this key.
     // Older builds stored it for Oghma faction conditions. Leave any saved value in place.
     public const EXTENDED_FACTIONS = 'factions';
+    // extended_data: the game's relationship records of the NPC's base {entries: [{plugin, formid, name, role, label,
+    // family, rank}]}, replaced by each npc.add that sends them (SentimentGameRelationships::store()). Base records, so
+    // not per playthrough.
+    public const EXTENDED_RELATIONSHIPS = 'relationships';
 
     /**
      * Holds constants only.

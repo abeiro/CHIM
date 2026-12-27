@@ -12,6 +12,16 @@ Every `npc.add` carries `npc.factions`, the actor's current memberships read on 
 
 Memberships are read when the NPC is registered, so a change during a session reaches the server with the next load or manual activation.
 
+## Relationship records
+
+Every `npc.add` of an actor also carries `npc.relationships`, the relationship records (RELA) of its base record, read on the game thread by `ActorRelationships`:
+
+```json
+{"rid": "00013BBA", "plugin": "Skyrim.esm", "name": "Proventus Avenicci", "role": "parent", "label": "Father", "family": true, "rank": 3}
+```
+
+`rid` and `plugin` are the other NPC's base record. `role` is that NPC's member in the record: `parent` for the record's first NPC, `child` for its second (in Skyrim.esm, `ProventusAvenicciAdrianneAvenicci` names Proventus first). `label` is the association type's title for that member and sex, `family` its family flag, and `rank` the game's relationship rank, 4 (Lover) to -4 (Archnemesis). A run-time base takes the records of the plugin record its face comes from; records whose other NPC is a run-time form, or has no owning plugin, are left out; at most 64 are sent. The list is always sent for an actor, also when empty, and the server replaces what it stored. It uses family records to start NPC -> NPC sentiments when the bio has no seed for the other NPC (`server/managers/SentimentManager/README.md`). As the registry is cleared on each load, NPCs registered by an older DLL send their records with the next load where they are met.
+
 ## The answering NPC's guild ranks
 
 The answering NPC can use its own current ranks in the College of Winterhold, Thieves Guild, Dark Brotherhood sanctuary faction, and Companions. The game supplies the effective rank as a number. It does not supply an official title. This listener snapshot does not identify other actors' memberships or grant access to information or actions. Nearby actors are a separate field, described below.
