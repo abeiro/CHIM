@@ -59,7 +59,6 @@ use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\SentimentManager\SentimentManager;
-use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
@@ -5948,7 +5947,7 @@ function processDialogue(
         // Sentiments between NPCs (Learn Between NPCs): the answering NPC's learned feelings toward the NPC it answers
         // and the other NPCs of the scene, a few at most. Private and ephemeral like the block above.
         if ($listener !== null && $listener->isResolved() && $npcId !== null && $bookContext === null && $observation === null
-            && $prompt !== [] && is_numeric($input['gamets'] ?? null) && SentimentWorker::npcLearningOn($config)
+            && $prompt !== [] && is_numeric($input['gamets'] ?? null)
         ) {
             try {
                 $npcSentiments = SentimentManager::npcPromptBlock(

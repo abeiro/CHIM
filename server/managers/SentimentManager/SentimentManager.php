@@ -51,11 +51,20 @@ final class SentimentManager
     }
 
     /**
-     * Tells whether an NPC -> NPC pair is learned: Learn Between NPCs on and Sentiments on for either NPC.
+     * Tells whether an NPC -> NPC pair is learned: Learn Between NPCs on for either NPC (Sentiments does not matter).
      */
     public static function pairEnabled(ConfigManager $config, int $sourceId, int $targetId): bool
     {
-        return SentimentWorker::npcLearningOn($config) && (self::enabledFor($config, $sourceId) || self::enabledFor($config, $targetId));
+        return self::npcLearningFor($config, $sourceId) || self::npcLearningFor($config, $targetId);
+    }
+
+    /**
+     * Whether Learn Between NPCs (sentiments.npc_learning) is on for one NPC: its own choice, else its profile's, NPC
+     * defaults, then Global. A pair learns when it is on for either NPC (pairEnabled()).
+     */
+    public static function npcLearningFor(ConfigManager $config, int $characterId): bool
+    {
+        return ($config->valuesForCharacterNow($characterId, ConfigManager::SENTIMENTS_NPC_LEARNING)[ConfigManager::SENTIMENTS_NPC_LEARNING] ?? false) === true;
     }
 
     /**
@@ -109,7 +118,7 @@ final class SentimentManager
      */
     public static function npcPromptBlock(ConfigManager $config, string $playthroughId, int $characterId, int $gamets, string $npcName, array $targetIds): ?string
     {
-        if (!SentimentWorker::npcLearningOn($config) || $targetIds === []) {
+        if ($targetIds === []) {
             return null;
         }
         $parameters = SentimentParameters::forCharacter($config, $characterId);

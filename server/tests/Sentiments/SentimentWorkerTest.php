@@ -408,14 +408,16 @@ final class SentimentWorkerTest extends TestCase
     }
 
     /**
-     * Feelings between NPCs: learned only with Learn Between NPCs on and while either NPC has Sentiments, from the bio
-     * seed, from a day before the newest event, from lines and diaries that name the other, within their own budget.
+     * Feelings between NPCs: learned only while either NPC has Learn Between NPCs on (its own, profile or Global; Sentiments
+     * toward the player does not matter), from the bio seed, from a day before the newest event, from lines and diaries
+     * that name the other, within their own budget.
      */
     public function testNpcToNpcLearning(): void
     {
         $config = new ConfigManager();
+        // Sentiments toward the player off for both: it does not stop the pairs.
         $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
-        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
         $this->chain('n0', 1000, [[$this->lydia, $this->faendal, 'Too old to read.']]);
         $earliest = ContextEventDAO::findEarliestEvent(WorkerDatabase::PLAYTHROUGH);
         $seed = SentimentEngine::initialState($earliest);
@@ -430,8 +432,8 @@ final class SentimentWorkerTest extends TestCase
         $this->diary($this->lydia, $later + 20, 'Faen is a word I do not know.');
 
         self::assertSame(0, $this->worker()->pendingUnits(), 'off by default');
-        $config->set(ConfigManager::SENTIMENTS_NPC_LEARNING, true);
-        self::assertSame(2, $this->worker()->pendingUnits(), 'both directions, though only Faendal has Sentiments on');
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        self::assertSame(2, $this->worker()->pendingUnits(), 'both directions, though only Faendal has Learn Between NPCs on, and Global is off');
         $report = $this->worker()->run(new WorkerLimits(5, 60));
         self::assertSame(2, $report->unitsDone, implode('; ', $report->toArray(0)['errors'] ?? []));
         self::assertSame(0, $this->worker()->pendingUnits());
@@ -460,9 +462,14 @@ final class SentimentWorkerTest extends TestCase
         $config->set(ConfigManager::SENTIMENTS_NPC_REQUESTS_PER_HOUR, 0);
         self::assertNull(SentimentWorker::remainingNpcBudget($config), '0 sets no limit');
 
-        // With Sentiments off for both NPCs the pair waits.
-        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        // With Learn Between NPCs off for both NPCs the pair waits, also when Global is on.
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, false);
         self::assertSame(0, $this->worker()->pendingUnits());
+        $config->set(ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, false);
+        self::assertSame(0, $this->worker()->pendingUnits(), 'each NPC\'s own Off wins over Global');
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
+        self::assertSame(0, $this->worker()->pendingUnits(), 'Sentiments on does not make a pair learn');
     }
 
     /**
@@ -472,9 +479,9 @@ final class SentimentWorkerTest extends TestCase
     public function testNpcToNpcPromptCardReportAndRecalculation(): void
     {
         $config = new ConfigManager();
-        $config->set(ConfigManager::SENTIMENTS_NPC_LEARNING, true);
         $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
-        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
         $this->chain('p1', 1000, [[$this->lydia, $this->faendal, 'You hunt well, Faendal.']]);
         $this->worker()->run(new WorkerLimits(5, 60));
         $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
@@ -497,7 +504,7 @@ final class SentimentWorkerTest extends TestCase
         $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
         $answer = $editor->readPlayerSentiments('playthrough',
             [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
-        self::assertTrue($answer['npc_learning']);
+        self::assertFalse($answer['npc_learning'], 'off for Lydia herself; the pair learns through Faendal');
         $row = $answer['toward_npcs'][0];
         self::assertSame([$this->faendal, true, false, true, 1, 12, null], [$row['target_character_id'], $row['learned'], $row['seeded'],
             $row['enabled'], $row['evaluations'], $row['vector']['Trust'], $row['recalculation']]);
@@ -533,7 +540,7 @@ final class SentimentWorkerTest extends TestCase
         self::assertStringContainsString('You hunt well, Faendal.', $report['html']);
 
         // A pair that does not learn cannot be queued; a pair of one NPC with itself is refused.
-        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, false);
         foreach ([$key, [...array_slice($key, 0, 4), (string) $this->lydia, $key[5]]] as $refused) {
             try {
                 $editor->sentimentsRecalculation('playthrough', $refused, 'POST', ['confirm' => true]);
@@ -542,7 +549,7 @@ final class SentimentWorkerTest extends TestCase
             }
         }
         self::assertNull(SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal]),
-            'Sentiments off for both: the prompt leaves the pair out');
+            'Learn Between NPCs off for both: the prompt leaves the pair out');
     }
 
     /** Stores a written diary entry of an NPC. */

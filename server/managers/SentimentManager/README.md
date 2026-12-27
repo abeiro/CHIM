@@ -16,7 +16,7 @@ turns the vector, plus explicit evidence, into labels such as "Close Ally", "Com
 | --- | --- | --- | --- |
 | `sentiments.enabled` | Global, profile, NPC | on | The worker learns the NPC's feelings toward the player, and its labels reach the dialogue prompt. |
 | `sentiments.connector_id` | Global | empty | Decision connector of the worker. Empty uses `llm.decisions_connector_id`; 0 is Off. A chat connector is never used. |
-| `sentiments.npc_learning` | Global | off | **Learn Between NPCs**: the worker also learns NPC → NPC pairs (see [Between NPCs](#between-npcs-phase-2)). |
+| `sentiments.npc_learning` | every | off | **Learn Between NPCs**: the worker also learns NPC → NPC pairs (see [Between NPCs](#between-npcs-phase-2)). A pair learns when it is on for either NPC. |
 
 ## Settings
 
@@ -120,12 +120,15 @@ never see these.
 
 ## Between NPCs (Phase 2)
 
-With `sentiments.npc_learning` on, each worker run, after the NPC → player units, learns NPC → NPC pairs with the same
+With `sentiments.npc_learning` on for an NPC (its own setting, else its profile's, NPC defaults, then Global), each worker run, after the NPC → player units, learns NPC → NPC pairs with the same
 engine, questions, labels and fade, and the source NPC's settings (`SentimentParameters::forCharacter()`).
 
 - **Pairs.** A source NPC that spoke to a target NPC in the newest 3000 spoken lines
   (`ContextEventDAO::findNpcConversationPairs()`), and every pair learned before (`NpcSentimentDAO::learnedNpcPairs()`).
-  A pair learns when **either** NPC has `sentiments.enabled`; each direction is its own pair.
+  A pair learns, both ways, when **either** NPC has `sentiments.npc_learning` on, set in Global, a profile or the NPC
+  (`SentimentManager::npcLearningFor()`); each direction is its own pair. `sentiments.enabled` (the feelings toward
+  the player) does not matter, so a profile can learn between NPCs without learning toward the player. There is no
+  Global check before the pairs are read: with the switch off everywhere they are read and skipped.
 - **Pending.** After the pair's cursor the source said a line to the target, they fought or traded
   (`ContextEventDAO::hasNpcPairSourceAfter()`), or the source wrote a diary entry or thought holding one of the target's
   names (`RequestedDiaryDAO::hasWrittenAfterNaming()`). A diary or thought alone does not start a pair.
@@ -191,7 +194,7 @@ answering NPC's learned feelings toward the NPC it answers and the other NPCs of
 the prompt short it names at most 3 NPCs (`PROMPT_NPC_TARGETS`) and per NPC its labels and at most
 `min(prompt_feelings, 3)` feelings of at least `prompt_min_feeling`, faded like the player's, in one line each. Only
 learned pairs count (a seed-only row is the bio's starting point, already in the bio), and only while the pair learns:
-the switch on and Sentiments on for either NPC (`SentimentManager::pairEnabled()`). Nothing is added when no pair has
+Learn Between NPCs on for either NPC (`SentimentManager::pairEnabled()`). Nothing is added when no pair has
 anything to say.
 
 ## UI
@@ -207,7 +210,7 @@ labels when they differ. The NPC page shows it as **Feelings Toward The Player**
 `toward_npcs` (each other NPC's newest row: target, relation, seeded, evaluations, vector and labels without evidence
 text, plus `learned`, `enabled` (the pair learns now), `fade` as for the player for a learned pair, and its pending
 `recalculation`) is shown below it as **Feelings Toward Others**, and `npc_learning` tells whether **Learn Between NPCs**
-is on. A seeded row is the bio's start and does not change; a learned one lists "old→now" for a faded feeling, the time
+is on for this NPC. A seeded row is the bio's start and does not change; a learned one lists "old→now" for a faded feeling, the time
 since they last met and how far it faded, with its own **Detailed Report** and **Recalculate** (capability
 `npc_sentiments`: `.../sentiments/{source}/npc/{target}/report` and `.../recalculation`). The switch is
 **Sentiments** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
