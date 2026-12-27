@@ -373,7 +373,9 @@ final class SentimentClassifier
                 continue;
             }
             $metadata = $this->labelMetadata[$type];
-            $descriptor = self::evidenceDescriptor($metadata, $records[0]['strength']);
+            // A Familial record learned between NPCs names the kinship (what the target is to the NPC) as its descriptor.
+            $descriptor = isset($records[0]['kinship']) ? SentimentQuestions::KINSHIP[$records[0]['kinship']]
+                : self::evidenceDescriptor($metadata, $records[0]['strength']);
             $label = [
                 'type' => $type,
                 'category' => $metadata['category'],
@@ -464,7 +466,8 @@ final class SentimentClassifier
             $seen[$type] = true;
             $validated[] = ['type' => $type, 'source' => $source, 'evidence' => $support, 'strength' => $strength]
                 + (isset($record['game_time']) ? ['game_time' => self::normalizeGameTime($record['game_time'], "Game time for {$type}")] : [])
-                + (isset($record['origin']) && is_string($record['origin']) ? ['origin' => $record['origin']] : []);
+                + (isset($record['origin']) && is_string($record['origin']) ? ['origin' => $record['origin']] : [])
+                + ($type === 'Familial' && isset(SentimentQuestions::KINSHIP[$record['kinship'] ?? '']) ? ['kinship' => $record['kinship']] : []);
         }
         $types = array_column($validated, 'type');
         if (in_array('Mentor', $types, true) && in_array('Student', $types, true)) {

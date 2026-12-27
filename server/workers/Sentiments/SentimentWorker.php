@@ -472,7 +472,7 @@ final class SentimentWorker implements WorkerInterface
         $state = $input['state'];
         $items = $this->itemsOf($playthroughId, $characterId, $input, $names, $targetId);
         $requests = $evaluator->requests;
-        $engine = new SentimentEngine($evaluator, $parameters);
+        $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null);
         $state = self::evaluate($engine, $evaluator, $state, $items, $names['npc'], $names['player'], $limit, $complete);
         // Caught up: nothing was left to read, or every item was applied and neither batch was full.
         $caughtUp = $items === [] || ($complete && count($input['events']) < self::EVENT_BATCH && count($input['diaries']) < self::DIARY_BATCH);
@@ -517,7 +517,7 @@ final class SentimentWorker implements WorkerInterface
         if ($items === [] && !$input['fresh']) {
             return false;
         }
-        $state = self::evaluate(new SentimentEngine($evaluator, $parameters), $evaluator, $state, $items, $npcName, $targetName, $limit);
+        $state = self::evaluate(new SentimentEngine($evaluator, $parameters, true), $evaluator, $state, $items, $npcName, $targetName, $limit);
         $cursor = $state['cursor'];
         if ($cursor['event']['id'] <= 0 && $cursor['diary']['id'] <= 0) {
             return false;

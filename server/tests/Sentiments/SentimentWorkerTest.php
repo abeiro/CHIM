@@ -552,6 +552,76 @@ final class SentimentWorkerTest extends TestCase
             'Learn Between NPCs off for both: the prompt leaves the pair out');
     }
 
+    /**
+     * Kinship between NPCs: the NPC -> NPC requests (and only they) ask the strict kinship question; an explicit answer
+     * is Familial evidence named by the kinship, shown on the page, in the prompt and the report; a seed's Familial
+     * record is kept, not doubled.
+     */
+    public function testNpcKinshipEvidence(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, 0);
+        // Faendal -> Lydia starts from a bio seed that already says they are family.
+        $this->chain('k0', 1000, [[null, $this->lydia, 'Hello, Lydia.'], [$this->lydia, null, 'Well met, my Thane.']]);
+        $earliest = ContextEventDAO::findEarliestEvent(WorkerDatabase::PLAYTHROUGH);
+        $seed = SentimentEngine::initialState($earliest);
+        $seed['anchor'] = ['vector' => ['Love' => 50] + SentimentClassifier::zeroVector(), 'gamets' => 1000];
+        $seed['evidence'] = [['type' => 'Familial', 'source' => 'Context', 'evidence' => 'Bio: Faendal and Lydia grew up together as siblings.', 'strength' => 60]];
+        $seed['seed'] = ['name' => 'Lydia', 'relation' => 'sister', 'digest' => 'test'];
+        NpcSentiment::replace(['playthrough_id' => WorkerDatabase::PLAYTHROUGH, 'source_character_id' => $this->faendal,
+            'target_character_id' => $this->lydia, 'cursor_gamets' => 1000, 'cursor_gametm' => 0, 'cursor_event_id' => $earliest['id'],
+            'cursor_diary_id' => null, 'state' => $seed, 'vector' => $seed['anchor']['vector'], 'labels' => [], 'evaluations' => 0]);
+        $this->chain('k1', 1100, [[$this->lydia, $this->faendal, 'Brother, mother asked us both home for supper.'], [$this->faendal, $this->lydia, 'Tell her we will come, sister.']]);
+        $this->transport->choices = [SentimentQuestions::KINSHIP_ID => 'sibling'];
+        $this->worker()->run(new WorkerLimits(5, 60));
+
+        $toPlayer = array_values(array_filter($this->transport->bodies, static fn (array $body): bool => $body['state']['listener'] === 'Varek'));
+        $toNpc = array_values(array_filter($this->transport->bodies, static fn (array $body): bool => $body['state']['listener'] !== 'Varek'));
+        self::assertNotEmpty($toPlayer);
+        self::assertCount(2, $toNpc, 'Lydia -> Faendal and Faendal -> Lydia');
+        foreach ($toPlayer as $body) {
+            self::assertArrayNotHasKey(SentimentQuestions::KINSHIP_ID, $body['questions'], 'player requests are unchanged, so their cache stays valid');
+        }
+        foreach ($toNpc as $body) {
+            self::assertStringContainsString('Figurative kinship does not count', $body['questions'][SentimentQuestions::KINSHIP_ID]['instructions']);
+        }
+
+        $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        $familial = array_values(array_filter($pair['state']['evidence'], static fn (array $record): bool => $record['type'] === 'Familial'));
+        self::assertSame(['sibling', 'dialogue'], [$familial[0]['kinship'], $familial[0]['origin']]);
+        $labels = array_column(SentimentEngine::labelsAt($pair['state'], 1200), 'displayName', 'type');
+        self::assertSame('Sibling', $labels['Familial']);
+        $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1200, 'Lydia', [$this->faendal]);
+        self::assertStringContainsString('Faendal: Sibling (Familial)', $line);
+        self::assertStringContainsString('Sibling (Familial)', SentimentReport::labelText(SentimentEngine::labelsAt($pair['state'], 1200), false));
+
+        // The seeded pair keeps its one Familial record, now with the kinship.
+        $back = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
+        $records = array_values(array_filter($back['state']['evidence'], static fn (array $record): bool => $record['type'] === 'Familial'));
+        self::assertCount(1, $records);
+        self::assertSame(['Bio: Faendal and Lydia grew up together as siblings.', 'sibling'], [$records[0]['evidence'], $records[0]['kinship']]);
+
+        // The editor card lists it without evidence text.
+        $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
+        $row = array_values(array_filter($answer['toward_npcs'], fn (array $row): bool => $row['target_character_id'] === $this->faendal))[0];
+        $label = array_values(array_filter($row['labels'], static fn (array $label): bool => $label['type'] === 'Familial'))[0];
+        self::assertSame('Sibling', $label['displayName']);
+        self::assertArrayNotHasKey('evidence', $label);
+
+        // None, the default (and the dry-run answer), records nothing.
+        $this->transport->choices = [];
+        $this->chain('k2', 1300, [[$this->lydia, $this->faendal, 'You are like a brother to me.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame(2, $pair['evaluations']);
+        self::assertCount(1, array_filter($pair['state']['evidence'], static fn (array $record): bool => $record['type'] === 'Familial'));
+        $this->expectException(\InvalidArgumentException::class);
+        SentimentQuestions::kinshipFrom([]);
+    }
+
     /** Stores a written diary entry of an NPC. */
     private function diary(int $characterId, int $gamets, string $text): void
     {
