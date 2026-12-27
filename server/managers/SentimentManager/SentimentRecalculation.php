@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Estimates and queues the recalculation of the sentiments of an NPC toward the player.
+ * Estimates and queues the recalculation of the sentiments of an NPC toward the player, or toward another NPC
+ * (target set: an NPC -> NPC pair, learned with Learn Between NPCs).
  *
  * A recalculation replays the NPC's history, from where it starts (state "start": the backfill point, or the
  * beginning), with the NPC's current settings. The sentiments worker runs it in the background within the hourly
@@ -13,7 +14,6 @@ declare(strict_types=1);
 namespace Chim\Managers\SentimentManager;
 
 use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
-use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Workers\Sentiments\SentimentWorker;
@@ -28,11 +28,11 @@ final class SentimentRecalculation
      *
      * @return array{evaluations: int, complete: bool, start_gamets: int|null}
      */
-    public static function estimate(string $playthroughId, int $characterId): array
+    public static function estimate(string $playthroughId, int $characterId, ?int $targetId = null): array
     {
-        $state = self::startState($playthroughId, $characterId);
+        $state = self::startState($playthroughId, $characterId, $targetId);
 
-        return self::countAfter($playthroughId, $characterId, $state['cursor']) + ['start_gamets' => self::startGamets($state)];
+        return self::countAfter($playthroughId, $characterId, $state['cursor'], $targetId) + ['start_gamets' => self::startGamets($state)];
     }
 
     /**
@@ -41,11 +41,9 @@ final class SentimentRecalculation
      * @param array<string, array{id: int, gamets: int, gametm: int}> $cursor
      * @return array{evaluations: int, complete: bool}
      */
-    public static function countAfter(string $playthroughId, int $characterId, array $cursor): array
+    public static function countAfter(string $playthroughId, int $characterId, array $cursor, ?int $targetId = null): array
     {
-        $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        $names = SentimentManager::playerNamesFor($playthroughId);
-        $sources = new SentimentSources($characterId, $npcName, $names['display'], $names['match']);
+        $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
         $count = 0;
         $read = 0;
         while (true) {
@@ -77,22 +75,23 @@ final class SentimentRecalculation
      *
      * @return array<string, mixed>
      */
-    public static function queue(string $playthroughId, int $characterId): array
+    public static function queue(string $playthroughId, int $characterId, ?int $targetId = null): array
     {
-        $estimate = self::estimate($playthroughId, $characterId);
-        NpcSentimentRecalculationDAO::queue($playthroughId, $characterId, null, self::startState($playthroughId, $characterId), $estimate['evaluations'], null);
+        $estimate = self::estimate($playthroughId, $characterId, $targetId);
+        NpcSentimentRecalculationDAO::queue($playthroughId, $characterId, $targetId, self::startState($playthroughId, $characterId, $targetId),
+            $estimate['evaluations'], null);
 
-        return self::status($playthroughId, $characterId) ?? [];
+        return self::status($playthroughId, $characterId, $targetId) ?? [];
     }
 
     /**
-     * Returns the pending recalculation of an NPC toward the player, or null.
+     * Returns the pending recalculation of an NPC toward the player (or another NPC), or null.
      *
      * @return array{requested_at: string, evaluations: int, requests: int, estimated_evaluations: int|null}|null
      */
-    public static function status(string $playthroughId, int $characterId): ?array
+    public static function status(string $playthroughId, int $characterId, ?int $targetId = null): ?array
     {
-        $job = NpcSentimentRecalculationDAO::find($playthroughId, $characterId);
+        $job = NpcSentimentRecalculationDAO::find($playthroughId, $characterId, $targetId);
 
         return $job === null ? null : [
             'requested_at' => $job['requested_at'],
@@ -103,12 +102,16 @@ final class SentimentRecalculation
     }
 
     /**
-     * The fresh state a recalculation starts from: where the NPC's current history starts (the backfill point for an NPC never evaluated).
+     * The fresh state a recalculation starts from: where the NPC's current history starts (the backfill point for an NPC never evaluated);
+     * for an NPC -> NPC pair, SentimentWorker::pairStartState() (from its seed or origin).
      *
      * @return array<string, mixed>
      */
-    public static function startState(string $playthroughId, int $characterId): array
+    public static function startState(string $playthroughId, int $characterId, ?int $targetId = null): array
     {
+        if ($targetId !== null) {
+            return SentimentWorker::pairStartState(new ConfigManager(), $playthroughId, $characterId, $targetId);
+        }
         $latest = NpcSentiment::latestTowardPlayer($playthroughId, $characterId);
         if ($latest === null) {
             return SentimentEngine::initialState(SentimentManager::backfillStart(new ConfigManager(), $playthroughId));

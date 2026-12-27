@@ -92,6 +92,21 @@ final class NpcSentimentRecalculationDAO
     }
 
     /**
+     * Returns the NPC -> NPC pairs with a pending recalculation, as [source, target], oldest request first.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function pendingTowardNpcs(string $playthroughId): array
+    {
+        return array_map(static fn (array $row): array => [(int) $row['source_character_id'], (int) $row['target_character_id']],
+            self::connection()->fetchAllAssociative(
+                'SELECT source_character_id, target_character_id FROM core_npc_sentiment_recalculation WHERE playthrough_id = ? AND target_kind = ? '
+                . 'ORDER BY requested_at, id',
+                [$playthroughId, NpcSentimentDAO::TARGET_NPC]
+            ));
+    }
+
+    /**
      * Stores the progress of a job: its state, the cursor rows it read and its counts. False when the job is gone.
      *
      * @param array<string, mixed> $state

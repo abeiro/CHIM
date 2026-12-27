@@ -229,6 +229,10 @@ final class EntityEditor
     public const SENTIMENTS_REPORT_PATH = 'player-report';
     // X-Chim-Request value for a report that asks the model.
     public const SENTIMENTS_REPORT_MARKER = 'sentiments-report';
+    // The segment after the source that addresses an NPC -> NPC pair: /{key}/sentiments/{source}/npc/{target}/{report|recalculation}.
+    public const NPC_SENTIMENTS_PATH = 'npc';
+    public const NPC_SENTIMENTS_REPORT_PATH = 'report';
+    public const NPC_SENTIMENTS_RECALCULATION_PATH = 'recalculation';
     // Model requests one report may make at most, so the page answers within minutes.
     public const REPORT_MAX_REQUESTS = 60;
     // A character ID in a path: digits without sign or leading zero, at most core_npc's INTEGER maximum.
@@ -357,6 +361,12 @@ final class EntityEditor
                 'body' => ['confirm'],
                 'marker' => self::SENTIMENTS_RECALCULATION_MARKER,
             ],
+            // The same report and recalculation of one NPC -> NPC pair, under {source}/npc/{target}/.
+            'npc_sentiments' => [
+                'path' => self::NPC_SENTIMENTS_PATH,
+                'report_path' => self::NPC_SENTIMENTS_REPORT_PATH,
+                'recalculation_path' => self::NPC_SENTIMENTS_RECALCULATION_PATH,
+            ],
         ]] : []) + ($name === self::NPC ? ['voice_filter' => [
             'field' => self::VOICE_FILTER_FIELD,
             'alias' => self::VOICE_FILTER_ALIAS,
@@ -465,7 +475,8 @@ final class EntityEditor
      * learned the 17-dimension vector and the labels at the playthrough's newest game time, the evaluation count,
      * the game time of the last snapshot and up to 12 earlier vectors (history, newest first). Label evidence text
      * is never returned. Status none means no snapshot yet. toward_npcs lists the NPC's feelings toward other NPCs
-     * (seeded from its bio, whatever the status). A missing source NPC is 404 not_found.
+     * (seeded from its bio or learned between NPCs, whatever the status); npc_learning tells whether Learn Between NPCs
+     * is on. A missing source NPC is 404 not_found.
      *
      * @param list<string> $key
      * @param array<string, mixed> $query
@@ -497,6 +508,7 @@ final class EntityEditor
         }
         $config = new ConfigManager();
         $parameters = SentimentParameters::forCharacter($config, $source);
+        $now = (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0);
         $answer = [
             'playthrough_id' => $playthroughId,
             'source_character_id' => $source,
@@ -510,9 +522,10 @@ final class EntityEditor
             'updated_gamets' => null,
             'history' => [],
             'fade' => null,
-            'toward_npcs' => self::seededTowardNpcs($playthroughId, $source),
+            'npc_learning' => SentimentWorker::npcLearningOn($config),
+            'toward_npcs' => self::towardNpcs($playthroughId, $source, $now, $parameters, $config),
         ];
-        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, (int) (ContextEventDAO::findLatestGamets($playthroughId) ?? 0), $parameters);
+        $current = SentimentManager::currentTowardPlayer($playthroughId, $source, $now, $parameters);
         if ($current === null) {
             return $answer;
         }
@@ -533,23 +546,37 @@ final class EntityEditor
     }
 
     /**
-     * The NPC -> NPC part of the player sentiments answer: each other NPC's newest row (so far only seeded from the
-     * bio, SentimentSeeds), with the target, its relation, the vector and the labels without evidence text.
+     * The NPC -> NPC part of the player sentiments answer: each other NPC's newest row, seeded from the bio
+     * (SentimentSeeds) or learned (Learn Between NPCs), with the target, its relation, the vector and the labels without
+     * evidence text. A learned pair is faded to the newest event of the save and carries its fade and recalculation.
      *
      * @return list<array<string, mixed>>
      */
-    private static function seededTowardNpcs(string $playthroughId, int $source): array
+    private static function towardNpcs(string $playthroughId, int $source, int $now, SentimentParameters $parameters, ConfigManager $config): array
     {
-        return array_map(static fn (array $row): array => [
-            'target_character_id' => $row['target_character_id'],
-            'target_name' => $row['target_name'],
-            'relation' => is_string($row['state']['seed']['relation'] ?? null) ? $row['state']['seed']['relation'] : null,
-            'seeded' => is_array($row['state']['seed'] ?? null),
-            'evaluations' => $row['evaluations'],
-            // In the classifier's order, as the player vector: jsonb keeps its own key order.
-            'vector' => array_map(static fn (string $dimension): int => (int) ($row['vector'][$dimension] ?? 0), array_combine(SentimentClassifier::DIMENSIONS, SentimentClassifier::DIMENSIONS)),
-            'labels' => array_map(static fn (array $label): array => array_intersect_key($label, array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $row['labels']),
-        ], NpcSentiment::latestTowardNpcs($playthroughId, $source));
+        $order = array_combine(SentimentClassifier::DIMENSIONS, SentimentClassifier::DIMENSIONS);
+        $labels = static fn (array $list): array => array_map(static fn (array $label): array => array_intersect_key($label,
+            array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])), $list);
+
+        return array_map(static function (array $row) use ($playthroughId, $source, $now, $parameters, $config, $order, $labels): array {
+            $target = (int) $row['target_character_id'];
+            $current = SentimentManager::currentOfNpcRow($row, $now, $parameters);
+
+            return [
+                'target_character_id' => $target,
+                'target_name' => $row['target_name'],
+                'relation' => $current['relation'],
+                'seeded' => $current['seeded'],
+                'learned' => $current['learned'],
+                'enabled' => SentimentManager::pairEnabled($config, $source, $target),
+                'evaluations' => $current['evaluations'],
+                // In the classifier's order, as the player vector: jsonb keeps its own key order.
+                'vector' => array_map(static fn (string $dimension): int => (int) ($current['vector'][$dimension] ?? 0), $order),
+                'labels' => $labels($current['labels']),
+                'fade' => self::sentimentFadeAnswer($current['fade']),
+                'recalculation' => SentimentRecalculation::status($playthroughId, $source, $target),
+            ];
+        }, NpcSentiment::latestTowardNpcs($playthroughId, $source));
     }
 
     /**
@@ -601,7 +628,8 @@ final class EntityEditor
 
     /**
      * Estimates (GET), queues (POST {"confirm": true}) or cancels (DELETE) the recalculation of the sentiments
-     * of one NPC toward the player. GET asks no model; the estimate counts the items the replay would evaluate,
+     * of one NPC toward the player, or of one NPC -> NPC pair (.../npc/{target}/recalculation, while that pair is learned:
+     * Learn Between NPCs on and Sentiments on for either NPC; its budget is the NPC one). GET asks no model; the estimate counts the items the replay would evaluate,
      * an upper bound of its model requests (cached answers are free). POST replaces a pending job.
      *
      * @param list<string> $key
@@ -610,34 +638,39 @@ final class EntityEditor
      */
     public function sentimentsRecalculation(string $name, array $key, string $method, array $values): array
     {
-        [$playthroughId, $source] = $this->sentimentPairKey($name, $key, self::SENTIMENTS_RECALCULATION_PATH);
+        [$playthroughId, $source, $target] = $this->sentimentPairKey($name, $key, self::SENTIMENTS_RECALCULATION_PATH, self::NPC_SENTIMENTS_RECALCULATION_PATH);
+        $config = new ConfigManager();
         if ($method === 'POST') {
             if ($values !== ['confirm' => true]) {
                 throw EditError::invalid('Queue a recalculation with exactly {"confirm": true}.');
             }
-            if (!SentimentManager::enabledFor(new ConfigManager(), $source)) {
+            if ($target === null && !SentimentManager::enabledFor($config, $source)) {
                 throw EditError::invalid('Sentiments is off for this NPC.');
             }
+            if ($target !== null && !SentimentManager::pairEnabled($config, $source, $target)) {
+                throw EditError::invalid('This pair is not learned: turn on Learn Between NPCs and Sentiments for either NPC.');
+            }
 
-            return ['queued' => true, 'recalculation' => SentimentRecalculation::queue($playthroughId, $source)];
+            return ['queued' => true, 'recalculation' => SentimentRecalculation::queue($playthroughId, $source, $target)];
         }
         if ($method === 'DELETE') {
-            return ['cancelled' => NpcSentimentRecalculationDAO::cancel($playthroughId, $source), 'recalculation' => null];
+            return ['cancelled' => NpcSentimentRecalculationDAO::cancel($playthroughId, $source, $target), 'recalculation' => null];
         }
-        $estimate = SentimentRecalculation::estimate($playthroughId, $source);
-        $budget = SentimentWorker::remainingBudget(new ConfigManager());
+        $estimate = SentimentRecalculation::estimate($playthroughId, $source, $target);
+        $budget = $target === null ? SentimentWorker::remainingBudget($config) : SentimentWorker::remainingNpcBudget($config);
 
         return [
             'estimated_evaluations' => $estimate['evaluations'],
             'complete' => $estimate['complete'],
             'start_gamets' => $estimate['start_gamets'],
             'hourly_budget_left' => $budget,
-            'recalculation' => SentimentRecalculation::status($playthroughId, $source),
+            'recalculation' => SentimentRecalculation::status($playthroughId, $source, $target),
         ];
     }
 
     /**
-     * Builds the detailed sentiment report of one NPC toward the player as an HTML page.
+     * Builds the detailed sentiment report of one NPC toward the player (or, at .../npc/{target}/report, toward another
+     * NPC, asking within the NPC budget) as an HTML page.
      *
      * GET replays the pair's history from where it starts with the NPC's current settings, answering only from the
      * reply cache: it asks no model, and stops at the first answer the cache lacks ('uncached' counts what follows).
@@ -650,7 +683,7 @@ final class EntityEditor
      */
     public function sentimentsReport(string $name, array $key, string $method, array $values): array
     {
-        [$playthroughId, $source] = $this->sentimentPairKey($name, $key, self::SENTIMENTS_REPORT_PATH);
+        [$playthroughId, $source, $target] = $this->sentimentPairKey($name, $key, self::SENTIMENTS_REPORT_PATH, self::NPC_SENTIMENTS_REPORT_PATH);
         $ask = $method === 'POST';
         if ($ask && $values !== ['confirm' => true]) {
             throw EditError::invalid('Ask the model for a report with exactly {"confirm": true}.');
@@ -665,11 +698,11 @@ final class EntityEditor
         } catch (DriverConfigurationException) {
             throw EditError::conflict('decision_connector_unusable: the Sentiments Model connector cannot be used; check its API key.');
         }
-        $evaluator = new SentimentEvaluator($driver, true, true, !$ask);
-        $budget = $ask ? SentimentWorker::remainingBudget($config) : null;
+        $evaluator = new SentimentEvaluator($driver, true, true, !$ask, $target === null ? SentimentEvaluator::LOG_PURPOSE : SentimentEvaluator::NPC_LOG_PURPOSE);
+        $budget = $ask ? ($target === null ? SentimentWorker::remainingBudget($config) : SentimentWorker::remainingNpcBudget($config)) : null;
         $limit = $ask ? min(self::REPORT_MAX_REQUESTS, $budget ?? self::REPORT_MAX_REQUESTS) : null;
         $entry = SentimentReport::replay($playthroughId, $source, $evaluator, SentimentParameters::forCharacter($config, $source),
-            SentimentRecalculation::startState($playthroughId, $source), null, $limit, null, null, ContextEventDAO::findLatestGamets($playthroughId));
+            SentimentRecalculation::startState($playthroughId, $source, $target), null, $limit, null, null, ContextEventDAO::findLatestGamets($playthroughId), $target);
         $notes = ["Save {$playthroughId}. Model: {$driver->getModel()}. Replayed from where the history of these sentiments starts, with the current settings: "
             . 'with unchanged settings it ends where the learned feelings are.'];
         $notes[] = $ask
@@ -685,24 +718,35 @@ final class EntityEditor
     }
 
     /**
-     * Checks the key of a sentiment pair route of the player and returns the playthrough and the source NPC.
+     * Checks the key of a sentiment pair route and returns the playthrough, the source NPC and the target NPC (null for
+     * the player): /{source}/{playerPath}, or /{source}/npc/{target}/{npcPath}.
      *
      * @param list<string> $key
-     * @return array{0: string, 1: int}
+     * @return array{0: string, 1: int, 2: int|null}
      */
-    private function sentimentPairKey(string $name, array $key, string $path): array
+    private function sentimentPairKey(string $name, array $key, string $path, ?string $npcPath = null): array
     {
         if (!$this->hasSentiments($name)) {
             throw EditError::notFound("Entity '{$name}' has no sentiments.");
         }
-        if (count($key) !== 4 || $key[1] !== self::SENTIMENTS_PATH || $key[3] !== $path) {
+        $npc = $npcPath !== null && count($key) === 6 && $key[1] === self::SENTIMENTS_PATH && $key[3] === self::NPC_SENTIMENTS_PATH && $key[5] === $npcPath;
+        if (!$npc && (count($key) !== 4 || $key[1] !== self::SENTIMENTS_PATH || $key[3] !== $path)) {
             throw EditError::invalid('This route is addressed as /' . $name . '/{playthrough_id}/'
-                . self::SENTIMENTS_PATH . '/{source_character_id}/' . $path . '.');
+                . self::SENTIMENTS_PATH . '/{source_character_id}/' . $path
+                . ($npcPath === null ? '' : ' or .../{source_character_id}/' . self::NPC_SENTIMENTS_PATH . '/{target_character_id}/' . $npcPath) . '.');
         }
-        $sourceText = $key[2];
-        $tooLarge = strlen($sourceText) === strlen(self::CHARACTER_ID_MAX) && strcmp($sourceText, self::CHARACTER_ID_MAX) > 0;
-        if (preg_match(self::CHARACTER_ID_PATTERN, $sourceText) !== 1 || $tooLarge) {
-            throw EditError::invalid('The source character ID must be a positive integer of at most ' . self::CHARACTER_ID_MAX . '.');
+        $id = static function (string $text, string $role): int {
+            $tooLarge = strlen($text) === strlen(self::CHARACTER_ID_MAX) && strcmp($text, self::CHARACTER_ID_MAX) > 0;
+            if (preg_match(self::CHARACTER_ID_PATTERN, $text) !== 1 || $tooLarge) {
+                throw EditError::invalid("The {$role} character ID must be a positive integer of at most " . self::CHARACTER_ID_MAX . '.');
+            }
+
+            return (int) $text;
+        };
+        $sourceText = (string) $id($key[2], 'source');
+        $target = $npc ? $id($key[4], 'target') : null;
+        if ($target !== null && $target === (int) $sourceText) {
+            throw EditError::invalid('The target NPC must be another NPC.');
         }
         if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $key[0]) !== 1) {
             throw EditError::invalid('The playthrough ID must be a lowercase UUID.');
@@ -711,11 +755,14 @@ final class EntityEditor
         if (Npc::findByCharacterId($source) === null) {
             throw EditError::notFound('not_found: the source NPC does not exist.');
         }
+        if ($target !== null && Npc::findByCharacterId($target) === null) {
+            throw EditError::notFound('not_found: the target NPC does not exist.');
+        }
         if (!NpcSentimentRecalculationDAO::playthroughExists($playthroughId)) {
             throw EditError::notFound('not_found: the playthrough does not exist.');
         }
 
-        return [$playthroughId, $source];
+        return [$playthroughId, $source, $target];
     }
 
     /**

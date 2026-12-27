@@ -141,9 +141,13 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
 - **Cost.** Requests are logged as `decision.worker.sentiments.npc` and limited by `npc_requests_per_hour` (60), apart
   from the player's budget; `evaluations_per_pass` and the reply cache apply as for the player. Locks and failure backoff
   use the unit name `sentiments.npc` with the key `source:target`.
-- **Not yet (PR B).** The dialogue prompt, the NPC page ("Feelings Toward Others" still says Seeded), the detailed report
-  and recalculation read only NPC → player rows. Reading vanilla relationship ranks from the game through `GameRpc` as
-  a start for NPCs without a bio seed is parked.
+- **Origin.** The first learned state also keeps what it started from in `state.origin` (the seed's anchor, evidence,
+  interactions and `seed`), so a recalculation starts from it again (`SentimentWorker::pairStartState()`): from
+  `state.start` with the origin, or, for a pair not learned yet, from the backfill start and its seed row.
+- **Prompt.** See [Prompt](#prompt): learned feelings toward the NPCs of the scene.
+- **UI, report, recalculation.** See [UI](#ui), [Recalculating](#recalculating) and [Detailed report](#detailed-report):
+  the same routes per pair under `.../sentiments/{source}/npc/{target}/`.
+- Reading vanilla relationship ranks from the game through `GameRpc` as a start for NPCs without a bio seed is parked.
 
 ## Storage
 
@@ -180,6 +184,15 @@ For the player's line to an enabled NPC, `api/v1/dialogue/request.php` adds one 
 (right after the existing attitude message) with the labels and the `prompt_feelings` (5) strongest feelings of at
 least `prompt_min_feeling` (15), faded to the request's game time with the NPC's fade time. Nothing is added when the NPC has no snapshot or nothing to say.
 
+With **Learn Between NPCs** on, a second private, ephemeral message (`SentimentManager::npcPromptBlock()`) gives the
+answering NPC's learned feelings toward the NPC it answers and the other NPCs of the scene
+(`sceneCharacterIds()`: the speaking NPC first, then the NPCs present), whoever speaks: the player or an NPC. To keep
+the prompt short it names at most 3 NPCs (`PROMPT_NPC_TARGETS`) and per NPC its labels and at most
+`min(prompt_feelings, 3)` feelings of at least `prompt_min_feeling`, faded like the player's, in one line each. Only
+learned pairs count (a seed-only row is the bio's starting point, already in the bio), and only while the pair learns:
+the switch on and Sentiments on for either NPC (`SentimentManager::pairEnabled()`). Nothing is added when no pair has
+anything to say.
+
 ## UI
 
 `GET /edit/playthrough/{playthrough}/sentiments/{source}/player` (capability `player_sentiments`)
@@ -191,7 +204,11 @@ share of the NPC's Fade Time it used (`faded_percent`) and `fade_days`. The card
 of its old value behind the current one with "old→now", and a line with the time apart, the percentage and the old
 labels when they differ. The NPC page shows it as **Feelings Toward The Player** in Sentiments. The same answer's
 `toward_npcs` (each other NPC's newest row: target, relation, seeded, evaluations, vector and labels without evidence
-text) is shown below it as **Feelings Toward Others (Seeded)**. The switch is
+text, plus `learned`, `enabled` (the pair learns now), `fade` as for the player for a learned pair, and its pending
+`recalculation`) is shown below it as **Feelings Toward Others**, and `npc_learning` tells whether **Learn Between NPCs**
+is on. A seeded row is the bio's start and does not change; a learned one lists "old→now" for a faded feeling, the time
+since they last met and how far it faded, with its own **Detailed Report** and **Recalculate** (capability
+`npc_sentiments`: `.../sentiments/{source}/npc/{target}/report` and `.../recalculation`). The switch is
 **Sentiments** in the NPC's General tab (Memory & Behaviour) and in Global and profile settings; the model
 is **Sentiments Model** with the other decision connectors.
 
@@ -202,6 +219,9 @@ From the UI: **Recalculate** on Feelings Toward The Player. `GET .../player-reca
 requests) and the hourly budget left; the page asks for confirmation; `POST {"confirm": true}` queues the job and
 `DELETE` cancels it, both same-origin with `X-Chim-Request: sentiments-recalculation`. The worker runs
 jobs before ordinary units, from where the pair's history starts, with the current settings, within the same budget.
+An NPC → NPC pair is recalculated the same way at `.../npc/{target}/recalculation` while it learns, from
+`SentimentWorker::pairStartState()`, within the NPC budget (`npc_requests_per_hour`); its jobs run before the ordinary
+pairs and a pair with a job is not learned the ordinary way meanwhile.
 While a job waits its NPC is not evaluated the ordinary way and the old snapshots answer; when it catches up,
 `NpcSentimentRecalculationDAO::finish()` replaces the snapshots with the result and deletes the job in one
 transaction.
@@ -216,7 +236,9 @@ with the NPC's current settings, answering **only from the reply cache** (`Senti
 cache lacks an answer the page stops there and `X-Chim-Sentiment-Uncached` counts what follows; the page then asks
 whether to ask the model for it. `POST {"confirm": true}` (same-origin, `X-Chim-Request:
 sentiments-report`) also asks the decision model, within the hourly budget and at most
-`EntityEditor::REPORT_MAX_REQUESTS` (60) requests, and stores only the request log and the cache.
+`EntityEditor::REPORT_MAX_REQUESTS` (60) requests, and stores only the request log and the cache. The report of an
+NPC → NPC pair (`.../npc/{target}/report`, **Detailed Report** on its line in Feelings Toward Others) replays the
+pair's items from `pairStartState()` and asks within the NPC budget, logged as `decision.worker.sentiments.npc`.
 
 Like the proof of concept's "before last silence decay" card, a complete replay shows **Fading Since The Last
 Interaction**: each feeling at the last interaction beside its value now (faded to the newest event of the save with
@@ -226,9 +248,10 @@ interaction" line.
 
 ## Recalculating from a shell
 
-`php tests/sentiments-recalculate.php --from=<NPC> [--to=player]` replays a save from the start with the same
+`php tests/sentiments-recalculate.php --from=<NPC> [--to=player|<NPC>]` replays a save from the start with the same
 pieces and the same decision connector, prints and reports every step, and with `--write` replaces the stored
-snapshots. See [tests/README.md](../../tests/README.md#sentiments-recalculatephp).
+snapshots. `--to=<NPC name|character_id>` replays one NPC → NPC pair from `pairStartState()`, logs its requests as
+NPC sentiments and, with `--write`, takes the pair's lock (`sentiments.npc:{source}`, unit target). See [tests/README.md](../../tests/README.md#sentiments-recalculatephp).
 
 ## Parked: vanilla relationships as a start
 

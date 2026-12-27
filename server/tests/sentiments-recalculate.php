@@ -1,14 +1,16 @@
 <?php
 
 /**
- * Recalculates the sentiments (trial) of NPCs toward the player from the start of a save, like the
+ * Recalculates the sentiments (trial) of NPCs toward the player, or of one NPC toward another NPC, from the start of a save, like the
  * proof of concept's tests/skyrim_dialogue_sentiment_test.php, but with CHIM's data, player name and decision model.
  *
  * Run from the server directory:
- *   php tests/sentiments-recalculate.php [--from=<NPC name|character_id>] [--to=player|<player name>] [options]
+ *   php tests/sentiments-recalculate.php [--from=<NPC name|character_id>] [--to=player|<player name>|<NPC name|character_id>] [options]
  *
  * --from          The NPC whose feelings are recalculated. Without it: every NPC that talked with the player in the save.
- * --to            Whose feelings toward: only the player for now (Phase 1); "player" or the player's name. Default player.
+ * --to            Whose feelings toward: "player" or the player's name (default), or another NPC (name or character ID; needs
+ *                 --from). An NPC -> NPC pair starts from its seed (or what its learned history started from) at the start
+ *                 of its learned history, as the worker's recalculation, and its requests are logged as NPC sentiments.
  * --playthrough   The save (playthrough UUID). Default: the active one.
  * --limit=N       Model evaluations per NPC; 0 for all. Default 50.
  * --enabled-only  Without --from, only NPCs with Sentiments on.
@@ -47,7 +49,7 @@ use Chim\Workers\Sentiments\SentimentWorker;
 
 $options = getopt('', ['from:', 'to:', 'playthrough:', 'limit:', 'enabled-only', 'dry-run', 'no-cache', 'write', 'html:', 'no-html', 'show-strength', 'help']);
 if ($options === false || isset($options['help'])) {
-    fwrite(STDERR, "Usage: php tests/sentiments-recalculate.php [--from=<NPC name|character_id>] [--to=player] [--playthrough=UUID]\n"
+    fwrite(STDERR, "Usage: php tests/sentiments-recalculate.php [--from=<NPC name|character_id>] [--to=player|<NPC name|character_id>] [--playthrough=UUID]\n"
         . "  [--limit=N] [--enabled-only] [--dry-run] [--no-cache] [--write] [--html=PATH | --no-html] [--show-strength]\n");
     exit(isset($options['help']) ? 0 : 2);
 }
@@ -75,25 +77,39 @@ try {
     $names = SentimentManager::playerNamesFor($playthroughId);
     $player = $names['display'];
 
-    $to = mb_strtolower(trim((string) ($options['to'] ?? 'player')));
-    if (!in_array($to, ['player', mb_strtolower($player)], true)) {
-        fwrite(STDERR, "Only feelings toward the player ({$player}) can be recalculated for now; NPC to NPC is Phase 2.\n");
-        exit(2);
-    }
-
-    // The NPCs: the one asked for, else everyone who talked with the player in this save.
-    if (isset($options['from'])) {
-        $from = trim((string) $options['from']);
-        $npc = ctype_digit($from) ? Npc::findByCharacterId((int) $from) : null;
-        $matches = ctype_digit($from) ? ($npc === null ? [] : [$npc]) : Npc::findByName($from);
+    // One NPC by name or character ID; exits when none or several match.
+    $findNpc = static function (string $text): int {
+        $npc = ctype_digit($text) ? Npc::findByCharacterId((int) $text) : null;
+        $matches = ctype_digit($text) ? ($npc === null ? [] : [$npc]) : Npc::findByName($text);
         if (count($matches) !== 1) {
-            fwrite(STDERR, $matches === [] ? "NPC not found: {$from}\n" : "Several NPCs match; use a character ID:\n");
+            fwrite(STDERR, $matches === [] ? "NPC not found: {$text}\n" : "Several NPCs match; use a character ID:\n");
             foreach ($matches as $match) {
                 fwrite(STDERR, "  {$match->getCharacterId()}  {$match->getCanonicalName()}\n");
             }
             exit(1);
         }
-        $characterIds = [(int) $matches[0]->getCharacterId()];
+
+        return (int) $matches[0]->getCharacterId();
+    };
+
+    // The target: the player, or another NPC (an NPC -> NPC pair, needs --from).
+    $toText = trim((string) ($options['to'] ?? 'player'));
+    $targetId = null;
+    if (!in_array(mb_strtolower($toText), ['player', mb_strtolower($player)], true)) {
+        if (!isset($options['from'])) {
+            fwrite(STDERR, "--to=<NPC> needs --from=<NPC>: one NPC -> NPC pair at a time.\n");
+            exit(2);
+        }
+        $targetId = $findNpc($toText);
+    }
+
+    // The NPCs: the one asked for, else everyone who talked with the player in this save.
+    if (isset($options['from'])) {
+        $characterIds = [$findNpc(trim((string) $options['from']))];
+        if ($targetId !== null && $targetId === $characterIds[0]) {
+            fwrite(STDERR, "--from and --to name the same NPC.\n");
+            exit(2);
+        }
     } else {
         $characterIds = array_values(array_unique([
             ...ContextEventDAO::findPlayerConversationPartners($playthroughId, SCAN),
@@ -120,14 +136,17 @@ try {
         $driver = LLMWrapper::forDecisionConnectorId($connectorId);
         $model = "connector #{$connectorId}, " . $driver->getModel();
     }
-    $evaluator = new SentimentEvaluator($driver, !$dryRun && !isset($options['no-cache']), !$dryRun);
+    $purpose = $targetId === null ? SentimentEvaluator::LOG_PURPOSE : SentimentEvaluator::NPC_LOG_PURPOSE;
+    $evaluator = new SentimentEvaluator($driver, !$dryRun && !isset($options['no-cache']), !$dryRun, false, $purpose);
+    $targetName = $targetId === null ? $player : (Npc::findByCharacterId($targetId)?->getCanonicalName() ?: "NPC #{$targetId}");
     $connection = Database::getEntityManager()->getConnection();
     $firstLogId = (int) $connection->fetchOne('SELECT COALESCE(MAX(id), 0) FROM core_llm_request_log');
 
     printf("Save: %s; player: %s%s\n", $playthroughId, $player, $names['match'] === '' ? ' (name unknown: only "the player" counts as a mention)' : '');
     printf("Model: %s; cache: %s; limit: %s evaluations per NPC; write: %s\n", $model,
         $dryRun || isset($options['no-cache']) ? 'off' : 'on', $limit === 0 ? 'none' : (string) $limit, $write ? 'yes' : 'no');
-    printf("NPCs: %d. Every NPC's feelings start at 0.\n\n", count($characterIds));
+    printf($targetId === null ? "NPCs: %d. Every NPC's feelings start at 0.\n\n" : "NPCs: %d, toward {$targetName}. The pair starts from its seed, if any, at the start of its learned history.\n\n",
+        count($characterIds));
     if (!$dryRun) {
         echo "Every answer not in the cache is a paid request to this connector, outside the hourly budget. Continue? [y/N] ";
         $answer = fgets(STDIN);
@@ -141,10 +160,13 @@ try {
     $report = [];
     foreach ($characterIds as $characterId) {
         $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        echo "=== {$npcName} (#{$characterId}) -> {$player}" . (SentimentManager::enabledFor($config, $characterId) ? '' : ' [Sentiments off]') . " ===\n";
+        $off = $targetId === null ? !SentimentManager::enabledFor($config, $characterId) : !SentimentManager::pairEnabled($config, $characterId, $targetId);
+        echo "=== {$npcName} (#{$characterId}) -> {$targetName}" . ($targetId === null ? '' : " (#{$targetId})")
+            . ($off ? ($targetId === null ? ' [Sentiments off]' : ' [not learned: Learn Between NPCs or Sentiments off]') : '') . " ===\n";
         $parameters = SentimentParameters::forCharacter($config, $characterId);
         echo 'Settings: ' . implode(', ', array_map(static fn (string $key, mixed $value): string => "{$key} {$value}", array_keys($parameters->summary()), $parameters->summary())) . "\n";
-        $entry = SentimentReport::replay($playthroughId, $characterId, $evaluator, $parameters, SentimentEngine::initialState(), $limit > 0 ? $limit : null, null,
+        $start = $targetId === null ? SentimentEngine::initialState() : SentimentWorker::pairStartState($config, $playthroughId, $characterId, $targetId);
+        $entry = SentimentReport::replay($playthroughId, $characterId, $evaluator, $parameters, $start, $limit > 0 ? $limit : null, null,
             static function (array $row) use ($showStrength): void {
                 printf("[%s] %s: %s\n", $row['time'], $row['kind'], $row['text']);
                 echo '  ' . ($row['changes'] === [] ? '(no change)' : implode(', ', array_map(
@@ -153,7 +175,7 @@ try {
                 if ($row['labels_changed']) {
                     echo '  Labels: ' . SentimentReport::labelText($row['labels'], $showStrength) . "\n";
                 }
-            }, null, ContextEventDAO::findLatestGamets($playthroughId));
+            }, null, ContextEventDAO::findLatestGamets($playthroughId), $targetId);
         if ($entry['stopped'] === SentimentReport::STOP_LIMIT) {
             echo "(limit of {$limit} evaluations reached; use --limit=0 for all)\n";
         }
@@ -175,14 +197,14 @@ try {
         if ($write) {
             if ($cursor['event']['id'] === 0 && $cursor['diary']['id'] === 0) {
                 $written = 'nothing to store';
-            } elseif (!WorkerUnit::tryLock(SentimentWorker::NAME, $characterId)) {
-                $written = 'skipped: the worker is evaluating this NPC now';
+            } elseif (!WorkerUnit::tryLock(...($lock = $targetId === null ? [SentimentWorker::NAME, $characterId] : [SentimentWorker::NPC_UNIT . ':' . $characterId, $targetId]))) {
+                $written = 'skipped: the worker is evaluating this ' . ($targetId === null ? 'NPC' : 'pair') . ' now';
             } else {
                 try {
-                    NpcSentiment::replace(SentimentWorker::snapshotOf($playthroughId, $characterId, $state, $parameters));
+                    NpcSentiment::replace(SentimentWorker::snapshotOf($playthroughId, $characterId, $state, $parameters, $targetId));
                     $written = 'stored; earlier snapshots replaced';
                 } finally {
-                    WorkerUnit::unlock(SentimentWorker::NAME, $characterId);
+                    WorkerUnit::unlock(...$lock);
                 }
             }
             echo "Write: {$written}\n";
@@ -193,7 +215,7 @@ try {
 
     $cost = $connection->fetchAssociative(
         'SELECT COUNT(*) AS requests, SUM(cost) AS cost FROM core_llm_request_log WHERE id > :first AND purpose = :purpose',
-        ['first' => $firstLogId, 'purpose' => SentimentEvaluator::LOG_PURPOSE]
+        ['first' => $firstLogId, 'purpose' => $purpose]
     );
     $summary = $dryRun
         ? sprintf('Dry run: %d offline answers, no request sent or logged', $evaluator->requests)
@@ -204,11 +226,11 @@ try {
     if (!isset($options['no-html'])) {
         $slug = static fn (string $text): string => trim((string) preg_replace('/[^a-z0-9_-]+/', '-', mb_strtolower($text)), '-_') ?: 'any';
         $path = $options['html'] ?? sys_get_temp_dir() . '/chim-sentiments/sentiment_report_from-'
-            . $slug(isset($options['from']) ? ($report[0]['npc'] ?? 'any') : 'any') . '_to-' . $slug($player) . '.html';
+            . $slug(isset($options['from']) ? ($report[0]['npc'] ?? 'any') : 'any') . '_to-' . $slug($targetName) . '.html';
         if (!is_dir(dirname($path)) && !mkdir(dirname($path), 0775, true) && !is_dir(dirname($path))) {
             throw new RuntimeException('Cannot create the report folder.');
         }
-        $html = SentimentReport::html($report, $player, ["Save {$playthroughId}. Model: {$model}. {$summary}."], $showStrength);
+        $html = SentimentReport::html($report, $targetName, ["Save {$playthroughId}. Model: {$model}. {$summary}."], $showStrength);
         file_put_contents($path, $html);
         echo 'HTML report written to ' . (realpath($path) ?: $path) . "\n";
     }

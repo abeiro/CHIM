@@ -2310,7 +2310,7 @@
         if (seeds && typeof seeds === 'object' && !Array.isArray(seeds) && Object.keys(seeds).length) {
             const view = document.createElement('details'); view.className = 'npc-sentiment-seeds';
             const title = document.createElement('summary'); title.textContent = 'Sentiments ('+Object.keys(seeds).length+')';
-            const hint = document.createElement('p'); hint.className = 'muted'; hint.textContent = 'Starting feelings from the biography. In each save they start the feelings of this NPC toward those NPCs (Feelings Toward Others); learning between NPCs comes later. Read only.';
+            const hint = document.createElement('p'); hint.className = 'muted'; hint.textContent = 'Starting feelings from the biography. In each save they start the feelings of this NPC toward those NPCs (Feelings Toward Others); with Learn Between NPCs on, what they say and do changes them from there. Read only.';
             const list = document.createElement('ul');
             for (const [name,target] of Object.entries(seeds)) {
                 const feelings = Object.entries(target?.vector ?? {}).filter(([,score]) => Number.isInteger(score) && score > 0)

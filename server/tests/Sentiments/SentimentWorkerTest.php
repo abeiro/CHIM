@@ -465,6 +465,84 @@ final class SentimentWorkerTest extends TestCase
         self::assertSame(0, $this->worker()->pendingUnits());
     }
 
+    /**
+     * Learned feelings between NPCs reach the dialogue prompt (short, only learned pairs), the NPC page (learned, fade)
+     * and have their own recalculation and detailed report.
+     */
+    public function testNpcToNpcPromptCardReportAndRecalculation(): void
+    {
+        $config = new ConfigManager();
+        $config->set(ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, true);
+        $this->chain('p1', 1000, [[$this->lydia, $this->faendal, 'You hunt well, Faendal.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([1, 8], [$pair['evaluations'], $pair['vector']['Trust']]);
+        self::assertCount(1, $this->transport->bodies);
+
+        // The prompt: nothing under the floor, then one short line; no line for a pair that was never learned.
+        self::assertNull(SentimentManager::npcPromptBlock($config, WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal]),
+            'feelings of 8 are under the floor of 15 and there is no label');
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, 0);
+        $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal, $this->lydia]);
+        self::assertStringStartsWith("Lydia's feelings toward others here", $line);
+        self::assertStringContainsString('Faendal: ', $line);
+        self::assertStringContainsString('trust 8/100', $line);
+        self::assertSame(3, substr_count($line, '/100'), 'at most three feelings per NPC');
+        $stranger = $this->database->addNpc('Sven');
+        self::assertNull(SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$stranger]));
+
+        // The NPC page: the learned pair with its fade and no job.
+        $editor = new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager());
+        $answer = $editor->readPlayerSentiments('playthrough',
+            [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
+        self::assertTrue($answer['npc_learning']);
+        $row = $answer['toward_npcs'][0];
+        self::assertSame([$this->faendal, true, false, true, 1, 8, null], [$row['target_character_id'], $row['learned'], $row['seeded'],
+            $row['enabled'], $row['evaluations'], $row['vector']['Trust'], $row['recalculation']]);
+        self::assertSame(8, $row['fade']['last']['vector']['Trust']);
+
+        // Recalculation of the pair: estimate, queue, replay from the cache with the new settings, replace the snapshots.
+        $key = [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::NPC_SENTIMENTS_PATH,
+            (string) $this->faendal, EntityEditor::NPC_SENTIMENTS_RECALCULATION_PATH];
+        $estimate = $editor->sentimentsRecalculation('playthrough', $key, 'GET', []);
+        self::assertSame([1, true, null], [$estimate['estimated_evaluations'], $estimate['complete'], $estimate['recalculation']]);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_REACTION_STRENGTH, 8.0);
+        $editor->sentimentsRecalculation('playthrough', $key, 'POST', ['confirm' => true]);
+        self::assertSame(1, $this->worker()->pendingUnits(), 'the job, not also the ordinary pair');
+        self::assertNull(\Chim\Managers\SentimentManager\SentimentRecalculation::status(WorkerDatabase::PLAYTHROUGH, $this->lydia), 'nothing toward the player was queued');
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(0, $this->database->count('core_npc_sentiment_recalculation'));
+        self::assertCount(1, $this->transport->bodies, 'answered from the cache');
+        $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([16, true], [$pair['vector']['Trust'], $pair['state']['learned']], 'round(2 * 8)');
+        self::assertSame(1, $this->database->count('core_npc_sentiment_snapshot', 'source_character_id = ? AND target_character_id = ?', [$this->lydia, $this->faendal]));
+        self::assertSame(0, $this->worker()->pendingUnits());
+
+        // The detailed report of the pair, from the cache.
+        $badge = $editor->create('api-badge', ['label' => 'Test', 'api_key' => 'sk-or-v1-test'])['id'];
+        $this->database->connection->executeStatement('UPDATE core_llm_connector SET api_badge_id = ?', [$badge]);
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
+        $report = $editor->sentimentsReport('playthrough', [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia,
+            EntityEditor::NPC_SENTIMENTS_PATH, (string) $this->faendal, EntityEditor::NPC_SENTIMENTS_REPORT_PATH], 'GET', []);
+        self::assertSame(0, $report['uncached']);
+        self::assertStringContainsString('Lydia (#' . $this->lydia . ') → Faendal', $report['html']);
+        self::assertStringContainsString('You hunt well, Faendal.', $report['html']);
+
+        // A pair that does not learn cannot be queued; a pair of one NPC with itself is refused.
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        foreach ([$key, [...array_slice($key, 0, 4), (string) $this->lydia, $key[5]]] as $refused) {
+            try {
+                $editor->sentimentsRecalculation('playthrough', $refused, 'POST', ['confirm' => true]);
+                self::fail('refused');
+            } catch (\Chim\Core\DbManager\Editor\EditError) {
+            }
+        }
+        self::assertNull(SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1001, 'Lydia', [$this->faendal]),
+            'Sentiments off for both: the prompt leaves the pair out');
+    }
+
     /** Stores a written diary entry of an NPC. */
     private function diary(int $characterId, int $gamets, string $text): void
     {

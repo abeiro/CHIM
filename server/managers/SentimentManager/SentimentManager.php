@@ -12,14 +12,158 @@ declare(strict_types=1);
 namespace Chim\Managers\SentimentManager;
 
 use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\DbManager\Dao\NpcSentimentDAO;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\WorldManager\WorldManager;
+use Chim\Workers\Sentiments\SentimentWorker;
 
 final class SentimentManager
 {
+    // Other NPCs named in one prompt block of feelings between NPCs, and feelings named per NPC at most.
+    public const PROMPT_NPC_TARGETS = 3;
+    public const PROMPT_NPC_FEELINGS = 3;
+
+    /**
+     * Returns an NPC's canonical name, or "NPC #id" when it has none.
+     */
+    public static function npcName(int $characterId): string
+    {
+        return Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
+    }
+
+    /**
+     * Returns the sources of one NPC's feelings toward the player (target null) or another NPC, with the names CHIM uses.
+     */
+    public static function sourcesFor(string $playthroughId, int $characterId, ?int $targetId = null): SentimentSources
+    {
+        $npcName = self::npcName($characterId);
+        $player = self::playerNamesFor($playthroughId);
+        if ($targetId === null) {
+            return new SentimentSources($characterId, $npcName, $player['display'], $player['match']);
+        }
+
+        return SentimentSources::forNpc($characterId, $npcName, $targetId, self::npcName($targetId), NpcSentimentDAO::findMatchNames($targetId),
+            $player['display'], $player['match']);
+    }
+
+    /**
+     * Tells whether an NPC -> NPC pair is learned: Learn Between NPCs on and Sentiments on for either NPC.
+     */
+    public static function pairEnabled(ConfigManager $config, int $sourceId, int $targetId): bool
+    {
+        return SentimentWorker::npcLearningOn($config) && (self::enabledFor($config, $sourceId) || self::enabledFor($config, $targetId));
+    }
+
+    /**
+     * Returns the current feelings of an NPC toward another NPC, or null when the pair has no row. A learned pair
+     * (state.learned) is faded to $gamets with its fade; a seed-only row keeps its seeded vector and labels.
+     *
+     * @return array{vector: array<string, int>, labels: list<array<string, mixed>>, evaluations: int, learned: bool, seeded: bool,
+     *     relation: string|null, gamets: int, updated_gamets: int, fade: array<string, mixed>|null}|null
+     */
+    public static function currentTowardNpc(string $playthroughId, int $sourceId, int $targetId, int $gamets, ?SentimentParameters $parameters = null): ?array
+    {
+        $row = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
+
+        return $row === null ? null : self::currentOfNpcRow($row, $gamets, $parameters);
+    }
+
+    /**
+     * The current feelings of one NPC -> NPC snapshot row; see currentTowardNpc().
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function currentOfNpcRow(array $row, int $gamets, ?SentimentParameters $parameters = null): array
+    {
+        $state = $row['state'];
+        $learned = ($state['learned'] ?? false) === true && is_array($state['anchor'] ?? null);
+        $at = max($gamets, (int) $row['cursor_gamets']);
+        $seed = is_array($state['seed'] ?? null) ? $state['seed'] : (is_array($state['origin']['seed'] ?? null) ? $state['origin']['seed'] : null);
+
+        return [
+            'vector' => $learned ? SentimentEngine::vectorAt($state, $at, $parameters) : array_map('intval', $row['vector']),
+            'labels' => $learned ? SentimentEngine::labelsAt($state, $at, 0, $parameters) : $row['labels'],
+            'evaluations' => (int) ($state['interactions'] ?? 0),
+            'learned' => $learned,
+            'seeded' => $seed !== null,
+            'relation' => is_string($seed['relation'] ?? null) ? $seed['relation'] : null,
+            'gamets' => $at,
+            'updated_gamets' => (int) $row['cursor_gamets'],
+            'fade' => $learned ? SentimentReport::fade($state, $at, $parameters ?? new SentimentParameters()) : null,
+        ];
+    }
+
+    /**
+     * Returns the private prompt block about an NPC's learned feelings toward the other NPCs of the scene, or null.
+     *
+     * Only with Learn Between NPCs on, for pairs the worker learned (seed-only rows are left out: the bio already
+     * reaches the prompt), at most PROMPT_NPC_TARGETS NPCs in the given order (the NPC it answers first) and, per NPC,
+     * the labels and at most min(prompt_feelings, PROMPT_NPC_FEELINGS) feelings of at least prompt_min_feeling.
+     *
+     * @param list<int> $targetIds
+     */
+    public static function npcPromptBlock(ConfigManager $config, string $playthroughId, int $characterId, int $gamets, string $npcName, array $targetIds): ?string
+    {
+        if (!SentimentWorker::npcLearningOn($config) || $targetIds === []) {
+            return null;
+        }
+        $parameters = SentimentParameters::forCharacter($config, $characterId);
+        $lines = [];
+        foreach (array_values(array_unique($targetIds)) as $targetId) {
+            if (count($lines) >= self::PROMPT_NPC_TARGETS) {
+                break;
+            }
+            if ($targetId === $characterId || !self::pairEnabled($config, $characterId, $targetId)) {
+                continue;
+            }
+            $current = self::currentTowardNpc($playthroughId, $characterId, $targetId, $gamets, $parameters);
+            if ($current === null || !$current['learned']) {
+                continue;
+            }
+            $line = self::formatNpcLine($current['vector'], $current['labels'], self::npcName($targetId), $parameters->promptMinFeeling,
+                min($parameters->promptFeelings, self::PROMPT_NPC_FEELINGS));
+            if ($line !== null) {
+                $lines[] = $line;
+            }
+        }
+        if ($lines === []) {
+            return null;
+        }
+
+        return sprintf('%s\'s feelings toward others here, from their shared history: %s Let this colour how %s speaks to and about them; never name these labels or numbers.',
+            $npcName, implode(' ', $lines), $npcName);
+    }
+
+    /**
+     * One NPC of the NPC -> NPC prompt block: "Name: labels; feelings." or null when both are empty.
+     *
+     * @param array<string, int> $vector
+     * @param list<array<string, mixed>> $labels
+     */
+    public static function formatNpcLine(array $vector, array $labels, string $targetName, int $minFeeling, int $maxFeelings): ?string
+    {
+        arsort($vector);
+        $feelings = [];
+        foreach ($vector as $dimension => $value) {
+            if ($value > 0 && $value >= $minFeeling && count($feelings) < $maxFeelings) {
+                $feelings[] = sprintf('%s %d/100', strtolower($dimension), $value);
+            }
+        }
+        $names = array_values(array_unique(array_map(
+            static fn (array $label): string => $label['displayName'] === $label['type'] ? $label['type'] : "{$label['displayName']} ({$label['type']})",
+            $labels
+        )));
+        if ($names === [] && $feelings === []) {
+            return null;
+        }
+
+        return $targetName . ': ' . implode('; ', array_filter([implode(', ', $names), implode(', ', $feelings)])) . '.';
+    }
 
     /**
      * Returns the player's name for a save as CHIM names the player: the configured player_name, else the character

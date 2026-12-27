@@ -36,7 +36,6 @@ use Chim\Core\DbManager\Dao\LlmRequestLogDAO;
 use Chim\Core\DbManager\Dao\NpcSentimentDAO;
 use Chim\Core\DbManager\Dao\NpcSentimentRecalculationDAO;
 use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
-use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
@@ -49,7 +48,6 @@ use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
-use Chim\Managers\SentimentManager\SentimentSources;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
@@ -109,7 +107,27 @@ final class SentimentWorker implements WorkerInterface
         $config = $this->config ?? new ConfigManager();
         $jobs = self::enabledJobs($playthroughId, $config);
 
-        return count($jobs) + count($this->pending($playthroughId, $config, $jobs)) + count($this->pendingPairs($playthroughId, $config));
+        $npcJobs = self::enabledNpcJobs($playthroughId, $config);
+
+        return count($jobs) + count($this->pending($playthroughId, $config, $jobs)) + count($npcJobs) + count($this->pendingPairs($playthroughId, $config, $npcJobs));
+    }
+
+    /**
+     * Pending NPC -> NPC recalculations of pairs that are still learned (see SentimentManager::pairEnabled()); the others
+     * wait, spending nothing.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function enabledNpcJobs(string $playthroughId, ConfigManager $config): array
+    {
+        if (!self::npcLearningOn($config)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            NpcSentimentRecalculationDAO::pendingTowardNpcs($playthroughId),
+            static fn (array $pair): bool => SentimentManager::pairEnabled($config, $pair[0], $pair[1])
+        ));
     }
 
     /**
@@ -138,7 +156,9 @@ final class SentimentWorker implements WorkerInterface
         $config = $this->config ?? new ConfigManager();
         $jobs = self::enabledJobs($playthroughId, $config);
         $pending = $this->pending($playthroughId, $config, $jobs);
-        $pairs = $this->pendingPairs($playthroughId, $config);
+        $npcJobs = self::enabledNpcJobs($playthroughId, $config);
+        $pairs = [...array_map(static fn (array $pair): array => [...$pair, true], $npcJobs),
+            ...array_map(static fn (array $pair): array => [...$pair, false], $this->pendingPairs($playthroughId, $config, $npcJobs))];
         if ($pending === [] && $jobs === [] && $pairs === []) {
             return (new WorkerReport(self::NAME))->finish(0);
         }
@@ -203,7 +223,7 @@ final class SentimentWorker implements WorkerInterface
         if ($npcBudget !== 0 && $pairs !== []) {
             $npcEvaluator = new SentimentEvaluator($driver, $this->cache, true, false, SentimentEvaluator::NPC_LOG_PURPOSE);
             $waitingPairs = WorkerUnit::findWaitingKeys(self::NPC_UNIT);
-            foreach ($pairs as [$sourceId, $targetId]) {
+            foreach ($pairs as [$sourceId, $targetId, $isJob]) {
                 if ($limits->reached($attempted) || $limits->stopRequested()) {
                     break;
                 }
@@ -220,7 +240,10 @@ final class SentimentWorker implements WorkerInterface
                 }
                 try {
                     $attempted++;
-                    if ($this->runPair($playthroughId, $sourceId, $targetId, $npcEvaluator, $config, $limit)) {
+                    $done = $isJob
+                        ? $this->runJob($playthroughId, $sourceId, $npcEvaluator, $config, $limit, $targetId)
+                        : $this->runPair($playthroughId, $sourceId, $targetId, $npcEvaluator, $config, $limit);
+                    if ($done) {
                         $report->unitsDone++;
                     } else {
                         $report->unitsSkipped++;
@@ -238,8 +261,9 @@ final class SentimentWorker implements WorkerInterface
         }
 
         $jobs = NpcSentimentRecalculationDAO::pendingTowardPlayer($playthroughId);
+        $npcJobs = self::enabledNpcJobs($playthroughId, $config);
         $left = count($jobs) + count($this->pending($playthroughId, $config, $jobs)) - count($waiting)
-            + count($this->pendingPairs($playthroughId, $config));
+            + count($npcJobs) + count($this->pendingPairs($playthroughId, $config, $npcJobs));
 
         return $report->finish(max(0, $left));
     }
@@ -314,16 +338,40 @@ final class SentimentWorker implements WorkerInterface
         $state = SentimentEngine::initialState($start);
         $seed = $latest['state'] ?? null;
         if (is_array($seed) && is_array($seed['anchor'] ?? null)) {
-            $state['anchor'] = ['vector' => $seed['anchor']['vector'], 'gamets' => max((int) $seed['anchor']['gamets'], (int) $state['cursor']['event']['gamets'])];
-            $state['evidence'] = is_array($seed['evidence'] ?? null) ? $seed['evidence'] : [];
-            $state['interactions'] = (int) ($seed['interactions'] ?? 0);
-            if (is_array($seed['seed'] ?? null)) {
-                $state['seed'] = $seed['seed'];
+            $origin = [
+                'anchor' => ['vector' => array_map('intval', $seed['anchor']['vector']), 'gamets' => (int) $seed['anchor']['gamets']],
+                'evidence' => is_array($seed['evidence'] ?? null) ? array_values($seed['evidence']) : [],
+                'interactions' => (int) ($seed['interactions'] ?? 0),
+            ] + (is_array($seed['seed'] ?? null) ? ['seed' => $seed['seed']] : []);
+            $state['anchor'] = ['vector' => $origin['anchor']['vector'], 'gamets' => max($origin['anchor']['gamets'], (int) $state['cursor']['event']['gamets'])];
+            $state['evidence'] = $origin['evidence'];
+            $state['interactions'] = $origin['interactions'];
+            if (isset($origin['seed'])) {
+                $state['seed'] = $origin['seed'];
             }
+            // What the pair started from, so a recalculation starts from it again after the seed row is gone.
+            $state['origin'] = $origin;
         }
         $state['learned'] = true;
 
         return $state;
+    }
+
+    /**
+     * The fresh state a recalculation of an NPC -> NPC pair starts from: where its learned history starts, from what it
+     * started with (state.origin), else what the pair would start from now (see pairState()).
+     *
+     * @return array<string, mixed>
+     */
+    public static function pairStartState(ConfigManager $config, string $playthroughId, int $sourceId, int $targetId): array
+    {
+        $latest = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
+        if (($latest['state']['learned'] ?? false) !== true) {
+            return self::pairState($latest, self::npcBackfillStart($config, $playthroughId));
+        }
+        $state = $latest['state'];
+
+        return self::pairState(is_array($state['origin'] ?? null) ? ['state' => $state['origin']] : null, is_array($state['start'] ?? null) ? $state['start'] : null);
     }
 
     /**
@@ -404,13 +452,13 @@ final class SentimentWorker implements WorkerInterface
     /**
      * Advances the recalculation of one NPC; when it has caught up, replaces the NPC's snapshots and ends the job.
      */
-    private function runJob(string $playthroughId, int $characterId, SentimentEvaluator $evaluator, ConfigManager $config, int $limit): bool
+    private function runJob(string $playthroughId, int $characterId, SentimentEvaluator $evaluator, ConfigManager $config, int $limit, ?int $targetId = null): bool
     {
-        $captured = Playthrough::captureWorkerControl(static function (array $control) use ($playthroughId, $characterId): ?array {
+        $captured = Playthrough::captureWorkerControl(static function (array $control) use ($playthroughId, $characterId, $targetId): ?array {
             if ($control['playthrough_id'] !== $playthroughId) {
                 return null;
             }
-            $job = NpcSentimentRecalculationDAO::find($playthroughId, $characterId);
+            $job = NpcSentimentRecalculationDAO::find($playthroughId, $characterId, $targetId);
             if ($job === null) {
                 return null;
             }
@@ -422,7 +470,8 @@ final class SentimentWorker implements WorkerInterface
                 || ((int) ($cursor['diary']['id'] ?? 0) > 0 && $job['cursor_diary_id'] === null);
             if ($lost) {
                 $start = is_array($state['start'] ?? null) ? ContextEventDAO::findLatestEventAtOrBefore($playthroughId, (int) $state['start']['gamets']) : null;
-                $state = SentimentEngine::initialState($start);
+                $state = $targetId === null ? SentimentEngine::initialState($start)
+                    : self::pairState(is_array($state['origin'] ?? null) ? ['state' => $state['origin']] : null, $start);
             }
 
             return ['job' => $job['id'], 'state' => $state] + self::inputsAfter($playthroughId, $characterId, $state['cursor']);
@@ -433,7 +482,7 @@ final class SentimentWorker implements WorkerInterface
         }
         $parameters = SentimentParameters::forCharacter($config, $characterId);
         $state = $input['state'];
-        $items = $this->itemsOf($playthroughId, $characterId, $input, $names);
+        $items = $this->itemsOf($playthroughId, $characterId, $input, $names, $targetId);
         $requests = $evaluator->requests;
         $engine = new SentimentEngine($evaluator, $parameters);
         $state = self::evaluate($engine, $evaluator, $state, $items, $names['npc'], $names['player'], $limit, $complete);
@@ -444,7 +493,7 @@ final class SentimentWorker implements WorkerInterface
         $eventId = $cursor['event']['id'] > 0 ? (int) $cursor['event']['id'] : null;
         $diaryId = $cursor['diary']['id'] > 0 ? (int) $cursor['diary']['id'] : null;
         if ($caughtUp) {
-            $snapshot = $eventId === null && $diaryId === null ? null : self::snapshotOf($playthroughId, $characterId, $state, $parameters);
+            $snapshot = $eventId === null && $diaryId === null ? null : self::snapshotOf($playthroughId, $characterId, $state, $parameters, $targetId);
             $published = Playthrough::withCurrentWorkerCapture($captured, static fn (): bool => NpcSentimentRecalculationDAO::finish($jobId, $snapshot));
         } else {
             $spent = $evaluator->requests - $requests;
@@ -475,11 +524,8 @@ final class SentimentWorker implements WorkerInterface
         }
         $parameters = SentimentParameters::forCharacter($config, $sourceId);
         $state = $input['state'];
-        $npcName = Npc::findByCharacterId($sourceId)?->getCanonicalName() ?: "NPC #{$sourceId}";
-        $targetName = Npc::findByCharacterId($targetId)?->getCanonicalName() ?: "NPC #{$targetId}";
-        $player = SentimentManager::playerNamesFor($playthroughId);
-        $items = SentimentSources::forNpc($sourceId, $npcName, $targetId, $targetName, NpcSentimentDAO::findMatchNames($targetId), $player['display'], $player['match'])
-            ->items($input['events'], $input['diaries'], ($this->clock ?? time(...))());
+        $items = $this->itemsOf($playthroughId, $sourceId, $input, $names, $targetId);
+        [$npcName, $targetName] = [$names['npc'], $names['player']];
         if ($items === [] && !$input['fresh']) {
             return false;
         }
@@ -498,9 +544,10 @@ final class SentimentWorker implements WorkerInterface
      * Returns the NPC -> NPC pairs with something new to learn, least recently advanced first; none while
      * sentiments.npc_learning is off.
      *
+     * @param list<array{0: int, 1: int}> $skip Pairs with a pending recalculation.
      * @return list<array{0: int, 1: int}>
      */
-    private function pendingPairs(string $playthroughId, ConfigManager $config): array
+    private function pendingPairs(string $playthroughId, ConfigManager $config, array $skip = []): array
     {
         if (!self::npcLearningOn($config)) {
             return [];
@@ -508,6 +555,9 @@ final class SentimentWorker implements WorkerInterface
         $pairs = [];
         foreach ([...ContextEventDAO::findNpcConversationPairs($playthroughId, self::CANDIDATE_SCAN), ...NpcSentimentDAO::learnedNpcPairs($playthroughId)] as [$sourceId, $targetId]) {
             $pairs["{$sourceId}:{$targetId}"] = [$sourceId, $targetId];
+        }
+        foreach ($skip as [$sourceId, $targetId]) {
+            unset($pairs["{$sourceId}:{$targetId}"]);
         }
         $enabled = [];
         $names = [];
@@ -542,17 +592,15 @@ final class SentimentWorker implements WorkerInterface
      * Turns the captured events and diaries of one NPC into engine items, and returns the names used.
      *
      * @param array<string, mixed> $input
-     * @param array{npc: string, player: string}|null $names Set to the NPC's and the player's display names.
+     * @param array{npc: string, player: string}|null $names Set to the NPC's and the target's (the player's) display names.
      * @return list<array<string, mixed>>
      */
-    private function itemsOf(string $playthroughId, int $characterId, array $input, ?array &$names): array
+    private function itemsOf(string $playthroughId, int $characterId, array $input, ?array &$names, ?int $targetId = null): array
     {
-        $npcName = Npc::findByCharacterId($characterId)?->getCanonicalName() ?: "NPC #{$characterId}";
-        $player = SentimentManager::playerNamesFor($playthroughId);
-        $names = ['npc' => $npcName, 'player' => $player['display']];
+        $sources = SentimentManager::sourcesFor($playthroughId, $characterId, $targetId);
+        $names = ['npc' => $sources->npcName(), 'player' => $sources->targetName()];
 
-        return (new SentimentSources($characterId, $npcName, $player['display'], $player['match']))
-            ->items($input['events'], $input['diaries'], ($this->clock ?? time(...))());
+        return $sources->items($input['events'], $input['diaries'], ($this->clock ?? time(...))());
     }
 
     /**

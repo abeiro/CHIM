@@ -59,6 +59,7 @@ use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Workers\Sentiments\SentimentWorker;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
@@ -5940,6 +5941,30 @@ function processDialogue(
             }
             if ($sentiments !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $sentiments]]);
+                $privatePrompt = true;
+                $ephemeralFeaturePrompt = true;
+            }
+        }
+        // Sentiments between NPCs (Learn Between NPCs): the answering NPC's learned feelings toward the NPC it answers
+        // and the other NPCs of the scene, a few at most. Private and ephemeral like the block above.
+        if ($listener !== null && $listener->isResolved() && $npcId !== null && $bookContext === null && $observation === null
+            && $prompt !== [] && is_numeric($input['gamets'] ?? null) && SentimentWorker::npcLearningOn($config)
+        ) {
+            try {
+                $npcSentiments = SentimentManager::npcPromptBlock(
+                    $config,
+                    $playthroughId,
+                    $npcId,
+                    (int) $input['gamets'],
+                    is_string($input['routing']['listener_name'] ?? null) && $input['routing']['listener_name'] !== '' ? $input['routing']['listener_name'] : 'You',
+                    sceneCharacterIds($input, $speaker, $listener)
+                );
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'DialogueApi', "Sentiment feelings of NPC {$npcId} toward NPCs left out: {$exception->getMessage()}");
+                $npcSentiments = null;
+            }
+            if ($npcSentiments !== null) {
+                array_splice($prompt, count($prompt) - 1, 0, [['role' => 'user', 'content' => $npcSentiments]]);
                 $privatePrompt = true;
                 $ephemeralFeaturePrompt = true;
             }
