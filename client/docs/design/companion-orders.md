@@ -81,8 +81,9 @@ qualified line. Only regenerating the plugin raises the priority; see
 
 Every package also needs the actor out of combat and out of a scene. Their procedure trees are
 copied from three Skyrim.esm packages (`HowlSummonedWolfFollowPlayer`,
-`DefaultHoldPositionCurrentLoc64`, and `CWFinaleEnemyLeaderSitThrone` for its SitTarget template,
-with the target changed to alias 1), so the build reads the user's own Skyrim.esm and the
+`DA05RunilStart` for Wait, which travels to the Wait point in alias 1 so that a walk already under
+way is replaced, and `CWFinaleEnemyLeaderSitThrone` for its SitTarget template, with the target
+changed to alias 1), so the build reads the user's own Skyrim.esm and the
 generated plugin is not committed. Each template must match a known SHA-256 of its record
 data; any other Skyrim.esm stops the build. Before writing, the script parses the finished
 plugin again and refuses it unless it holds exactly the expected records and every

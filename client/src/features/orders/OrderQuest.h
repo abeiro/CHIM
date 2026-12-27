@@ -229,7 +229,7 @@ namespace chim {
 
         // Creates a marker BESIDE_DISTANCE from argObject on argActor's side (at argObject when argActor is nearer), fills
         // alias 1 with it and sets the exact Sleep mode, whose package starts with Travel to alias 1 and so walks argActor
-        // there; the Wait package's HoldPosition never moves it (seen on the rig). Used by an NPC script's walk to an
+        // there; an earlier HoldPosition Wait package never moved it (seen on the rig). Used by an NPC script's walk to an
         // object, whose target can stand where nobody can (a spit over a fire); the walk ends the order on arrival, before
         // the package's Sleep procedure. argActor was just bound. False without hasExactSleep().
         bool walkBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject);

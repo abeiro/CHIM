@@ -27,10 +27,13 @@ namespace chim {
         constexpr std::uint32_t MARKER_ALIAS_FLAGS = 1u << 1;
         // The Skyrim.esm templates the generated packages name (PKCU), and their number of data inputs.
         constexpr RE::FormID FOLLOW_TEMPLATE_ID = 0x19B2C;
-        constexpr RE::FormID WAIT_TEMPLATE_ID = 0x503D0;
+        // Wait travels to its point. The legacy plugin, or a CHIM.esp built before that, still holds position.
+        constexpr RE::FormID WAIT_TEMPLATE_ID = 0x16FAA;
+        constexpr RE::FormID HOLD_TEMPLATE_ID = 0x503D0;
         constexpr RE::FormID SIT_TEMPLATE_ID = 0xA9277;
         constexpr std::uint16_t FOLLOW_INPUTS = 6;
-        constexpr std::uint16_t WAIT_INPUTS = 1;
+        constexpr std::uint16_t WAIT_INPUTS = 3;
+        constexpr std::uint16_t HOLD_INPUTS = 1;
         constexpr std::uint16_t SIT_INPUTS = 3;
         // Exact Sleep owns its procedure tree. Nearby Sleep uses Skyrim's Sleep template.
         constexpr RE::FormID SLEEP_EXACT_TEMPLATE_ID = 0;
@@ -54,11 +57,10 @@ namespace chim {
             return static_cast<RE::BGSRefAlias*>(alias);
         }
 
-        // Asks the AI to choose its package again now, when the actor has a process to do it. argResetAI also
-        // drops what the actor is doing, such as a walk the previous package started.
-        void reevaluate(RE::Actor& argActor, bool argResetAI = false) {
+        // Asks the AI to choose its package again now, when the actor has a process to do it.
+        void reevaluate(RE::Actor& argActor) {
             if (argActor.Is3DLoaded() && argActor.GetActorRuntimeData().currentProcess) {
-                argActor.EvaluatePackage(true, argResetAI);
+                argActor.EvaluatePackage(true, false);
             }
         }
 
@@ -193,7 +195,8 @@ namespace chim {
         auto* foundWait = PluginForms::lookup<RE::TESPackage>(*data, records.waitId, records.pluginName);
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
-            !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
+            (!packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS) &&
+                !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, HOLD_TEMPLATE_ID, HOLD_INPUTS))) {
             spdlog::warn("companion_orders_unavailable reason=records_differ plugin={} record_set={} slot={}", records.pluginName, recordSetName, argSlot);
             return false;
         }
@@ -575,7 +578,7 @@ namespace chim {
 
     bool OrderQuest::walkBeside(RE::Actor& argActor, RE::TESObjectREFR& argObject) {
         // The point is on the straight line from the object to the actor, at the object's height. The exact Sleep package
-        // is the one order package whose first procedure is Travel to alias 1 (HoldPosition and Sit never travel to a
+        // is the one order package whose first procedure is Travel to alias 1 (Sit never travels to a
         // plain marker), so its mode carries the walk; the step ends the order on arrival, before its Sleep procedure.
         if (!hasExactSleep() || !holdsOrder(argActor) || binding(MARKER_ALIAS) || createdMarker) {
             return false;
@@ -661,8 +664,7 @@ namespace chim {
         }
         mode->value = static_cast<float>(argMode);
         QuestAliasHelpers::putFirst(argActor, quest);
-        // The Wait package only holds position and never ends a walk already under way, so the AI is reset.
-        reevaluate(argActor, argMode == Mode::WAIT);
+        reevaluate(argActor);
         return true;
     }
 
