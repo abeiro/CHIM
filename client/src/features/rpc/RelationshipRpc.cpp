@@ -10,8 +10,11 @@
 
 namespace chim {
     void RelationshipRpc::install() {
-        // Form data, read on the game thread; the task queue also runs while a menu pauses the game.
-        RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::Game, getRelationships);
+        // Answered on the socket thread: the game thread stops while the game window is in the background (the user on the
+        // server pages), so a game-thread call would time out exactly when it is asked. Only plugin records are read: the
+        // form map lookup takes its own lock, and a base record and its relationship records do not change after the
+        // data loads (only SetRelationshipRank adds records, on the script thread, which also stops in the background).
+        RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::BoundSocket, getRelationships);
     }
 
     RpcOutcome RelationshipRpc::getRelationships(const nlohmann::json& argParams) {

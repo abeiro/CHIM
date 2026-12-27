@@ -20,7 +20,7 @@
  *
  * When a start is needed (find() with $askGame: the worker starting a pair, Recalculate, the script, the report) and an
  * NPC of the pair has nothing stored yet, the game is asked (fetch(), RPC npc.relationships.get through notify-server):
- * the DLL reads the base record's relationships on the game thread, also while a menu pauses the game and whether or
+ * the DLL reads the base record's relationships on its socket thread, also while the game is paused or in the background, and whether or
  * not the NPC is loaded, and the answer is stored as npc.add's is, so later reads work without the game. A game that
  * is closed, busy or late stores nothing (it is no "no relationship") and the next start asks again; within one
  * process a failed NPC is not asked again for RETRY_SECONDS. Page reads never ask the game.
@@ -174,6 +174,17 @@ final class SentimentGameRelationships
 
             return false;
         }
+    }
+
+    /**
+     * Whether the game's relationships of either NPC are still unknown: nothing stored yet, because the game has not
+     * been asked or did not answer (an empty list stored is known: no records).
+     */
+    public static function unknown(int $sourceId, int $targetId): bool
+    {
+        $rows = NpcSentimentDAO::findGameRelationships([$sourceId, $targetId]);
+
+        return count($rows) < 2 || in_array(null, array_column($rows, 'entries'), true);
     }
 
     /** Forgets failed asks; for tests. */
