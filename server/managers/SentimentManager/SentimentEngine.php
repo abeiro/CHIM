@@ -9,7 +9,8 @@
  * - interactions: evaluations so far, which shrink the reaction multiplier;
  * - combat_offsets: what combat changed and has not recovered yet;
  * - evidence: the explicit label records (Transactional, Foe, Enthralled and the diary labels), each with its
- *   game time; attitude_streaks: consecutive diary confirmations of a relational attitude;
+ *   game time; attitude_streaks: consecutive diary confirmations of a relational attitude; attitude_windows: for
+ *   the attitudes confirmed by a window (Obsessed), whether each of the pair's last diary records showed it;
  * - reflections: the pair's last two private reflections, sent as context and used to damp repeats;
  * - recent: the NPC's last spoken lines, the context of a combat start;
  * - cursor: the last event and diary consumed.
@@ -35,6 +36,8 @@ final class SentimentEngine
     private const MAX_ENTHRALLED = 4;
     // Diary attitude labels need this many consecutive entries.
     private const ATTITUDE_CONFIRMATIONS = 2;
+    // These attitudes need `hits` entries showing them within the pair's last `records` diary records instead.
+    private const ATTITUDE_WINDOWS = ['Obsessed' => ['hits' => 2, 'records' => 5]];
     // Longest text of one line, reflection or combined chain sent to the model.
     private const MAX_TEXT = 4000;
 
@@ -66,6 +69,7 @@ final class SentimentEngine
             'combat_offsets' => [],
             'evidence' => [],
             'attitude_streaks' => [],
+            'attitude_windows' => [],
             'reflections' => [],
             'recent' => [],
             'cursor' => [
@@ -209,8 +213,13 @@ final class SentimentEngine
 
         $time = ['gamets' => $item['gamets'], 'gametm' => $item['gametm']];
         $present = SentimentQuestions::presentLabels($answers, 'diary', SentimentQuestions::DIARY_EVIDENCE_LABELS);
+        $state['attitude_windows'] = self::slideWindows($state['attitude_windows'] ?? [], $present);
         foreach ($present as $label) {
-            if (SentimentClassifier::LABEL_METADATA[$label]['category'] === 'RelationalAttitude') {
+            if (isset(self::ATTITUDE_WINDOWS[$label])) {
+                if (count(array_filter($state['attitude_windows'][$label])) < self::ATTITUDE_WINDOWS[$label]['hits']) {
+                    continue;
+                }
+            } elseif (SentimentClassifier::LABEL_METADATA[$label]['category'] === 'RelationalAttitude') {
                 $state['attitude_streaks'][$label] = (int) ($state['attitude_streaks'][$label] ?? 0) + 1;
                 if ($label !== 'Enthralled' && $state['attitude_streaks'][$label] < self::ATTITUDE_CONFIRMATIONS) {
                     continue;
@@ -299,6 +308,24 @@ final class SentimentEngine
         $this->evaluations++;
 
         return $state;
+    }
+
+    /**
+     * Records, for each windowed attitude, whether this diary record showed it, keeping only the last records.
+     *
+     * @param array<string, list<bool>> $windows
+     * @param list<string> $present
+     * @return array<string, list<bool>>
+     */
+    private static function slideWindows(array $windows, array $present): array
+    {
+        foreach (self::ATTITUDE_WINDOWS as $label => $rule) {
+            $window = array_values(array_map('boolval', $windows[$label] ?? []));
+            $window[] = in_array($label, $present, true);
+            $windows[$label] = array_slice($window, -$rule['records']);
+        }
+
+        return $windows;
     }
 
     /**
