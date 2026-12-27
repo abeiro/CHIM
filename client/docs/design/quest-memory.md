@@ -23,7 +23,7 @@ whose journal row or text cannot be read without doubt is dropped and logged (`q
 form) with its open objectives and `active`, the journal's tracked flag (`QuestJournal::readJournal`, the
 same bounds as the direct-line journal reading: 10 objectives, 2500 bytes, 512 bytes each). The tracked
 quests come first, then the rest in journal order. The scan reads the tracked quests in a first pass and
-the others in a second, sharing one 4 ms deadline and the first 256 journal rows, so an untracked or
+the others in a second, sharing one 4 ms deadline and walking the journal rows from the newest, so an untracked or
 miscellaneous quest never takes the place of a tracked one. `quests.active.get` still reads the tracked
 quests only (`QuestJournal::readActive`). Every 5 s the player update compares the followers present;
 the journal is read only when they changed (the same twice in a row) or something marked it: an objective

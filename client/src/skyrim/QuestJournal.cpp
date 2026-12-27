@@ -149,25 +149,28 @@ namespace chim {
     std::optional<QuestJournal::Scan> QuestJournal::scan(RE::PlayerCharacter& argPlayer, const std::vector<Admit>& argPasses) {
         // Only the current player journal supplies visibility. The quest stage may include hidden objectives.
         // Apply the same instance-aware substitution that the journal uses before exporting any text.
-        // Every pass walks the same first 256 rows; the 4 ms deadline and the objective and byte bounds
-        // are shared, so a later pass only gets what an earlier one left.
+        // Every pass walks all rows from the newest: the array grows at its end, so a long playthrough's
+        // current objectives are last. The 4 ms deadline and the objective and byte bounds are shared, so
+        // a later pass only gets what an earlier one left and older rows are the ones cut. Each pass's rows
+        // are returned in journal order.
         if (!supported() || !ActorCondition::onMainThread() || &argPlayer != RE::PlayerCharacter::GetSingleton()) {
             return std::nullopt;
         }
         constexpr std::ptrdiff_t OBJECTIVES_OFFSET = 0x588;
-        constexpr std::size_t MAX_SCANNED_ROWS = 256;
         const auto& entries = REL::RelocateMember<RE::BSTArray<RE::BGSInstancedQuestObjective>>(&argPlayer, OBJECTIVES_OFFSET);
         if (entries.size() > 4096 || entries.size() > entries.capacity() || (entries.size() && !entries.data())) {
             return std::nullopt;
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
-        const auto scanned = std::min<std::size_t>(entries.size(), MAX_SCANNED_ROWS);
         std::vector<Row> rows;
         std::size_t bytes = 0;
-        bool complete = scanned == entries.size();
+        bool complete = true;
         for (const auto& admit : argPasses) {
-            for (std::size_t index = 0; index < scanned; ++index) {
+            const auto passStart = static_cast<std::ptrdiff_t>(rows.size());
+            const auto restoreOrder = [&rows, passStart] { std::reverse(rows.begin() + passStart, rows.end()); };
+            for (auto index = entries.size(); index-- > 0;) {
                 if (std::chrono::steady_clock::now() >= deadline) {
+                    restoreOrder();
                     return Scan{false, std::move(rows)};
                 }
                 const auto& entry = entries[index];
@@ -196,11 +199,13 @@ namespace chim {
                     continue;
                 }
                 if (rows.size() == MAX_OBJECTIVES || bytes + text.size() > MAX_TOTAL_BYTES) {
+                    restoreOrder();
                     return Scan{false, std::move(rows)};
                 }
                 bytes += text.size();
                 rows.push_back({quest, std::move(text)});
             }
+            restoreOrder();
         }
         return Scan{complete, std::move(rows)};
     }
