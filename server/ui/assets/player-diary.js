@@ -66,7 +66,7 @@
     const HOST_UNAVAILABLE = 'Unavailable: no usable address';
     const CATEGORY_TITLE = {
         player_name: 'Player name', player_background: 'Player background and speech style',
-        player_dialogue: 'Player dialogue', time_skip: 'Time skip',
+        player_dialogue: 'Player dialogue', time_skip: 'Time skip', since_last_entry: 'Since your last entry',
     };
 
     // What the front controller told this page; nothing here is trusted beyond its shape.
@@ -176,6 +176,7 @@
                 connector: { label: answer.connector_label ?? '', host: answer.connector_host || null },
                 playerName: answer.player_name, background: answer.background, speechStyle: answer.speech_style,
                 sources: sources.map((source) => ({ kind: source.kind, npc: source.npc, text: source.text })),
+                history: Array.isArray(answer.history) ? answer.history.filter(isText) : [],
                 existing: readEntry(answer.entry),
             };
         },
@@ -264,6 +265,7 @@
                                 <dt>Player name</dt><dd data-role="preview-name"></dd>
                                 <dt>Background</dt><dd><p class="player-diary-text" data-role="preview-background"></p></dd>
                                 <dt>Speech style</dt><dd><p class="player-diary-text" data-role="preview-style"></p></dd>
+                                <dt data-role="preview-history-title">Since your last entry</dt><dd data-role="preview-history-row"><p class="player-diary-text" data-role="preview-history" tabindex="0"></p></dd>
                                 <dt>Conversations</dt><dd><p class="muted" data-role="preview-count"></p><ol class="player-diary-lines" data-role="preview-lines" tabindex="0" aria-label="Conversation lines that would be sent"></ol></dd>
                             </dl>
                             <p class="muted" data-role="preview-existing" hidden></p>
@@ -535,6 +537,8 @@
         view.previewName.textContent = shown.playerName;
         view.previewBackground.textContent = shown.background || 'Empty: not sent.';
         view.previewStyle.textContent = shown.speechStyle || 'Empty: not sent.';
+        view.previewHistory.textContent = shown.history.join('\n\n');
+        view.previewHistoryTitle.hidden = view.previewHistoryRow.hidden = shown.history.length === 0;
         view.previewCount.textContent = shown.sources.length === 0 ? 'None.'
             : `${shown.sources.length} ${shown.sources.length === 1 ? 'line' : 'lines'}, oldest first:`;
         view.previewLines.replaceChildren(...shown.sources.map((source) => {
@@ -702,7 +706,8 @@
                 consentStatus: find('consent-status'), consentError: find('consent-error'),
                 preview: find('preview'), previewBox: find('preview-box'), previewConnector: find('preview-connector'),
                 previewHost: find('preview-host'), previewName: find('preview-name'), previewBackground: find('preview-background'),
-                previewStyle: find('preview-style'), previewCount: find('preview-count'), previewLines: find('preview-lines'),
+                previewStyle: find('preview-style'), previewHistory: find('preview-history'),
+                previewHistoryTitle: find('preview-history-title'), previewHistoryRow: find('preview-history-row'), previewCount: find('preview-count'), previewLines: find('preview-lines'),
                 previewExisting: find('preview-existing'), previewDestinationNote: find('preview-destination-note'),
                 confirm: find('confirm'), request: find('request'),
                 manualStatus: find('manual-status'), manualError: find('manual-error'), receipt: find('receipt'),

@@ -66,6 +66,12 @@ final class PlayerDiaries
         'Other game events, memories, NPC diaries, Background Life output and plugin output.',
         'Anything from another playthrough.',
     ];
+    // While diary.since_last_entry is on, events and memories are sent, so they are not listed as kept back.
+    public const NOT_SENT_SINCE_LAST_ENTRY = [
+        'Anything your character did not witness.',
+        'NPC diaries.',
+        'Anything from another playthrough.',
+    ];
 
     private const MANUAL_CONSENT_VERSION = 'player-diary.consent.v1';
     private const STANDING_CONSENT_VERSION = 'player-diary.standing.v1';
@@ -206,7 +212,8 @@ final class PlayerDiaries
             'background' => $read['profile']['background'],
             'speech_style' => $read['profile']['speech_style'],
             'entry' => $read['entry'],
-            'categories' => self::SOURCE_CATEGORIES,
+            'history' => $read['history'],
+            'categories' => self::categories(),
             'limits' => self::limits(),
         ];
     }
@@ -252,11 +259,11 @@ final class PlayerDiaries
                 'playthrough_id' => $input['playthrough_id'],
                 'receipt' => ['scope_key' => 'operation:' . $input['operation_id'], 'trigger_kind' => PlayerDiary::MANUAL,
                     'trigger_event_id' => null, 'request_id' => null],
-                'entry' => self::claimedEntry($scope, $input['operation_id'], $read, $read['sources'][count($read['sources']) - 1]),
+                'entry' => self::claimedEntry($scope, $input['operation_id'], $read, $read['newest']),
                 'settings_revision' => $read['settings']['revision'],
                 'destination' => $read['destination'],
                 'connector' => $read['connector'],
-                'messages' => $this->messages($read['player_name'], $read['profile'], $read['sources'], null),
+                'messages' => $this->messages($read['player_name'], $read['profile'], $read['sources'], null, $read['history']),
             ]);
             if ($written['receipt'] !== null) {
                 return self::replayed($input['playthrough_id'], $written['receipt']);
@@ -331,8 +338,8 @@ final class PlayerDiaries
             ],
             'source_policy' => [
                 'version' => self::SOURCE_POLICY_VERSION,
-                'categories' => self::SOURCE_CATEGORIES,
-                'not_sent' => self::NOT_SENT,
+                'categories' => self::categories(),
+                'not_sent' => self::notSent(),
                 'limits' => self::limits(),
             ],
             'automatic_cooldown_seconds' => self::AUTOMATIC_COOLDOWN_SECONDS,
@@ -428,8 +435,9 @@ final class PlayerDiaries
         $playerName = self::playerName();
         $profile = PlayerDiary::readPlayerProfile($playthroughId);
         $sources = PlayerDiary::readSources($playthroughId, $skip);
+        $history = self::history($playthroughId, [$skip['gamets'], $skip['gametm']], $sources)['blocks'];
         $trigger = ['event_id' => $eventId, 'cause' => $skip['cause'], 'hours' => $skip['hours']];
-        $digest = PlayerDiary::sourceDigest($sources, $profile, $playerName, $trigger);
+        $digest = PlayerDiary::sourceDigest($sources, $profile, $playerName, $trigger, $history);
         $operationId = self::newUuid();
 
         return ['plan' => [
@@ -441,7 +449,7 @@ final class PlayerDiaries
             'settings_revision' => $settings['revision'],
             'destination' => $destination,
             'connector' => $connector,
-            'messages' => $this->messages($playerName, $profile, $sources, $skip),
+            'messages' => $this->messages($playerName, $profile, $sources, $skip, $history),
         ]];
     }
 
@@ -467,7 +475,13 @@ final class PlayerDiaries
         $playerName = self::playerName();
         $profile = PlayerDiary::readPlayerProfile($input['playthrough_id']);
         $sources = PlayerDiary::readSources($input['playthrough_id']);
-        $digest = PlayerDiary::sourceDigest($sources, $profile, $playerName, null);
+        ['blocks' => $history, 'newest' => $newest] = self::history($input['playthrough_id'], [PHP_INT_MAX, PHP_INT_MAX], $sources);
+        $digest = PlayerDiary::sourceDigest($sources, $profile, $playerName, null, $history);
+        // The entry is dated by, and rolls back with, the newest thing it was written from.
+        $line = $sources === [] ? null : $sources[array_key_last($sources)];
+        if ($line !== null && ($newest === null || [$line['gamets'], $line['gametm']] > [$newest['gamets'], $newest['gametm']])) {
+            $newest = $line;
+        }
 
         return [
             'settings' => $settings,
@@ -475,6 +489,8 @@ final class PlayerDiaries
             'player_name' => $playerName,
             'profile' => $profile,
             'sources' => $sources,
+            'history' => $history,
+            'newest' => $newest,
             'digest' => $digest,
             'fingerprint' => self::manualFingerprint($digest, $destination, $settings['revision']),
             'entry' => $sources === [] ? null : PlayerDiary::findWritten($input['playthrough_id'], 'manual:' . $digest),
@@ -634,7 +650,7 @@ final class PlayerDiaries
      * @param array{cause: string, hours: float}|null $skip The time skip of an automatic entry.
      * @return list<array{role: string, content: string}>
      */
-    private function messages(string $playerName, array $profile, array $sources, ?array $skip): array
+    private function messages(string $playerName, array $profile, array $sources, ?array $skip, array $history): array
     {
         $notes = [];
         if ($profile['background'] !== '') {
@@ -649,6 +665,7 @@ final class PlayerDiaries
                 . $source['text'];
         }
         $notes[] = $lines === [] ? 'Recent conversations: none.' : "Recent conversations, oldest first:\n" . implode("\n", $lines);
+        array_push($notes, ...$history);
         if ($skip !== null) {
             $hours = $skip['hours'] < 1 ? 'less than an hour' : 'about ' . (int) round($skip['hours']) . ' hour' . ((int) round($skip['hours']) === 1 ? '' : 's');
             $notes[] = 'What just happened: I ' . ($skip['cause'] === PlayerDiary::SLEEP ? 'slept' : 'waited') . " for {$hours}.";
@@ -721,10 +738,48 @@ final class PlayerDiaries
     private function standingFingerprint(string $playthroughId, array $destination): string
     {
         return hash('sha256', json_encode(
-            [self::STANDING_CONSENT_VERSION, self::SOURCE_POLICY_VERSION, self::SOURCE_CATEGORIES, self::NOT_SENT, self::limits(),
+            [self::STANDING_CONSENT_VERSION, self::SOURCE_POLICY_VERSION, self::categories(), self::notSent(), self::limits(),
                 $playthroughId, $destination['profile_id'], $destination['destination']],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         ));
+    }
+
+    /**
+     * Returns what diary.since_last_entry adds to an entry written up to $through, empty while it is off.
+     *
+     * @param array{int, int} $through
+     * @param list<array{event_id: int}> $sources
+     * @return array{blocks: list<string>, newest: ?array{event_id: int, gamets: int, gametm: int}}
+     */
+    private static function history(string $playthroughId, array $through, array $sources): array
+    {
+        if (!DiaryHistory::enabled(null)) {
+            return ['blocks' => [], 'newest' => null];
+        }
+
+        return DiaryHistory::read($playthroughId, null, PlayerDiary::readLastEntryMoment($playthroughId, $through), $through,
+            array_column($sources, 'event_id'));
+    }
+
+    /**
+     * Returns the source categories in force, which the standing consent covers.
+     *
+     * @return array<string, string>
+     */
+    private static function categories(): array
+    {
+        return self::SOURCE_CATEGORIES + (DiaryHistory::enabled(null)
+            ? ['since_last_entry' => 'Every event, line and memory your character saw since its last diary entry.'] : []);
+    }
+
+    /**
+     * Returns what is never sent with the categories in force.
+     *
+     * @return list<string>
+     */
+    private static function notSent(): array
+    {
+        return DiaryHistory::enabled(null) ? self::NOT_SENT_SINCE_LAST_ENTRY : self::NOT_SENT;
     }
 
     /**

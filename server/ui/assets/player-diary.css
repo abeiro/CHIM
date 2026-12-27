@@ -217,3 +217,10 @@
         margin-bottom: 4px;
     }
 }
+
+/* The "since your last entry" lines keep their line breaks and scroll like the conversation list. */
+.player-diary [data-role="preview-history"] {
+    max-height: 18rem;
+    overflow: auto;
+    white-space: pre-wrap;
+}

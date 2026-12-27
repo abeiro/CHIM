@@ -378,6 +378,23 @@ final class PlayerDiaryDAO
     }
 
     /**
+     * Returns the newest moment of the player's latest written entry up to $through [gamets, gametm], or null.
+     *
+     * @param array{0: int, 1: int} $through
+     * @return array{int, int, int}|null [gamets, gametm, event ID]
+     */
+    public static function readLastEntryMoment(string $playthroughId, array $through): ?array
+    {
+        $row = self::connection()->fetchNumeric(
+            'SELECT gamets, gametm, last_event_id FROM core_player_diary WHERE playthrough_id = ? AND status = ? '
+            . 'AND (gamets, gametm) <= (?, ?) ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            [$playthroughId, self::WRITTEN, $through[0], $through[1]]
+        );
+
+        return $row === false ? null : [(int) $row[0], (int) $row[1], (int) $row[2]];
+    }
+
+    /**
      * Returns the digest of everything an entry would be written from; the same material always gives the same value.
      *
      * Event IDs are never reused, so a line spoken again after a load gives a
@@ -387,13 +404,15 @@ final class PlayerDiaryDAO
      * @param array{background: string, speech_style: string} $profile
      * @param array<string, mixed>|null $trigger The time skip of an automatic entry.
      */
-    public static function sourceDigest(array $sources, array $profile, string $playerName, ?array $trigger): string
+    public static function sourceDigest(array $sources, array $profile, string $playerName, ?array $trigger, array $history = []): string
     {
         $lines = array_map(static fn (array $source): array => [$source['event_id'], $source['gamets'], $source['gametm'],
             $source['kind'], $source['npc'], $source['text']], $sources);
 
         return hash('sha256', json_encode(
-            [self::DIGEST_VERSION, $playerName, $profile['background'], $profile['speech_style'], $lines, $trigger],
+            // The blocks of diary.since_last_entry are added only when sent, so other digests keep their value.
+            [self::DIGEST_VERSION, $playerName, $profile['background'], $profile['speech_style'], $lines, $trigger,
+                ...($history === [] ? [] : [$history])],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION
         ));
     }

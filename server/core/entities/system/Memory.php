@@ -334,4 +334,16 @@ class Memory extends AbstractMemory
     ): array {
         return MemoryDAO::findMiddleTermCandidates($playthroughId, $globalEnabled, $minNew, $minFirst, $limit, $control);
     }
+
+    /**
+     * Returns the memories a diary reads, newest first. See MemoryDAO::findForDiary().
+     *
+     * @param array{0: int, 1: int}|null $after
+     * @param array{0: int, 1: int} $through
+     * @return list<array{gamets: int, gametm: int, text: string}>
+     */
+    public static function findForDiary(string $playthroughId, ?int $characterId, ?array $after, array $through, int $limit): array
+    {
+        return MemoryDAO::findForDiary($playthroughId, $characterId, $after, $through, $limit);
+    }
 }

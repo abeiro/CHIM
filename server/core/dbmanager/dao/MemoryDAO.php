@@ -1172,6 +1172,43 @@ final class MemoryDAO
     }
 
     /**
+     * Returns the active memories dated after $after and up to $through, newest first, for a diary.
+     *
+     * An NPC gets what it remembers (rememberedBy()). The player, a null
+     * character, gets the shared scene summaries of events it was present for.
+     *
+     * @param array{0: int, 1: int}|null $after [gamets, gametm]
+     * @param array{0: int, 1: int} $through [gamets, gametm]
+     * @return list<array{gamets: int, gametm: int, text: string}>
+     */
+    public static function findForDiary(string $playthroughId, ?int $characterId, ?array $after, array $through, int $limit): array
+    {
+        $parameters = ['playthrough' => $playthroughId, 'gamets' => $through[0], 'gametm' => $through[1]];
+        if ($characterId === null) {
+            $owner = "m.status = 'active' AND m.plugin_id IS NULL AND m.owner_character_id IS NULL AND m.source_type = :context "
+                . 'AND EXISTS (SELECT 1 FROM core_context_event e WHERE e.playthrough_id = m.playthrough_id '
+                . 'AND e.id BETWEEN m.source_id_from AND m.source_id_to AND e.characters_present @> CAST(:player AS jsonb))';
+            $parameters += ['context' => self::SOURCE_CONTEXT, 'player' => '[{"player":true}]'];
+        } else {
+            $owner = self::rememberedBy('CAST(:character AS integer)');
+            $parameters['character'] = $characterId;
+        }
+        if ($after !== null) {
+            $parameters += ['afterGamets' => $after[0], 'afterGametm' => $after[1]];
+        }
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT m.gamets, m.gametm, m.text FROM core_memory m WHERE m.playthrough_id = :playthrough '
+            . "AND btrim(m.text) <> '' AND (m.gamets, m.gametm) <= (:gamets, :gametm) "
+            . ($after === null ? '' : 'AND (m.gamets, m.gametm) > (:afterGamets, :afterGametm) ')
+            . 'AND ' . $owner . ' ORDER BY m.gamets DESC, m.gametm DESC, m.id DESC LIMIT ' . max(1, min(500, $limit)),
+            $parameters
+        );
+
+        return array_map(static fn (array $row): array => ['gamets' => (int) $row['gamets'], 'gametm' => (int) $row['gametm'],
+            'text' => (string) $row['text']], $rows);
+    }
+
+    /**
      * Returns memories that still need a minime-384 vector, newest first.
      *
      * A vector already stored under another model name is not returned, so a

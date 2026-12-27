@@ -152,6 +152,15 @@ formatting instruction. That instruction says the page is the diarist's own
 private diary, written in the first person to itself
 (`RequestedDiaries::PRIVATE_DIARY`); the automatic diary ends with the same words.
 
+## Everything since the last entry
+
+With `diary.since_last_entry` on for the NPC (NPC, profile, NPC Defaults or Global; off by
+default), a requested or automatic diary also gets every event the NPC's history holds since its
+last written page, and what it remembers from that time (`DiaryHistory`: the newest 400 events and
+100 memories, at most 40,000 characters). The lines already in the prompt are not repeated. The text
+is part of the previewed `context` and of the consent fingerprint. A requested entry is still keyed
+by its dialogue lines, so a new one needs a new conversation line. The Narrator Diary is unchanged.
+
 ## Loading a save
 
 An entry keeps the game time of its newest line, not of the moment it was
