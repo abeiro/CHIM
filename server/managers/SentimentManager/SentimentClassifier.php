@@ -373,8 +373,8 @@ final class SentimentClassifier
                 continue;
             }
             $metadata = $this->labelMetadata[$type];
-            // A Familial record learned between NPCs names the kinship (what the target is to the NPC) as its descriptor.
-            $descriptor = isset($records[0]['kinship']) ? SentimentQuestions::KINSHIP[$records[0]['kinship']]
+            // A Familial record learned between NPCs names its tie as the descriptor, read from the NPC ("Child Of").
+            $descriptor = isset($records[0]['kinship']) ? SentimentKinship::LABELS[$records[0]['kinship']]
                 : self::evidenceDescriptor($metadata, $records[0]['strength']);
             $label = [
                 'type' => $type,

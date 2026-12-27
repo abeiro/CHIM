@@ -152,7 +152,9 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   kinship (shield-brothers, brothers in arms, a faction or temple's brother/sister/father/mother/child, an elder's
   "child", pet names), relatives of others, questions, jokes, insults, hypotheticals, rumours and lies are `none`. One
   such answer adds a `Familial` evidence record with `kinship`; the classifier then names the label by it
-  (`displayName` "Sibling"; the page, prompt and report show "Sibling (Familial)"). A `Familial` record already there,
+  (`displayName` read from the NPC that feels it, `SentimentKinship::LABELS`: Adrianne's tie to her father, kinship
+  `parent`, is "Child Of"; "Parent Of", "Sibling Of", "Spouse Of", "Relative Of"; the page, prompt and report show
+  "Child Of (Familial)"). A `Familial` record already there,
   such as the bio seed's, is kept and only gains the kinship, so there is never a second one. The other direction is
   not written: each direction learns it from its own requests (a chain is judged with the other side's lines as
   context, so both usually see the same words), and writing into another pair's state would bypass its cursor, lock
@@ -172,8 +174,10 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   (`SentimentManager::seedKinship()`, either direction), and a pair the worker starts learning without a seed row
   starts from its seed all the same (`SentimentSeeds::startOf()`): seed rows are written only on `npc.add`, so NPCs
   registered before the switches were on (or before their bio had a seed) would otherwise lose the seed and its tie;
-  `npc.add` now writes them with either Sentiments or Learn Between NPCs on. An unclear tie blocks nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
-  prompt and report read the same: the Familial label is named by the tie ("Sibling (Familial)"), also when it is
+  `npc.add` now writes them with either Sentiments or Learn Between NPCs on. A pair that learned before its seed was read (no
+  `state.origin`) also recalculates (Recalculate, the script's `--write`) from its bio seed, and the Detailed Report
+  shows where it starts ("Start: From the bio seed (relation: father): …"). An unclear tie blocks nothing: an unclear seed is not taken as a blood tie (or as a spouse). The page,
+  prompt and report read the same: the Familial label is named by the tie ("Sibling Of (Familial)"), also when it is
   known only from the other direction; the page's `toward_npcs` rows carry `kinship`.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
   `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it

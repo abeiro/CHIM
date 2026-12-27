@@ -361,7 +361,19 @@ final class SentimentWorker implements WorkerInterface
         }
         $state = $latest['state'];
 
-        return self::pairState(is_array($state['origin'] ?? null) ? ['state' => $state['origin']] : null, is_array($state['start'] ?? null) ? $state['start'] : null);
+        return self::pairState(self::originOf($state, $playthroughId, $sourceId, $targetId), is_array($state['start'] ?? null) ? $state['start'] : null);
+    }
+
+    /**
+     * What a learned pair started from, as a snapshot for pairState(): its state.origin, else its bio seed now (a pair
+     * that began learning without a seed row has no origin, yet its recalculation starts from the seed); null for none.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>|null
+     */
+    private static function originOf(array $state, string $playthroughId, int $sourceId, int $targetId): ?array
+    {
+        return is_array($state['origin'] ?? null) ? ['state' => $state['origin']] : SentimentSeeds::startOf($playthroughId, $sourceId, $targetId);
     }
 
     /**
@@ -461,7 +473,7 @@ final class SentimentWorker implements WorkerInterface
             if ($lost) {
                 $start = is_array($state['start'] ?? null) ? ContextEventDAO::findLatestEventAtOrBefore($playthroughId, (int) $state['start']['gamets']) : null;
                 $state = $targetId === null ? SentimentEngine::initialState($start)
-                    : self::pairState(is_array($state['origin'] ?? null) ? ['state' => $state['origin']] : null, $start);
+                    : self::pairState(self::originOf($state, $playthroughId, $characterId, $targetId), $start);
             }
 
             return ['job' => $job['id'], 'state' => $state] + self::inputsAfter($playthroughId, $characterId, $state['cursor']);

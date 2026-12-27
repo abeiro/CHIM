@@ -25,6 +25,10 @@ final class SentimentKinship
     public const BLOCKING = ['parent', 'child', 'sibling', 'relative'];
     public const ROMANTIC_LABELS = ['Lover', 'Crush', 'Romantic Attachment', 'Secret Admirer', 'Bedmate', 'Shared Intimacy', 'Ex-Lover'];
 
+    // The Familial label of a tie, read from the NPC that feels it: Adrianne's tie to her father (kinship parent) is
+    // "Child Of" him. The kinship field keeps its meaning (what the target is to the NPC).
+    public const LABELS = ['parent' => 'Child Of', 'child' => 'Parent Of', 'sibling' => 'Sibling Of', 'spouse' => 'Spouse Of', 'relative' => 'Relative Of'];
+
     // Words of a relation or a Familial text, per tie. Order matters: in-law before sibling and parent.
     private const WORDS = [
         'relative' => '/\b(cousins?|aunts?|uncles?|nieces?|nephews?|grand(father|mother|parents?|son|daughter|child(ren)?|ma|pa)|\w+-in-law)\b/u',
@@ -151,7 +155,7 @@ final class SentimentKinship
         if (self::blocks($kinship)) {
             $labels = array_values(array_filter($labels, static fn (array $label): bool => !in_array($label['type'] ?? null, self::ROMANTIC_LABELS, true)));
         }
-        $name = SentimentQuestions::KINSHIP[$kinship] ?? null;
+        $name = self::LABELS[$kinship] ?? null;
         foreach ($labels as $index => $label) {
             if (($label['type'] ?? null) === 'Familial') {
                 if ($name !== null) {

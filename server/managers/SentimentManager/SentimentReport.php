@@ -55,6 +55,9 @@ final class SentimentReport
         // Toward another NPC: the tie known outside this pair's state (bio seeds, the other direction), when its own knows none.
         $inverse = $targetId === null ? null : SentimentManager::inverseKinship($playthroughId, $characterId, $targetId);
         $engine = new SentimentEngine($evaluator, $parameters, $targetId !== null, $inverse);
+        $startAt = (int) ($state['anchor']['gamets'] ?? $state['cursor']['event']['gamets'] ?? 0);
+        $start = ['vector' => SentimentEngine::vectorAt($state, $startAt, $parameters, $inverse), 'labels' => SentimentEngine::labelsAt($state, $startAt, 0, $parameters, $inverse),
+            'seed' => is_array($state['seed'] ?? null) ? $state['seed'] : null];
         $requests = $evaluator->requests;
         $timeline = [];
         $stopped = null;
@@ -111,6 +114,7 @@ final class SentimentReport
             'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters, $inverse),
             'evaluations' => (int) $state['interactions'],
             'timeline' => $timeline,
+            'start' => $start,
             'state' => $state,
             'stopped' => $stopped,
             'remaining' => $remaining['evaluations'],
@@ -192,7 +196,17 @@ final class SentimentReport
                         . ($value < $then ? ' down">' . ($value - $then) : '">—') . '</td><td><span class="track">' . ($value < $then ? $bar((string) $key, $then, ' was') : '') . $bar((string) $key, $value, ' now') . '</span></td></tr>';
                 }
             }
-            $html .= '</table><h3>Timeline</h3>';
+            $html .= '</table>';
+            $start = $entry['start'] ?? null;
+            if (is_array($start)) {
+                $felt = array_filter(array_map('intval', $start['vector']), static fn (int $value): bool => $value > 0);
+                arsort($felt);
+                $html .= '<h3>Start</h3><p>' . $e(($start['seed'] !== null
+                    ? 'From the bio seed' . (($start['seed']['relation'] ?? null) !== null ? ' (relation: ' . $start['seed']['relation'] . ')' : '') . ': '
+                    : 'No bio seed: ') . ($felt === [] ? 'no feelings.' : implode(', ', array_map(static fn (string $key, int $value): string => "{$key} {$value}", array_keys($felt), $felt)) . '.'))
+                    . ($start['labels'] === [] ? '' : ' ' . $chips($start['labels'])) . '</p>';
+            }
+            $html .= '<h3>Timeline</h3>';
             if ($entry['timeline'] === []) {
                 $html .= '<p>Nothing evaluated.</p>';
                 continue;
@@ -278,7 +292,7 @@ final class SentimentReport
             return 'none';
         }
 
-        // A kinship (Familial between NPCs) names its label too: "Sibling (Familial)".
+        // A kinship (Familial between NPCs) names its label too: "Sibling Of (Familial)".
         return implode(', ', array_map(static fn (array $label): string => ($label['displayName'] ?? $label['type'])
             . ($label['type'] === 'Familial' && ($label['displayName'] ?? 'Familial') !== 'Familial' ? ' (Familial)' : '')
             . ($strength && isset($label['strength']) ? ' (' . $label['strength'] . ')' : ''), $labels));
