@@ -254,8 +254,8 @@ objective bytes together; at most 256 bytes for a quest name and for a plugin
 name. All text must be valid UTF-8 (checked once by Windows
 `MultiByteToWideChar` with `MB_ERR_INVALID_CHARS`), hold no ASCII control
 character, no C1 control (U+0080 to U+009F) and no `<` or `>`, and not be
-blank (only spaces or Unicode white space). Other Unicode characters, such as localized text, are kept as they are. The scan stops after 256 journal rows or 4 ms, like the dialogue
-reading. `complete` is false when a bound was reached or a row was left out:
+blank (only spaces or Unicode white space). Other Unicode characters, such as localized text, are kept as they are. The scan walks the journal rows from the newest and stops after 4 ms,
+like the dialogue reading. `complete` is false when a bound was reached or a row was left out:
 a row without a quest or text, text that is not plain, a quest whose name or
 plugin cannot be given, a quest whose local FormID is 0, or a runtime (`FF`)
 quest. A quest left with no
