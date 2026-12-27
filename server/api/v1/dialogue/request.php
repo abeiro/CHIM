@@ -3990,6 +3990,14 @@ function acceptRechat(array $wire): void
                 }
             }
         }
+        // A speech the responder only overheard names whom it was for, so the prompt does not say it was for them.
+        $addressee = DialogueRechat::otherAddressee($next['listeners'], $rid->value, $speaker->rid);
+        $addresseeName = null;
+        if ($addressee !== null) {
+            $addresseeName = $addressee['rid'] === RuntimeId::PLAYER ? PlayerName::forDisplay()
+                : ($addressee['character_id'] === null ? null
+                    : Npc::findByCharacterId($addressee['character_id'])?->getCanonicalName()) ?? $addressee['name'];
+        }
         $originMode = $root['request_payload'][CAPTURED_CONVERSATION_MODE] ?? null;
         $input += [
             'actors' => ['present' => rechatListeners($root, $speaker->rid, $rid->value)],
@@ -4067,13 +4075,13 @@ function acceptRechat(array $wire): void
         $groupAccepted = $root['request_payload']['rechat_seal']['group_accepted'] ?? null;
         $agreed = GroupWillingness::agreedOrderOf($groupAccepted, $rid->value, $characterId);
         $othersAgreed = GroupWillingness::othersAgreed($groupAccepted, $rid->value);
-        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed, $othersAgreed];
+        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed, $othersAgreed, $addresseeName];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         sendErrorResponse(409, 'rechat_unavailable');
         return;
     }
-    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed, $othersAgreed] = $outcome['result'];
+    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed, $othersAgreed, $addresseeName] = $outcome['result'];
     // Only the approved responder's state, read for this follow-up's session, chain and game times, shapes its voice,
     // and only while the follow-up still names the playthrough captured from its wire body.
     $voiceState = ActorVoiceState::validate(
@@ -4086,7 +4094,8 @@ function acceptRechat(array $wire): void
     $rechatLists = RechatActions::freeze($wire, RechatActions::offered($input) ?? [], $listener->rid);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed], actorVoiceState: $voiceState,
+        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed,
+            'addressee' => $addresseeName], actorVoiceState: $voiceState,
         rechatLists: $rechatLists);
 }
 
@@ -5410,6 +5419,7 @@ function processDialogue(
             $rendered = buildPromptMessages(
                 $input, $speaker, $listener, $playthroughId, $extraFields, $memories, $intent,
                 null, null, $replyInstructions, $roleplayGuidance, rechatLines: $rechat['lines'], sceneRequestId: $sceneRequestId,
+                rechatAddressee: $rechat['addressee'] ?? null,
                 profileGuidance: $profileGuidance, inlineNarrationPrompt: $inlineNarration !== null,
                 inlineNarrationMode: $inlineNarration?->mode(),
                 sleepOrders: $offersRechatSleep, sleepPolicy: $sleepPolicy,
@@ -10256,7 +10266,8 @@ function buildPromptMessages(
     array $actionGates = [],
     array $combatActionRows = [],
     ?array $pluginTurn = null,
-    ?string $heldItemName = null
+    ?string $heldItemName = null,
+    ?string $rechatAddressee = null
 ): array {
     if ($playthroughId === null) {
         return ['messages' => buildLlmMessages($input, $speaker, $extraFields), 'nearbyFact' => '', 'dialogueNearbyFact' => '', 'actions' => [],
@@ -10842,6 +10853,7 @@ function buildPromptMessages(
         $rechatLines === null ? null : [
             'speaker' => requiredString($input['dialogue']['speaker_name'] ?? null, 'speaker_name'),
             'lines' => $rechatLines,
+            ...($rechatAddressee === null ? [] : ['addressee' => $rechatAddressee]),
             'opener' => ($input['type'] ?? null) === 'dialogue.background',
             'others' => array_values(array_filter(array_column(rechatListenerActors($input), 'name'), 'is_string')),
             'final' => ($input['rechat_final'] ?? false) === true,

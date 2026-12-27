@@ -506,6 +506,35 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
+     * A follow-up to speech spoken to someone else says so, and standard history names every line's listener.
+     */
+    public function testRechatSaysWhenTheSpeechWasForSomeoneElse(): void
+    {
+        $context = $this->context(['history' => [
+            ['speaker' => 'Varek', 'listener' => 'Nenya', 'text' => 'Will you be alright?'],
+            ['speaker' => 'Nenya', 'listener' => 'Varek', 'text' => 'Go where you must.'],
+        ]]);
+        $rechat = ['speaker' => 'Nenya', 'lines' => ['Go where you must.'], 'others' => ['Varek'], 'final' => false];
+        $manager = new PromptManager();
+
+        $messages = $manager->render($context, 'Rebecca', historyMode: 'standard', rechat: [...$rechat, 'addressee' => 'Varek']);
+        $contents = array_column($messages, 'content');
+        $this->assertContains('Nenya: Go where you must. (talking to Varek)', $contents);
+        $turn = $contents[count($contents) - 2];
+        $this->assertStringContainsString('Nenya has just spoken to Varek, not to Rebecca.', $turn);
+        $this->assertStringNotContainsString('and Rebecca answers', $turn);
+        $this->assertStringContainsString("<speech_to_answer>\nNenya: Go where you must. (talking to Varek)\n</speech_to_answer>", $turn);
+
+        $strict = $manager->render($context, 'Rebecca', rechat: [...$rechat, 'addressee' => 'Varek', 'strict' => true]);
+        $this->assertStringContainsString('Nenya was speaking to Varek, not to Rebecca;',
+            $strict[count($strict) - 2]['content']);
+
+        // Compact history still names a back-and-forth pair once.
+        $compact = $manager->render($context, 'Rebecca', historyMode: 'compact', rechat: $rechat);
+        $this->assertStringContainsString("- Nenya: Go where you must.\n", $compact[1]['content']);
+    }
+
+    /**
      * A line that may be answered with an action says that agreeing to it needs the action named, not only the words.
      */
     public function testTwoStepTurnAsksForTheActionTheNpcAgreesTo(): void
@@ -544,7 +573,7 @@ final class PromptManagerTest extends TestCase
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
             . '"emotion_intensity":"strong","gesture":"","lang":"en","action":"","action_item":"","message":"Greetings! Well met."}'], $messages[4]);
         // A vanilla line stays as the game wrote it.
-        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something?'], $messages[5]);
+        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[5]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
             . '"emotion_intensity":"medium","gesture":"","action":"give_item_to","action_item":"0x0001F4A2","message":"Old line."}'], $messages[6]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[7]);

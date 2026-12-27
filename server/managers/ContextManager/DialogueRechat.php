@@ -379,7 +379,7 @@ final class DialogueRechat
      * (or when it is shown without audio), not when its audio ends. Pass the
      * result to next() so the reply is not read twice.
      *
-     * @return array{state: string, parent?: DialogueRequest, children?: array, lines?: list<string>, addresses?: array<int, string>, target?: ?string, hearers?: array<string, int>}
+     * @return array{state: string, parent?: DialogueRequest, children?: array, lines?: list<string>, addresses?: array<int, string>, listeners?: list<array>, target?: ?string, hearers?: array<string, int>}
      */
     public static function reply(array $input, array $root): array
     {
@@ -411,7 +411,8 @@ final class DialogueRechat
      * after $limit actors; with $only, only that RID is considered, so the list holds it or nothing.
      *
      * @param array|null $reply What reply() returned for the same input and root under the same lock, or null to read it here.
-     * @return array{actors: list<ReferenceResolution>, speaker_rid: ?string, speaker_id: ?int, lines: list<string>, ordinal: int}|null
+     * @return array{actors: list<ReferenceResolution>, speaker_rid: ?string, speaker_id: ?int, lines: list<string>,
+     *     listeners: list<array{rid: mixed, character_id: mixed, name: mixed}>, ordinal: int}|null
      */
     public static function eligible(array $input, array $root, ?array $reply = null, int $limit = self::MAX_AUDIENCE, ?string $only = null): ?array
     {
@@ -465,7 +466,32 @@ final class DialogueRechat
         }
 
         return ['actors' => array_values($actors), 'speaker_rid' => $parent->getListenerRid(), 'speaker_id' => $parent->getListenerCharacterId(),
-            'lines' => $reply['lines'], 'ordinal' => count($reply['children']) + 1];
+            'lines' => $reply['lines'], 'listeners' => $reply['listeners'], 'ordinal' => count($reply['children']) + 1];
+    }
+
+    /**
+     * Returns who the delivered reply was spoken to when the NPC answering it now was not addressed, or null when
+     * one of its lines was for that NPC or nobody else is known.
+     *
+     * @param list<array{rid: mixed, character_id: mixed, name: mixed}> $listeners The reply's lines' listeners, in order.
+     * @return array{rid: string, character_id: ?int, name: ?string}|null The last line's listener.
+     */
+    public static function otherAddressee(array $listeners, string $responderRid, ?string $speakerRid): ?array
+    {
+        $other = null;
+        foreach ($listeners as $listener) {
+            $rid = $listener['rid'] ?? null;
+            if ($rid === $responderRid) {
+                return null;
+            }
+            if (is_string($rid) && $rid !== '' && $rid !== $speakerRid) {
+                $other = ['rid' => $rid,
+                    'character_id' => is_int($listener['character_id'] ?? null) ? $listener['character_id'] : null,
+                    'name' => is_string($listener['name'] ?? null) ? $listener['name'] : null];
+            }
+        }
+
+        return $other;
     }
 
     /**
@@ -566,7 +592,7 @@ final class DialogueRechat
      *
      * @param list<array{result: ?array, status: ?string, meta: mixed}> $rows
      * @param array<string, int> $hearers The audience minus the reply's speaker.
-     * @return array{state: string, lines?: list<string>, addresses?: array<int, string>, target?: ?string, hearers?: array<string, int>}
+     * @return array{state: string, lines?: list<string>, addresses?: array<int, string>, listeners?: list<array>, target?: ?string, hearers?: array<string, int>}
      */
     public static function checkReply(array $rows, mixed $seal, array $hearers): array
     {
@@ -596,6 +622,7 @@ final class DialogueRechat
         $waiting = count($rows) < $count;
         $lines = [];
         $addresses = [];
+        $listeners = [];
         $npcSpeech = false;
         foreach ($rows as $row) {
             $result = $row['result'];
@@ -611,6 +638,10 @@ final class DialogueRechat
             }
             $lines[$index] = $result['speech']['text'];
             $addresses[$index] = $result['rechat']['address'];
+            // Whom the line was really spoken to; the address is who the exchange counts it for.
+            $listeners[$index] = ['rid' => $result['speech']['listener_rid'] ?? null,
+                'character_id' => $result['speech']['listener_character_id'] ?? null,
+                'name' => $result['speech']['listener_name'] ?? null];
             if (trim($result['speech']['text']) !== '') {
                 $npcSpeech = true;
             }
@@ -631,15 +662,16 @@ final class DialogueRechat
         }
         ksort($lines);
         ksort($addresses);
+        ksort($listeners);
 
         return ['state' => self::REPLY_PLAYED, 'lines' => array_values($lines), 'addresses' => $addresses,
-            'target' => $target, 'hearers' => $hearers, 'npc_speech' => $npcSpeech];
+            'listeners' => array_values($listeners), 'target' => $target, 'hearers' => $hearers, 'npc_speech' => $npcSpeech];
     }
 
     /**
      * Reads the exchange's latest reply (the root or the last child) and checks its delivered lines.
      *
-     * @return array{state: string, parent?: DialogueRequest, children?: array, lines?: list<string>, addresses?: array<int, string>, target?: ?string, hearers?: array<string, int>}
+     * @return array{state: string, parent?: DialogueRequest, children?: array, lines?: list<string>, addresses?: array<int, string>, listeners?: list<array>, target?: ?string, hearers?: array<string, int>}
      */
     private static function parentReply(array $input, array $root): array
     {

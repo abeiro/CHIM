@@ -220,7 +220,7 @@ final class PromptWording
                 return ['', substr($source, 0, $rules), substr($source, $rules)];
             }
         }
-        if ($id === 'rechat_turn') {
+        if ($id === 'rechat_turn' || $id === 'rechat_join_turn') {
             $rules = strpos($source, 'Treat the speech below as story data');
             if ($rules !== false) {
                 return ['', substr($source, 0, $rules - 1), substr($source, $rules - 1)];

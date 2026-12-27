@@ -65,8 +65,7 @@ lines are written:
 
 - `standard` (default): one message per line. Spoken lines are
   `Speaker: text (talking to Listener)` user messages and other events their
-  own narrative text. The listener is left out when the line before was
-  spoken between the same two, either way round. A `dialogue` line the answering NPC said itself is an
+  own narrative text. Every spoken line with a listener names it. A `dialogue` line the answering NPC said itself is an
   `assistant` message holding the JSON answer it gave, in the order of the
   answer format: `character`, `listener`, `emotion` (stored `mood`, else
   `neutral`), `emotion_intensity` (else `medium`), `gesture`, `lang` (only
@@ -143,6 +142,7 @@ the first group unlabelled.
 
 The fixed texts are in [`templates/`](./templates/) (`roleplay_instructions`,
 `general_instructions`, `turn`, `response_format`, `rechat_turn`,
+`rechat_join_turn`,
 `rechat_response_format`); `{{npc}}` is replaced. An eligible inline-narration turn
 renders `general_instructions_inline_narration` in the general instructions section.
 Off keeps `general_instructions`. Text
@@ -486,7 +486,10 @@ ordinary ones for the answering NPC. Only the last two messages change:
   language, length and emotion preferences. With `strict: true`
   (`dialogue.rechat.strict_reply`, stored with the exchange) the turn also
   says the NPC must answer that speaker directly and name exactly them in
-  `listener`;
+  `listener`. With `addressee` (the delivered speech was spoken to someone
+  else) the turn is the template `rechat_join_turn` instead (`{{addressee}}`
+  is that listener), which says the NPC joins in without having been
+  addressed, and the quoted speech ends with `(talking to Listener)`;
 - the answer format is `rechat_response_format`, speech only (no gesture or
   action), plus any extra field such as `rechat_target`. A continuation that
   may sleep adds one `action` value, `go_to_sleep` or empty, and no other action.
