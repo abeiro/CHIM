@@ -1046,6 +1046,38 @@ final class ContextManagerTest extends TestCase
     }
 
     /**
+     * NPC actions in a row at one place are one history line; the answering NPC's own actions stay apart.
+     */
+    public function testNpcActionsInOnePlaceShareALine(): void
+    {
+        $action = function (string $actorRid, int $gamets, string $text): void {
+            $this->record('npc.action', $gamets, 0, [
+                'characters_present' => [['rid' => $actorRid, 'role' => 'actor'], ['rid' => self::LYDIA_RID, 'role' => 'present']],
+                'payload' => ['action' => 'killed', 'description' => $text],
+            ]);
+        };
+        $action(self::FAENDAL_RID, 1000, 'Faendal killed a wolf.');
+        $action(self::CAMILLA_RID, 1001, 'Camilla killed a skeever');
+        $action(self::LYDIA_RID, 1002, 'Lydia killed a bear.');
+        $action(self::FAENDAL_RID, 1003, 'Faendal killed a fox.');
+        $this->record('location', 1004, 0, ['characters_present' => [['rid' => self::LYDIA_RID, 'role' => 'present']], 'payload' => ['name' => 'Riverwood']]);
+        $action(self::CAMILLA_RID, 1005, 'Camilla killed a rat.');
+
+        $history = $this->manager->buildContext(new DialogueContextRequest(
+            self::PLAYTHROUGH, 2000, 0, npcCharacterId: $this->lydia
+        ))->sections['history'];
+
+        $this->assertSame([
+            'Faendal killed a wolf. Camilla killed a skeever.',
+            'Lydia killed a bear.',
+            'Faendal killed a fox.',
+            'Player arrived at Riverwood.',
+            'Camilla killed a rat.',
+        ], array_column($history, 'text'));
+        $this->assertArrayNotHasKey('place', $history[0]);
+    }
+
+    /**
      * Loading a save discards later events and cancels pending lines; other playthroughs are untouched.
      */
     public function testLoadDiscardsLaterEvents(): void

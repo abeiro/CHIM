@@ -5,7 +5,7 @@
  *
  * The history is folded when a prompt is built; stored events are never merged or changed, so memories,
  * diaries, rollback and the history editor still see every row. fold() works on history lines in
- * game-time order and does four things, in this order:
+ * game-time order and does five things, in this order:
  *
  * - A start that is ended soon after by the same actor drops out with its end: sitting down and getting up
  *   from the same furniture, or drawing and sheathing a weapon, within PAIR_MAX_HOURS and PAIR_WINDOW lines.
@@ -14,6 +14,8 @@
  *   Nirnroot."), and the same action written the same way ("Reece turns a puzzle pillar (6 times).").
  * - Back-to-back spoken lines of one speaker to the same listener within DIALOGUE_GAP_MINUTES become one line.
  * - A background line repeated word for word by the same speaker keeps only its newest copy.
+ * - Back-to-back NPC actions in the same place become one line, whoever did them. Actions of the NPC the history
+ *   is for stay on their own lines.
  *
  * A folded line keeps the ids and the game time of its first line, so time headers and the cached prompt
  * prefix stay stable while the history grows.
@@ -29,6 +31,8 @@ final class HistoryFold
 {
     // The history line key that holds what an action line is folded from; fold() removes it.
     public const LINE_KEY = 'fold';
+    // The history line key that holds where an action of another NPC happened; fold() removes it.
+    public const PLACE_KEY = 'place';
     // What each further event of a folded run costs toward the token budget: it adds a count or a name, not a line.
     public const FOLDED_MEMBER_TOKENS = 6;
     // Actions folded as a list of items with counts, and the verb of their line.
@@ -41,6 +45,8 @@ final class HistoryFold
     // Most items one folded line names; a longer run starts another line.
     private const MAX_ITEMS = 8;
     private const DIALOGUE_GAP_MINUTES = 10;
+    // Actions further apart than this did not happen in a row, even with no line between them.
+    private const PLACE_GAP_HOURS = 1;
 
     /**
      * Returns what an action event is folded from, or null for any other event.
@@ -73,6 +79,20 @@ final class HistoryFold
     }
 
     /**
+     * Returns the place an action is grouped by, or null for any other event and for an action of the NPC the
+     * history is for. Only npc.action events are grouped; a location not yet known counts as one place.
+     */
+    public static function placeKey(ContextEvent $event, ?int $npcId): ?string
+    {
+        if ($event->getEventType() !== ContextEventType::NpcAction->value
+            || ($npcId !== null && self::actorKey($event) === 'npc:' . $npcId)) {
+            return null;
+        }
+
+        return 'location:' . $event->getLocationId();
+    }
+
+    /**
      * Returns the key a run of this event shares with the events it folds with, or null when it folds with none.
      *
      * Selection counts a run once toward max_events by this key, so it must match what fold() joins.
@@ -99,14 +119,14 @@ final class HistoryFold
     }
 
     /**
-     * Folds history lines in game-time order and removes their LINE_KEY.
+     * Folds history lines in game-time order and removes their LINE_KEY and PLACE_KEY.
      *
      * @param list<array<string, mixed>> $lines
      * @return list<array<string, mixed>>
      */
     public static function fold(array $lines): array
     {
-        return self::withoutRepeatedBarks(self::joinSpeech(self::joinRuns(self::withoutPairs($lines))));
+        return self::joinPlaces(self::withoutRepeatedBarks(self::joinSpeech(self::joinRuns(self::withoutPairs($lines)))));
     }
 
     /**
@@ -247,6 +267,48 @@ final class HistoryFold
         }
 
         return array_reverse($kept);
+    }
+
+    /**
+     * Joins back-to-back NPC action lines of one place into one line, and removes PLACE_KEY from every line.
+     *
+     * A line without text is not shown, so it does not part the actions around it. The joined line keeps the
+     * first line's ids and time.
+     *
+     * @param list<array<string, mixed>> $lines
+     * @return list<array<string, mixed>>
+     */
+    private static function joinPlaces(array $lines): array
+    {
+        $joined = [];
+        // The action line still open for joining: its index in $joined, its place and its newest game time.
+        $open = null;
+        foreach ($lines as $line) {
+            $place = $line[self::PLACE_KEY] ?? null;
+            unset($line[self::PLACE_KEY]);
+            if (($line['text'] ?? '') === '') {
+                $joined[] = $line;
+                continue;
+            }
+            if ($place !== null && $open !== null && $open['place'] === $place
+                && (int) $line['gamets'] - $open['gamets'] <= self::PLACE_GAP_HOURS * WorldManager::GAMETS_PER_HOUR) {
+                $joined[$open['index']]['text'] = self::sentence($joined[$open['index']]['text']) . ' ' . self::sentence($line['text']);
+                $open['gamets'] = (int) $line['gamets'];
+                continue;
+            }
+            $open = $place === null ? null : ['index' => count($joined), 'place' => $place, 'gamets' => (int) $line['gamets']];
+            $joined[] = $line;
+        }
+
+        return $joined;
+    }
+
+    /** Ends a text with a full stop when it has no closing mark, so joined actions stay apart. */
+    private static function sentence(string $text): string
+    {
+        $text = rtrim($text);
+
+        return preg_match('/[.!?\]"]\z/', $text) === 1 ? $text : $text . '.';
     }
 
     /** True for the player's and NPCs' action events, the only ones whose runs fold. */

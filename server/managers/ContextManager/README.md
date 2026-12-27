@@ -171,7 +171,12 @@ gathered or picked up (`Reece gathers Frost Mirriam x2, Nirnroot.`, at most 8
 items a line) and the same action written the same way (`... (6 times).`).
 Back-to-back spoken lines of one speaker to the same listener, within 10 game
 minutes and in the same conversation, become one line. A background line one
-speaker repeated word for word keeps only its newest copy. A folded line keeps
+speaker repeated word for word keeps only its newest copy. Last, back-to-back
+`npc.action` lines in the same location, within 1 game hour of each other,
+become one line whoever did them (`Ralof draws a sword. Hadvar sits down.`);
+actions of the NPC the history is for stay on their own lines. Both history
+modes get the same lines, after the switches and excluded event types have
+left out what they hide. A folded line keeps
 its first line's ids and game time. Selection counts a run of actions once
 toward `max_events`, and each further event of it as 6 tokens.
 
