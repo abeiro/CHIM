@@ -163,6 +163,14 @@ final class PickUpItemActionTest extends TestCase
         $this->assertNull(PickUpItemAction::selection([], $items));
     }
 
+    public function testThePublishedReferenceNamesTheObject(): void
+    {
+        $items = [['rid' => 'FF000ABC', 'name' => 'Wine', 'distance' => 80.0]];
+
+        $this->assertSame('Wine', PickUpItemAction::nameOf(PickUpItemAction::result(['item_rid' => 'FF000ABC']), $items));
+        $this->assertSame('', PickUpItemAction::nameOf(PickUpItemAction::result(['item_rid' => 'FF000DEF']), $items));
+    }
+
     public function testResultAndReceiptShape(): void
     {
         $fields = PickUpItemAction::result(['item_rid' => 'FF000ABC']);

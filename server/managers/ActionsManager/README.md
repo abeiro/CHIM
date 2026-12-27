@@ -665,6 +665,10 @@ before the lines are sent, as for a named action: its answer feeds the same chec
 ahead meanwhile, and on the shared model the lines go out first and the action follows in its reserved message. On a follow-up turn after an action the same question reads the
 NPC's own line against what it just did (`agreed` = the turn's direction, context `just_done` and `npc_line`).
 
+A reply that names `consume` and exactly one offered item (by base id or a name no other shares) is sent as it is, with no
+second question: log 17875 turned a follow-up's "consume Wine" into `accept_gift` after reading the player's older line.
+A `pick_up_item` line is noted in history with the name of the object sent to the game, so the follow-up turn names it.
+
 With no action connector the older, narrower check runs: when a two-step reply names no action but orders, toast or
 consume were offered, `ActionResolver::agreedOrder()`
 asks one short question: which order (sit, follow, wait, sleep, a way in or out, toast, or eating or

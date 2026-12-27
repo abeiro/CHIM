@@ -193,6 +193,19 @@ final class PickUpItemAction
     }
 
     /**
+     * The name of the object a published result picks up, for history and the follow-up turn; '' when not listed.
+     *
+     * @param array<string, mixed> $fields
+     * @param list<array{rid: string, name: string, distance: float}> $items
+     */
+    public static function nameOf(array $fields, array $items): string
+    {
+        $rid = $fields[self::RESULT_FIELD]['item_rid'] ?? null;
+
+        return array_column($items, 'name', 'rid')[$rid] ?? '';
+    }
+
+    /**
      * Builds the dialogue.action fields.
      *
      * @param array{item_rid: string} $selection
