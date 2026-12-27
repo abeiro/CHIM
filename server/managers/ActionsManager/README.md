@@ -1431,7 +1431,8 @@ A toast that drinks a carried drink shows the same game notice as Consume, `[CHI
 When a two-step reply names `consume` with an item the NPC does not carry and the decision chooses
 nothing, no action is sent (log 14862: a toast had already drunk the Wine). `ConsumeAction::missingItem()`
 keeps the reply's item only as a plain name of at most 40 bytes, never a FormID, and not when an
-offered form shares a word of three or more letters with it. Then:
+offered form shares a word of three or more letters with it, nor when the inventory lists an item of
+that exact name (the NPC carries it, offered or not). Then:
 
 - The reply's closing line to the player carries `result.action_feedback` `item_missing` and
   `result.action_feedback_item` with that name. The game shows `[CHIM] <NPC> has no <item>.` once

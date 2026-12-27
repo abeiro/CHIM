@@ -101,8 +101,8 @@ namespace chim {
             bool deleted = false;
             bool quest = false;
             bool poison = false;
-            bool food = false;
-            bool medicine = false;
+            // Food, a drink or a potion: the base is an ALCH form. Poison is told apart by poison above.
+            bool alchemy = false;
             std::int32_t count = 0;
         };
 

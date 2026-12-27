@@ -4251,10 +4251,7 @@ namespace chim {
                 if (!alchemy || alchemy->IsPoison()) {
                     continue;
                 }
-                const auto* kind = DrinkAnimation::isDrink(*alchemy) ? "drink" : alchemy->IsFood() ? "food" : alchemy->IsMedicine() ? "potion" : nullptr;
-                if (!kind) {
-                    continue;
-                }
+                const auto* kind = DrinkAnimation::isDrink(*alchemy) ? "drink" : alchemy->IsFood() ? "food" : "potion";
                 auto withKind = item;
                 withKind["consume_kind"] = kind;
                 const auto markerBytes = compactSize(withKind) - compactSize(item);

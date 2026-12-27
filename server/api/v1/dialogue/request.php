@@ -7426,7 +7426,8 @@ function processDialogue(
                     && strtolower(trim($actionIntent)) === ConsumeAction::ACTION) {
                     $consumeMissing = ConsumeAction::missingItem(
                         $firstCallItem,
-                        ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null)
+                        ConsumeAction::offeredForms(is_array($consumeInventory) ? $consumeInventory : null),
+                        is_array($consumeInventory['items'] ?? null) ? $consumeInventory['items'] : []
                     );
                     if ($consumeMissing !== null) {
                         $actionFeedback = ConsumeAction::FEEDBACK;

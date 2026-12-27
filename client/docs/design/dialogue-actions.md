@@ -776,6 +776,8 @@ prompt. A server that does not know the field drops it.
 
 The donor is CHIM `3764eea9` `Plugin/Commands.cpp` Consume, which calls `Actor::DrinkPotion` once
 and rejects poison and anything that is not food or medicine. Drinks in that check are food items.
+CHIM does not require the Medicine flag: vanilla potions do not set it (log 17523: Draught of
+Regeneration). Every ALCH form that is not poison is a `potion` unless it is food or drink.
 The plugin resolves the live stack on the game thread, keeps the one extra-data list when the stack
 has exactly one, and calls `DrinkPotion` once for the bound actor. More than one extra list, a decorated list with a plain remainder, a quest item, a deleted or leveled record, or a count that is no longer the captured count does not
 call it. A missing stack is `item_absent`.
