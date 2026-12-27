@@ -76,7 +76,7 @@ final class VampireFeedAction
 
     private const ROW = [
         'name' => self::ACTION,
-        'summary' => 'As a vampire, feed on one helpless person here, such as someone knocked down, restrained or asleep.',
+        'summary' => 'As a vampire, feed on someone here who is knocked down, restrained or asleep.',
         'description' => 'You are a vampire. Kneel over one helpless person here, someone knocked down and bleeding out or '
             . 'asleep, and drink their blood. It does not kill them, but it is a dark act that anyone who sees it will '
             . 'remember. Use it only when you truly mean to feed now, such as when you hunger, the player invites you to '
