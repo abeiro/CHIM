@@ -83,6 +83,16 @@ Nothing else is read or sent. That excludes:
 - Memories, NPC diaries, Background Life output, plugin output and other
   playthroughs.
 
+## Everything since the last entry
+
+With the Global setting `diary.since_last_entry` on (off by default), the call also carries every
+lasting event the player was present for since the newest written entry, and the scene memories of
+those events (`DiaryHistory`: the newest 400 events and 100 memories, at most 40,000 characters).
+An automatic entry reads up to its time skip. The preview shows the added text as `history`, the
+categories list `since_last_entry`, and the entry is keyed and dated by the newest thing sent.
+Turning it on or off needs the standing consent again. A manual entry still needs one qualifying
+conversation line.
+
 ## Consent
 
 - **Manual.** `player-diary/preview` returns every source and the destination

@@ -113,9 +113,9 @@ class PlayerDiary extends AbstractPlayerDiary
      * @param array{background: string, speech_style: string} $profile
      * @param array<string, mixed>|null $trigger
      */
-    public static function sourceDigest(array $sources, array $profile, string $playerName, ?array $trigger): string
+    public static function sourceDigest(array $sources, array $profile, string $playerName, ?array $trigger, array $history = []): string
     {
-        return PlayerDiaryDAO::sourceDigest($sources, $profile, $playerName, $trigger);
+        return PlayerDiaryDAO::sourceDigest($sources, $profile, $playerName, $trigger, $history);
     }
 
     /**
@@ -210,5 +210,16 @@ class PlayerDiary extends AbstractPlayerDiary
     public static function checkUuid(mixed $value): string
     {
         return PlayerDiaryDAO::checkUuid($value);
+    }
+
+    /**
+     * Returns the newest moment of the latest written entry, or null. See PlayerDiaryDAO::readLastEntryMoment().
+     *
+     * @param array{0: int, 1: int} $through
+     * @return array{int, int, int}|null
+     */
+    public static function readLastEntryMoment(string $playthroughId, array $through): ?array
+    {
+        return PlayerDiaryDAO::readLastEntryMoment($playthroughId, $through);
     }
 }

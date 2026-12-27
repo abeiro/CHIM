@@ -399,6 +399,12 @@ final class WaitDiaries
         }
         // The previous page and the recollections the NPC formed since it.
         $previous = RequestedDiaries::storyContext($characterId, $lastPage, (int) $wait['gamets']);
+        if (DiaryHistory::enabled($characterId)) {
+            // What the history_events limit and the line filters above left out, and the memories.
+            array_push($previous, ...DiaryHistory::read($wait['playthrough_id'], $characterId,
+                $lastPage === null ? null : [$lastPage['gamets'], $lastPage['gametm'], $lastPage['last_event_id'] ?? PHP_INT_MAX],
+                [(int) $wait['gamets'], (int) $wait['gametm']], array_column($sources, 'event_id'))['blocks']);
+        }
         $clock = WorldManager::clock($wait['gamets']);
 
         return ['subject' => $subject, 'consent' => $consent, 'digest' => $consent['destination_digest'], 'sources' => $sources,

@@ -926,6 +926,8 @@ final class ConfigManager
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
     // How many of the NPC's newest history events since its last diary page an automatic diary reads.
     public const DIARY_HISTORY_EVENTS = 'diary.history_events';
+    // A diary also reads every event, line and memory since its author's last written entry (DiaryHistory).
+    public const DIARY_SINCE_LAST_ENTRY = 'diary.since_last_entry';
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
@@ -2830,6 +2832,10 @@ final class ConfigManager
             'unit' => 'events',
             'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
             'description' => "How many of the NPC's most recent events a diary reads: since its last page for an automatic diary (what it said, heard and saw, other NPCs' lines included), and the newest dialogue lines for a diary you ask for.",
+        ],
+        self::DIARY_SINCE_LAST_ENTRY => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Everything since the last entry: an NPC or player diary also sends the Diary Connector every event, line and memory its author saw or remembers since its last written entry, up to the newest 40,000 characters. Longer prompts cost more. The player diary follows the Global value. Off by default.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
