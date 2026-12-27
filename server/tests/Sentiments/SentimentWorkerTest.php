@@ -19,6 +19,7 @@ use Chim\Managers\SentimentManager\SentimentEvaluator;
 use Chim\Managers\SentimentManager\SentimentEngine;
 use Chim\Managers\SentimentManager\SentimentManager;
 use Chim\Managers\SentimentManager\SentimentParameters;
+use Chim\Managers\SentimentManager\SentimentQuestions;
 use Chim\Managers\SentimentManager\SentimentReport;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Sentiments\Support\SentimentTransport;
@@ -300,6 +301,34 @@ final class SentimentWorkerTest extends TestCase
         $entry = SentimentReport::replay(WorkerDatabase::PLAYTHROUGH, $this->lydia, $evaluator, new SentimentParameters(),
             SentimentEngine::initialState(), null, 5);
         self::assertSame([null, 3, 1, 2], [$entry['stopped'], $entry['evaluations'], $evaluator->requests, $evaluator->cacheHits]);
+    }
+
+    /** Obsessed needs two confirming diary records within the last five; other attitudes still need two in a row. */
+    public function testObsessedNeedsTwoOfFiveDiaryRecords(): void
+    {
+        // Each run has its own texts, so the reply cache does not answer one run with another's choices.
+        $evidence = function (array $marked, string $label): array {
+            $engine = new SentimentEngine(new SentimentEvaluator(new DecisionModelDriver(new DriverSettings(driver: 'openrouterjson',
+                url: DecisionModelDriver::DEFAULT_ENDPOINT, model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport)));
+            $state = SentimentEngine::initialState();
+            $found = [];
+            for ($record = 1; $record <= max($marked); $record++) {
+                $this->transport->choices = in_array($record, $marked, true) ? [SentimentQuestions::evidenceId('diary', $label) => 'present'] : [];
+                $state = $engine->apply($state, ['kind' => 'reflection', 'thought' => false, 'text' => "{$label} diary record {$record} of run " . implode('-', $marked) . ' about Varek.',
+                    'gamets' => $record * 100000, 'gametm' => 0, 'cursor' => ['type' => 'diary', 'id' => $record, 'gamets' => $record * 100000, 'gametm' => 0]],
+                    'Lydia', 'Varek');
+                if (in_array($label, array_column($state['evidence'], 'type'), true)) {
+                    $found[] = $record;
+                }
+            }
+
+            return $found;
+        };
+
+        self::assertSame([4], $evidence([1, 4], 'Obsessed'), 'records 1 and 4 are two in the last five');
+        self::assertSame([], $evidence([1, 6], 'Obsessed'), 'record 1 has left the last five by record 6');
+        self::assertSame([], $evidence([1, 3], 'Fanatical'), 'another attitude still needs two in a row');
+        self::assertSame([4], $evidence([3, 4], 'Fanatical'));
     }
 
     /** The card and the report show the feelings at the last interaction beside the faded ones now (newest event of the save). */
