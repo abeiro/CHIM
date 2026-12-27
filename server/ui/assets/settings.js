@@ -1639,6 +1639,7 @@ window.ChimSettings = (() => {
         'diary.auto.nearby': 'Nearby waits & sleeps',
         'diary.prompt': 'Diary prompt',
         'diary.cooldown_seconds': 'Time between diary entries',
+        'diary.since_last_entry': 'Everything Since Last Entry',
         'dialogue.inline_narration.mode': 'NPC stage directions',
         'dialogue.inline_narration.strip_npc_marks': 'Clean up NPC emotes',
         'dialogue.inline_narration.preserve_in_context': 'Remember stage directions',
