@@ -13,7 +13,7 @@ faction, actor or dialogue, and change nothing until chim.dll fills the quest al
   Record            Type  Legacy  CHIM.esp
   CHIM_OrderMode    GLOB  0x800   0x802   0 = no order, 1 = follow, 2 = wait, 3 = sit. chim.dll sets it.
   CHIM_OrderFollow  PACK  0x801   0x803   Follow the player. Runs only while CHIM_OrderMode is 1.
-  CHIM_OrderWait    PACK  0x802   0x804   Stay within 64 units of the Wait point. Runs only while CHIM_OrderMode is 2.
+  CHIM_OrderWait    PACK  0x802   0x804   Travel to the Wait point and stay there. Runs only while CHIM_OrderMode is 2.
   CHIM_OrderQuest   QUST  0x803   0x805   Alias 0 "OrderedActor" (optional, actors only) carries the order packages.
                                           Alias 1 "WaitPoint" (optional) holds the Wait marker, the seat or the bed.
   CHIM_OrderSit     PACK  0x804   0x806   Sit on the furniture in alias 1. Runs only while CHIM_OrderMode is 3.
@@ -53,7 +53,7 @@ so the user's own Skyrim.esm is read at build time and the generated plugin is n
 repository:
 
   HowlSummonedWolfFollowPlayer    (0010ACD1) for Follow, with follow distances 96 and 192 units.
-  DefaultHoldPositionCurrentLoc64 (000A6854) for Wait, with its location changed to alias 1.
+  DA05RunilStart (00035EBB) for Wait (Travel template), with its location changed to alias 1.
   CWFinaleEnemyLeaderSitThrone    (000659E6) for Sit (SitTarget template), with its target changed
                                              to alias 1.
   HroggarSleep0x7                 (000EAB3E) for CHIM_OrderSleepNear only. Its bed selector stays
@@ -255,7 +255,6 @@ SLEEP_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x1A, 0)]
 EAT_TARGETS = [struct.pack("<III", TARGET_OBJECT_TYPE, 0x0F, 0), struct.pack("<III", TARGET_OBJECT_TYPE, 0x1B, 0)]
 LEGACY_NEXT_OBJECT_ID = 0x806
 FOLLOW_TEMPLATE = 0x0010ACD1
-WAIT_TEMPLATE = 0x000A6854
 SIT_TEMPLATE = 0x000659E6
 TRAVEL_TEMPLATE = 0x00035EBB
 STAY_TEMPLATE = 0x0008B828
@@ -264,7 +263,6 @@ EAT_TEMPLATE = 0x0008AFC5
 # SHA-256 of each template's uncompressed record data, as the Skyrim.esm of Skyrim SE 1.6 has it.
 TEMPLATE_SHA256 = {
     FOLLOW_TEMPLATE: "783b5b4ee0cfdfa494aa77a106fce586ee4424157f8cae6d13336c3e8dcbcaf4",
-    WAIT_TEMPLATE: "e3436a17452b56dc86ad47a9e1405b8cf55e3d74715903ea36c8420d86c2119c",
     SIT_TEMPLATE: "424018c9d742c8287ee58c15059cb2393ec3b5db72f96fe21003722d62e27cfd",
     TRAVEL_TEMPLATE: "12e6c918fa16961129a68e3f86e2835e2e5df94876bb02e9e5bc4e4cbe2915c9",
     STAY_TEMPLATE: "c6773fb649a615b4dc9e7493def2ae2b1c8ceec524e5969fbef5ecdcb96b601f",
@@ -336,7 +334,8 @@ TARGET_ALIAS = 4
 # the vanilla follower quest (DialogueFollower) and the usual follower frameworks, so a follower obeys
 # an order while it lasts; with the mode at 0 none of them runs and the follower package takes over.
 QUEST_PRIORITY = 100
-HOLD_RADIUS = 64
+# A travel radius of 0, as Background Life uses: an NPC that walks on past the Wait point comes back to it.
+WAIT_RADIUS = 0
 FOLLOW_DISTANCES = (96.0, 192.0)
 # Condition functions: GetGlobalValue, IsInCombat and IsInScene.
 GET_GLOBAL_VALUE = 74
@@ -417,7 +416,7 @@ def stock_packages(master):
                 break
             offset += size if tag == b"GRUP" else size + 24
     if set(packages) != wanted:
-        raise ValueError("A stock Follow, Hold, Sit, Travel, Sandbox, Sleep or Eat template package is missing from Skyrim.esm")
+        raise ValueError("A stock Follow, Sit, Travel, Sandbox, Sleep or Eat template package is missing from Skyrim.esm")
     return packages
 
 
@@ -446,8 +445,6 @@ def package(stock, ids, name, kind):
             value = bytes(neutral)
         elif tag == b"PSDT":
             value = ANY_TIME
-        elif tag == b"PLDT" and kind == WAIT_KIND:
-            value = struct.pack("<III", 8, 1, HOLD_RADIUS)
         elif tag == b"CNAM" and kind in (FOLLOW_KIND, FOLLOW_ACTOR_KIND) and len(value) == 4:
             value = struct.pack("<f", next(follow_distance))
         elif tag == b"PTDA" and kind == SIT_KIND:
@@ -621,7 +618,7 @@ def order_records(stock, ids):
              + alias(0, "OrderedActor", ACTOR_ALIAS_FLAGS, *order_actor_packages(ids))
              + alias(1, "WaitPoint", MARKER_ALIAS_FLAGS))
     packages = (record(b"PACK", ids.follow, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollow"), FOLLOW_KIND))
-                + record(b"PACK", ids.wait, package(stock[WAIT_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND))
+                + record(b"PACK", ids.wait, bgl_package(stock[TRAVEL_TEMPLATE], ids, name("CHIM_OrderWait"), WAIT_KIND, WAIT_RADIUS))
                 + record(b"PACK", ids.sit, package(stock[SIT_TEMPLATE], ids, name("CHIM_OrderSit"), SIT_KIND))
                 + record(b"PACK", ids.follow_actor, package(stock[FOLLOW_TEMPLATE], ids, name("CHIM_OrderFollowActor"), FOLLOW_ACTOR_KIND)))
     if ids.sleep:
@@ -775,9 +772,9 @@ def verify_package(values, ids, kind):
     if any(value != bytes(len(value)) for tag, value in values if tag in (b"INAM", b"PDTO")):
         raise ValueError("A package runs an idle or a topic")
     if kind == WAIT_KIND:
-        if only(values, b"PKCU") != struct.pack("<III", 1, 0x000503D0, 5) or only(values, b"PLDT") != struct.pack("<III", 8, 1, HOLD_RADIUS):
+        if only(values, b"PKCU") != TRAVEL_PKCU or only(values, b"PLDT") != struct.pack("<III", 8, 1, WAIT_RADIUS):
             raise ValueError("The Wait template or location differs")
-        if any(tag in (b"PTDA", b"CNAM") for tag, _ in values):
+        if any(tag == b"PTDA" for tag, _ in values):
             raise ValueError("The Wait package has an unexpected input")
     elif kind == SIT_KIND:
         # SitTarget (000A9277): the seat is alias 1; its float and bool inputs keep the template's values.
