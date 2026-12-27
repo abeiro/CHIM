@@ -22,6 +22,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorFactions.h"
+#include "skyrim/ActorRelationships.h"
 
 #include <algorithm>
 #include <atomic>
@@ -560,6 +561,17 @@ namespace chim {
                     membership.rank, membership.vendor, membership.crime});
             }
         }
+        // The records live on the plugin base; a run-time base (a spawned copy) takes them from the record its face comes from.
+        const auto* relationshipBase = ReferenceResolver::isRuntimeForm(base->GetFormID()) ? base->GetRootFaceNPC() : base;
+        if (relationshipBase && !ReferenceResolver::isRuntimeForm(relationshipBase->GetFormID())) {
+            for (auto& relationship : ActorRelationships::readAll(*relationshipBase)) {
+                auto owner = ReferenceResolver::owningPlugin(relationship.otherBase);
+                if (!owner.empty()) {
+                    agent.relationships.push_back({ReferenceResolver::toRid(relationship.otherBase), std::move(owner), std::move(relationship.otherName),
+                        std::move(relationship.role), std::move(relationship.label), relationship.family, relationship.rank});
+                }
+            }
+        }
         return agent;
     }
 
@@ -773,6 +785,17 @@ namespace chim {
             factions.push_back(std::move(entry));
         }
         npc[FACTIONS_FIELD] = std::move(factions);
+
+        // Always sent for an actor, also when empty, so the server replaces what it stored; it finds the other NPC
+        // by its base record and uses family records to start NPC -> NPC feelings without a bio seed.
+        if (argAgent.kind != OBJECT_KIND) {
+            auto relationships = nlohmann::json::array();
+            for (const auto& relationship : argAgent.relationships) {
+                relationships.push_back({{"rid", relationship.rid}, {"plugin", relationship.plugin}, {"name", relationship.name}, {"role", relationship.role},
+                    {"label", relationship.label}, {"family", relationship.family}, {"rank", relationship.rank}});
+            }
+            npc[RELATIONSHIPS_FIELD] = std::move(relationships);
+        }
 
         // An NPC met during a load has no time yet; it is placed at the moment it is first sent.
         const auto gamets = argAgent.gamets > 0 ? argAgent.gamets : SaveState::currentGamets();

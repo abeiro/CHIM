@@ -202,6 +202,7 @@ add_commonlibsse_plugin(
     src/skyrim/QuestDialogue.cpp src/skyrim/QuestDialogue.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
 	src/skyrim/ActorFactions.cpp src/skyrim/ActorFactions.h
+	src/skyrim/ActorRelationships.cpp src/skyrim/ActorRelationships.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
 		src/skyrim/WorldObservation.cpp src/skyrim/WorldObservation.h
 		src/skyrim/ActorPosition.cpp src/skyrim/ActorPosition.h

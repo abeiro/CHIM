@@ -24,6 +24,21 @@ namespace chim {
         bool         crime = false;
     };
 
+    // One relationship record of the NPC's base, as npc.relationships sends it.
+    struct AgentRelationship {
+        // The other NPC's base record and its plugin.
+        std::string  rid;
+        std::string  plugin;
+        std::string  name;
+        // The other NPC's member in the record: "parent" or "child".
+        std::string  role;
+        // The association's title for the other NPC ("Father", "Wife"); may be empty.
+        std::string  label;
+        bool         family = false;
+        // -4 (Archnemesis) to 4 (Lover).
+        std::int32_t rank = 0;
+    };
+
     // One NPC as the plugin knows it: what was read from the game and what the server answered.
     struct Agent {
         // Where the server registration stands.
@@ -55,6 +70,8 @@ namespace chim {
         std::string   templatePlugin;
         // Every faction the NPC belonged to when it was read; empty when it belongs to none.
         std::vector<AgentFaction> factions;
+        // The relationship records of the NPC's base when it was read; empty when it has none.
+        std::vector<AgentRelationship> relationships;
         // Requested npc.activation, empty for automatic discovery.
         std::string   activation;
         // "object" for a world object the player turned into an NPC (npc.kind); empty for an actor.
