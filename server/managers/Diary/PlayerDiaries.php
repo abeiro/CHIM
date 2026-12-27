@@ -883,7 +883,12 @@ final class PlayerDiaries
      */
     private function whileLocked(string $playthroughId, callable $action): mixed
     {
-        $lock = @fopen($this->lockDirectory . '/player-diary-' . $playthroughId . '.lock', 'c');
+        $path = $this->lockDirectory . '/player-diary-' . $playthroughId . '.lock';
+        $lock = @fopen($path, 'c');
+        if ($lock === false) {
+            // The API and the time skip worker may have different users; an existing shared lock only needs read access for flock().
+            $lock = @fopen($path, 'r');
+        }
         if ($lock === false) {
             Logger::log(Logger::ERROR, 'PlayerDiary', 'lock_unavailable');
             throw new RuntimeException('The Player diary lock is unavailable.');
