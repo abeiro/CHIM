@@ -252,6 +252,7 @@ final class ConsumeActionTest extends TestCase
 
         $this->assertSame('Wine', ConsumeAction::missingItem(' Wine ', array_slice($forms, 0, 1)));
         $this->assertNull(ConsumeAction::missingItem('wine', $forms));
+        $this->assertNull(ConsumeAction::missingItem('draught of regeneration', $forms, [['name' => 'Draught of Regeneration']]));
         $this->assertNull(ConsumeAction::missingItem('0x0003133B', []));
         $this->assertNull(ConsumeAction::missingItem('Wine <script>', []));
         $this->assertNull(ConsumeAction::missingItem(str_repeat('a', ConsumeAction::MAX_MISSING_ITEM_BYTES + 1), []));

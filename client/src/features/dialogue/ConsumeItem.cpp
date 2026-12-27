@@ -119,8 +119,7 @@ namespace chim {
                 match.alchemy = object->As<RE::AlchemyItem>();
                 if (match.alchemy) {
                     match.facts.poison = match.alchemy->IsPoison();
-                    match.facts.food = match.alchemy->IsFood();
-                    match.facts.medicine = match.alchemy->IsMedicine();
+                    match.facts.alchemy = true;
                 }
                 if (entry->extraLists) {
                     for (const auto& extra : *entry->extraLists) {

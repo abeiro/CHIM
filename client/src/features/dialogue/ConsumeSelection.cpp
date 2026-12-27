@@ -193,7 +193,8 @@ namespace chim {
     }
 
     ConsumeSelection::Kind ConsumeSelection::classify(const LiveFacts& argFacts, std::int32_t argCapturedCount) {
-        // One current base of food, drink or a potable potion. Poison and every other form stop here.
+        // One current base of food, drink or potion: any ALCH form, with or without the Medicine flag, which vanilla
+        // potions do not set. Poison and every other form stop here.
         // Copies split over several extra lists (ownership, a plain bottle beside an owned one) are
         // the same drink: the game thread picks one of them, so they are not ambiguous. So are copies that came from a
         // leveled list of the NPC's base container: only a base that is itself a leveled list is refused here.
@@ -212,7 +213,7 @@ namespace chim {
         if (argFacts.poison) {
             return Kind::Poison;
         }
-        if (!argFacts.food && !argFacts.medicine) {
+        if (!argFacts.alchemy) {
             return Kind::NotConsumable;
         }
         return Kind::Ok;

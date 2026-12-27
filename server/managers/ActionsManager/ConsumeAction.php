@@ -227,11 +227,14 @@ final class ConsumeAction
      * the decision rightly offered only the carried Rabbit Haunch. The name is the first call's own
      * text: it is kept only as a short plain name (MISSING_ITEM_PATTERN, MAX_MISSING_ITEM_BYTES), never
      * a base FormID, and not when any offered form shares a word of three or more letters with it,
-     * because then the NPC may carry it and the decision declined for another reason.
+     * because then the NPC may carry it and the decision declined for another reason. Neither is a name the
+     * inventory lists as it is: the NPC does carry that item, even when it was not offered to consume
+     * (log 17523: a game plugin left a potion unmarked and the game said the NPC had none).
      *
      * @param list<array{base_rid: string, base_plugin: string, consume_kind: string, name: string}> $forms
+     * @param list<mixed> $carried Every row of the listener inventory, offered or not.
      */
-    public static function missingItem(mixed $named, array $forms): ?string
+    public static function missingItem(mixed $named, array $forms, array $carried = []): ?string
     {
         if (!is_string($named) || self::baseRidIn($named) !== null) {
             return null;
@@ -247,6 +250,13 @@ final class ConsumeAction
         $namedWords = $words($name);
         foreach ($forms as $form) {
             if (array_intersect($namedWords, $words((string) ($form['name'] ?? ''))) !== []) {
+                return null;
+            }
+        }
+
+        foreach ($carried as $item) {
+            if (is_array($item) && is_string($item['name'] ?? null)
+                && mb_strtolower($item['name'], 'UTF-8') === mb_strtolower($name, 'UTF-8')) {
                 return null;
             }
         }

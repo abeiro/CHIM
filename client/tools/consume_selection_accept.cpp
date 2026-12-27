@@ -125,19 +125,18 @@ int main() {
     ConsumeSelection::LiveFacts food;
     food.found = true;
     food.pluginMatches = true;
-    food.food = true;
+    food.alchemy = true;
     food.count = 2;
     expect(ConsumeSelection::classify(food, 2) == ConsumeSelection::Kind::Ok, "food stack is drinkable");
+    // A vanilla potion sets neither the food nor the Medicine flag; being an ALCH form is enough.
     auto drink = food;
-    drink.food = false;
-    drink.medicine = true;
     expect(ConsumeSelection::classify(drink, 2) == ConsumeSelection::Kind::Ok, "potion stack is drinkable");
     auto poison = drink;
     poison.poison = true;
     expect(ConsumeSelection::classify(poison, 2) == ConsumeSelection::Kind::Poison, "poison is refused");
     expect(std::string_view(ConsumeSelection::reportKind(ConsumeSelection::Kind::Poison).reason) == "poison_item", "poison receipt");
     auto weapon = food;
-    weapon.food = false;
+    weapon.alchemy = false;
     expect(ConsumeSelection::classify(weapon, 2) == ConsumeSelection::Kind::NotConsumable, "other forms are refused");
     auto quest = food;
     quest.quest = true;
