@@ -592,10 +592,10 @@ final class SentimentWorkerTest extends TestCase
         $familial = array_values(array_filter($pair['state']['evidence'], static fn (array $record): bool => $record['type'] === 'Familial'));
         self::assertSame(['sibling', 'dialogue'], [$familial[0]['kinship'], $familial[0]['origin']]);
         $labels = array_column(SentimentEngine::labelsAt($pair['state'], 1200), 'displayName', 'type');
-        self::assertSame('Sibling', $labels['Familial']);
+        self::assertSame('Sibling Of', $labels['Familial']);
         $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1200, 'Lydia', [$this->faendal]);
-        self::assertStringContainsString('Faendal: Sibling (Familial)', $line);
-        self::assertStringContainsString('Sibling (Familial)', SentimentReport::labelText(SentimentEngine::labelsAt($pair['state'], 1200), false));
+        self::assertStringContainsString('Faendal: Sibling Of (Familial)', $line);
+        self::assertStringContainsString('Sibling Of (Familial)', SentimentReport::labelText(SentimentEngine::labelsAt($pair['state'], 1200), false));
 
         // The seeded pair keeps its one Familial record, now with the kinship.
         $back = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
@@ -608,7 +608,7 @@ final class SentimentWorkerTest extends TestCase
             [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
         $row = array_values(array_filter($answer['toward_npcs'], fn (array $row): bool => $row['target_character_id'] === $this->faendal))[0];
         $label = array_values(array_filter($row['labels'], static fn (array $label): bool => $label['type'] === 'Familial'))[0];
-        self::assertSame('Sibling', $label['displayName']);
+        self::assertSame('Sibling Of', $label['displayName']);
         self::assertArrayNotHasKey('evidence', $label);
 
         // None, the default (and the dry-run answer), records nothing.
@@ -672,13 +672,13 @@ final class SentimentWorkerTest extends TestCase
             self::assertSame(0, $pair['state']['anchor']['vector']['Desire'], 'blocked when applied, not only when read');
             self::assertGreaterThan(0, $pair['vector']['Love'], 'family love stays');
             self::assertSame([], array_intersect(array_column($pair['labels'], 'type'), \Chim\Managers\SentimentManager\SentimentKinship::ROMANTIC_LABELS));
-            self::assertSame('Sibling', array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
+            self::assertSame('Sibling Of', array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
         }
         $lydiaState = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['state'];
         self::assertNotContains('Familial', array_column($lydiaState['evidence'], 'type'), 'nothing was written into Lydia\'s state from Faendal\'s');
 
         $line = (string) SentimentManager::npcPromptBlock(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, 1200, 'Lydia', [$this->faendal]);
-        self::assertStringContainsString('Faendal: Sibling (Familial)', $line);
+        self::assertStringContainsString('Faendal: Sibling Of (Familial)', $line);
         self::assertStringNotContainsString('desire', $line);
         $answer = (new EntityEditor(\Chim\Core\DbManager\Database::getEntityManager()))->readPlayerSentiments('playthrough',
             [WorkerDatabase::PLAYTHROUGH, EntityEditor::SENTIMENTS_PATH, (string) $this->lydia, EntityEditor::PLAYER_SENTIMENTS_PATH], []);
@@ -688,7 +688,7 @@ final class SentimentWorkerTest extends TestCase
             url: DecisionModelDriver::DEFAULT_ENDPOINT, model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport)), new SentimentParameters(),
             SentimentWorker::pairStartState(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), null, null, null, null, null, $this->faendal);
         self::assertSame(0, $entry['vector']['Desire']);
-        self::assertStringContainsString('Sibling (Familial)', SentimentReport::labelText($entry['labels'], false));
+        self::assertStringContainsString('Sibling Of (Familial)', SentimentReport::labelText($entry['labels'], false));
     }
 
     /**
@@ -718,13 +718,24 @@ final class SentimentWorkerTest extends TestCase
         }
         self::assertStringStartsWith("Faendal is Lydia's parent", $byPair['Lydia>Faendal']['known_relationship']);
         self::assertStringStartsWith("Lydia is Faendal's child", $byPair['Faendal>Lydia']['known_relationship']);
-        foreach ([[$this->lydia, $this->faendal, 'Parent'], [$this->faendal, $this->lydia, 'Child']] as [$source, $target, $name]) {
+        foreach ([[$this->lydia, $this->faendal, 'Child Of'], [$this->faendal, $this->lydia, 'Parent Of']] as [$source, $target, $name]) {
             $pair = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $source, $target);
             self::assertSame(0, $pair['vector']['Desire']);
             self::assertGreaterThanOrEqual(65, $pair['vector']['Love'], 'learned on top of the seed');
             self::assertSame($name, array_column($pair['labels'], 'displayName', 'type')['Familial'] ?? null);
             self::assertIsArray($pair['state']['origin']['seed'] ?? null, 'started from the seed');
         }
+
+        // A pair that learned before its seed was read (no origin): its recalculation and report start from the seed.
+        $this->database->connection->executeStatement("UPDATE core_npc_sentiment_snapshot SET state = (state::jsonb - 'origin' - 'seed')::json");
+        $start = SentimentWorker::pairStartState(new ConfigManager(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([65, 'father'], [$start['anchor']['vector']['Love'], $start['seed']['relation']]);
+        $entry = SentimentReport::replay(WorkerDatabase::PLAYTHROUGH, $this->lydia, new SentimentEvaluator(new DecisionModelDriver(new DriverSettings(driver: 'openrouterjson',
+            url: DecisionModelDriver::DEFAULT_ENDPOINT, model: DecisionModelDriver::MODEL, apiKey: 'sk-or-v1-test'), $this->transport)), new SentimentParameters(),
+            $start, null, null, null, null, null, $this->faendal);
+        $html = SentimentReport::html([$entry], 'Faendal', []);
+        self::assertStringContainsString('From the bio seed (relation: father): Love 65, Affection 65.', $html);
+        self::assertStringContainsString('Child Of', $html);
     }
 
     /** Stores a written diary entry of an NPC. */
