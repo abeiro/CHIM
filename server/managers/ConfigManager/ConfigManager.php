@@ -161,6 +161,7 @@ final class ConfigManager
     // Sentiment numbers an NPC, a profile or Global can tune (SentimentParameters reads them).
     public const SENTIMENTS_REACTION_STRENGTH = 'sentiments.reaction_strength';
     public const SENTIMENTS_MIN_REACTION = 'sentiments.min_reaction';
+    public const SENTIMENTS_NPC_REACTION_STRENGTH = 'sentiments.npc_reaction_strength';
     public const SENTIMENTS_FADE_DAYS = 'sentiments.fade_days';
     public const SENTIMENTS_PROMPT_MIN_FEELING = 'sentiments.prompt_min_feeling';
     public const SENTIMENTS_PROMPT_FEELINGS = 'sentiments.prompt_feelings';
@@ -1435,6 +1436,11 @@ final class ConfigManager
             'unit' => 'factor',
             'type' => 'float', 'range' => [0.1, 20.0], 'default' => 4.0, 'scopes' => self::EVERY_SCOPE,
             'description' => 'How strongly one line, diary entry or thought moves the sentiments at first. Each change is (score - 2) x this, divided by the square root of the interactions so far plus one, so long-held feelings move less. Applies to new evaluations; recalculate to apply it to the past.',
+        ],
+        self::SENTIMENTS_NPC_REACTION_STRENGTH => [
+            'unit' => 'factor',
+            'type' => 'float', 'range' => [0.1, 20.0], 'default' => 6.0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Reaction strength of the sentiments between NPCs (Learn Between NPCs), in place of the reaction strength toward the player: NPCs usually meet less, so each interaction weighs more. Applies to new evaluations; recalculate the pair to apply it to the past.',
         ],
         self::SENTIMENTS_MIN_REACTION => [
             'unit' => 'factor',

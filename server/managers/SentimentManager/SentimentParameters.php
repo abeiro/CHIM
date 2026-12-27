@@ -28,6 +28,7 @@ final readonly class SentimentParameters
      * @param int $hirerFadeGamets Game time for the Hirer label to fade.
      * @param int $promptMinFeeling Feelings below this stay out of the prompt.
      * @param int $promptFeelings The strongest feelings named in the prompt; 0 names only the labels.
+     * @param float $npcReactionStrength The reaction strength toward other NPCs (see towardNpc()).
      */
     public function __construct(
         public float $reactionStrength = SentimentRules::INITIAL_MULTIPLIER,
@@ -39,8 +40,9 @@ final readonly class SentimentParameters
         public int $hirerFadeGamets = SentimentClassifier::HIRER_DECAY_GAMETS,
         public int $promptMinFeeling = 15,
         public int $promptFeelings = 5,
+        public float $npcReactionStrength = 6.0,
     ) {
-        if (!is_finite($reactionStrength) || $reactionStrength <= 0 || !is_finite($minimumReaction) || $minimumReaction < 0
+        if (!is_finite($reactionStrength) || $reactionStrength <= 0 || !is_finite($npcReactionStrength) || $npcReactionStrength <= 0 || !is_finite($minimumReaction) || $minimumReaction < 0
             || $fadeGamets < 0 || $combatStrength < 0 || $combatRecovery < 0 || $combatRecovery > 1
             || $repeatedDiaryFactor < 0 || $hirerFadeGamets <= 0 || $promptMinFeeling < 0 || $promptMinFeeling > 100
             || $promptFeelings < 0 || $promptFeelings > count(SentimentClassifier::DIMENSIONS)) {
@@ -49,13 +51,15 @@ final readonly class SentimentParameters
     }
 
     /**
-     * The parameters of one NPC: its own settings, else its profile's, NPC defaults, then Global.
+     * The parameters of one NPC: its own settings, else its profile's, NPC defaults, then Global. With $targetId (an
+     * NPC -> NPC pair) the reaction strength is the NPC one (towardNpc()).
      */
-    public static function forCharacter(ConfigManager $config, int $characterId): self
+    public static function forCharacter(ConfigManager $config, int $characterId, ?int $targetId = null): self
     {
         $values = $config->valuesForCharacterNow(
             $characterId,
             ConfigManager::SENTIMENTS_REACTION_STRENGTH,
+            ConfigManager::SENTIMENTS_NPC_REACTION_STRENGTH,
             ConfigManager::SENTIMENTS_MIN_REACTION,
             ConfigManager::SENTIMENTS_FADE_DAYS,
             ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING,
@@ -64,13 +68,26 @@ final readonly class SentimentParameters
         $defaults = new self();
         $number = static fn (string $key, float $default): float => is_int($values[$key] ?? null) || is_float($values[$key] ?? null) ? (float) $values[$key] : $default;
 
-        return new self(
+        $parameters = new self(
             reactionStrength: $number(ConfigManager::SENTIMENTS_REACTION_STRENGTH, $defaults->reactionStrength),
             minimumReaction: $number(ConfigManager::SENTIMENTS_MIN_REACTION, $defaults->minimumReaction),
             fadeGamets: (int) round($number(ConfigManager::SENTIMENTS_FADE_DAYS, $defaults->fadeDays()) * WorldManager::GAMETS_PER_DAY),
             promptMinFeeling: (int) $number(ConfigManager::SENTIMENTS_PROMPT_MIN_FEELING, $defaults->promptMinFeeling),
             promptFeelings: (int) $number(ConfigManager::SENTIMENTS_PROMPT_FEELINGS, $defaults->promptFeelings),
+            npcReactionStrength: $number(ConfigManager::SENTIMENTS_NPC_REACTION_STRENGTH, $defaults->npcReactionStrength),
         );
+
+        return $targetId === null ? $parameters : $parameters->towardNpc();
+    }
+
+    /**
+     * The same parameters for feelings toward another NPC: the NPC reaction strength in place of the player's. The
+     * minimum reaction stays shared: with few interactions the multiplier stays far above it.
+     */
+    public function towardNpc(): self
+    {
+        return new self($this->npcReactionStrength, $this->minimumReaction, $this->fadeGamets, $this->combatStrength, $this->combatRecovery,
+            $this->repeatedDiaryFactor, $this->hirerFadeGamets, $this->promptMinFeeling, $this->promptFeelings, $this->npcReactionStrength);
     }
 
     /**
@@ -98,12 +115,13 @@ final readonly class SentimentParameters
     /**
      * The values shown as the NPC's effective settings.
      *
-     * @return array{reaction_strength: float, min_reaction: float, fade_days: float, prompt_min_feeling: int, prompt_feelings: int}
+     * @return array{reaction_strength: float, npc_reaction_strength: float, min_reaction: float, fade_days: float, prompt_min_feeling: int, prompt_feelings: int}
      */
     public function summary(): array
     {
         return [
             'reaction_strength' => $this->reactionStrength,
+            'npc_reaction_strength' => $this->npcReactionStrength,
             'min_reaction' => $this->minimumReaction,
             'fade_days' => round($this->fadeDays(), 2),
             'prompt_min_feeling' => $this->promptMinFeeling,

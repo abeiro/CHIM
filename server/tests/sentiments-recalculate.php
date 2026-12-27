@@ -163,7 +163,7 @@ try {
         $off = $targetId === null ? !SentimentManager::enabledFor($config, $characterId) : !SentimentManager::pairEnabled($config, $characterId, $targetId);
         echo "=== {$npcName} (#{$characterId}) -> {$targetName}" . ($targetId === null ? '' : " (#{$targetId})")
             . ($off ? ($targetId === null ? ' [Sentiments off]' : ' [not learned: Learn Between NPCs or Sentiments off]') : '') . " ===\n";
-        $parameters = SentimentParameters::forCharacter($config, $characterId);
+        $parameters = SentimentParameters::forCharacter($config, $characterId, $targetId);
         echo 'Settings: ' . implode(', ', array_map(static fn (string $key, mixed $value): string => "{$key} {$value}", array_keys($parameters->summary()), $parameters->summary())) . "\n";
         $start = $targetId === null ? SentimentEngine::initialState() : SentimentWorker::pairStartState($config, $playthroughId, $characterId, $targetId);
         $entry = SentimentReport::replay($playthroughId, $characterId, $evaluator, $parameters, $start, $limit > 0 ? $limit : null, null,

@@ -2052,7 +2052,8 @@
             const number = value => typeof value === 'number' && Number.isFinite(value);
             if (settings && ['reaction_strength', 'min_reaction', 'fade_days', 'prompt_min_feeling', 'prompt_feelings'].every(key => number(settings[key]))) {
                 const fade = settings.fade_days === 0 ? 'never fade' : `fade over ${settings.fade_days} game ${settings.fade_days === 1 ? 'day' : 'days'}`;
-                line.textContent = `Effective settings: reaction strength ${settings.reaction_strength}, minimum reaction ${settings.min_reaction}, feelings ${fade}; the prompt names up to ${settings.prompt_feelings} feelings of at least ${settings.prompt_min_feeling}. Change them in Settings, the profile or this NPC.`;
+                const npcStrength = number(settings.npc_reaction_strength) ? ` (${settings.npc_reaction_strength} toward other NPCs)` : '';
+                line.textContent = `Effective settings: reaction strength ${settings.reaction_strength}${npcStrength}, minimum reaction ${settings.min_reaction}, feelings ${fade}; the prompt names up to ${settings.prompt_feelings} feelings of at least ${settings.prompt_min_feeling}. Change them in Settings, the profile or this NPC.`;
                 line.hidden = false;
             } else {
                 line.hidden = true;

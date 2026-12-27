@@ -160,7 +160,9 @@ final class SentimentRulesTest extends TestCase
         self::assertSame(16, $combat['after']['Hate'], 'round(2 * 4 * 2)');
         $hirer = new SentimentParameters(hirerFadeGamets: WorldManager::GAMETS_PER_DAY);
         self::assertSame(WorldManager::GAMETS_PER_DAY, (new \ReflectionProperty($hirer->classifier(), 'labelMetadata'))->getValue($hirer->classifier())['Hirer']['decay']['duration'] ?? null);
-        self::assertSame(['reaction_strength' => 4.0, 'min_reaction' => 0.9, 'fade_days' => 90.0, 'prompt_min_feeling' => 15, 'prompt_feelings' => 5], $defaults->summary());
+        self::assertSame(['reaction_strength' => 4.0, 'npc_reaction_strength' => 6.0, 'min_reaction' => 0.9, 'fade_days' => 90.0, 'prompt_min_feeling' => 15, 'prompt_feelings' => 5], $defaults->summary());
+        $npc = (new SentimentParameters(reactionStrength: 3.0, npcReactionStrength: 7.0, fadeGamets: 5))->towardNpc();
+        self::assertSame([7.0, 7.0, 5], [$npc->reactionStrength, $npc->npcReactionStrength, $npc->fadeGamets], 'only the reaction strength changes');
         $this->expectException(\InvalidArgumentException::class);
         new SentimentParameters(reactionStrength: 0.0);
     }

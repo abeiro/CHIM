@@ -701,7 +701,7 @@ final class EntityEditor
         $evaluator = new SentimentEvaluator($driver, true, true, !$ask, $target === null ? SentimentEvaluator::LOG_PURPOSE : SentimentEvaluator::NPC_LOG_PURPOSE);
         $budget = $ask ? ($target === null ? SentimentWorker::remainingBudget($config) : SentimentWorker::remainingNpcBudget($config)) : null;
         $limit = $ask ? min(self::REPORT_MAX_REQUESTS, $budget ?? self::REPORT_MAX_REQUESTS) : null;
-        $entry = SentimentReport::replay($playthroughId, $source, $evaluator, SentimentParameters::forCharacter($config, $source),
+        $entry = SentimentReport::replay($playthroughId, $source, $evaluator, SentimentParameters::forCharacter($config, $source, $target),
             SentimentRecalculation::startState($playthroughId, $source, $target), null, $limit, null, null, ContextEventDAO::findLatestGamets($playthroughId), $target);
         $notes = ["Save {$playthroughId}. Model: {$driver->getModel()}. Replayed from where the history of these sentiments starts, with the current settings: "
             . 'with unchanged settings it ends where the learned feelings are.'];
