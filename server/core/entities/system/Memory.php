@@ -340,7 +340,7 @@ class Memory extends AbstractMemory
      *
      * @param array{0: int, 1: int}|null $after
      * @param array{0: int, 1: int} $through
-     * @return list<array{gamets: int, gametm: int, text: string}>
+     * @return list<array{gamets: int, gametm: int, text: string, owner: ?string}>
      */
     public static function findForPlayerDiary(string $playthroughId, ?array $after, array $through, int $limit): array
     {

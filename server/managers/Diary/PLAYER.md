@@ -88,8 +88,8 @@ Nothing else is read or sent. That excludes:
 
 With **Everything since last entry** on in the Diary card (`diary.since_last_entry`, one value for every
 playthrough, off by default), the call also carries every
-lasting event the player was present for since the newest written entry, and the scene memories of
-those events (`DiaryHistory`: the newest 400 events and 100 memories, at most 40,000 characters).
+lasting event the player was present for since the newest written entry, and the memories of
+those events (shared ones and the ones an NPC keeps for itself, labelled with its name) (`DiaryHistory`: the newest 400 events and 100 memories, at most 40,000 characters).
 An automatic entry reads up to its time skip. The preview shows the added text as `history`, the
 categories list `since_last_entry`, and the entry is keyed and dated by the newest thing sent.
 Turning it on or off needs the standing consent again. A manual entry still needs one qualifying

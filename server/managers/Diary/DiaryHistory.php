@@ -85,7 +85,9 @@ final class DiaryHistory
         $total = 0;
         $found = Memory::findForPlayerDiary($playthroughId, $after === null ? null : [$after[0], $after[1]], $through, self::MAX_MEMORIES);
         foreach ($found as $memory) {
-            $text = mb_substr(trim($memory['text']), 0, self::MAX_LINE_CHARS);
+            // An NPC's own memory is told from its side, so it is labelled with its name.
+            $text = ($memory['owner'] === null ? '' : "As {$memory['owner']} remembers it: ")
+                . mb_substr(trim($memory['text']), 0, self::MAX_LINE_CHARS);
             if ($total + mb_strlen($text) > self::MAX_MEMORY_CHARS) {
                 break;
             }
@@ -99,7 +101,7 @@ final class DiaryHistory
             $blocks[] = "Everything else that happened {$since}, oldest first:\n" . implode("\n", array_reverse($events));
         }
         if ($memories !== []) {
-            $blocks[] = "What you remember " . ($after === null ? 'so far' : 'from the time since the last diary entry') . ", oldest first:\n" . implode("\n", array_reverse($memories));
+            $blocks[] = "Memories of scenes you were in " . ($after === null ? 'so far' : 'since the last diary entry') . ", oldest first:\n" . implode("\n", array_reverse($memories));
         }
 
         return ['blocks' => $blocks, 'newest' => $newest];
