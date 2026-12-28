@@ -322,6 +322,7 @@ final class PlayerDiaries
             'enabled' => $settings['enabled'],
             'after_sleep' => $settings['after_sleep'],
             'after_wait' => $settings['after_wait'],
+            'since_last_entry' => DiaryHistory::enabled(),
             'revision' => $settings['revision'],
             'updated_at' => $settings['updated_at'],
             'standing_consent' => [
@@ -365,7 +366,7 @@ final class PlayerDiaries
         $input = self::input(
             $values,
             ['playthrough_id', 'session_id', 'revision', 'enabled', 'after_sleep', 'after_wait', 'standing_consent'],
-            ['consent_fingerprint']
+            ['consent_fingerprint', 'since_last_entry']
         );
         $consent = null;
         if ($input['standing_consent'] === true) {
@@ -380,7 +381,13 @@ final class PlayerDiaries
         $saved = PlayerDiary::saveSettings($input['playthrough_id'], $input['session_id'], $input['revision'], $input['enabled'],
             $input['after_sleep'], $input['after_wait'], $consent, $input['standing_consent'] === self::KEEP_CONSENT);
 
-        return ['changed' => $saved['changed']] + $this->settings(['playthrough_id' => $input['playthrough_id'], 'session_id' => $input['session_id']]);
+        // Not a playthrough switch: one Global value, saved from the same card.
+        $toggled = isset($input['since_last_entry']) && $input['since_last_entry'] !== DiaryHistory::enabled();
+        if ($toggled) {
+            (new ConfigManager())->set(ConfigManager::DIARY_SINCE_LAST_ENTRY, $input['since_last_entry']);
+        }
+
+        return ['changed' => $saved['changed'] || $toggled] + $this->settings(['playthrough_id' => $input['playthrough_id'], 'session_id' => $input['session_id']]);
     }
 
     /**
@@ -753,11 +760,11 @@ final class PlayerDiaries
      */
     private static function history(string $playthroughId, array $through, array $sources): array
     {
-        if (!DiaryHistory::enabled(null)) {
+        if (!DiaryHistory::enabled()) {
             return ['blocks' => [], 'newest' => null];
         }
 
-        return DiaryHistory::read($playthroughId, null, PlayerDiary::readLastEntryMoment($playthroughId, $through), $through,
+        return DiaryHistory::read($playthroughId, PlayerDiary::readLastEntryMoment($playthroughId, $through), $through,
             array_column($sources, 'event_id'));
     }
 
@@ -768,7 +775,7 @@ final class PlayerDiaries
      */
     private static function categories(): array
     {
-        return self::SOURCE_CATEGORIES + (DiaryHistory::enabled(null)
+        return self::SOURCE_CATEGORIES + (DiaryHistory::enabled()
             ? ['since_last_entry' => 'Every event, line and memory your character saw since its last diary entry.'] : []);
     }
 
@@ -779,7 +786,7 @@ final class PlayerDiaries
      */
     private static function notSent(): array
     {
-        return DiaryHistory::enabled(null) ? self::NOT_SENT_SINCE_LAST_ENTRY : self::NOT_SENT;
+        return DiaryHistory::enabled() ? self::NOT_SENT_SINCE_LAST_ENTRY : self::NOT_SENT;
     }
 
     /**
@@ -878,7 +885,7 @@ final class PlayerDiaries
             $valid = match ($key) {
                 'playthrough_id', 'session_id', 'operation_id' => is_string($value) && self::isUuid($value),
                 'source_fingerprint', 'consent_fingerprint' => is_string($value) && preg_match('/\A[0-9a-f]{64}\z/', $value) === 1,
-                'consent', 'enabled', 'after_sleep', 'after_wait' => is_bool($value),
+                'consent', 'enabled', 'after_sleep', 'after_wait', 'since_last_entry' => is_bool($value),
                 'standing_consent' => is_bool($value) || $value === self::KEEP_CONSENT,
                 'revision' => is_int($value) && $value >= 0,
                 'limit' => is_int($value) && $value >= 1 && $value <= PlayerDiary::MAX_READ_ENTRIES,

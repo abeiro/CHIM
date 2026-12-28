@@ -132,14 +132,15 @@
         const consent = answer.standing_consent;
         const connector = answer.connector;
         const policy = answer.source_policy;
-        if (!['enabled', 'after_sleep', 'after_wait'].every((key) => isBool(answer[key])) || !isCount(answer.revision)
+        if (!['enabled', 'after_sleep', 'after_wait', 'since_last_entry'].every((key) => isBool(answer[key])) || !isCount(answer.revision)
             || !consent || !isBool(consent.granted) || !isBool(consent.current)
             || (answer.consent_fingerprint !== null && !isFingerprint(answer.consent_fingerprint))
             || (connector !== null && !(connector && typeof connector === 'object' && isTextOrNull(connector.label) && isTextOrNull(connector.host)))
             || !policy || !policy.categories || typeof policy.categories !== 'object' || !Array.isArray(policy.not_sent)
             || (answer.playthrough_id !== undefined && answer.playthrough_id !== state.playthroughId)) throw failure('invalid');
         return {
-            switches: { enabled: answer.enabled, after_sleep: answer.after_sleep, after_wait: answer.after_wait },
+            switches: { enabled: answer.enabled, after_sleep: answer.after_sleep, after_wait: answer.after_wait,
+                since_last_entry: answer.since_last_entry },
             revision: answer.revision,
             consent: { granted: consent.granted, current: consent.granted && consent.current, grantedAt: when(consent.granted_at) },
             fingerprint: answer.consent_fingerprint,
@@ -218,6 +219,7 @@
                             <label class="checkbox"><input type="checkbox" data-setting="enabled" aria-describedby="${id}-auto-note"> Diary on</label>
                             <label class="checkbox"><input type="checkbox" data-setting="after_sleep" aria-describedby="${id}-auto-note"> Write after sleeping</label>
                             <label class="checkbox"><input type="checkbox" data-setting="after_wait" aria-describedby="${id}-wait-note ${id}-auto-note"> Also after waiting</label>
+                            <label class="checkbox"><input type="checkbox" data-setting="since_last_entry"> Everything since last entry</label>
                         </div>
                         <p class="muted player-diary-note" id="${id}-wait-note" data-role="wait-note"></p>
                         <p class="muted player-diary-note" role="status" id="${id}-auto-note" data-role="auto-note"></p>
@@ -375,8 +377,9 @@
         if (!saved) return;
         // Saving or changing consent while an entry is being written would stop it, so both wait for it.
         const locked = busy.save || busy.consent || busy.manual;
-        for (const key of ['enabled', 'after_sleep', 'after_wait']) view.checks[key].checked = draft[key];
+        for (const key of ['enabled', 'after_sleep', 'after_wait', 'since_last_entry']) view.checks[key].checked = draft[key];
         view.checks.enabled.disabled = locked;
+        view.checks.since_last_entry.disabled = locked || !draft.enabled;
         // A child under an off parent is greyed out, never cleared: its stored value is kept and saved back as it is.
         view.checks.after_sleep.disabled = locked || !draft.enabled;
         view.checks.after_wait.disabled = locked || !draft.enabled || !draft.after_sleep;
@@ -698,7 +701,8 @@
             view: {
                 loadStatus: find('load-status'), loadError: find('load-error'), reloadRow: find('reload-row'), reload: find('reload'),
                 body: find('body'), save: find('save'), revert: find('revert'), saveStatus: find('save-status'), saveError: find('save-error'),
-                checks: { enabled: check('enabled'), after_sleep: check('after_sleep'), after_wait: check('after_wait') },
+                checks: { enabled: check('enabled'), after_sleep: check('after_sleep'), after_wait: check('after_wait'),
+                    since_last_entry: check('since_last_entry') },
                 autoNote: find('auto-note'), waitNote: find('wait-note'), destinationNote: find('destination-note'),
                 connector: find('connector'), host: find('host'), categories: find('categories'), notSent: find('not-sent'),
                 consentState: find('consent-state'), grant: find('grant'), revoke: find('revoke'),

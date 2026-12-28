@@ -431,16 +431,11 @@ final class RequestedDiaries
         $digest = RequestedDiary::sourceDigest($input['character_id'], $sources);
         // The previous page and the recollections since it, up to the newest line, are sent too and so are consented to.
         $newest = $sources === [] ? null : $sources[array_key_last($sources)];
-        $context = [];
-        if ($newest !== null) {
-            $lastPage = RequestedDiary::readLastPage($input['playthrough_id'], $input['character_id'], [$newest['gamets'], $newest['gametm']]);
-            $context = self::storyContext($input['character_id'], $lastPage, $newest['gamets']);
-            if (DiaryHistory::enabled($input['character_id'])) {
-                array_push($context, ...DiaryHistory::read($input['playthrough_id'], $input['character_id'],
-                    $lastPage === null ? null : [$lastPage['gamets'], $lastPage['gametm'], $lastPage['last_event_id'] ?? PHP_INT_MAX],
-                    [PHP_INT_MAX, PHP_INT_MAX], array_column($sources, 'event_id'))['blocks']);
-            }
-        }
+        $context = $newest === null ? [] : self::storyContext(
+            $input['character_id'],
+            RequestedDiary::readLastPage($input['playthrough_id'], $input['character_id'], [$newest['gamets'], $newest['gametm']]),
+            $newest['gamets']
+        );
 
         return [
             'subject' => $subject,
