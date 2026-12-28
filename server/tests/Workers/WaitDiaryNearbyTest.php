@@ -123,89 +123,35 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
-     * Requested diaries can use dialogue the NPC heard or witnessed, while automatic diaries keep their reply-only source rule.
+     * A requested diary reads the NPC's whole history, what it heard and saw included, not what it was away from.
      */
-    public function testRequestedDiaryIncludesDialogueWhereNpcListenedOrWasPresent(): void
+    public function testRequestedDiaryReadsTheSameHistoryAsAnAutomaticOne(): void
     {
         $lydia = $this->author('Lydia', '00000021');
         $faendal = $this->author('Faendal', '00000022');
-        $reply = $this->line($lydia, 'I will keep watch.', 1000);
-        $heard = $this->lineWithParticipants([
-            ['player' => true, 'role' => 'speaker'],
-            ['character_id' => $lydia, 'role' => 'listener'],
-        ], 'The road is dangerous.', 1001, 'Varek', 'Lydia');
-        $witnessed = $this->lineWithParticipants([
-            ['player' => true, 'role' => 'speaker'],
-            ['character_id' => $faendal, 'role' => 'listener'],
-            ['character_id' => $lydia, 'role' => 'present'],
-        ], 'We should leave at dawn.', 1002, 'Varek', 'Faendal');
-        $overheard = $this->lineWithParticipants([
-            ['character_id' => $faendal, 'role' => 'speaker'],
-            ['character_id' => $this->author('Camilla', '00000023'), 'role' => 'listener'],
-            ['character_id' => $lydia, 'role' => 'present'],
-        ], 'A conversation Lydia overheard.', 1003, 'Faendal', 'Camilla');
-        $unrelated = $this->lineWithParticipants([
-            ['character_id' => $faendal, 'role' => 'speaker'],
-            ['character_id' => $this->author('Sven', '00000024'), 'role' => 'listener'],
-        ], 'A conversation Lydia did not hear.', 1004);
-
-        self::assertSame(
-            [$reply],
-            array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id')
-        );
-        self::assertSame(
-            [$reply, $heard, $witnessed, $overheard],
-            array_column(RequestedDiary::readSources(
-                WorkerDatabase::PLAYTHROUGH,
-                $lydia,
-                includeNpcInConversation: true
-            ), 'event_id')
-        );
-        self::assertNotContains(
-            $unrelated,
-            array_column(RequestedDiary::readSources(
-                WorkerDatabase::PLAYTHROUGH,
-                $lydia,
-                includeNpcInConversation: true
-            ), 'event_id')
-        );
-        $preview = (new RequestedDiaries())->preview($this->diarySubject($lydia));
-        $contextLines = array_column($preview['sources'], 'context_line');
-        self::assertStringContainsString('The diarist ("Lydia") is the speaker', $contextLines[0]);
-        self::assertStringContainsString('the player (named "Varek")', $contextLines[1]);
-        self::assertStringContainsString('The diarist ("Lydia") is the listener', $contextLines[1]);
-        self::assertStringContainsString('The diarist ("Lydia") was present as a witness', $contextLines[2]);
-        self::assertStringContainsString('third-party speaker "Faendal" (not the diarist)', $contextLines[3]);
-        self::assertStringContainsString('third-party listener "Camilla" (not the diarist)', $contextLines[3]);
-        self::assertStringContainsString('"A conversation Lydia overheard."', $contextLines[3]);
-    }
-
-    /**
-     * The requested diary reads the player's own lines to the NPC and keeps stored Recent developments; automatic ones do not read player lines.
-     */
-    public function testRequestedDiaryIncludesPlayerInputAndRecentDevelopments(): void
-    {
-        $lydia = $this->author('Lydia', '00000021');
         $this->database->connection->executeStatement(
             "UPDATE core_npc SET dynamic_profile = 0, extended_data = CAST(? AS JSONB) WHERE character_id = ?",
             [json_encode(['dynamic_biography' => ['text' => 'Lydia now trusts Varek with her life.']], JSON_THROW_ON_ERROR), $lydia]
         );
         $reply = $this->line($lydia, 'I will keep watch.', 1000);
-        $record = fn (array $payload, int $gamets): int => (int) ContextEvent::record(
-            WorkerDatabase::PLAYTHROUGH, 'dialogue', $gamets, 0, 'spoken',
-            [['player' => true, 'role' => 'speaker'], ['character_id' => $lydia, 'role' => 'listener']], null, [],
-            $payload, ['speech_confirmation' => 'confirmed', 'reason' => 'player_input'], null, null, new DateTimeImmutable()
-        )->getId();
-        $said = $record(['text' => 'Let us rest here.', 'speaker_name' => 'Varek', 'input_mode' => 'voice'], 1001);
-        $record(['text' => 'Translated line.', 'speaker_name' => 'Varek', 'input_mode' => 'standard',
-            'translation' => ['provider' => 'x', 'text' => 'y']], 1002);
+        $heard = $this->lineWithParticipants([
+            ['player' => true, 'role' => 'speaker'],
+            ['character_id' => $lydia, 'role' => 'listener'],
+        ], 'The road is dangerous.', 1001, 'Varek', 'Lydia');
+        $overheard = $this->lineWithParticipants([
+            ['character_id' => $faendal, 'role' => 'speaker'],
+            ['character_id' => $this->author('Camilla', '00000023'), 'role' => 'listener'],
+            ['character_id' => $lydia, 'role' => 'present'],
+        ], 'A conversation Lydia overheard.', 1002, 'Faendal', 'Camilla');
+        $this->lineWithParticipants([
+            ['character_id' => $faendal, 'role' => 'speaker'],
+            ['character_id' => $this->author('Sven', '00000024'), 'role' => 'listener'],
+        ], 'A conversation Lydia did not hear.', 1003);
 
-        self::assertSame([$reply], array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id'));
         $preview = (new RequestedDiaries())->preview($this->diarySubject($lydia));
-        self::assertSame([$reply, $said], array_column($preview['sources'], 'event_id'));
-        $lines = array_column($preview['sources'], 'context_line');
-        self::assertStringContainsString('Speaker: the player (named "Varek")', $lines[1]);
-        self::assertStringContainsString('The diarist ("Lydia") is the listener', $lines[1]);
+
+        self::assertSame([$reply, $heard, $overheard], array_column($preview['sources'], 'event_id'));
+        self::assertStringContainsString('Faendal (to Camilla): A conversation Lydia overheard.', $preview['sources'][2]['text']);
         self::assertStringContainsString('"recent_developments":"Lydia now trusts Varek with her life."', $preview['profile_context']);
     }
 
@@ -283,7 +229,7 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame(['system', 'user', 'user', 'user'], array_column($messages, 'role'));
         self::assertSame($preview['profile_context'], $messages[1]['content']);
         self::assertStringStartsWith("Historical context, in chronological order (oldest first):\n", $messages[2]['content']);
-        self::assertStringContainsString("\n1. " . $preview['sources'][0]['context_line'], $messages[2]['content']);
+        self::assertMatchesRegularExpression('/\n1\. \[[^\]]+\] ' . preg_quote($preview['sources'][0]['text'], '/') . '/u', $messages[2]['content']);
         self::assertStringStartsWith('Instruction: Roleplay as Lydia', $messages[3]['content']);
         self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, $messages[3]['content']);
     }
@@ -353,29 +299,11 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame([$lydia => 'written'], $result['authors']);
         $messages = json_decode($this->transport->requestBodies[0], true, 512, JSON_THROW_ON_ERROR)['messages'];
         $sent = implode("\n", array_column($messages, 'content'));
-        self::assertStringContainsString('Your recollections since your previous diary page', $sent);
-        self::assertStringContainsString('the cold road out of Riverwood', $sent);
+        // One timeline: the recollection (1500) comes before the line said after it (2000).
+        self::assertMatchesRegularExpression('/\n1\. \[[^\n]*the cold road out of Riverwood[^\n]*\n2\. \[[^\n]*I will keep watch/', $sent);
         self::assertStringNotContainsString('swearing her oath', $sent);
         self::assertStringNotContainsString('has not happened yet', $sent);
         self::assertStringContainsString(RequestedDiaries::PRIVATE_DIARY, end($messages)['content']);
-    }
-
-    /**
-     * A line of a group conversation (metadata multichat) is a diary line like any other.
-     */
-    public function testRequestedDiaryKeepsGroupConversationLines(): void
-    {
-        $lydia = $this->author('Lydia', '00000021');
-        $event = (int) ContextEvent::record(
-            WorkerDatabase::PLAYTHROUGH, 'dialogue', 1000, 0, 'spoken',
-            [['character_id' => $lydia, 'role' => 'speaker'], ['player' => true, 'role' => 'listener']], null, [],
-            ['text' => 'We talk all together now.'],
-            ['speech_confirmation' => 'confirmed', 'reason' => 'played', 'message_id' => 1000,
-                'playback_session_id' => self::SESSION, 'multichat' => true],
-            null, null, new DateTimeImmutable()
-        )->getId();
-
-        self::assertSame([$event], array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id'));
     }
 
     /**
