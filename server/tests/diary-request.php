@@ -64,7 +64,7 @@ try {
     $diaries = new RequestedDiaries();
     $preview = $diaries->preview($input);
     if ($preview['sources'] === []) {
-        fwrite(STDERR, "No eligible spoken dialogue is available for this NPC.\n");
+        fwrite(STDERR, "No history is available for this NPC.\n");
         exit(1);
     }
     if ($preview['entry'] !== null) {
@@ -78,9 +78,9 @@ try {
         $preview['connector_label'] ?? '(unlabeled)',
         $preview['connector_host'] ?? '(unknown host)'
     );
-    echo "\nProfile context:\n", $preview['profile_context'], "\n\nDialogue sources:\n";
+    echo "\nProfile context:\n", $preview['profile_context'], "\n\nHistory lines:\n";
     foreach ($preview['sources'] as $index => $source) {
-        printf("%d. %s\n", $index + 1, $source['context_line']);
+        printf("%d. %s\n", $index + 1, $source['text']);
     }
     echo "\nSend this profile and dialogue to the connector and write a diary page? [y/N] ";
     $answer = fgets(STDIN);
