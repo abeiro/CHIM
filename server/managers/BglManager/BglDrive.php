@@ -53,7 +53,7 @@
  * destination. Any other NPC is released there (reason arrived) and goes back to its own AI.
  *
  * Refusals of a proposal (rejection_reason): not_driven, unknown_place,
- * already_there, already_staying, no_place, no_home, already_home, too_tired,
+ * already_there, already_staying, no_place, no_home, already_home, too_tired, find_repeated,
  * going_home (a travel to another place while a return home is under way)
  * (a new travel past bgl.needs.max_awake_hours awake). Failures of the
  * game call keep the game's code (no_free_slot, has_order, player_teammate, ...).
@@ -111,6 +111,10 @@ final class BglDrive
     // Where any actors are now, roster or not; and the actors of a name the game knows.
     public const POSITION_METHOD = 'bgl.position.get';
     public const ACTOR_FIND_METHOD = 'bgl.actor.find';
+
+    // Trips an NPC may make to find the same person within this many game hours; the next one is refused (find_repeated).
+    private const MAX_FIND_TRIPS = 2;
+    private const FIND_TRIPS_HOURS = 12;
     // Two places at most one exterior cell apart are next to each other (isPlayerClose).
     public const CLOSE_RADIUS = 4096.0;
     // Actors of one name the game is asked about at most.
@@ -464,6 +468,8 @@ final class BglDrive
         $findName = null;
         // The person a find in the same place goes to: the NPC keeps to the place, close to that person.
         $near = null;
+        // The actor of the person a find travels to, so the arrival can walk over to them.
+        $findActor = null;
         $control = $this->config->explain(ConfigManager::BGL_CONTROL, $characterId);
         $driven = $control['value'] === 'drive';
         if (!$driven && !$requested) {
@@ -497,9 +503,13 @@ final class BglDrive
                 $row['rejection_reason'] = 'too_tired';
                 // The refusal still says whom the NPC wanted to find, not "somewhere".
                 $row['args']['find'] = $seen['name'];
+            } elseif (!$requested && $this->findTrips($playthroughId, $characterId, $seen['name'], $gamets) >= self::MAX_FIND_TRIPS) {
+                $row['rejection_reason'] = 'find_repeated';
+                $row['args']['find'] = $seen['name'];
             } else {
                 $target = $seen['location_id'];
                 $findName = $seen['name'];
+                $findActor = $seen['actor'] ?? ($seen['character_id'] === null ? null : self::firstActor($seen['character_id']));
             }
         } elseif ($action['name'] === self::RETURN_HOME) {
             $target = $home;
@@ -558,6 +568,9 @@ final class BglDrive
             }
             if ($findName !== null) {
                 $row['args']['find'] = $findName;
+            }
+            if ($findActor !== null) {
+                $row['args']['find_actor'] = $findActor;
             }
             if ($near !== null) {
                 $row['args']['near'] = $near;
@@ -1167,7 +1180,10 @@ final class BglDrive
             return;
         }
         $capture = Playthrough::captureWorkerControl();
-        $row = $this->propose($playthroughId, $characterId, $now, ['name' => self::STAY, 'reason' => 'arrived'], $target, []);
+        // A trip to find someone ends beside them when they are still around; asked before the stay is stored.
+        $near = $this->followTarget($state, $target, $capture);
+        $arrival = ['name' => self::STAY, 'reason' => 'arrived'] + ($near === null ? [] : ['intent' => 'socialize']);
+        $row = $this->propose($playthroughId, $characterId, $now, $arrival, $target, []);
         // The stay is now the NPC's state, so this trip arrives once, whatever the game says to the stay.
         if ($row['status'] === BglHistory::PROPOSED) {
             Playthrough::withCurrentWorkerCapture($capture, fn () => $this->recordTravel($playthroughId, $characterId, $state, 'arrived'));
@@ -1177,9 +1193,71 @@ final class BglDrive
         if ($row['status'] === BglHistory::PROPOSED && !empty($state['args']['find'])) {
             $row['args']['came_for'] = (string) $state['args']['find'];
         }
-        $this->execute($row, $actors);
+        if ($near === null || $row['status'] !== BglHistory::PROPOSED) {
+            $this->execute($row, $actors);
+        } elseif ($this->execute(['args' => ['near' => $near] + $row['args']] + $row, $actors)['status'] === BglHistory::FAILED) {
+            // The game cannot walk to that person: a plain stay, once.
+            $plain = $this->propose($playthroughId, $characterId, $now, ['name' => self::STAY, 'reason' => 'arrived'], $target, []);
+            if (!empty($state['args']['find'])) {
+                $plain['args']['came_for'] = (string) $state['args']['find'];
+            }
+            $this->execute($plain, $actors);
+        }
         // The NPC decides what to do there now, in a run of its own: sell at this market, find someone, eat or sleep.
         BglTask::addManualRun($playthroughId, $characterId, $now);
+    }
+
+    /**
+     * Returns the actor of the person a find travelled to when the game places them in or around the target now, or null.
+     *
+     * The game is asked at most once per trip: the travel is marked first, so neither a failed stay nor a later pass
+     * over the same trip walks after that person again. A game that does not answer gives a plain arrival.
+     *
+     * @param array<string, mixed> $state The executed travel.
+     * @param array<string, mixed> $capture The worker's save/load guard.
+     * @return array{plugin: string, refid: string}|null
+     */
+    private function followTarget(array $state, int $target, array $capture): ?array
+    {
+        $actor = $state['args']['find_actor'] ?? null;
+        if (!is_string($actor['plugin'] ?? null) || !is_string($actor['refid'] ?? null) || !empty($state['args']['followed'])) {
+            return null;
+        }
+        $marked = Playthrough::withCurrentWorkerCapture($capture, static fn (): bool => BglHistory::finish((int) $state['id'],
+            BglHistory::EXECUTED, null, ['followed' => true] + $state['args'], BglHistory::EXECUTED));
+        if (($marked['result'] ?? false) !== true) {
+            return null;
+        }
+        try {
+            $answer = $this->callGame(self::POSITION_METHOD, ['actors' => [self::actorParam($actor)]]);
+        } catch (GameRpcException $exception) {
+            Logger::log(Logger::DEBUG, 'BglDrive', "The game could not say where {$state['args']['find']} is: {$exception->getMessage()}");
+
+            return null;
+        }
+        if (in_array(0, is_array($answer['missing'] ?? null) ? $answer['missing'] : [], true)) {
+            return null;
+        }
+        $locationId = BglManager::createDefault()->placeOfSample($answer['samples'][0] ?? null);
+
+        return $this->isHere($target, $locationId) ? ['plugin' => $actor['plugin'], 'refid' => $actor['refid']] : null;
+    }
+
+    /**
+     * Counts the trips an NPC set out on lately to find a person; the same trip sent again is not another one.
+     */
+    private function findTrips(string $playthroughId, int $characterId, string $name, int $now): int
+    {
+        $since = $now - self::FIND_TRIPS_HOURS * BglPositionResolver::GAMETS_PER_HOUR;
+        $trips = 0;
+        foreach (BglHistory::findRecent($playthroughId, $characterId, 60) as $row) {
+            if ($row['action'] === self::TRAVEL && $row['status'] === BglHistory::EXECUTED && ($row['args']['find'] ?? null) === $name
+                && empty($row['args']['repeat']) && (int) $row['gamets'] > $since) {
+                $trips++;
+            }
+        }
+
+        return $trips;
     }
 
     /**

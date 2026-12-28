@@ -1076,7 +1076,13 @@ resends keep that target. The prompt says the NPC is with that person, the
 same find again is `already_staying`, and a plain stay leaves their side.
 Refusals: `unknown_npc` (not on the roster, or the NPC itself),
 `already_there` (the person in the same place has no actor the game knows),
-`already_staying`, `too_tired`, `no_place`.
+`already_staying`, `too_tired`, `no_place`, `find_repeated`.
+
+A trip made by `find` keeps the person's actor (`find_actor`). On arrival the game is asked once where that person is
+(`bgl.position.get`, the travel is marked `followed`): when they are in or around the place reached, the stay is beside
+them, else it is a plain stay. A walk the game refuses becomes one plain stay. To stop a run after run of trips, an NPC
+sets out to find the same person at most twice in 12 game hours; the next `find` is refused as `find_repeated`. A travel
+the player agreed in conversation is not limited.
 
 **Needs: the 8/8/8 day.** A stay carries an intent:
 `{"name": "stay", "intent": "sleep|eat|work|socialize|relax"}` (none, or an

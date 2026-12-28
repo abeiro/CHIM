@@ -1197,6 +1197,77 @@ final class BglDriveTest extends TestCase
         self::assertSame([], $calls);
     }
 
+    public function testArrivalOfAFindWalksOverToThePersonOnce(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $actors = [['plugin' => 'skyrim.esm', 'refid' => self::LYDIA]];
+        $roster = [['character_id' => $lydia, 'control' => 'drive', 'actors' => $actors]];
+        $where = '00018A56';
+        $refuse = false;
+        $asked = 0;
+        $targets = [];
+        $drive = new BglDrive(callGame: function (string $method, array $params, int $timeoutMs) use (&$where, &$refuse, &$asked, &$targets): array {
+            if ($method === BglDrive::POSITION_METHOD) {
+                $asked++;
+
+                return ['samples' => [['rid' => self::FARENGAR, 'gamets' => 9 * self::HOUR, 'loaded' => false, 'interior' => false,
+                    'worldspace_rid' => '0000003C', 'x' => 20100.5, 'y' => -9900.0, 'z' => 1200.0, 'location_rid' => $where]], 'missing' => []];
+            }
+            if ($method === BglDrive::DRIVE_METHOD) {
+                $targets[] = array_key_first($params['target']);
+                if ($refuse && isset($params['target']['reference'])) {
+                    throw new GameCallFailedException('target_not_found', 'refused');
+                }
+            }
+
+            return $this->game($method, $params, $timeoutMs);
+        });
+        $this->addPosition($farengar, self::HOUR, self::WHITERUN);
+        $find = fn (int $gamets): array => $drive->propose(self::PLAYTHROUGH, $lydia, $gamets,
+            ['name' => BglDrive::FIND, 'npc' => 'Farengar', 'reason' => 'news'], self::RIVERWOOD, []);
+        $arriveAt = function (array $trip, int $gamets) use ($drive, $actors, $roster, $lydia): array {
+            self::assertSame('executed', $drive->execute($trip, $actors)['status']);
+            $this->addPosition($lydia, $gamets, self::WHITERUN);
+            self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $roster, $gamets)['arrived']);
+            self::assertSame(0, $drive->supervise(self::PLAYTHROUGH, $roster, $gamets)['arrived']);
+
+            return $drive->state(self::PLAYTHROUGH, $lydia);
+        };
+
+        $trip = $find(2 * self::HOUR);
+        self::assertSame(['plugin' => 'skyrim.esm', 'refid' => self::FARENGAR], $trip['args']['find_actor']);
+        $stay = $arriveAt($trip, 3 * self::HOUR);
+        self::assertSame(['stay', self::FARENGAR, 'Farengar'], [$stay['action'], $stay['args']['near']['refid'] ?? null, $stay['args']['came_for']]);
+        // The fake game lists no slots, so later passes restore the stay with the same target.
+        self::assertSame(['location', 'reference'], array_slice($targets, 0, 2));
+        self::assertSame(1, $asked);
+
+        // Gone elsewhere: a plain arrival, and no second trip.
+        $where = '00013163';
+        $targets = [];
+        $stay = $arriveAt($find(4 * self::HOUR), 5 * self::HOUR);
+        self::assertSame(['stay', null], [$stay['action'], $stay['args']['near'] ?? null]);
+        self::assertSame(['location'], array_values(array_unique($targets)));
+        self::assertSame(2, $asked);
+
+        // A model that keeps asking for the same person is refused, however often it asks.
+        foreach ([6, 7, 8] as $hour) {
+            $refused = $find($hour * self::HOUR);
+            self::assertSame(['rejected', 'find_repeated', 'Farengar'], [$refused['status'], $refused['rejection_reason'], $refused['args']['find']]);
+        }
+
+        // Hours later it may try again; a game that cannot walk to the person gets one plain stay.
+        $where = '00018A56';
+        $refuse = true;
+        $targets = [];
+        $stay = $arriveAt($find(30 * self::HOUR), 31 * self::HOUR);
+        self::assertSame(['stay', 'executed', null], [$stay['action'], $stay['status'], $stay['args']['near'] ?? null]);
+        self::assertSame(['location', 'reference', 'location'], array_slice($targets, 0, 3));
+        self::assertCount(1, array_keys($targets, 'reference', true), 'the refused walk is not tried again');
+        self::assertSame(3, $asked);
+    }
+
     /**
      * A drive stored before homes were kept takes its home from the position just before it started; bgl.home wins when it names a place.
      */
