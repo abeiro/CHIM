@@ -16,7 +16,7 @@
  *       switches and standing consent of the loaded playthrough, and what the
  *       consent covers.
  *   /api/v1/player-diary/settings/save  {"playthrough_id", "session_id",
- *       "revision", "enabled", "after_sleep", "after_wait",
+ *       "revision", "enabled", "after_sleep", "after_wait", "since_last_entry"?,
  *       "standing_consent" (true, false or "keep"), "consent_fingerprint"?}
  *
  * api/index.php requires this script before the plugin host is built, so

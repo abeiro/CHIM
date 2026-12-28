@@ -1,11 +1,11 @@
 <?php
 
 /**
- * Reads everything a diary author saw and remembers since its last written entry, for diary.since_last_entry.
+ * Reads everything the player's character saw and remembers since the last written diary entry, for diary.since_last_entry.
  *
- * The events are the lasting lines the author's own dialogue history would
- * show (ContextManager::recentHistory()); for the player, only those it was
- * present for. The memories follow them. Both keep the newest that fit.
+ * The events are the lasting lines of the scene history the player was present
+ * for (ContextManager::recentHistory()). The memories follow them. Both keep
+ * the newest that fit.
  */
 declare(strict_types=1);
 
@@ -28,23 +28,22 @@ final class DiaryHistory
     private const MAX_MEMORY_CHARS = 8000;
 
     /**
-     * Tells whether the option is on for this NPC, or globally for the player (null).
+     * Tells whether the option is on.
      */
-    public static function enabled(?int $characterId): bool
+    public static function enabled(): bool
     {
-        return (new ConfigManager())->isOn(ConfigManager::DIARY_SINCE_LAST_ENTRY, $characterId);
+        return (new ConfigManager())->isOn(ConfigManager::DIARY_SINCE_LAST_ENTRY);
     }
 
     /**
      * Returns the prompt blocks and the newest event in them.
      *
-     * @param int|null $characterId The NPC, or null for the player.
      * @param array{int, int, int}|null $after The last entry's newest moment [gamets, gametm, event ID].
      * @param array{int, int} $through The moment to read up to [gamets, gametm].
      * @param list<int> $sentEventIds Events the prompt already carries.
      * @return array{blocks: list<string>, newest: ?array{event_id: int, gamets: int, gametm: int}}
      */
-    public static function read(string $playthroughId, ?int $characterId, ?array $after, array $through, array $sentEventIds): array
+    public static function read(string $playthroughId, ?array $after, array $through, array $sentEventIds): array
     {
         $lines = ContextManager::createDefault()->recentHistory(new DialogueContextRequest(
             $playthroughId,
@@ -52,9 +51,8 @@ final class DiaryHistory
             $through[1],
             maxEvents: self::MAX_EVENTS,
             maxTokens: self::MAX_TOKENS,
-            npcCharacterId: $characterId,
             withoutIdleActions: true,
-        ), withoutExpiring: true, playerWitnessed: $characterId === null, after: $after);
+        ), withoutExpiring: true, playerWitnessed: true, after: $after);
 
         $sent = array_flip($sentEventIds);
         $events = [];
@@ -85,7 +83,7 @@ final class DiaryHistory
 
         $memories = [];
         $total = 0;
-        $found = Memory::findForDiary($playthroughId, $characterId, $after === null ? null : [$after[0], $after[1]], $through, self::MAX_MEMORIES);
+        $found = Memory::findForPlayerDiary($playthroughId, $after === null ? null : [$after[0], $after[1]], $through, self::MAX_MEMORIES);
         foreach ($found as $memory) {
             $text = mb_substr(trim($memory['text']), 0, self::MAX_LINE_CHARS);
             if ($total + mb_strlen($text) > self::MAX_MEMORY_CHARS) {

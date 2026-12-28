@@ -19,6 +19,7 @@ without a row, including every new one, has every switch off and no consent.
 | `enabled` | master switch | The Player diary as a whole. Manual entries need it, and so do automatic ones. |
 | `after_sleep` | automatic | Enables automatic entries after sleeping and permits the wait switch below. |
 | `after_wait` | wait | Also writes after a completed wait when automatic entries are enabled. |
+| `since_last_entry` | (none) | Everything since the last entry, below. |
 | `standing_consent` | (none) | The fingerprint the player allowed for automatic entries, or null. |
 | `revision` | (none) | Moves on with every change; a save names the revision it read. |
 
@@ -85,7 +86,8 @@ Nothing else is read or sent. That excludes:
 
 ## Everything since the last entry
 
-With the Global setting `diary.since_last_entry` on (off by default), the call also carries every
+With **Everything since last entry** on in the Diary card (`diary.since_last_entry`, one value for every
+playthrough, off by default), the call also carries every
 lasting event the player was present for since the newest written entry, and the scene memories of
 those events (`DiaryHistory`: the newest 400 events and 100 memories, at most 40,000 characters).
 An automatic entry reads up to its time skip. The preview shows the added text as `history`, the
@@ -210,7 +212,7 @@ fixed text.
 | `player-diary/request` | the same, with `source_fingerprint`, `operation_id` (a new UUID) and `consent: true` | `{"created": true\|false, "entry": {...}}` |
 | `player-diary/entries` | `playthrough_id`, `session_id`, optional `limit` (1–20, default 10) | written entries of the loaded game, newest first |
 | `player-diary/settings` | `playthrough_id`, `session_id` | switches, `revision`, `standing_consent` (`granted`, `current`, `granted_at`), `consent_fingerprint`, `connector`, `source_policy`, `automatic_cooldown_seconds` |
-| `player-diary/settings/save` | `playthrough_id`, `session_id`, `revision`, `enabled`, `after_sleep`, `after_wait`, `standing_consent` (`true`, `false` or `"keep"`), and `consent_fingerprint` when granting | the settings, with `changed` |
+| `player-diary/settings/save` | `playthrough_id`, `session_id`, `revision`, `enabled`, `after_sleep`, `after_wait`, optional `since_last_entry`, `standing_consent` (`true`, `false` or `"keep"`), and `consent_fingerprint` when granting | the settings, with `changed` |
 
 Codes:
 
