@@ -135,4 +135,94 @@ final class WorkerSchedulerTest extends TestCase
         );
         $this->assertNull(WorkerSupervisor::lastJsonLine("Fatal error\n"));
     }
+
+    /**
+     * A run that found the game paused is tried again after 30 seconds, however often it happens.
+     */
+    public function testAPausedGameNeverGrowsTheWait(): void
+    {
+        $scheduler = new WorkerScheduler(['bgl-life'], 2, 30, 300);
+        for ($now = 0.0; $now < 150.0; $now += 30.0) {
+            $scheduler->record('bgl-life', WorkerReport::IDLE, 0, $now, true);
+            $this->assertSame($now + 30.0, $scheduler->dueAt('bgl-life'));
+        }
+        $scheduler->record('bgl-life', WorkerReport::IDLE, 0, 200.0);
+        $this->assertSame(230.0, $scheduler->dueAt('bgl-life'));
+    }
+
+    /**
+     * Running workers and the rest of their group wait; others do not. A signal during a run is kept.
+     */
+    public function testRunningWorkersAndTheirGroupWait(): void
+    {
+        $scheduler = new WorkerScheduler(['bgl-life', 'bgl-track', 'sentiments'], 2, 30, 300);
+        $scheduler->setExclusiveGroups([['bgl-life', 'bgl-track']]);
+
+        $scheduler->started('bgl-life');
+        $this->assertSame('sentiments', $scheduler->next(100.0));
+        $scheduler->started('sentiments');
+        $this->assertNull($scheduler->next(100.0));
+        $this->assertSame(1.0, $scheduler->secondsUntilNext(100.0));
+
+        $scheduler->wake('bgl-life', 101.0);
+        $scheduler->record('bgl-life', WorkerReport::IDLE, 0, 102.0);
+        $this->assertSame(102.0, $scheduler->dueAt('bgl-life'));
+        // The group is free again: the one that has waited longest goes first.
+        $this->assertSame('bgl-track', $scheduler->next(102.0));
+        $scheduler->started('bgl-track');
+        $scheduler->record('bgl-track', WorkerReport::IDLE, 0, 103.0);
+        $this->assertSame('bgl-life', $scheduler->next(103.0));
+    }
+
+    /**
+     * The supervisor starts workers without waiting for one another, never one twice or two of a group at once, and
+     * a stop waits for the runs in progress.
+     */
+    public function testSupervisorRunsWorkersSideBySide(): void
+    {
+        if (!function_exists('pcntl_signal') || !function_exists('posix_kill')) {
+            $this->markTestSkipped('pcntl and posix are needed.');
+        }
+        $directory = sys_get_temp_dir() . '/chim-supervisor-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $script = $directory . '/worker.php';
+        file_put_contents($script, <<<'PHP'
+<?php
+$name = $argv[1];
+$log = __DIR__ . '/runs.log';
+file_put_contents($log, "start $name " . microtime(true) . "\n", FILE_APPEND);
+usleep(['slow' => 1500000, 'stopper' => 700000][$name] ?? 200000);
+if ($name === 'stopper') {
+    posix_kill(posix_getppid(), SIGTERM);
+}
+file_put_contents($log, "end $name " . microtime(true) . "\n", FILE_APPEND);
+echo json_encode(['worker' => $name, 'status' => $name === 'quick' ? 'more_pending' : 'idle', 'units_done' => 0]), "\n";
+PHP);
+        $names = ['slow', 'quick', 'first', 'second', 'stopper'];
+        $scheduler = new WorkerScheduler($names, 0, 30, 300);
+        $scheduler->setExclusiveGroups([['first', 'second']]);
+        $supervisor = new WorkerSupervisor($scheduler, $names, 5, new WorkerWake($directory), script: $script);
+
+        $this->assertTrue($supervisor->run());
+
+        $runs = [];
+        foreach (file($directory . '/runs.log', FILE_IGNORE_NEW_LINES) as $line) {
+            [$event, $name, $time] = explode(' ', $line);
+            if ($event === 'start') {
+                $runs[$name][] = [(float) $time, null];
+            } else {
+                $runs[$name][array_key_last($runs[$name])][1] = (float) $time;
+            }
+        }
+        array_map(unlink(...), [$script, $directory . '/runs.log']);
+        rmdir($directory);
+
+        $slowEnd = $runs['slow'][0][1];
+        $this->assertNotNull($slowEnd, 'the stop waited for the run in progress');
+        $this->assertGreaterThan(1, count(array_filter($runs['quick'], static fn (array $run): bool => $run[0] < $slowEnd)));
+        foreach (array_slice($runs['quick'], 1) as $index => $run) {
+            $this->assertGreaterThanOrEqual($runs['quick'][$index][1], $run[0], 'one worker never runs twice at once');
+        }
+        $this->assertGreaterThanOrEqual($runs['first'][0][1], $runs['second'][0][0], 'a group runs one at a time');
+    }
 }

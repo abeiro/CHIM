@@ -177,7 +177,8 @@ save or load during the read refuses it.
 
 The in-game page's Run now for one roster NPC. `BglGameRun` queues it with
 `BglManager::requestRun()`, the queue the web page's Run now uses, so the
-`bgl-life` worker runs it on its next pass. Nothing is queued, and the answer
+`bgl-life` worker runs it on its next pass, which the route asks for at once.
+Nothing is queued, and the answer
 says why, when the NPC is not on the roster, a Run now already waits,
 `bgl.llm_enabled` pauses the model requests or this hour's
 `bgl.budget.calls_per_hour` is used up. The task is written inside
@@ -390,7 +391,8 @@ actor or nearby actor leaves the slot open. This presence check does not
 change the map tracking interval. Manual runs and letter requests bypass it.
 
 Runs also wait, Run now and inception included, while the game cannot answer:
-before a pass with due NPCs the worker asks `game.state` (`BglGameState`, 2 s).
+before a pass the worker asks `game.state` (`BglGameState`, 2 s), and the
+supervisor tries a paused game again after 30 seconds at most.
 A pausing menu open (`paused: true`), no answer in time (the system pauses the
 game while its window has no focus, and game-thread calls do not run), no game
 connected, or the main menu or a loading screen (`not_in_game`) make the pass
@@ -476,7 +478,8 @@ NPC that ran 6 times in 2 real minutes waits.
 
 Run now: `{"character_id": N}` queues a `manual_run` task in `core_bgl_task`.
 The next `bgl-life` pass runs that NPC first, ignoring the period and the
-player's presence. A second request while one is pending answers the same
+player's presence. This route, `game-run`, `letter` and `inception` wake
+`bgl-life` (`WorkerWake`), so the pass does not wait for its idle backoff. A second request while one is pending answers the same
 task. Only for the UI: `X-Chim-Request: bgl-run` from a page of this server
 (SameOriginRequest). Like the edit API, neither route needs a login, so the UI
 also works through the WSL address.

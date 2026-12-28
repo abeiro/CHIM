@@ -34,6 +34,8 @@ use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -125,6 +127,8 @@ try {
         sendJsonResponse(409, ['error' => 'inactive_playthrough']);
         return;
     }
+    // The queued run starts at once, not at the worker's next idle check.
+    (new WorkerWake())->signal(BglLifeWorker::NAME);
     sendJsonResponse(202, ['type' => 'bgl.letter.queued', ...$input, ...$outcome['result']]);
 } catch (JsonException|InvalidArgumentException $exception) {
     $status = $exception->getMessage() === 'The request is too large.' ? 413 : 400;

@@ -331,6 +331,29 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
+     * The NPC that waited longest since its last run goes first, whatever its schedule's slot numbers are.
+     */
+    public function testTheLongestWaitingNpcRunsFirst(): void
+    {
+        $this->database->addLocation(240 * self::HOUR, 'Whiterun');
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: FakeTextCompletion::always(self::ANSWER),
+            gameState: self::running());
+        $due = new \ReflectionMethod($worker, 'due');
+        $order = fn (): array => array_column($due->invoke($worker, self::PLAYTHROUGH), 'character_id');
+        $run = fn (int $npc, int $hour) => $this->database->connection->executeStatement(
+            'INSERT INTO core_bgl_run (playthrough_id, character_id, gamets, slot, mode, trigger, status) '
+            . "VALUES (?, ?, ?, 0, ?, 'manual', 'done')",
+            [self::PLAYTHROUGH, $npc, $hour * self::HOUR, $npc === $this->lydia ? 'standard' : 'daily']
+        );
+
+        $run($this->lydia, 10);
+        $run($this->farengar, 100);
+        self::assertSame([$this->lydia, $this->farengar], $order());
+        $run($this->lydia, 200);
+        self::assertSame([$this->farengar, $this->lydia], $order());
+    }
+
+    /**
      * While the game is paused, not connected or silent, due NPCs and Run now wait without an LLM call; an older
      * game that does not know game.state runs as before.
      */
@@ -350,7 +373,10 @@ final class BglLifeWorkerTest extends TestCase
         foreach ([['paused' => true], new GameTimeoutException('paused'), new GameNotConnectedException('closed'),
             new GameCallFailedException('busy', 'queue full')] as $answer) {
             $state = $answer;
-            self::assertSame(0, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+            $report = $worker->run(new WorkerLimits(5, 60));
+            self::assertSame(0, $report->unitsDone);
+            // Only a game that is there but paused asks the supervisor to try again soon.
+            self::assertSame(!$answer instanceof GameNotConnectedException, $report->toArray(0)['waits_for_game'] ?? false);
         }
         self::assertSame([], $completion->calls, 'no LLM call while the game cannot answer');
         self::assertSame(1, $this->database->count('core_bgl_task', "kind = 'manual_run' AND state = 'pending'"));

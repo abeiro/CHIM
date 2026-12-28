@@ -26,6 +26,8 @@ use Closure;
 final class BglGameState
 {
     public const METHOD = 'game.state';
+    // waitReason() when no game is connected; every other reason is a game that is there but paused or loading.
+    public const NOT_RUNNING = 'the game is not running';
     // Same bound as BglPositionRpc::MAX_ACTORS in the game. Never check just part of an NPC.
     private const MAX_ACTORS = 20;
     // Long enough for a running game to answer between frames, short enough not to hold the worker.
@@ -85,7 +87,7 @@ final class BglGameState
         } catch (GameTimeoutException | GameDeadlineExceededException) {
             return 'the game is paused (it did not answer)';
         } catch (GameNotConnectedException) {
-            return 'the game is not running';
+            return self::NOT_RUNNING;
         } catch (GameCallFailedException $exception) {
             // An older chim.dll does not know the call: keep running as before. A busy game refuses every call of the round.
             return match ($exception->errorCode) {

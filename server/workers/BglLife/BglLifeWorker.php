@@ -239,8 +239,12 @@ final class BglLifeWorker implements WorkerInterface
         }
         // A paused game would answer none of the reads a run needs: every due NPC, Run now included, waits for it.
         $gameState = $this->gameState ?? new BglGameState();
-        if ($due !== [] && ($wait = $gameState->waitReason()) !== null) {
-            return WorkerReport::idle(self::NAME, "{$wait}; Background Life waits");
+        // A paused game is asked about with nothing due too, so the next check is soon and not after a long backoff.
+        $wait = $gameState->waitReason();
+        if ($wait !== null && ($due !== [] || $wait !== BglGameState::NOT_RUNNING)) {
+            $waiting = WorkerReport::idle(self::NAME, "{$wait}; Background Life waits");
+
+            return $wait === BglGameState::NOT_RUNNING ? $waiting : $waiting->waitingForGame();
         }
 
         if (!$limits->reached(0)) {
@@ -257,6 +261,9 @@ final class BglLifeWorker implements WorkerInterface
             // A round takes seconds per NPC: a game paused meanwhile leaves the rest due for when it answers again.
             if ($attempted > 0 && ($wait = $gameState->waitReason()) !== null) {
                 Logger::log(Logger::INFO, 'BglLifeWorker', "{$wait}; the rest of the round waits");
+                if ($wait !== BglGameState::NOT_RUNNING) {
+                    $report->waitingForGame();
+                }
                 break;
             }
             $characterId = $unit['character_id'];
@@ -847,7 +854,8 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
-     * Returns the NPCs due for a run, queued runs first and then the oldest slot first.
+     * Returns the NPCs due for a run, queued runs first and then the one that has waited longest since its last run.
+     * An NPC that never ran comes before those that have.
      *
      * A manual run or letter request of an NPC that left the roster is cancelled here.
      * A letter request is queued like a manual run: it ignores the period and the player's presence.
@@ -942,12 +950,15 @@ final class BglLifeWorker implements WorkerInterface
                 'actors' => $npc['actors'],
             ];
         }
+        // Not by slot: a daily NPC's slot is a day number and a standard one's counts shorter periods.
         usort($due, static fn (array $a, array $b): int => [
             $a['task_id'] === null && $a['letter_task_id'] === null,
-            $a['slot'],
+            $lastRuns[$a['character_id']]['gamets'] ?? PHP_INT_MIN,
+            $a['character_id'],
         ] <=> [
             $b['task_id'] === null && $b['letter_task_id'] === null,
-            $b['slot'],
+            $lastRuns[$b['character_id']]['gamets'] ?? PHP_INT_MIN,
+            $b['character_id'],
         ]);
 
         return $due;

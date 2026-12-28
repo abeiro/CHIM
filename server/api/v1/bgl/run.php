@@ -27,6 +27,8 @@ use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -56,6 +58,8 @@ try {
     }
     $task = BglManager::createDefault()->requestRun($playthroughId, $input['character_id']);
 
+    // The queued run starts at once, not at the worker's next idle check.
+    (new WorkerWake())->signal(BglLifeWorker::NAME);
     sendJsonResponse(202, ['type' => 'bgl.run.queued', 'task_id' => $task['task_id'], 'created' => $task['created']]);
 } catch (JsonException|InvalidArgumentException $exception) {
     sendJsonResponse(400, ['error' => $exception->getMessage()]);

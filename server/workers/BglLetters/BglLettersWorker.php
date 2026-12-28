@@ -142,6 +142,9 @@ final class BglLettersWorker implements WorkerInterface
             $wait = ($this->gameState ?? new BglGameState())->waitReason();
             if ($wait !== null) {
                 $report->unitsSkipped += count($waiting);
+                if ($wait !== BglGameState::NOT_RUNNING) {
+                    $report->waitingForGame();
+                }
             } else {
                 $report->unitsDone += $this->sendCourier($session, $moment['gamets'], $waiting);
             }

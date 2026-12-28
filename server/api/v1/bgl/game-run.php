@@ -29,6 +29,8 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\BglManager\BglGameRun;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);
@@ -84,6 +86,8 @@ function handleBglGameRun(string $method): void
         bglGameRunError(409, 'inactive_session');
         return;
     }
+    // The queued run starts at once, not at the worker's next idle check.
+    (new WorkerWake())->signal(BglLifeWorker::NAME);
     sendJsonResponse(200, $answer);
 }
 

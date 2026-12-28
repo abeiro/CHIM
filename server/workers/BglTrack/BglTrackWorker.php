@@ -139,7 +139,7 @@ final class BglTrackWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'the game is not connected');
         } catch (GameTimeoutException) {
             WorkerUnit::unlock(self::NAME, self::LOCK);
-            return WorkerReport::idle(self::NAME, 'the game did not answer in time (paused or in the background)');
+            return WorkerReport::idle(self::NAME, 'the game did not answer in time (paused or in the background)')->waitingForGame();
         }
         WorkerUnit::unlock(self::NAME, self::LOCK);
 

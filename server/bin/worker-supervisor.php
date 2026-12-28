@@ -20,6 +20,10 @@ use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Workers\BglEnroll\BglEnrollWorker;
+use Chim\Workers\BglLetters\BglLettersWorker;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\BglTrack\BglTrackWorker;
 use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
 use Chim\Workers\MemoryContext\MemoryContextWorker;
 use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
@@ -90,6 +94,12 @@ $scheduler = new WorkerScheduler(
 );
 // Recheck for a new game load after ten idle seconds. Active schedules and plans use the normal pending interval.
 $scheduler->setIntervals([NpcScheduleWorker::NAME => 10, NpcPlanWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
+// Workers run independently, except those of one group, which work on the same data one at a time.
+$scheduler->setExclusiveGroups([
+    MEMORY_CHAIN,
+    [BglEnrollWorker::NAME, BglLettersWorker::NAME, BglLifeWorker::NAME, BglTrackWorker::NAME],
+    [NpcPlanWorker::NAME, NpcScheduleWorker::NAME],
+]);
 // Without --workers, the list follows the plugin registry: a new generation (an install, upgrade or switch-off)
 // rebuilds it, the memory chain first. Each run is a new process, so a changed plugin's code needs no restart.
 $reloadWorkers = null;
@@ -113,7 +123,8 @@ if (!isset($options['workers'])) {
         return [...array_values(array_intersect(MEMORY_CHAIN, $known)), ...array_values(array_diff($known, MEMORY_CHAIN))];
     };
 }
-$supervisor = new WorkerSupervisor($scheduler, $workers, (int) ($options['max-seconds'] ?? 120), reloadWorkers: $reloadWorkers, persistent: $persistent);
+$supervisor = new WorkerSupervisor($scheduler, $workers, (int) ($options['max-seconds'] ?? 120), reloadWorkers: $reloadWorkers, persistent: $persistent,
+    maxParallel: max(1, (int) ($options['max-parallel'] ?? 8)));
 if (!$supervisor->run()) {
     fwrite(STDERR, 'Another worker supervisor is already running.' . PHP_EOL);
     exit(2);
