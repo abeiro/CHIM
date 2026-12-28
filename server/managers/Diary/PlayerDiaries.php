@@ -68,7 +68,7 @@ final class PlayerDiaries
     ];
     // While diary.since_last_entry is on, events and memories are sent, so they are not listed as kept back.
     public const NOT_SENT_SINCE_LAST_ENTRY = [
-        'Anything your character did not witness.',
+        'Events and lines your character did not witness.',
         'NPC diaries.',
         'Anything from another playthrough.',
     ];
@@ -776,7 +776,7 @@ final class PlayerDiaries
     private static function categories(): array
     {
         return self::SOURCE_CATEGORIES + (DiaryHistory::enabled()
-            ? ['since_last_entry' => 'Every event, line and memory your character saw since its last diary entry.'] : []);
+            ? ['since_last_entry' => 'Every event and line your character saw since its last diary entry, and the memories of those scenes, including the ones an NPC keeps for itself.'] : []);
     }
 
     /**

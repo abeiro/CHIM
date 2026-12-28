@@ -1172,24 +1172,27 @@ final class MemoryDAO
     }
 
     /**
-     * Returns the shared scene memories of events the player was present for, dated after $after and up to $through, newest first.
+     * Returns the memories of events the player was present for, dated after $after and up to $through, newest first.
+     *
+     * Both the shared scene memories and the ones an NPC keeps for itself, which carry that NPC's name as owner.
      *
      * @param array{0: int, 1: int}|null $after [gamets, gametm]
      * @param array{0: int, 1: int} $through [gamets, gametm]
-     * @return list<array{gamets: int, gametm: int, text: string}>
+     * @return list<array{gamets: int, gametm: int, text: string, owner: ?string}>
      */
     public static function findForPlayerDiary(string $playthroughId, ?array $after, array $through, int $limit): array
     {
         $parameters = ['playthrough' => $playthroughId, 'gamets' => $through[0], 'gametm' => $through[1],
-            'context' => self::SOURCE_CONTEXT, 'player' => '[{"player":true}]'];
+            'context' => self::SOURCE_CONTEXT, 'individual' => self::SOURCE_INDIVIDUAL, 'player' => '[{"player":true}]'];
         if ($after !== null) {
             $parameters += ['afterGamets' => $after[0], 'afterGametm' => $after[1]];
         }
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            'SELECT m.gamets, m.gametm, m.text FROM core_memory m WHERE m.playthrough_id = :playthrough '
+            'SELECT m.gamets, m.gametm, m.text, n.canonical_name AS owner FROM core_memory m '
+            . 'LEFT JOIN core_npc n ON n.character_id = m.owner_character_id WHERE m.playthrough_id = :playthrough '
             . "AND btrim(m.text) <> '' AND (m.gamets, m.gametm) <= (:gamets, :gametm) "
             . ($after === null ? '' : 'AND (m.gamets, m.gametm) > (:afterGamets, :afterGametm) ')
-            . "AND m.status = 'active' AND m.plugin_id IS NULL AND m.owner_character_id IS NULL AND m.source_type = :context "
+            . "AND m.status = 'active' AND m.plugin_id IS NULL AND m.source_type IN (:context, :individual) "
             . 'AND EXISTS (SELECT 1 FROM core_context_event e WHERE e.playthrough_id = m.playthrough_id '
             . 'AND e.id BETWEEN m.source_id_from AND m.source_id_to AND e.characters_present @> CAST(:player AS jsonb)) '
             . 'ORDER BY m.gamets DESC, m.gametm DESC, m.id DESC LIMIT ' . max(1, min(500, $limit)),
@@ -1197,7 +1200,7 @@ final class MemoryDAO
         );
 
         return array_map(static fn (array $row): array => ['gamets' => (int) $row['gamets'], 'gametm' => (int) $row['gametm'],
-            'text' => (string) $row['text']], $rows);
+            'text' => (string) $row['text'], 'owner' => $row['owner'] === null ? null : (string) $row['owner']], $rows);
     }
 
     /**
