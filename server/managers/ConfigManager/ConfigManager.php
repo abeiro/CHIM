@@ -2759,7 +2759,7 @@ final class ConfigManager
         self::DIARY_HISTORY_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many of the NPC's most recent events a diary reads: since its last page for an automatic diary (what it said, heard and saw, other NPCs' lines included), and the newest dialogue lines for a diary you ask for.",
+            'description' => "How many of the NPC's most recent events a diary reads: what it said, heard and saw, other NPCs' lines included. An automatic diary reads those since its last page; one you ask for reads the newest.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,

@@ -8,8 +8,8 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Edit;
 
+use Chim\Managers\Diary\RequestedDiaries;
 use Chim\Core\DbManager\Dao\PlayerDiaryDAO;
-use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Lib\SameOriginRequest;
@@ -209,7 +209,7 @@ final class NpcHistoryEventTest extends TestCase
                 ['types' => ArrayParameterType::STRING]
             );
             self::assertNotContains($eventId, array_map('intval', $summarized));
-            $diaryIds = array_column(RequestedDiaryDAO::readSources(self::ACTIVE, $lydia), 'event_id');
+            $diaryIds = array_column(RequestedDiaries::historySources(self::ACTIVE, $lydia, 100000, PHP_INT_MAX, null, 60), 'event_id');
             $playerDiaryIds = array_column(PlayerDiaryDAO::readSources(self::ACTIVE), 'event_id');
             self::assertNotContains($eventId, $diaryIds);
             self::assertNotContains($eventId, $playerDiaryIds);

@@ -38,7 +38,6 @@ class RequestedDiary extends AbstractNpcDiary
 
     public const MAX_SOURCES = RequestedDiaryDAO::MAX_SOURCES;
     public const MAX_SOURCE_CHARS = RequestedDiaryDAO::MAX_SOURCE_CHARS;
-    public const MAX_TOTAL_SOURCE_CHARS = RequestedDiaryDAO::MAX_TOTAL_SOURCE_CHARS;
     public const MAX_ENTRY_CHARS = RequestedDiaryDAO::MAX_ENTRY_CHARS;
     public const MAX_READ_ENTRIES = RequestedDiaryDAO::MAX_READ_ENTRIES;
     public const MAX_BOOK_OFFSET = RequestedDiaryDAO::MAX_BOOK_OFFSET;
@@ -58,28 +57,9 @@ class RequestedDiary extends AbstractNpcDiary
     }
 
     /**
-     * Returns the NPC's newest confirmed public lines, oldest first. When
-     * $includeNpcInConversation is true, includes lines where the NPC is a
-     * speaker, listener or witness.
-     *
-     * @return list<array{event_id: int, gamets: int, gametm: int, text: string, speaker_id?: int|string,
-     *         listener_id?: int|string, npc_role?: string, speaker_name?: ?string, listener_name?: ?string}>
-     */
-    public static function readSources(
-        string $playthroughId,
-        int $characterId,
-        ?array $through = null,
-        int $maxSources = self::MAX_SOURCES,
-        bool $includeNpcInConversation = false,
-    ): array {
-        return RequestedDiaryDAO::readSources($playthroughId, $characterId, $through, $maxSources, $includeNpcInConversation);
-    }
-
-    /**
      * Returns the digest that pins these exact source lines and keys their entry.
      *
-     * @param list<array{event_id: int, gamets: int, gametm: int, text: string, speaker_id?: int|string,
-     *         listener_id?: int|string, npc_role?: string, speaker_name?: ?string, listener_name?: ?string}> $sources
+     * @param list<array{event_id: int, gamets: int, gametm: int, text: string}> $sources
      */
     public static function sourceDigest(int $characterId, array $sources): string
     {

@@ -49,11 +49,9 @@ final class RequestedDiaryDAO
     // The source of an entry an NPC wrote in Background Life (BglDAO), shown read-only in the diary book.
     public const PROVENANCE_BACKGROUND_LIFE = 'background_life';
 
-    // At most this many newest eligible lines are sent, each cut to MAX_SOURCE_CHARS, all within MAX_TOTAL_SOURCE_CHARS.
-    // MAX_SOURCES is the top of diary.history_events, which sets the count for each NPC.
+    // An entry is written from at most MAX_SOURCES history lines (the top of diary.history_events), each cut to MAX_SOURCE_CHARS.
     public const MAX_SOURCES = 60;
     public const MAX_SOURCE_CHARS = 600;
-    public const MAX_TOTAL_SOURCE_CHARS = 18000;
     public const MAX_ENTRY_CHARS = 4000;
     public const MAX_READ_ENTRIES = 20;
     // The diary book pages back at most this far into one NPC's merged entries, and lists at most this many diarists.
@@ -62,25 +60,11 @@ final class RequestedDiaryDAO
     // Age in wall-clock seconds after which a running wait diary belongs to a call that died; the cooldown is a setting.
     public const WAIT_RUNNING_STALE_SECONDS = 300;
 
-    // How many newest candidate rows are checked; a malformed or private row still uses up a place.
-    private const CANDIDATE_ROWS = 400;
     private const MAX_JSON_BYTES = 16384;
     private const MAX_NAME_CHARS = 128;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
     private const DIGEST_VERSION = 'requested-diary.v1';
-    private const ATTRIBUTED_DIGEST_VERSION = 'requested-diary.v2';
     private const CONSENT_VERSION = 'requested-diary.consent.v2';
-
-    // The only keys a qualifying dialogue row may carry: those of PrismaHistoryReadDAO, and the kept translation of a reply.
-    private const PAYLOAD_KEYS = ['text', 'speaker_name', 'listener_name', 'input_mode', 'mood',
-        'emotion_intensity', 'lang', 'gesture', 'source', 'nearby', 'visibility', 'translation'];
-    // Older replies may carry this translation object. Diary input uses only the source text.
-    private const TRANSLATION_KEYS = ['provider', 'text', 'source_language', 'target_language', 'applied_to'];
-    // playback_session_id is internal playback proof; it qualifies the event but is never sent to the provider.
-    // multichat marks a line of a group conversation (DialogueEventRecorder); without it nearly every live line was dropped.
-    private const METADATA_KEYS = ['speech_confirmation', 'reason', 'message_id', 'conversation_id',
-        'playback_gamets', 'playback_gametm', 'playback_session_id', 'rechat_hearers', 'visibility', 'multichat'];
-    private const PERSON_KEYS = ['player', 'character_id', 'role', 'rid'];
 
     private const ENTRY_COLUMNS = 'id, character_id, gamets, gametm, first_event_id, last_event_id, source_count, '
         . 'connector_id, text, written_at';
@@ -153,117 +137,21 @@ final class RequestedDiaryDAO
     }
 
     /**
-     * Returns the NPC's newest eligible lines, oldest first, cut to the limits.
-     *
-     * A line qualifies only when it is a spoken, confirmed dialogue event the
-     * game played, every key is known and nothing marks it as not public.
-     * By default the NPC is its one speaker and the player its one listener.
-     * When $includeNpcInConversation is true, the NPC may instead be a
-     * listener or present, and the player's own typed or spoken lines count
-     * (reason player_input, as the Player diary reads them).
-     * Lines that fail any check are skipped, never repaired. With $through
-     * only lines at or before that moment [gamets, gametm] count;
-     * $maxSources can only lower MAX_SOURCES.
-     *
-     * @param array{0: int, 1: int}|null $through
-     * The attributed shape is returned only when $includeNpcInConversation is true.
-     *
-     * @return list<array{event_id: int, gamets: int, gametm: int, text: string, speaker_id?: int|string,
-     *         listener_id?: int|string, npc_role?: string, speaker_name?: ?string, listener_name?: ?string}>
-     */
-    public static function readSources(
-        string $playthroughId,
-        int $characterId,
-        ?array $through = null,
-        int $maxSources = self::MAX_SOURCES,
-        bool $includeNpcInConversation = false,
-    ): array
-    {
-        $npcRoles = $includeNpcInConversation ? ['speaker', 'listener', 'present'] : ['speaker'];
-        $participantFilter = implode(' OR ', array_fill(0, count($npcRoles), 'characters_present @> CAST(? AS JSONB)'));
-        $participantParams = array_map(
-            static fn (string $role): string => json_encode(
-                [['character_id' => $characterId, 'role' => $role]],
-                JSON_THROW_ON_ERROR
-            ),
-            $npcRoles
-        );
-        $rows = self::connection()->fetchAllAssociative(
-            "SELECT id, gamets, gametm, payload, context_metadata, characters_present FROM core_context_event "
-            . "WHERE playthrough_id = ? AND event_type = 'dialogue' AND dialogue_status = 'spoken' "
-            . "AND context_metadata->>'speech_confirmation' = 'confirmed' "
-            . ($includeNpcInConversation ? "AND context_metadata->>'reason' IN ('played', 'player_input') " : "AND context_metadata->>'reason' = 'played' ")
-            . 'AND (' . $participantFilter . ') '
-            . 'AND LENGTH(payload::text) <= ' . self::MAX_JSON_BYTES . ' '
-            . 'AND LENGTH(context_metadata::text) <= ' . self::MAX_JSON_BYTES . ' '
-            . 'AND LENGTH(characters_present::text) <= ' . self::MAX_JSON_BYTES . ' '
-            . ($through === null ? '' : 'AND (gamets, gametm) <= (?, ?) ')
-            . 'ORDER BY gamets DESC, gametm DESC, id DESC LIMIT ' . self::CANDIDATE_ROWS,
-            [$playthroughId, ...$participantParams, ...($through ?? [])]
-        );
-
-        $sources = [];
-        $total = 0;
-        foreach ($rows as $row) {
-            $source = self::eligibleSource($row, $characterId, $includeNpcInConversation);
-            if ($source === null) {
-                continue;
-            }
-            $source['text'] = mb_substr($source['text'], 0, self::MAX_SOURCE_CHARS);
-            if ($total + mb_strlen($source['text']) > self::MAX_TOTAL_SOURCE_CHARS) {
-                break;
-            }
-            $total += mb_strlen($source['text']);
-            $selected = [
-                'event_id' => (int) $row['id'],
-                'gamets' => (int) $row['gamets'],
-                'gametm' => (int) $row['gametm'],
-                'text' => $source['text'],
-            ];
-            if ($includeNpcInConversation) {
-                $selected += array_diff_key($source, ['text' => true]);
-            }
-            $sources[] = $selected;
-            if (count($sources) >= min($maxSources, self::MAX_SOURCES)) {
-                break;
-            }
-        }
-
-        return array_reverse($sources);
-    }
-
-    /**
-     * Returns the digest of an NPC's source lines, which keys its entry. Attributed lines also bind the speaker, listener,
-     * diarist role and displayed participant names to the digest.
+     * Returns the digest of an NPC's source lines, which keys its entry.
      *
      * Event IDs are never reused, so a line spoken again after a load gives a
      * new digest even when its text is the same.
      *
-     * @param list<array{event_id: int, gamets: int, gametm: int, text: string, speaker_id?: int|string,
-     *         listener_id?: int|string, npc_role?: string, speaker_name?: ?string, listener_name?: ?string, context_line?: string}> $sources
+     * @param list<array{event_id: int, gamets: int, gametm: int, text: string}> $sources
      */
     public static function sourceDigest(int $characterId, array $sources): string
     {
-        $attributed = isset($sources[0]['speaker_id']);
-        $lines = array_map(static function (array $source) use ($attributed): array {
-            $line = [$source['event_id'], $source['gamets'], $source['gametm'], $source['text']];
-            if ($attributed) {
-                array_push(
-                    $line,
-                    $source['speaker_id'],
-                    $source['listener_id'],
-                    $source['npc_role'],
-                    $source['speaker_name'],
-                    $source['listener_name'],
-                    $source['context_line'] ?? null,
-                );
-            }
+        $lines = array_map(
+            static fn (array $source): array => [$source['event_id'], $source['gamets'], $source['gametm'], $source['text']],
+            $sources
+        );
 
-            return $line;
-        }, $sources);
-        $version = $attributed ? self::ATTRIBUTED_DIGEST_VERSION : self::DIGEST_VERSION;
-
-        return hash('sha256', json_encode([$version, $characterId, $lines], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        return hash('sha256', json_encode([self::DIGEST_VERSION, $characterId, $lines], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
     /**
@@ -970,102 +858,6 @@ final class RequestedDiaryDAO
         }
 
         return $value;
-    }
-
-    /**
-     * Returns a row's source line with validated speaker/listener attribution, or null for anything else.
-     *
-     * The shape checks follow PrismaHistoryReadDAO::publicItem(); unlike it,
-     * only replies the game played qualify, never the player's own input, and
-     * a reply with a kept translation qualifies with its original text only.
-     *
-     * @param array<string, mixed> $row
-     * @return array{text: string, speaker_id: int|string, listener_id: int|string, npc_role: string,
-     *         speaker_name: ?string, listener_name: ?string}|null
-     */
-    private static function eligibleSource(array $row, int $characterId, bool $includeNpcInConversation): ?array
-    {
-        $payload = json_decode((string) $row['payload'], true);
-        $metadata = json_decode((string) $row['context_metadata'], true);
-        $people = json_decode((string) $row['characters_present'], true);
-        if (!is_array($payload) || !is_array($metadata) || !is_array($people) || !array_is_list($people)
-            || array_diff(array_keys($payload), self::PAYLOAD_KEYS) !== []
-            || array_diff(array_keys($metadata), self::METADATA_KEYS) !== []
-            || (array_key_exists('visibility', $payload) && $payload['visibility'] !== 'public')
-            || (array_key_exists('visibility', $metadata) && $metadata['visibility'] !== 'public')
-            || ($metadata['speech_confirmation'] ?? null) !== 'confirmed'
-            || !in_array($metadata['reason'] ?? null, $includeNpcInConversation ? ['played', 'player_input'] : ['played'], true)
-            || ($metadata['reason'] === 'played' && (!is_int($metadata['message_id'] ?? null) || $metadata['message_id'] < 1))
-            || !is_string($payload['text'] ?? null) || trim($payload['text']) === '' || !mb_check_encoding($payload['text'], 'UTF-8')
-            || !in_array($payload['source'] ?? null, [null, 'companion_comment'], true)
-            || (array_key_exists('translation', $payload) && (!is_array($payload['translation']) || $payload['translation'] === []
-                || array_is_list($payload['translation']) || array_diff(array_keys($payload['translation']), self::TRANSLATION_KEYS) !== []))) {
-            return null;
-        }
-
-        $speaker = null;
-        $listener = null;
-        $npcInConversation = false;
-        foreach ($people as $person) {
-            if (!is_array($person) || array_diff(array_keys($person), self::PERSON_KEYS) !== []
-                || !in_array($person['role'] ?? null, ['speaker', 'listener', 'present'], true)
-                || (array_key_exists('player', $person) && $person['player'] !== true)
-                || (isset($person['rid']) && !is_string($person['rid']))) {
-                return null;
-            }
-            $player = ($person['player'] ?? null) === true;
-            if (($player && array_key_exists('character_id', $person))
-                || (!$player && (!is_int($person['character_id'] ?? null) || $person['character_id'] < 1))) {
-                return null;
-            }
-            $who = $player ? 'player' : $person['character_id'];
-            if ($who === $characterId) {
-                $npcInConversation = true;
-            }
-            if ($person['role'] === 'speaker') {
-                if ($speaker !== null) {
-                    return null;
-                }
-                $speaker = $who;
-            } elseif ($person['role'] === 'listener') {
-                if ($listener !== null) {
-                    return null;
-                }
-                $listener = $who;
-            } elseif ($player) {
-                return null;
-            }
-        }
-
-        $npcRole = $speaker === $characterId ? 'speaker' : ($listener === $characterId ? 'listener' : ($npcInConversation ? 'present' : null));
-        // The player's own line (as the Player diary reads it): typed or spoken by the player to one NPC, never translated.
-        if ($metadata['reason'] === 'player_input' && ($speaker !== 'player' || !is_int($listener)
-            || !in_array($payload['input_mode'] ?? null, ['standard', 'voice'], true) || array_key_exists('translation', $payload))) {
-            return null;
-        }
-        if ($speaker === null || $listener === null
-            || ($includeNpcInConversation ? $npcRole === null : $npcRole !== 'speaker' || $listener !== 'player')) {
-            return null;
-        }
-
-        return [
-            'text' => trim($payload['text']),
-            'speaker_id' => $speaker,
-            'listener_id' => $listener,
-            'npc_role' => $npcRole,
-            'speaker_name' => self::sourceName($payload['speaker_name'] ?? null),
-            'listener_name' => self::sourceName($payload['listener_name'] ?? null),
-        ];
-    }
-
-    /**
-     * Returns a bounded participant label when the source provides one.
-     */
-    private static function sourceName(mixed $name): ?string
-    {
-        return is_string($name) && trim($name) !== '' && mb_check_encoding($name, 'UTF-8')
-            ? mb_substr(trim($name), 0, self::MAX_NAME_CHARS)
-            : null;
     }
 
     /**

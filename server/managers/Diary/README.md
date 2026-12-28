@@ -20,7 +20,7 @@ Permission stays with the narrator in that playthrough. A change during generati
 ## NPC diary requests
 
 `RequestedDiaries` lets the player ask one NPC to write a
-diary entry about played dialogue involving that NPC, and read those entries
+diary entry from that NPC's recent history, and read those entries
 back. It is the explicit Roleplay diary slice only. Automatic diaries,
 player and narrator diaries, inventory books and voice playback have separate handlers. The
 one prompt use is the dialogue route's: an NPC whose assigned named profile
@@ -71,7 +71,7 @@ plugin sees the lines or the entries.
 
 | Route | Body | Answer |
 |---|---|---|
-| `diary/preview` | `playthrough_id`, `session_id`, `character_id` | `profile_context` and `sources` with exact attributed `context_line`s, `source_fingerprint`, `connector_id`, `connector_label` (or null), `connector_host` (host and port only, or null), `name`, the `entry` already written for these lines or null, `limits`. No provider call. |
+| `diary/preview` | `playthrough_id`, `session_id`, `character_id` | `profile_context`, the history lines in `sources`, the previous page in `context`, `recollections`, `source_fingerprint`, `connector_id`, `connector_label` (or null), `connector_host` (host and port only, or null), `name`, the `entry` already written for these lines or null, `limits`. No provider call. |
 | `diary/request` | the same, with `source_fingerprint`, `operation_id` (a new UUID from the page) and `consent: true` | `{"created": true\|false, "entry": {...}}` |
 | `diary/cancel` | `operation_id` | `state`: `cancelled` or `already_written` |
 | `diary/entries` | `playthrough_id`, `session_id`, `character_id`, optional `limit` (1–20, default 10) | written entries, newest first |
@@ -98,42 +98,27 @@ the speaker of a played line, so neither can be an author here.
 ## Which lines are sent
 
 Lines of the active playthrough, and only while the page's `session_id` is
-still its current load (`core_playthrough.companion_comment_session`). Each
-line must be a `core_context_event` that is:
+still its current load (`core_playthrough.companion_comment_session`). A
+requested diary reads the same history as an automatic one
+(`RequestedDiaries::historySources()`): the NPC's own dialogue history
+(`ContextManager::recentHistory()`, lasting events only, idle actions left out)
+up to the newest moment of the game, whether or not an earlier page told it.
+That is what was said to it or near it, what it did and saw, fights, places,
+time skips and the rest of its events. Speech is written
+`Speaker (to Listener): text`. A history of only places and time skips gives
+`no_sources`.
 
-- `event_type = 'dialogue'`, `dialogue_status = 'spoken'`;
-- `context_metadata.speech_confirmation = 'confirmed'` and either `reason = 'played'`,
-  with a positive `message_id`, or `reason = 'player_input'`: the player's own
-  typed or spoken line (`input_mode` `standard` or `voice`, never translated)
-  to one NPC, as the Player diary reads it;
-- involving this NPC as `speaker`, `listener` or `present`;
-- the preview labels the speaker, listener, this NPC's role, and the exact
-  speech text; the same attribution accompanies the line sent to the provider.
-- the preview shows the diarist's current prompt profile; the same profile
-  context is included in the provider request. It is the whole profile the
-  dialogue prompt knows (every authored or evolved text, goals, custom text and
-  home), plus sex and race (`ActorIdentity`) and the factions the NPC knows it
-  belongs to (`NpcFactions::own()`). It keeps the stored Recent
-  developments (the dynamic-biography worker's text) even while the Dynamic
-  profile flag is off, which the dialogue prompt hides.
-- made only of known payload, metadata and participant keys, with no
-  `visibility` other than `public`, and `source` absent or `companion_comment`.
-  An older reply may carry `payload.translation`. The diary uses the original
-  `text`.
+The newest `diary.history_events` events (NPC, profile, NPC Defaults or
+Global; 5 to 60, default 30) are kept, each cut to 600 characters, within
+8,000 estimated tokens and 24,000 characters.
 
-Anything else is skipped, never repaired: interrupted, assumed or
-Rechat-prefetched lines, menu and ambient dialogue, Background Life thoughts,
-dialogue not involving this NPC, and anything private or
-malformed. An older reply may carry `payload.translation`; the diary uses the
-original `text`.
-
-A group-conversation line (`context_metadata.multichat`) qualifies like any other.
-
-The 400 newest candidate rows are checked; the newest `diary.history_events`
-that qualify (NPC, profile, NPC Defaults or Global; 5 to 60, default 30) are
-kept, each cut to 600 characters, at most 18,000 characters in all, then sent
-oldest first. The historical-context user message explicitly labels the lines
-as chronological, oldest first.
+The preview shows the diarist's current prompt profile; the same profile
+context is included in the provider request. It is the whole profile the
+dialogue prompt knows (every authored or evolved text, goals, custom text and
+home), plus sex and race (`ActorIdentity`) and the factions the NPC knows it
+belongs to (`NpcFactions::own()`). It keeps the stored Recent developments (the
+dynamic-biography worker's text) even while the Dynamic profile flag is off,
+which the dialogue prompt hides.
 
 With the lines go the diarist's previous page (its newest written page of any
 kind at or before the newest line, at most 1,500 characters) and its
@@ -145,11 +130,13 @@ without a previous page only the newest version. None is sent while
 Both are part of the consented fingerprint and of the preview (`context`).
 
 The provider receives, in order: the existing system prompt, a user message
-with the current NPC prompt profile, one user message each for the previous
-page and the recollections when there are any, a user message with these
-attributed historical lines, and a final user message with the roleplay and
-formatting instruction. That instruction says the page is the diarist's own
-private diary, written in the first person to itself
+with the current NPC prompt profile, one for the previous page when there is
+one, a user message with one numbered list of the history lines and the
+recollections in game-time order (each with its game time, the date written
+when it changes, a recollection marked as the diarist's own memory of the time
+up to there), and a final user message with the roleplay and formatting
+instruction. That instruction says the page is the diarist's own private diary,
+written in the first person to itself
 (`RequestedDiaries::PRIVATE_DIARY`); the automatic diary ends with the same words.
 
 ## Loading a save

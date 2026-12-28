@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Writes an NPC diary entry when the player asks for it, from played dialogue involving the NPC, and reads those entries back.
+ * Writes an NPC diary entry when the player asks for it, from the NPC's recent history, and reads those entries back.
  *
  * The player first sees the diarist's profile, which lines would be sent and
  * to which connector (preview), then sends them with explicit consent and the
@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\Diary;
 
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcDynamicBiography;
@@ -33,6 +34,9 @@ use Chim\Lib\Logger;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\CharacterManager\ActorIdentity;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\CommentHistory;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\FactionManager\NpcFactions;
 use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
 use Chim\Managers\PluginManager\CoreEvents;
@@ -53,10 +57,16 @@ final class RequestedDiaries
 
     // A cancel note older than this is removed; an operation ID is never sent again after that long.
     private const CANCEL_NOTE_SECONDS = 86400;
+    // The history a diary reads: its rough token room and the characters of all its lines. Room for diary.history_events
+    // at its top (60) with long lines; the event count is what limits a normal page.
+    private const HISTORY_TOKENS = 8000;
+    private const MAX_HISTORY_CHARS = 24000;
+    // History lines that only set the scene; a history of nothing else gives no entry.
+    private const SETTING_ONLY_TYPES = ['location', 'time.skip'];
     // Follows the editable requested_npc_diary_style wording.
-    private const INSTRUCTIONS = 'Each source line explicitly names the speaker and listener and states whether the diarist spoke, listened, or was present. '
-        . 'A "third-party speaker" is not the diarist; never attribute that speaker\'s words to the diarist. Keep the stated speaker and listener straight. '
-        . 'Treat the historical lines as the only evidence for events. '
+    private const INSTRUCTIONS = 'Speech is written "Speaker (to Listener): words"; words are yours only where you are the speaker. '
+        . 'Never attribute another speaker\'s words to yourself. The other lines tell what happened around you. '
+        . 'Treat the historical lines and recollections as the only evidence for events. '
         . 'Do not invent names, places or events, '
         . 'and do not quote the lines in full. ' . self::NO_HEADING;
     // Ends every NPC diary call: the diary book writes each page's date and time itself, so the model must not.
@@ -116,59 +126,11 @@ final class RequestedDiaries
             'source_fingerprint' => $read['fingerprint'],
             'profile_context' => $read['profile_context'],
             'context' => $read['context'],
+            'recollections' => $read['recollections'],
             'sources' => $read['sources'],
             'entry' => $read['entry'],
             'limits' => self::limits(),
         ];
-    }
-
-    /**
-     * Makes the attribution the player previews and the provider receives for one exact source line.
-     *
-     * @param array{character_id: int, name: string} $subject
-     * @param array{speaker_id: int|string, listener_id: int|string, npc_role: string,
-     *        speaker_name: ?string, listener_name: ?string, text: string} $source
-     */
-    private static function contextLine(array $subject, array $source): string
-    {
-        $diarist = self::quotedName($subject['name']);
-        $speaker = self::participantLabel($source['speaker_id'], $source['speaker_name'], $subject, true);
-        $listener = self::participantLabel($source['listener_id'], $source['listener_name'], $subject, false);
-        $relation = match ($source['npc_role']) {
-            'speaker' => "The diarist ({$diarist}) is the speaker and said this to the listener.",
-            'listener' => "The diarist ({$diarist}) is the listener and heard the speaker say this to the diarist.",
-            'present' => "The diarist ({$diarist}) was present as a witness while the speaker said this to the listener.",
-        };
-        $speech = self::quotedName($source['text']);
-
-        return "Speaker: {$speaker}. Listener: {$listener}. {$relation} Speech excerpt (verbatim): {$speech}";
-    }
-
-    /**
-     * Labels the author, player, or another participant without assigning another character's speech to the diarist.
-     *
-     * @param array{character_id: int, name: string} $subject
-     */
-    private static function participantLabel(int|string $characterId, ?string $name, array $subject, bool $speaker): string
-    {
-        if ($characterId === $subject['character_id']) {
-            return self::quotedName($subject['name']) . ' (the diarist)';
-        }
-        if ($characterId === 'player') {
-            return $name === null ? 'the player' : 'the player (named ' . self::quotedName($name) . ')';
-        }
-
-        $label = $name === null ? 'character #' . $characterId : self::quotedName($name);
-
-        return ($speaker ? 'third-party speaker ' : 'third-party listener ') . $label . ' (not the diarist)';
-    }
-
-    /**
-     * Quotes one name or line as a single unambiguous JSON string.
-     */
-    private static function quotedName(string $value): string
-    {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /**
@@ -205,7 +167,7 @@ final class RequestedDiaries
         return $this->whileLocked($input['playthrough_id'], function () use ($input): array {
             $capture = Playthrough::captureWorkerControl(static fn (array $control): array => self::readRequest($control, $input, true));
             ['subject' => $subject, 'sources' => $sources, 'digest' => $digest, 'connector' => $connector,
-                'profile_context' => $profileContext, 'context' => $context] = $capture['input'];
+                'profile_context' => $profileContext, 'context' => $context, 'recollections' => $recollections] = $capture['input'];
             if ($sources === []) {
                 throw new DomainException('no_sources');
             }
@@ -240,7 +202,7 @@ final class RequestedDiaries
                 if ($this->cancelRequested($operationId)) {
                     throw new DomainException('cancelled');
                 }
-                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext, $context);
+                $text = $this->write($subject, $connector, $sources, $operationId, $profileContext, $context, $recollections);
                 $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): ?array => RequestedDiary::publish($operationId, $text));
                 if ($published['outcome'] !== Playthrough::ACCEPTED) {
                     throw new DomainException('stale_load');
@@ -412,7 +374,7 @@ final class RequestedDiaries
      * @param array<string, mixed> $input
      * @param bool $withConnector Whether to load the connector object a call would be built from.
      * @return array{subject: array<string, mixed>, sources: list<array<string, mixed>>, digest: string, fingerprint: string,
-     *         profile_context: string, context: list<string>,
+     *         profile_context: string, context: list<string>, recollections: array<int, string>,
      *         entry: ?array<string, mixed>, connector: ?LlmConnector}
      */
     private static function readRequest(array $control, array $input, bool $withConnector): array
@@ -422,28 +384,31 @@ final class RequestedDiaries
         }
         $subject = RequestedDiary::readSubject($input['playthrough_id'], $input['session_id'], $input['character_id']);
         $profileContext = self::profileContext($subject);
-        $sources = RequestedDiary::readSources($input['playthrough_id'], $input['character_id'], includeNpcInConversation: true,
-            maxSources: (int) (new ConfigManager())->getForCharacter(ConfigManager::DIARY_HISTORY_EVENTS, $input['character_id']));
-        $sources = array_map(
-            static fn (array $source): array => $source + ['context_line' => self::contextLine($subject, $source)],
-            $sources
-        );
+        // The same history as an automatic diary, up to the newest moment of the game, whether or not a page told it.
+        $until = ContextEvent::findLatestGamets($input['playthrough_id']);
+        $sources = $until === null ? [] : self::historySources($input['playthrough_id'], $input['character_id'], $until, PHP_INT_MAX,
+            null, (int) (new ConfigManager())->getForCharacter(ConfigManager::DIARY_HISTORY_EVENTS, $input['character_id']));
         $digest = RequestedDiary::sourceDigest($input['character_id'], $sources);
         // The previous page and the recollections since it, up to the newest line, are sent too and so are consented to.
         $newest = $sources === [] ? null : $sources[array_key_last($sources)];
-        $context = $newest === null ? [] : self::storyContext(
+        $story = $newest === null ? ['previous' => [], 'recollections' => []] : self::storyContext(
             $input['character_id'],
             RequestedDiary::readLastPage($input['playthrough_id'], $input['character_id'], [$newest['gamets'], $newest['gametm']]),
             $newest['gamets']
         );
+        $consented = $story['previous'];
+        foreach ($story['recollections'] as $gamets => $text) {
+            $consented[] = "{$gamets}: {$text}";
+        }
 
         return [
             'subject' => $subject,
             'sources' => $sources,
             'digest' => $digest,
-            'fingerprint' => RequestedDiary::consentFingerprint($digest, $subject, $profileContext, $context),
+            'fingerprint' => RequestedDiary::consentFingerprint($digest, $subject, $profileContext, $consented),
             'profile_context' => $profileContext,
-            'context' => $context,
+            'context' => $story['previous'],
+            'recollections' => $story['recollections'],
             'entry' => $sources === [] ? null : RequestedDiary::findWritten($input['playthrough_id'], $input['character_id'], $digest),
             'connector' => $withConnector ? LlmConnector::findById($subject['connector_id']) : null,
         ];
@@ -489,37 +454,125 @@ final class RequestedDiaries
     }
 
     /**
-     * Returns the messages that set a diary page in the diarist's own story: its previous page, then its recollections
+     * Returns the newest lines of the NPC's own history up to a game moment, oldest first: the source of every NPC diary.
+     *
+     * The history is the one the NPC has in a dialogue (ContextManager::recentHistory(), lasting events only), so
+     * it holds what was said to it and where it was present, and what happened around it. With $after, lines told
+     * before or at that page are left out. Each line is "Speaker (to Listener): text" for speech and the narrative
+     * line for anything else; RequestedDiaries writes its game time when it is sent. An empty list, or one holding only places and
+     * time skips, means nothing new to write about.
+     *
+     * @param array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null $after
+     * @return list<array{event_id: int, gamets: int, gametm: int, text: string}>
+     */
+    public static function historySources(
+        string $playthroughId,
+        int $characterId,
+        int $gamets,
+        int $gametm,
+        ?array $after,
+        int $maxEvents,
+    ): array
+    {
+        $lines = ContextManager::createDefault()->recentHistory(new DialogueContextRequest(
+            $playthroughId,
+            $gamets,
+            $gametm,
+            maxEvents: max(1, $maxEvents),
+            maxTokens: self::HISTORY_TOKENS,
+            npcCharacterId: $characterId,
+            withoutIdleActions: true,
+        ), withoutExpiring: true, after: $after === null ? null
+            : [$after['gamets'], $after['gametm'], $after['last_event_id'] ?? PHP_INT_MAX]);
+
+        $kept = [];
+        $total = 0;
+        $told = false;
+        foreach (array_reverse($lines) as $line) {
+            // The setting counts events; place and time lines the history adds beyond that count do not raise it.
+            if (count($kept) >= max(1, $maxEvents)) {
+                break;
+            }
+            $type = (string) ($line['event_type'] ?? '');
+            $text = is_string($line['text'] ?? null) ? trim($line['text']) : '';
+            if (!is_int($line['event_id'] ?? null) || $text === '' || CommentHistory::isNoise($type, $text)) {
+                continue;
+            }
+            if (in_array($type, CommentHistory::SPOKEN_TYPES, true)) {
+                $listener = is_string($line['listener'] ?? null) && $line['listener'] !== '' ? " (to {$line['listener']})" : '';
+                $text = (is_string($line['speaker'] ?? null) && $line['speaker'] !== '' ? $line['speaker'] : 'Someone') . $listener . ': ' . $text;
+            }
+            $text = mb_substr($text, 0, RequestedDiary::MAX_SOURCE_CHARS);
+            if ($total + mb_strlen($text) > self::MAX_HISTORY_CHARS) {
+                break;
+            }
+            $total += mb_strlen($text);
+            $told = $told || !in_array($type, self::SETTING_ONLY_TYPES, true);
+            $kept[] = ['event_id' => $line['event_id'], 'gamets' => (int) $line['gamets'], 'gametm' => (int) $line['gametm'], 'text' => $text];
+        }
+        if (!$told) {
+            return [];
+        }
+
+        return array_reverse($kept);
+    }
+
+    /**
+     * Returns what sets a diary page in the diarist's own story: its previous page, and its recollections
      * (the versions of its middle-term memory) from the interval since that page, up to $through.
      *
-     * Without a previous page only the newest recollection is sent, as the summary of everything before. With one,
-     * every version written after that page is sent, oldest first; when none was, the newest one before it stands
-     * in as what the diarist remembers. Recollections are left out while memory.middle_term.enabled is off for the NPC.
+     * The previous page is its own message, older than everything after it. The recollections are placed by
+     * writeEntry() among the lines, at the game time each reached. Without a previous page only the newest
+     * recollection is sent, as the summary of everything before. With one, every version written after that page
+     * is sent; when none was, the newest one before it stands in as what the diarist remembers. Recollections are
+     * left out while memory.middle_term.enabled is off for the NPC.
      *
      * @param array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null $lastPage
-     * @return list<string>
+     * @return array{previous: list<string>, recollections: array<int, string>}
      */
     public static function storyContext(int $characterId, ?array $lastPage, int $through): array
     {
-        $context = [];
+        $previous = [];
         if ($lastPage !== null && trim($lastPage['text']) !== '') {
-            $context[] = 'Your previous diary page, written earlier in your own words. Continue from it; do not repeat it: '
+            $previous[] = 'Your previous diary page, written earlier in your own words. Continue from it; do not repeat it: '
                 . json_encode(mb_substr(trim($lastPage['text']), 0, self::MAX_PREVIOUS_PAGE_CHARS), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }
-        $recollections = self::recollections($characterId, $lastPage === null ? null : $lastPage['gamets'], $through);
-        if ($recollections !== []) {
-            $lines = [];
-            foreach ($recollections as $gamets => $text) {
-                $clock = WorldManager::clock($gamets);
-                $lines[] = "[{$clock['date']}, {$clock['time']}] {$text}";
-            }
-            $context[] = ($lastPage === null
-                    ? 'Your recollections: what you remember of your life so far, in your own memory.'
-                    : 'Your recollections since your previous diary page, oldest first: what you remember of that time.')
-                . "\n" . implode("\n", $lines);
+
+        return ['previous' => $previous,
+            'recollections' => self::recollections($characterId, $lastPage === null ? null : $lastPage['gamets'], $through)];
+    }
+
+    /**
+     * Writes the source lines and the recollections as one numbered list in game-time order, oldest first.
+     *
+     * Each entry carries its game time; the date is written when it changes. A recollection that reached the same
+     * moment as a line follows it, since it sums up what led there.
+     *
+     * @param list<array{gamets: int, text: string}> $sources Already in game-time order.
+     * @param array<int, string> $recollections Keyed by the game time each reached.
+     */
+    private static function timeline(array $sources, array $recollections): string
+    {
+        $entries = array_map(
+            static fn (array $source): array => [$source['gamets'], $source['text']],
+            $sources
+        );
+        foreach ($recollections as $gamets => $text) {
+            $entries[] = [$gamets, 'Your recollection, your own memory of the time up to here: ' . $text];
+        }
+        // usort() is stable, so lines of one moment keep the order they came in.
+        usort($entries, static fn (array $first, array $second): int => $first[0] <=> $second[0]);
+
+        $lines = [];
+        $day = null;
+        foreach ($entries as $index => [$gamets, $text]) {
+            $clock = WorldManager::clock(max(0, $gamets));
+            $stamp = $clock['date'] === $day ? $clock['time'] : "{$clock['date']}, {$clock['time']}";
+            $day = $clock['date'];
+            $lines[] = ($index + 1) . ". [{$stamp}] {$text}";
         }
 
-        return $context;
+        return implode("\n", $lines);
     }
 
     /**
@@ -616,7 +669,7 @@ final class RequestedDiaries
      *
      * @param array{character_id: int, name: string, connector_id: int} $subject
      * @param LlmConnector $connector The connector whose destination the player consented to.
-     * @param list<array{event_id: int, gamets: int, gametm: int, text: string, context_line?: string}> $sources
+     * @param list<array{event_id: int, gamets: int, gametm: int, text: string}> $sources
      * @throws DomainException connector_unusable, cancelled or provider_failed.
      */
     private function write(
@@ -626,6 +679,7 @@ final class RequestedDiaries
         string $operationId,
         string $profileContext,
         array $context = [],
+        array $recollections = [],
     ): string {
         return $this->writeEntry(
             $subject,
@@ -634,7 +688,8 @@ final class RequestedDiaries
             self::PURPOSE,
             fn (): bool => $this->cancelRequested($operationId),
             profileContext: $profileContext,
-            context: $context
+            context: $context,
+            recollections: $recollections
         );
     }
 
@@ -646,7 +701,8 @@ final class RequestedDiaries
      * prompt and reply out of its file log.
      *
      * @param array{name: string} $subject
-     * @param list<array{event_id: int, gamets: int, gametm: int, text: string, context_line?: string}> $sources
+     * @param list<array{event_id: int, gamets: int, gametm: int, text: string}> $sources
+     * @param array<int, string> $recollections Keyed by game time; sent among the lines, in time order.
      * @param string $purpose The request's meta purpose, which names the path that made the call.
      * @param Closure(): bool $cancelWhen Checked at every read of the call.
      * @param string|null $instructions The system text instead of the requested diary's own, already filled in (WaitDiaries).
@@ -668,16 +724,12 @@ final class RequestedDiaries
         array $context = [],
         ?string $historyHeading = null,
         ?string $historyFooter = null,
+        array $recollections = [],
     ): string {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
         }
-        $lines = [];
-        foreach ($sources as $index => $source) {
-            $contextLine = $source['context_line'] ?? $source['text'];
-            $lines[] = ($index + 1) . '. ' . $contextLine;
-        }
-        $history = ($historyHeading ?? 'Historical context, in chronological order (oldest first):') . "\n" . implode("\n", $lines)
+        $history = ($historyHeading ?? 'Historical context, in chronological order (oldest first):') . "\n" . self::timeline($sources, $recollections)
             . ($historyFooter === null ? '' : "\n" . $historyFooter);
         $messages = $instructions === null
             ? [
@@ -789,7 +841,7 @@ final class RequestedDiaries
         return [
             'max_sources' => RequestedDiary::MAX_SOURCES,
             'max_source_chars' => RequestedDiary::MAX_SOURCE_CHARS,
-            'max_total_source_chars' => RequestedDiary::MAX_TOTAL_SOURCE_CHARS,
+            'max_total_source_chars' => self::MAX_HISTORY_CHARS,
             'max_entry_chars' => RequestedDiary::MAX_ENTRY_CHARS,
             'max_read_entries' => RequestedDiary::MAX_READ_ENTRIES,
         ];
