@@ -18,6 +18,7 @@ namespace Chim\Workers\QuestAssets;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
 use Chim\Managers\QuestEngine\QuestAssetSync;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
@@ -96,6 +97,9 @@ final class QuestAssetsWorker implements WorkerInterface
             } catch (GameRpcException $exception) {
                 // No game, a timeout or notify-server down: everything stays pending for a later run.
                 $report->unitsSkipped++;
+                if ($exception instanceof GameTimeoutException) {
+                    $report->waitingForGame();
+                }
                 return $report->finish(count($plan['units']) - $report->unitsDone);
             }
             if (!$acknowledged) {

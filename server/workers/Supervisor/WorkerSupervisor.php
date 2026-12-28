@@ -2,8 +2,10 @@
 
 /**
  * Keeps the background workers running: it starts `bin/worker.php <name>`
- * whenever WorkerScheduler says a worker is due, one run at a time, and
- * writes a heartbeat file the status page reads.
+ * whenever WorkerScheduler says a worker is due, without waiting for other
+ * workers' runs to finish (at most $maxParallel at once, never two of one
+ * worker or of one exclusive group), and writes a heartbeat file the status
+ * page reads.
  *
  * Each run is its own PHP process, so a run that crashes or leaks memory
  * never takes the supervisor down with it, and every run starts with fresh
@@ -34,6 +36,11 @@ final class WorkerSupervisor
     private const WORKER_SCRIPT = __DIR__ . '/../../bin/worker.php';
     // The heartbeat is rewritten at least this often while the supervisor waits.
     private const HEARTBEAT_SECONDS = 30;
+    // How often running workers are checked for their end.
+    private const POLL_MICROSECONDS = 100_000;
+
+    /** @var array<string, array{process: resource, output: resource, errors: resource, started_at: float}> Runs in progress. */
+    private array $running = [];
 
     private bool $stopRequested = false;
 
@@ -62,6 +69,8 @@ final class WorkerSupervisor
         private readonly WorkerWake $wake = new WorkerWake(),
         private readonly ?Closure $reloadWorkers = null,
         private readonly PersistentWorkers $persistent = new PersistentWorkers(),
+        private readonly int $maxParallel = 8,
+        private readonly string $script = self::WORKER_SCRIPT,
     ) {
         $this->startedAt = microtime(true);
     }
@@ -110,7 +119,7 @@ final class WorkerSupervisor
             return false;
         }
 
-        // Stop between runs; a run in progress is allowed to finish its unit.
+        // Start nothing more; runs in progress are allowed to finish their units.
         pcntl_async_signals(true);
         pcntl_signal(SIGTERM, fn () => $this->stopRequested = true);
         pcntl_signal(SIGINT, fn () => $this->stopRequested = true);
@@ -126,21 +135,28 @@ final class WorkerSupervisor
                 $lastHeartbeat = $now;
             }
             $this->applyWakeSignals($now);
-            $worker = $this->scheduler->next($now);
-            if ($worker !== null) {
-                $this->runWorker($worker);
-                $this->writeHeartbeat();
-                $lastHeartbeat = microtime(true);
-                continue;
+            $changed = $this->collectFinished();
+            while (!$this->stopRequested && count($this->running) < $this->maxParallel
+                && ($worker = $this->scheduler->next($now)) !== null) {
+                $this->startWorker($worker);
+                $changed = true;
             }
-            if ($now - $lastHeartbeat >= self::HEARTBEAT_SECONDS) {
+            if ($changed || $now - $lastHeartbeat >= self::HEARTBEAT_SECONDS) {
                 $this->writeHeartbeat();
                 $lastHeartbeat = $now;
             }
-            // Short sleeps so a stop signal is noticed quickly.
-            usleep((int) (min(1.0, $this->scheduler->secondsUntilNext($now)) * 1_000_000) + 1000);
+            // Short sleeps so a finished run or a stop signal is noticed quickly.
+            usleep($this->running !== [] ? self::POLL_MICROSECONDS
+                : (int) (min(1.0, $this->scheduler->secondsUntilNext($now)) * 1_000_000) + 1000);
         }
 
+        while ($this->running !== []) {
+            if ($this->collectFinished() || microtime(true) - $lastHeartbeat >= self::HEARTBEAT_SECONDS) {
+                $this->writeHeartbeat();
+                $lastHeartbeat = microtime(true);
+            }
+            usleep(self::POLL_MICROSECONDS);
+        }
         $this->persistent->stopAll();
         Logger::log(Logger::INFO, 'WorkerSupervisor', 'Stopped.');
         @unlink(self::HEARTBEAT_FILE);
@@ -150,27 +166,62 @@ final class WorkerSupervisor
     }
 
     /**
-     * Runs one worker as a child process, reads the JSON line it prints and plans its next run.
+     * Starts one run of a worker as a child process; collectFinished() reads its end.
      */
-    private function runWorker(string $worker): void
+    private function startWorker(string $worker): void
     {
         $startedAt = microtime(true);
-        $command = [PHP_BINARY, self::WORKER_SCRIPT, $worker, '--max-seconds=' . $this->maxSeconds];
-        // Error output goes to a temporary file, so a run that writes a lot of it can never block on a full pipe.
-        $errorFile = tmpfile();
+        $command = [PHP_BINARY, $this->script, $worker, '--max-seconds=' . $this->maxSeconds];
+        // Output goes to temporary files, so a run that writes a lot can never block on a full pipe.
+        $output = tmpfile();
+        $errors = tmpfile();
         // The child sees it is supervised, so it leaves the journal entry for this run to the supervisor.
         $environment = ['CHIM_WORKER_SUPERVISED' => '1'] + getenv();
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $errorFile], $pipes, null, $environment);
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => $output, 2 => $errors], $pipes, null, $environment);
+        $this->scheduler->started($worker);
         if (!is_resource($process)) {
             DiagnosticEvents::failure(DiagnosticEvents::WORKER_FAILED, ['worker' => $worker]);
-            throw new RuntimeException("Unable to start bin/worker.php {$worker}.");
+            Logger::log(Logger::ERROR, 'WorkerSupervisor', "Unable to start bin/worker.php {$worker}.");
+            $this->scheduler->record($worker, WorkerReport::FAILED, 0, microtime(true));
+            return;
         }
-        $output = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        $exitCode = proc_close($process);
-        rewind($errorFile);
-        $errorOutput = (string) stream_get_contents($errorFile);
-        fclose($errorFile);
+        $this->running[$worker] = ['process' => $process, 'output' => $output, 'errors' => $errors, 'started_at' => $startedAt];
+    }
+
+    /**
+     * Records every run that ended since the last call; returns whether any did.
+     */
+    private function collectFinished(): bool
+    {
+        $finished = false;
+        foreach ($this->running as $worker => $run) {
+            // The exit code is only reported by the first call that sees the process ended.
+            $status = proc_get_status($run['process']);
+            if ($status['running']) {
+                continue;
+            }
+            unset($this->running[$worker]);
+            proc_close($run['process']);
+            $this->finishWorker($worker, $run, (int) $status['exitcode']);
+            $finished = true;
+        }
+
+        return $finished;
+    }
+
+    /**
+     * Reads the JSON line a run printed and plans the worker's next run.
+     *
+     * @param array{process: resource, output: resource, errors: resource, started_at: float} $run
+     */
+    private function finishWorker(string $worker, array $run, int $exitCode): void
+    {
+        rewind($run['output']);
+        $output = (string) stream_get_contents($run['output']);
+        fclose($run['output']);
+        rewind($run['errors']);
+        $errorOutput = (string) stream_get_contents($run['errors']);
+        fclose($run['errors']);
         // Logger writes through error_log, which is error output in a child without an error_log setting of its own
         // (a child does not inherit the supervisor's -d settings). Those lines go on to the supervisor's own error log,
         // so a worker's log lines (npc_script_log and the rest) reach the server log instead of being dropped here.
@@ -183,13 +234,17 @@ final class WorkerSupervisor
         if ($report === null) {
             // The run died before printing its report (a fatal error, out of memory, a kill).
             $message = $errors !== '' ? $errors : "exit code {$exitCode}, no report";
-            $report = WorkerReport::failed($worker, $message)->toArray((int) round((microtime(true) - $startedAt) * 1000));
+            $report = WorkerReport::failed($worker, $message)->toArray((int) round((microtime(true) - $run['started_at']) * 1000));
         }
         $status = is_string($report['status'] ?? null) ? $report['status'] : WorkerReport::FAILED;
         $unitsDone = is_int($report['units_done'] ?? null) ? $report['units_done'] : 0;
 
         $finishedAt = microtime(true);
-        $this->scheduler->record($worker, $status, $unitsDone, $finishedAt);
+        $this->scheduler->record($worker, $status, $unitsDone, $finishedAt, ($report['waits_for_game'] ?? false) === true);
+        // A reload may have removed the worker while it ran.
+        if (!in_array($worker, $this->workers, true)) {
+            return;
+        }
         $this->lastRuns[$worker] = [
             'finished_at' => self::isoTime($finishedAt),
             'next_run_at' => self::isoTime($this->scheduler->dueAt($worker)),
@@ -224,6 +279,9 @@ final class WorkerSupervisor
         $runs = [];
         foreach ($this->workers as $worker) {
             $runs[$worker] = $this->lastRuns[$worker] ?? ['next_run_at' => self::isoTime($this->scheduler->dueAt($worker))];
+            if (isset($this->running[$worker])) {
+                $runs[$worker]['running_since'] = self::isoTime($this->running[$worker]['started_at']);
+            }
         }
         $heartbeat = [
             'pid' => getmypid(),

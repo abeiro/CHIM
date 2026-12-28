@@ -82,14 +82,23 @@ completion instead.
 ## Supervisor
 
 ```text
-php bin/worker-supervisor.php [--workers=a,b] [--idle-seconds=30] [--max-idle-seconds=300] [--max-seconds=120]
+php bin/worker-supervisor.php [--workers=a,b] [--idle-seconds=30] [--max-idle-seconds=300] [--max-seconds=120] [--max-parallel=8]
 ```
 
 A long-running process, started like `bin/notify-server.php`, that runs
-`bin/worker.php <name>` for one worker at a time, each as its own PHP process,
-so a crash or a memory leak in a run never stops it. Without `--workers` it
-runs every listed worker, the memory chain first (`memory-context`,
-`memory-sources`, `memory-embedding`, `middle-term`), then the others.
+`bin/worker.php <name>` as its own PHP process for each run, so a crash or a
+memory leak in a run never stops it. Without `--workers` it runs every listed
+worker, the memory chain first (`memory-context`, `memory-sources`,
+`memory-individual`, `memory-embedding`, `middle-term`), then the others.
+
+Workers run independently: a due worker starts without waiting for another
+one's run to end, at most `--max-parallel` at once. A worker never has two
+runs at the same time, and the workers of these groups, which work on the same
+data, run one at a time within their group:
+
+- the memory chain;
+- `bgl-enroll`, `bgl-letters`, `bgl-life`, `bgl-track`;
+- `npc-plan`, `npc-schedule`.
 
 `bin/chim-services.sh start|stop|restart|status` starts and stops the
 supervisor together with `bin/notify-server.php` (output in `log/<name>.out`).
@@ -99,13 +108,18 @@ supervisor together with `bin/notify-server.php` (output in `log/<name>.out`).
 - `more_pending`: again after 2 seconds;
 - `done`, `idle` or `failed`: after `--idle-seconds`, doubled each time it
   again does nothing, up to `--max-idle-seconds`;
+- a run that stopped because the game is paused (`"waits_for_game": true` in
+  its report): after 30 seconds at most, and the wait does not grow;
 - a run that completed units makes every worker after it in the list due at
   once, so new memories are embedded and summarized without waiting.
 
+A worker signalled or fed while it runs is due again when that run ends.
+
 Only one supervisor runs per installation (an `flock` on
 `cache/worker-supervisor.lock`; a second one exits with code 2). It stops on
-SIGTERM or Ctrl+C after the run in progress, and needs the `pcntl`
-plugin. Every 30 seconds, and after every run, it writes
+SIGTERM or Ctrl+C: it starts nothing more and exits after the runs in
+progress, and needs the `pcntl`
+plugin. Every 30 seconds, and after every start and end of a run, it writes
 `cache/worker-supervisor.json` with each worker's last report and next run;
 the status page (`ServerStatus`, group "Memories") reads it to show whether
 the supervisor is alive, what is pending and which worker failed, together
@@ -203,7 +217,8 @@ due NPCs and queued Run now tasks for later). A unit is (NPC, slot), where the s
 NPCs, 24 game hours for daily ones. A slot runs once; a paused game has no new
 slot. An NPC whose newest position is `loaded` is near the player and waits.
 Run now (`POST /api/v1/bgl/run`) queues a `manual_run` task that ignores the
-period and the player's presence; manual runs go first. An explicit letter
+period and the player's presence; manual runs go first. The others run in the
+order of their last run, the longest wait first. An explicit letter
 (`POST /api/v1/bgl/letter`) queues a separate `letter` task with the same
 priority and does not use up the scheduled slot. The letter stays stored for
 the player. A missing required letter is an invalid run and leaves the task pending.

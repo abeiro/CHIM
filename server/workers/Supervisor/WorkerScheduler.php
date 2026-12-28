@@ -17,6 +17,10 @@
  * - A worker with an interval (a plugin's interval_seconds)
  *   runs again that long after each run that left no work, instead of
  *   waiting longer each time.
+ * - A run that stopped because the game is paused is tried again after at
+ *   most `GAME_WAIT_SECONDS`, and its wait does not grow.
+ * - A running worker is not chosen again until its run is recorded, and two
+ *   workers of one exclusive group never run at the same time.
  */
 declare(strict_types=1);
 
@@ -27,6 +31,9 @@ use InvalidArgumentException;
 
 final class WorkerScheduler
 {
+    // The longest wait after a run that found the game paused.
+    public const GAME_WAIT_SECONDS = 30;
+
     /** @var array<string, float> When each worker should run next, in seconds. */
     private array $dueAt = [];
 
@@ -35,6 +42,12 @@ final class WorkerScheduler
 
     /** @var array<string, int> Fixed waits between runs of interval workers, in seconds. */
     private array $intervals = [];
+
+    /** @var array<string, bool> Workers running now => whether each was made due again meanwhile. */
+    private array $running = [];
+
+    /** @var array<string, int> The exclusive group of each grouped worker. */
+    private array $groups = [];
 
     /**
      * Keeps the workers in the order they feed each other; all of them are due at once.
@@ -90,6 +103,29 @@ final class WorkerScheduler
     }
 
     /**
+     * Sets the groups of workers that must not run at the same time, replacing earlier ones.
+     *
+     * @param list<list<string>> $groups A worker belongs to at most one group.
+     */
+    public function setExclusiveGroups(array $groups): void
+    {
+        $this->groups = [];
+        foreach (array_values($groups) as $group => $workers) {
+            foreach ($workers as $worker) {
+                $this->groups[$worker] = $group;
+            }
+        }
+    }
+
+    /**
+     * Notes that a worker's run started; record() ends it.
+     */
+    public function started(string $worker): void
+    {
+        $this->running[$worker] = false;
+    }
+
+    /**
      * Returns the worker that has waited longest past its time, or null when none is due yet.
      *
      * When several are equally late, the one earlier in the list wins, so a
@@ -99,7 +135,8 @@ final class WorkerScheduler
     {
         $chosen = null;
         foreach ($this->workers as $worker) {
-            if ($this->dueAt[$worker] <= $now && ($chosen === null || $this->dueAt[$worker] < $this->dueAt[$chosen])) {
+            if ($this->dueAt[$worker] <= $now && !$this->blocked($worker)
+                && ($chosen === null || $this->dueAt[$worker] < $this->dueAt[$chosen])) {
                 $chosen = $worker;
             }
         }
@@ -108,11 +145,15 @@ final class WorkerScheduler
     }
 
     /**
-     * Returns how many seconds remain until some worker is due, 0 when one already is.
+     * Returns how many seconds remain until some worker that may start is due, 0 when one already is.
+     *
+     * When every worker waits for a running one, it returns one second.
      */
     public function secondsUntilNext(float $now): float
     {
-        return max(0.0, min($this->dueAt) - $now);
+        $free = array_filter($this->dueAt, fn (string $worker): bool => !$this->blocked($worker), ARRAY_FILTER_USE_KEY);
+
+        return $free === [] ? 1.0 : max(0.0, min($free) - $now);
     }
 
     /**
@@ -131,16 +172,24 @@ final class WorkerScheduler
         if (!isset($this->dueAt[$worker])) {
             throw new InvalidArgumentException("Unknown worker '{$worker}'.");
         }
-        $this->dueAt[$worker] = min($this->dueAt[$worker], $now);
-        $this->idleWait[$worker] = $this->idleSeconds;
+        $this->makeDue($worker, $now);
     }
 
     /**
      * Plans a worker's next run from the status its last run ended with and the units it completed.
+     *
+     * $waitsForGame tells that the run stopped because the game is paused.
      */
-    public function record(string $worker, string $status, int $unitsDone, float $now): void
+    public function record(string $worker, string $status, int $unitsDone, float $now, bool $waitsForGame = false): void
     {
+        $madeDue = $this->running[$worker] ?? false;
+        $wasRunning = isset($this->running[$worker]);
+        unset($this->running[$worker]);
         if (!isset($this->dueAt[$worker])) {
+            // Removed by a reload while it ran.
+            if ($wasRunning) {
+                return;
+            }
             throw new InvalidArgumentException("Unknown worker '{$worker}'.");
         }
 
@@ -149,6 +198,10 @@ final class WorkerScheduler
             $this->idleWait[$worker] = $this->idleSeconds;
         } elseif (isset($this->intervals[$worker])) {
             $this->dueAt[$worker] = $now + $this->intervals[$worker];
+        } elseif ($waitsForGame) {
+            // The player pauses often: the wait stays short so work resumes soon after the game does.
+            $this->dueAt[$worker] = $now + min(self::GAME_WAIT_SECONDS, $this->idleSeconds);
+            $this->idleWait[$worker] = $this->idleSeconds;
         } else {
             // Nothing left, nothing possible, or a failure: wait, longer each time it repeats.
             $wait = $unitsDone > 0 ? $this->idleSeconds : $this->idleWait[$worker];
@@ -160,9 +213,44 @@ final class WorkerScheduler
             // What this worker produced is the input of the ones after it.
             $later = array_slice($this->workers, array_search($worker, $this->workers, true) + 1);
             foreach ($later as $nextWorker) {
-                $this->dueAt[$nextWorker] = min($this->dueAt[$nextWorker], $now);
-                $this->idleWait[$nextWorker] = $this->idleSeconds;
+                $this->makeDue($nextWorker, $now);
             }
         }
+        // Signalled, or fed by an earlier worker, while it ran: the run may have missed that work.
+        if ($madeDue) {
+            $this->makeDue($worker, $now);
+        }
+    }
+
+    /**
+     * Makes a worker due at $now; one that is running is due again when its run is recorded.
+     */
+    private function makeDue(string $worker, float $now): void
+    {
+        $this->dueAt[$worker] = min($this->dueAt[$worker], $now);
+        $this->idleWait[$worker] = $this->idleSeconds;
+        if (isset($this->running[$worker])) {
+            $this->running[$worker] = true;
+        }
+    }
+
+    /**
+     * Tells whether a worker is running, or another of its exclusive group is.
+     */
+    private function blocked(string $worker): bool
+    {
+        if (isset($this->running[$worker])) {
+            return true;
+        }
+        if (!isset($this->groups[$worker])) {
+            return false;
+        }
+        foreach (array_keys($this->running) as $other) {
+            if (($this->groups[$other] ?? null) === $this->groups[$worker]) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

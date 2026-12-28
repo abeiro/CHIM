@@ -35,6 +35,7 @@ final class WorkerReport
 
     private string $status = self::DONE;
     private ?string $reason = null;
+    private bool $waitsForGame = false;
 
     /**
      * Starts an empty report for a worker.
@@ -88,6 +89,13 @@ final class WorkerReport
     {
         $this->unitsFailed++;
         $this->errors[] = "{$unit}: {$error}";
+    }
+
+    /** The run stopped because the game is paused: the supervisor tries again soon instead of backing off. */
+    public function waitingForGame(): self
+    {
+        $this->waitsForGame = true;
+        return $this;
     }
 
     /** Leave the original source pending and use the supervisor's idle interval, without failure backoff. */
@@ -153,6 +161,10 @@ final class WorkerReport
             'errors' => $this->errors,
         ];
 
-        return $this->reason === null ? $result : $result + ['reason' => $this->reason];
+        if ($this->reason !== null) {
+            $result['reason'] = $this->reason;
+        }
+
+        return $this->waitsForGame ? $result + ['waits_for_game' => true] : $result;
     }
 }
