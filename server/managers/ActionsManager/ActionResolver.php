@@ -2841,7 +2841,7 @@ final class ActionResolver
             $data['cast_choices'] = CastKnownSpellAction::providerChoices($castOffer);
         }
 
-        return [
+        $messages = [
             [
                 'role' => 'system',
                 'content' => match (true) {
@@ -2863,6 +2863,33 @@ final class ActionResolver
                 'content' => json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ],
         ];
+        if ($agreed !== null) {
+            // A small model often leaves "request" empty with only the schema and the system prompt to go by.
+            $messages[] = ['role' => 'user', 'content' => self::agreedResponseFormat($agreed !== '')];
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The closing message of an agreed-mode chat prompt: the JSON object to answer with, each field explained.
+     *
+     * @param bool $followUp Whether the words of "request" come from the NPC's own line.
+     */
+    private static function agreedResponseFormat(bool $followUp): string
+    {
+        $source = $followUp ? 'npc_line' : 'player_line or npc_reply';
+        $example = [
+            'request' => "the words copied from {$source} that ask for or say the action; an empty string only when action is none",
+            'action' => 'one action from the Actions list, or none',
+            'target' => 'who or where the action is aimed at, exactly as listed, or an empty string',
+            'item' => 'the item the action uses, written as that action asks, or an empty string',
+            'amount' => 0,
+        ];
+
+        return "## Response format\n\nUse ONLY this JSON object to give your answer. "
+            . "Do not send any characters outside of this JSON structure:\n\n```json\n"
+            . json_encode($example, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n```";
     }
 
     /**

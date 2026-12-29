@@ -99,6 +99,8 @@ final class AgreedActionResolverTest extends TestCase
         $this->assertSame('Good meat.', $data['npc_line'] ?? null);
         $this->assertArrayNotHasKey('player_line', $data);
         $this->assertArrayNotHasKey('intent', $data);
+        $this->assertStringContainsString('Use ONLY this JSON object', $sent->messages[2]['content']);
+        $this->assertStringContainsString('copied from npc_line', $sent->messages[2]['content']);
         $this->assertSame('decision.dialogue.agreed_order', $sent->meta['purpose'] ?? null);
     }
 
