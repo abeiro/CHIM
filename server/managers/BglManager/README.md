@@ -1326,6 +1326,16 @@ as kind `conversation` (`partner_character_id`, `partner_name`, `occasion`,
 its lines. notify-server must list `bgl.nearby.get` and `bgl.npc.register` in
 `RPC_METHODS`.
 
+**Deciding after a talk.** When a driven NPC's run ends in a talk at a place it stays at (not the trade talk after a
+deal), the model is asked once more (`BglLifeWorker::afterTalk()`, request id `npc:<id>:talked`, counted with the runs),
+shown what was said. It answers one action: a move or a stay, a sale or purchase (not after a chain, which has traded),
+or, with the economy on and a paid job, `{"name": "service"}`: the NPC sells its service to the person it talked with.
+The server picks the price within the job's range (`BglJobs`), at most once a game day (`already_sold_today`); it is
+stored in the ledger as a `work` row whose `counterpart` is the customer's name, both remember it (`bgl.trade`), and it
+counts as the pay of the work done so far, so those hours earn no shift again. The gold is new, as a shift's is: nothing
+is taken from the customer. A `find` of the same person is dropped, no talk follows and nothing else follows this step.
+Standing orders are not closed by a service sale.
+
 ## Timeline
 
 `core_bgl_position`, `core_bgl_history`, `core_bgl_run`, `core_npc_diary` (every source),

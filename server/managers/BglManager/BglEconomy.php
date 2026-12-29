@@ -308,7 +308,8 @@ final class BglEconomy
             'character_id' => $characterId,
             'gamets' => $gamets,
             'run_id' => $runId,
-            'action' => in_array($action['name'], self::ACTIONS, true) ? $action['name'] : 'unknown',
+            // A service sold to someone is a paid shift with a customer (see sellsService()).
+            'action' => isset($action['customer']) ? 'work' : (in_array($action['name'], self::ACTIONS, true) ? $action['name'] : 'unknown'),
             'status' => BglLedger::REFUSED,
             'counterpart' => 'market',
             'item_name' => $action['item'],
@@ -317,6 +318,10 @@ final class BglEconomy
             'reason' => $action['reason'],
             'gold_delta' => 0,
         ];
+        if (isset($action['customer'])) {
+            $row['counterpart'] = (string) $action['customer']['name'];
+            $row['merchant_character_id'] = $action['customer']['character_id'] ?? null;
+        }
         $refusal = $this->check($row, $characterId, $inventory, $merchants, $action['from'] ?? null, BglNeeds::hour($gamets), $product);
         if ($refusal === null) {
             $day = BglLedger::sumSince($playthroughId, $characterId, $gamets - self::DAY_GAMETS);
@@ -341,6 +346,28 @@ final class BglEconomy
         $row['id'] = BglLedger::insert($row);
 
         return $row;
+    }
+
+    /**
+     * Tells whether the NPC may sell its service to someone now: its job is a paid one and it sold none in the last game day.
+     */
+    public function sellsService(string $playthroughId, int $characterId, int $gamets): bool
+    {
+        $job = BglJobs::find((string) $this->config->getForCharacter(ConfigManager::BGL_JOB, $characterId));
+
+        return $job !== null && $job['produces'] === null && !self::soldService($playthroughId, $characterId, $gamets);
+    }
+
+    private static function soldService(string $playthroughId, int $characterId, int $gamets): bool
+    {
+        foreach (BglLedger::findRecent($playthroughId, $characterId, 50) as $row) {
+            if ($row['action'] === 'work' && ($row['counterpart'] ?? 'market') !== 'market' && (int) $row['gamets'] > $gamets - self::DAY_GAMETS
+                && in_array($row['status'], [BglLedger::SIMULATED, BglLedger::PROPOSED, BglLedger::EXECUTED, BglLedger::UNCERTAIN], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -602,6 +629,14 @@ final class BglEconomy
             }
             $row['item_name'] = null;
             $row['count'] = null;
+            if ($row['counterpart'] !== 'market') {
+                if ($job['produces'] !== null) {
+                    return 'no_service';
+                }
+                if (self::soldService((string) $row['playthrough_id'], $characterId, (int) $row['gamets'])) {
+                    return 'already_sold_today';
+                }
+            }
             // A miner or farmer brings back its item (no gold); without a known item the shift earns gold like any job.
             if ($job['produces'] !== null && $product !== null) {
                 $row['item_name'] = $product['name'];
@@ -811,10 +846,13 @@ final class BglEconomy
     {
         $accepted = in_array($row['status'], [BglLedger::SIMULATED, BglLedger::EXECUTED, BglLedger::PROPOSED, BglLedger::UNCERTAIN], true);
         $from = $merchantName ?? 'a merchant';
+        $customer = $row['action'] === 'work' && ($row['counterpart'] ?? 'market') !== 'market' ? $row['counterpart'] : null;
         $what = match ($row['action']) {
-            'work' => !$accepted ? "{$name} wanted to work"
+            'work' => $customer !== null
+                ? ($accepted ? "{$name} sold their service to {$customer} for {$row['gold_delta']} gold" : "{$name} wanted to sell their service to {$customer}")
+                : (!$accepted ? "{$name} wanted to work"
                 : (($row['item_name'] ?? null) !== null ? "{$name} worked a shift and brought back {$row['count']} {$row['item_name']}"
-                    : "{$name} worked a shift and earned {$row['gold_delta']} gold"),
+                    : "{$name} worked a shift and earned {$row['gold_delta']} gold")),
             'sell' => $accepted
                 ? "{$name} sold {$row['count']} {$row['item_name']} " . (($row['counterpart'] ?? 'market') === 'merchant' ? "to {$from}" : 'at the market')
                     . " for {$row['gold_delta']} gold"
@@ -846,7 +884,10 @@ final class BglEconomy
     public static function recordTrade(array $row, int $gamets, int $gametm, ?int $locationId): void
     {
         $merchantId = $row['merchant_character_id'] ?? null;
-        if (!in_array($row['action'] ?? null, ['sell', 'buy'], true) || ($row['counterpart'] ?? 'market') !== 'merchant' || $merchantId === null
+        // A service sold to someone counts like a deal with a merchant: both remember it.
+        $service = ($row['action'] ?? null) === 'work' && ($row['counterpart'] ?? 'market') !== 'market';
+        $trade = in_array($row['action'] ?? null, ['sell', 'buy'], true) && ($row['counterpart'] ?? 'market') === 'merchant';
+        if (!($trade || $service) || $merchantId === null
             || !in_array($row['status'] ?? null, [BglLedger::SIMULATED, BglLedger::EXECUTED], true)) {
             return;
         }
@@ -856,7 +897,7 @@ final class BglEconomy
         if ($name === null || $merchantName === null) {
             return;
         }
-        $selling = $row['action'] === 'sell';
+        $selling = $service || $row['action'] === 'sell';
         CoreEvents::bglRecorded(ContextEvent::record(
             (string) $row['playthrough_id'],
             ContextEventType::BglTrade->value,
@@ -871,9 +912,9 @@ final class BglEconomy
             [],
             [
                 'text' => self::describe(['status' => BglLedger::EXECUTED] + $row, $name, $merchantName),
-                'action' => $row['action'],
-                'item' => (string) $row['item_name'],
-                'count' => (int) $row['count'],
+                'action' => $service ? 'service' : $row['action'],
+                'item' => $service ? 'service' : (string) $row['item_name'],
+                'count' => $service ? 1 : (int) $row['count'],
                 'gold' => abs((int) $row['gold_delta']),
                 'ledger_id' => (int) $row['id'],
             ],
