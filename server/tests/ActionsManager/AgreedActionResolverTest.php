@@ -126,33 +126,16 @@ final class AgreedActionResolverTest extends TestCase
         );
     }
 
-    /** A chat answer whose request words are not in the line is none: the model picked it from nothing it read. */
-    public function testChatAnswerWithoutCopiedWordsIsNone(): void
+    /** Log 19213: the model chose right and left the quote empty or wrote junk in it. The action is kept. */
+    public function testChatAnswerKeepsItsActionWhateverTheQuote(): void
     {
-        foreach (['', 'eat the mead now'] as $copied) {
+        foreach (['', ':', 'Drink this mead'] as $copied) {
             $resolver = new ActionResolver(chatComplete: static fn (): array => ['request' => $copied,
                 'action' => ConsumeAction::ACTION, 'item' => '0x0002C35A', 'target' => '', 'amount' => 0]);
-            $resolved = $resolver->resolve($this->offered(), 'Mmm, thank you.', $this->input('Here, a gift.'),
-                ['message' => 'Mmm, thank you.'], self::NPC, consumeInventory: $this->inventory(), agreed: '');
-            $this->assertSame('', $resolved['action'] ?? '', $copied);
+            $resolved = $resolver->resolve($this->offered(), 'Gladly.', $this->input('Drink this mead, friend.'),
+                ['message' => 'Gladly.'], self::NPC, consumeInventory: $this->inventory(), agreed: '');
+            $this->assertSame(['action' => ConsumeAction::ACTION, 'action_item' => '0x0002C35A'], $resolved, $copied);
         }
-        $resolver = new ActionResolver(chatComplete: static fn (): array => ['request' => 'Drink this mead',
-            'action' => ConsumeAction::ACTION, 'item' => '0x0002C35A', 'target' => '', 'amount' => 0]);
-        $resolved = $resolver->resolve($this->offered(), 'Gladly.', $this->input('Drink this mead, friend.'),
-            ['message' => 'Gladly.'], self::NPC, consumeInventory: $this->inventory(), agreed: '');
-        $this->assertSame(ConsumeAction::ACTION, $resolved['action'] ?? null);
-        // Log 16492: phi-4 joined words of both lines into "pick up a piece". Every word is in them, so it is kept.
-        $resolver = new ActionResolver(chatComplete: static fn (): array => ['request' => 'Drink a piece',
-            'action' => ConsumeAction::ACTION, 'item' => '0x0002C35A', 'target' => '', 'amount' => 0]);
-        $resolved = $resolver->resolve($this->offered(), "Fine. I'll take a piece.", $this->input('Drink some mead, you too.'),
-            ['message' => "Fine. I'll take a piece."], self::NPC, consumeInventory: $this->inventory(), agreed: '');
-        $this->assertSame(ConsumeAction::ACTION, $resolved['action'] ?? null);
-        // Log 16497: phi-4 wrapped the quote in an explanation. It still quotes two words in a row, so it is kept.
-        $resolver = new ActionResolver(chatComplete: static fn (): array => ['request' => "Borgakh will 'take a piece' of it, which is an agreement.",
-            'action' => ConsumeAction::ACTION, 'item' => '0x0002C35A', 'target' => '', 'amount' => 0]);
-        $resolved = $resolver->resolve($this->offered(), "Fine. I'll take a piece.", $this->input('Drink some mead, you too.'),
-            ['message' => "Fine. I'll take a piece."], self::NPC, consumeInventory: $this->inventory(), agreed: '');
-        $this->assertSame(ConsumeAction::ACTION, $resolved['action'] ?? null);
     }
 
     /**
