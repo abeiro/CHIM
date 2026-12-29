@@ -1691,8 +1691,10 @@ final class BglLifeWorker implements WorkerInterface
                 }
                 $scene['first_doing'] = self::doing($activity);
                 // A stay beside someone the NPC went to find talks with that person when they are near.
+                // The stay a trip to find someone ended in names that person as came_for.
+                $beside = $state['args']['find'] ?? $state['args']['came_for'] ?? null;
                 $second = $talk->findPartner($playthroughId, $characterId, $actor, $input['gamets'], array_column($this->manager()->roster(), 'character_id'),
-                    is_string($state['args']['find'] ?? null) ? $state['args']['find'] : null);
+                    is_string($beside) ? $beside : null);
             }
             if ($second === null) {
                 return null;

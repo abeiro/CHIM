@@ -1345,6 +1345,37 @@ final class BglDriveTest extends TestCase
     }
 
     /**
+     * The stay a trip to find someone ended in keeps only came_for: that person is still the one talked with.
+     */
+    public function testAnArrivalStayTalksWithThePersonItCameFor(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $this->setNpc($farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        BglHistory::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $lydia, 'gamets' => 8 * self::HOUR, 'action' => 'stay',
+            'args' => ['place' => 'Dragonsreach', 'location_id' => self::DRAGONSREACH, 'plugin' => 'skyrim.esm',
+                'baseid' => self::BASEIDS[self::DRAGONSREACH] ?? '00000000', 'eta_hours' => null, 'started_gamets' => 8 * self::HOUR,
+                'came_for' => 'Farengar'],
+            'reason' => 'arrived', 'status' => BglHistory::EXECUTED, 'rejection_reason' => null,
+        ]);
+        // Someone else is listed first, and the pick takes the first of a tier.
+        $game = $this->conversationGame([
+            ['rid' => self::IDLE, 'name' => 'Idle', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 100],
+            ['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300],
+        ]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1 ? '{"thought": "A quiet evening in the keep."}' : self::TALK);
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertSame($farengar, (int) $this->database->connection->fetchOne('SELECT partner_character_id FROM core_bgl_conversation'));
+    }
+
+    /**
      * After a talk the NPC decides once more: it can sell its service to who it talked with, and nothing follows that step.
      */
     public function testATalkIsFollowedByOneDecisionThatSellsAService(): void
