@@ -138,6 +138,23 @@ final class AgreedActionResolverTest extends TestCase
         }
     }
 
+    /** Log 19243: a seated NPC is offered no toast, so consume says that drinking to someone is using it. */
+    public function testSeatedConsumeSaysItCoversAToast(): void
+    {
+        foreach ([true, false] as $seated) {
+            $sent = null;
+            $resolver = new ActionResolver(chatComplete: static function (LLMRequest $request) use (&$sent): array {
+                $sent = $request;
+
+                return ['action' => ConsumeAction::ACTION, 'item' => '0x0002C35A'];
+            });
+            $resolver->resolve($this->offered(), 'I drink to you.', $this->input('A toast!'), ['message' => 'I drink to you.'],
+                self::NPC, consumeInventory: $this->inventory(), toastAsDrink: $seated, agreed: '');
+            $this->assertInstanceOf(LLMRequest::class, $sent);
+            $this->assertSame($seated, str_contains($sent->messages[0]['content'], 'drink when you agree to a toast'));
+        }
+    }
+
     /**
      * A resolver whose decision puts $weigh's weight on each option and the rest on none.
      *
