@@ -111,6 +111,9 @@ final class ActionResolver
         ToastAction::ACTION => 0.7,
     ];
 
+    /** Added to consume's description in resolve() for a seated NPC, who is offered no toast. */
+    private const SEATED_DRINK_HINT = 'Also use it to drink when you agree to a toast or drink to someone.';
+
     /** The agreed order of a toast while seated, when the game offers no toast: drinking one carried drink. */
     private const SEATED_TOAST_TEXT = 'the NPC raises a glass in a toast or takes a drink now.';
 
@@ -967,6 +970,10 @@ final class ActionResolver
                 return ['action' => ''];
             }
             $byName = [ConsumeAction::ACTION => $byName[ConsumeAction::ACTION]];
+        }
+        // With no toast to choose, a model does not link "I drink to you" with consume unless told (log 19243).
+        if ($toastAsDrink && !isset($byName[ToastAction::ACTION]) && is_string($byName[ConsumeAction::ACTION]['description'] ?? null)) {
+            $byName[ConsumeAction::ACTION]['description'] .= ' ' . self::SEATED_DRINK_HINT;
         }
         // A Cheat Mode direction that is exactly the name of one offered action ("toast", "trade", "accept gift") is
         // that action. Only its options are left, and one option needs no question.
