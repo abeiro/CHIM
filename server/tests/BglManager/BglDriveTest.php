@@ -1321,7 +1321,8 @@ final class BglDriveTest extends TestCase
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
 
-        self::assertCount(2, $completion->calls);
+        // The third call is the decision after the talk (afterTalk()).
+        self::assertCount(3, $completion->calls);
         self::assertSame(BglConversation::PURPOSE, $completion->calls[1]['meta']['purpose']);
         $prompt = $completion->promptText(1);
         self::assertStringContainsString("# Lydia\n", $prompt);
@@ -1341,6 +1342,51 @@ final class BglDriveTest extends TestCase
         $journal = array_values(array_filter(BglManager::createDefault()->journal(self::PLAYTHROUGH, $farengar, 50),
             static fn (array $entry): bool => $entry['kind'] === 'conversation'));
         self::assertSame('Lydia teased Farengar about the cold.', $journal[0]['text'], "the partner's journal shows it too");
+    }
+
+    /**
+     * After a talk the NPC decides once more: it can sell its service to who it talked with, and nothing follows that step.
+     */
+    public function testATalkIsFollowedByOneDecisionThatSellsAService(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $this->setNpc($lydia, ['bgl.economy' => 'simulate', 'bgl.job' => 'scribe']);
+        $this->setNpc($farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        $this->addState($lydia, 'stay', self::DRAGONSREACH, 'Dragonsreach', 8 * self::HOUR, null);
+        $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
+            1 => '{"thought": "A quiet evening in the keep."}',
+            2 => self::TALK,
+            default => '{"action": {"name": "service", "reason": "he agreed to pay"}}',
+        });
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0),
+            inventoryReader: static fn (int $id): array => ['gold' => 10, 'truncated' => false, 'items' => []],
+            merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertCount(3, $completion->calls, 'the run, the talk and one decision: no second talk');
+        $prompt = $completion->promptText(2);
+        self::assertStringContainsString('Lydia talked with Farengar. Lydia: "The wind is cold tonight, mage."', $prompt);
+        self::assertStringContainsString('{"name": "service"', $prompt);
+        $sales = BglLedger::findRecent(self::PLAYTHROUGH, $lydia, 10);
+        self::assertSame([['work', 'simulated', 'Farengar']], array_map(static fn (array $row): array => [$row['action'], $row['status'], $row['counterpart']], $sales));
+        self::assertGreaterThanOrEqual(20, $sales[0]['gold_delta']);
+        self::assertLessThanOrEqual(40, $sales[0]['gold_delta']);
+        self::assertSame("Lydia sold their service to Farengar for {$sales[0]['gold_delta']} gold.", BglEconomy::describe($sales[0], 'Lydia'));
+        self::assertSame(1, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_context_event WHERE event_type = 'bgl.trade'"));
+
+        // One sale a game day: a second one is not offered and would be refused.
+        $economy = new BglEconomy();
+        self::assertFalse($economy->sellsService(self::PLAYTHROUGH, $lydia, 11 * self::HOUR));
+        self::assertTrue($economy->sellsService(self::PLAYTHROUGH, $lydia, 40 * self::HOUR));
+        $again = $economy->settle(self::PLAYTHROUGH, $lydia, 11 * self::HOUR, null, ['name' => 'service', 'item' => null, 'count' => 1,
+            'from' => null, 'reason' => null, 'customer' => ['character_id' => $farengar, 'name' => 'Farengar']], null);
+        self::assertSame(['refused', 'already_sold_today', 0], [$again['status'], $again['refusal'], $again['gold_delta']]);
     }
 
     /**

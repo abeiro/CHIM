@@ -1360,11 +1360,15 @@ final class BglLifeWorker implements WorkerInterface
         $chained = $this->chainable($input, $published['result']['action'], $published['result']['deals'], $settled);
         // A conversation comes last, with nothing locked; it never fails the run that is already stored. With a chain,
         // the talk with the merchant comes first and a talk with someone near once the NPC settles somewhere.
-        $this->converse($capture, $unit, $input, $completion, $settled, $chained ? BglConversation::TRADE : null);
+        $talk = $this->converse($capture, $unit, $input, $completion, $settled, $chained ? BglConversation::TRADE : null);
         if ($chained) {
             $stepSettled = $this->chain($capture, $unit, $input, $completion, $published['result'], $settled);
             // The stay talk takes no deal of its own; the run's settled deals only correct a merchant's goods counts.
-            $this->converse($capture, $unit, $input, $completion, array_merge($settled, $stepSettled), BglConversation::STAY);
+            $talk = $this->converse($capture, $unit, $input, $completion, array_merge($settled, $stepSettled), BglConversation::STAY);
+        }
+        // After a talk the NPC decides once more. Nothing follows that decision: no talk and no further step.
+        if ($talk !== null) {
+            $this->afterTalk($capture, $unit, $input, $completion, $published['result'], $talk, $chained);
         }
 
         return true;
@@ -1511,6 +1515,107 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Lets a driven NPC decide once, right after a talk, what comes of it.
+     *
+     * The model is shown the talk and asked for one action: a move or stay, a deal (not after a chain, which has traded
+     * already) or, with a paid job, selling its service to the person it talked with (at most once a game day, at a price
+     * the server picks within the job's range). Finding that person again is not offered, no talk follows and nothing
+     * else follows this step. No usable action leaves things as they are.
+     *
+     * @param array<string, mixed> $capture
+     * @param array<string, mixed> $unit
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $stored What store() logged for the run.
+     * @param array{partner_id: ?int, partner: string, lines: list<array{speaker: string, text: string}>, summary: string} $talk
+     */
+    private function afterTalk(array $capture, array $unit, array $input, TextCompletion $completion, array $stored, array $talk, bool $chained): void
+    {
+        $characterId = $unit['character_id'];
+        if (($input['drive'] ?? false) !== true || $unit['actors'] === [] || $this->paused() || $this->budgetLeft() <= 0
+            || !$this->autoActionsNow($characterId)) {
+            return;
+        }
+        $playthroughId = (string) $capture['playthrough_id'];
+        $name = $input['name'];
+        $partner = $talk['partner'];
+        $isPartner = static fn (string $other): bool => mb_strtolower(trim($other)) === mb_strtolower($partner);
+        $deals = $input['economy'] && !$chained;
+        $service = $input['economy'] && $this->economy()->sellsService($playthroughId, $characterId, (int) $input['gamets']);
+        $said = implode(' ', array_map(static fn (array $line): string => "{$line['speaker']}: \"{$line['text']}\"", $talk['lines']));
+        $stepInput = [
+            'chain' => [
+                'outcome' => "{$name} talked with {$partner}. {$said} ({$talk['summary']}) The talk is over: {$name} does not go to find {$partner} again now.",
+                'final' => false,
+            ],
+            'economy' => $deals,
+            'inventory' => $stored['inventory'],
+            'merchants' => $stored['merchants'],
+            'seen' => array_values(array_filter($input['seen'], static fn (array $seen): bool => !$isPartner($seen['name']))),
+            'drive_state' => $this->drive()->state($playthroughId, $characterId),
+            'deals' => $deals ? BglLedger::findRecent($playthroughId, $characterId, self::RECENT_DEALS) : [],
+            'inception' => null,
+            'may_reply' => false,
+        ] + $input;
+        $messages = $this->prompt($stepInput, 'standard');
+        if ($service) {
+            $messages[array_key_last($messages)]['content'] .= "\nOne more action fits here: {\"name\": \"service\", \"reason\": \"...\"}: "
+                . "{$name} sells their service to {$partner} now and is paid. Choose it when {$partner} agreed in that talk to pay for it, not otherwise.";
+        }
+        try {
+            $answer = $completion->complete($messages, true, ['purpose' => self::PURPOSE, 'request_id' => "npc:{$characterId}:talked"]);
+            $action = self::parse($answer, false, $name, $input['companion'], array_column($input['orders'], 'id'),
+                $deals || $service, true, false, [], true)['action'];
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: no decision after the talk with {$partner}: {$exception->getMessage()}");
+
+            return;
+        }
+        $kind = $action['name'] ?? null;
+        if ($kind === 'service' && $service) {
+            $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $characterId, $input, $stored, $talk, $action): array {
+                $row = $this->economy()->settle($playthroughId, $characterId, (int) $input['gamets'], (int) $stored['run_id'],
+                    ['name' => 'service', 'item' => null, 'count' => 1, 'from' => null, 'reason' => $action['reason'] ?? null,
+                        'customer' => ['character_id' => $talk['partner_id'], 'name' => $talk['partner']]],
+                    $stored['inventory'], [], $input['real']);
+                BglEconomy::recordTrade($row, (int) $input['gamets'], (int) $input['gametm'], $input['location_id']);
+
+                return $row;
+            });
+            if ($published['outcome'] === Playthrough::ACCEPTED && $published['result']['status'] === BglLedger::PROPOSED) {
+                $this->economy()->execute($published['result'], $unit['actors'][0]);
+            }
+            Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: after the talk, sells their service to {$partner}.");
+
+            return;
+        }
+        if ($kind === null || (!in_array($kind, BglDrive::ACTIONS, true) && !($deals && in_array($kind, ['sell', 'buy'], true)))
+            || ($kind === BglDrive::FIND && $isPartner((string) ($action['npc'] ?? '')))) {
+            return;
+        }
+        if ($kind === BglDrive::FIND) {
+            $located = $this->drive()->locate($playthroughId, (string) $action['npc'], $characterId, $this->manager);
+            if ($located !== null) {
+                $action['located'] = $located;
+            }
+        }
+        $run = ['playthrough_id' => $playthroughId, 'character_id' => $characterId, 'gamets' => $input['gamets']];
+        $published = Playthrough::withCurrentWorkerCapture($capture,
+            fn (): array => $this->act($run, (int) $stored['run_id'], $action, $stepInput, []));
+        if ($published['outcome'] !== Playthrough::ACCEPTED) {
+            return;
+        }
+        Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: after the talk with {$partner}: {$kind}");
+        $move = $published['result']['move'];
+        if ($move !== null && $move['status'] === BglHistory::PROPOSED) {
+            $moved = $this->drive()->execute($move, $unit['actors'], $input['location_id']);
+            if ($moved['action'] === BglDrive::TRAVEL && $moved['status'] === BglHistory::EXECUTED) {
+                ($this->wake ?? new WorkerWake())->signal(BglTrackWorker::NAME);
+            }
+        }
+        $this->settleDeals($published['result']['deals'], $unit, $stepInput);
+    }
+
+    /**
      * Tells what a step's deals came to, as the game left them, for the next chained step.
      *
      * @param list<array<string, mixed>> $rows The ledger rows the step settled.
@@ -1541,11 +1646,13 @@ final class BglLifeWorker implements WorkerInterface
      * @param array<string, mixed> $input
      * @param list<array<string, mixed>> $deals The deals the game was asked to carry out this run, as it left them. A STAY
      *        talk uses them only to correct a merchant's goods counts.
+     * @return array{partner_id: ?int, partner: string, lines: list<array{speaker: string, text: string}>, summary: string}|null
+     *         A stored stay talk, which afterTalk() follows; null for a trade talk or none.
      */
-    private function converse(array $capture, array $unit, array $input, TextCompletion $completion, array $deals, ?string $only = null): void
+    private function converse(array $capture, array $unit, array $input, TextCompletion $completion, array $deals, ?string $only = null): ?array
     {
         if ($unit['actors'] === [] || $this->paused() || $this->budgetLeft() <= 0) {
-            return;
+            return null;
         }
         $playthroughId = (string) $capture['playthrough_id'];
         $characterId = $unit['character_id'];
@@ -1567,7 +1674,7 @@ final class BglLifeWorker implements WorkerInterface
                 $merchant = null;
             }
             if ($merchant === null && $only === BglConversation::TRADE) {
-                return;
+                return null;
             }
             if ($merchant !== null) {
                 $kind = BglConversation::TRADE;
@@ -1580,7 +1687,7 @@ final class BglLifeWorker implements WorkerInterface
                 $activity = ($state['action'] ?? null) === BglDrive::STAY ? BglNeeds::activityOf($state) : null;
                 // Only an NPC resting or seeking company talks: not one asleep, eating or at work.
                 if (!in_array($activity, ['relax', 'socialize'], true)) {
-                    return;
+                    return null;
                 }
                 $scene['first_doing'] = self::doing($activity);
                 // A stay beside someone the NPC went to find talks with that person when they are near.
@@ -1588,7 +1695,7 @@ final class BglLifeWorker implements WorkerInterface
                     is_string($state['args']['find'] ?? null) ? $state['args']['find'] : null);
             }
             if ($second === null) {
-                return;
+                return null;
             }
             // What a merchant among the two held when last read, so they can talk about its goods and prices.
             // A merchant's goods were read before this run's deals: in any talk a purchase takes from its count and a
@@ -1624,7 +1731,7 @@ final class BglLifeWorker implements WorkerInterface
             $partnerId = is_int($second['character_id'] ?? null) ? $second['character_id'] : null;
             $decision = UnpromptedSpeech::decide('bgl', $playthroughId, $input['gamets'], array_values(array_filter([$characterId, $partnerId], 'is_int')), $characterId);
             if ($decision['outcome'] !== UnpromptedSpeech::SPEAK || ($partnerId !== null && !in_array($partnerId, $decision['candidates'], true))) {
-                return;
+                return null;
             }
             $language = ConfigManager::DIALOGUE_LANGUAGES[$input['language']] ?? null;
             // Plugins that name the bgl_conversation turn kind add prompt text and rewrite the stored lines.
@@ -1654,10 +1761,15 @@ final class BglLifeWorker implements WorkerInterface
                 if ($result['meet'] !== null && $partnerId !== null) {
                     $this->arrangeMeetup($capture, $characterId, $partnerId, $first['name'], $second['name'], $input['gamets'], $result);
                 }
+                if ($kind === BglConversation::STAY) {
+                    return ['partner_id' => $partnerId, 'partner' => $second['name'], 'lines' => $result['lines'], 'summary' => $result['summary']];
+                }
             }
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'BglLifeWorker', "{$input['name']}: no conversation this run: {$exception->getMessage()}");
         }
+
+        return null;
     }
 
     /**
