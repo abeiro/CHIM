@@ -32,8 +32,8 @@ final class ActionResolutionParser extends ResponseParser
      *
      * @param list<string> $actionNames
      * @param string|list<string>|null $noExtraFieldsAction
-     * @param bool $withRequest Ask first for "request", the exact words of the line that ask for or say the action. The
-     *     agreed-mode chat prompt (ActionResolver::resolve() with agreed) checks them against the line.
+     * @param bool $withRequest Ask first for "request", the exact words of the line that ask for or say the action, for
+     *     the agreed-mode chat prompt (ActionResolver::resolve() with agreed). It is not checked.
      */
     public function __construct(
         private readonly array $actionNames,

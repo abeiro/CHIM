@@ -614,30 +614,6 @@ final class ActionResolver
 
     /** Returns the words of a text in lowercase with single spaces, so a copied phrase matches whatever its punctuation. */
     /**
-     * Whether an agreed-mode chat answer's request quotes the line: two words in a row of it are two words in a row of the
-     * line (one word when the request has one). Models wrap the quote in an explanation ("Drascua will 'take a piece' of
-     * food, which...", log 16497) or join words of both lines ("pick up a piece", log 16492), so the rest is not checked.
-     */
-    private static function requestFrom(string $request, string $line): bool
-    {
-        $words = array_values(array_filter(explode(' ', self::plainWords($request)), static fn (string $word): bool => $word !== ''));
-        $said = ' ' . self::plainWords($line) . ' ';
-        if ($words === [] || trim($said) === '') {
-            return false;
-        }
-        if (count($words) === 1) {
-            return str_contains($said, ' ' . $words[0] . ' ');
-        }
-        for ($index = 0; $index + 1 < count($words); $index++) {
-            if (str_contains($said, ' ' . $words[$index] . ' ' . $words[$index + 1] . ' ')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * The one offered consumable whose name is $name, case and spacing aside, or null when none or several have it.
      *
      * @param list<array{base_rid: string, base_plugin: string, consume_kind: string, name: string}> $forms
@@ -2723,18 +2699,8 @@ final class ActionResolver
             return ['action' => '', 'failure' => ChoiceResult::REASON_CALL_FAILED];
         }
         if ($agreed !== null) {
-            // A small chat model otherwise picks an action from the NPC's words alone: the words that ask for or say it
-            // must quote the line it read (the player's line and the reply, or on a follow-up the NPC's line): see requestFrom().
-            $request = is_string($answer['request'] ?? null) ? $answer['request'] : '';
-            $source = ($agreed !== '' ? '' : self::playerText($input, '', $meta) . ' ')
-                . (is_string($reply['message'] ?? null) ? $reply['message'] : '');
-            if (!self::requestFrom($request, $source)) {
-                Logger::log(Logger::INFO, 'ActionResolver', 'Agreed-mode chat answer ' . json_encode((string) ($answer['action'] ?? ''))
-                    . ' dropped: its request ' . json_encode(self::oneLine($request, 200), JSON_UNESCAPED_UNICODE)
-                    . ' is not words of the line.');
-
-                return ['action' => ''];
-            }
+            // The prompt asks the model to quote the line first. Small models often leave the quote empty on a right
+            // choice (log 19213), so it is not checked.
             unset($answer['request']);
         }
         $equipForms = EquipGearAction::offeredForms(is_array($identifiedInventory) ? $identifiedInventory : null);
@@ -2841,7 +2807,7 @@ final class ActionResolver
             $data['cast_choices'] = CastKnownSpellAction::providerChoices($castOffer);
         }
 
-        $messages = [
+        return [
             [
                 'role' => 'system',
                 'content' => match (true) {
@@ -2863,33 +2829,6 @@ final class ActionResolver
                 'content' => json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ],
         ];
-        if ($agreed !== null) {
-            // A small model often leaves "request" empty with only the schema and the system prompt to go by.
-            $messages[] = ['role' => 'user', 'content' => self::agreedResponseFormat($agreed !== '')];
-        }
-
-        return $messages;
-    }
-
-    /**
-     * The closing message of an agreed-mode chat prompt: the JSON object to answer with, each field explained.
-     *
-     * @param bool $followUp Whether the words of "request" come from the NPC's own line.
-     */
-    private static function agreedResponseFormat(bool $followUp): string
-    {
-        $source = $followUp ? 'npc_line' : 'player_line or npc_reply';
-        $example = [
-            'request' => "the words copied from {$source} that ask for or say the action; an empty string only when action is none",
-            'action' => 'one action from the Actions list, or none',
-            'target' => 'who or where the action is aimed at, exactly as listed, or an empty string',
-            'item' => 'the item the action uses, written as that action asks, or an empty string',
-            'amount' => 0,
-        ];
-
-        return "## Response format\n\nUse ONLY this JSON object to give your answer. "
-            . "Do not send any characters outside of this JSON structure:\n\n```json\n"
-            . json_encode($example, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n```";
     }
 
     /**
