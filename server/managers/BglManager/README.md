@@ -1351,6 +1351,12 @@ a party.
 **The next run.** A run lists, line by line, the talks the NPC took part in since its last finished run (at most 3, either
 side of them; without such a run, those of the last game day), apart from its recent history, which then leaves them out.
 
+**What a talk knows.** Besides both profiles, each side known to CHIM brings its own last moves, orders, goals and needs,
+its middle-term summary (the end of it), its newest memories, its last diary entry and the end of its dialogue history
+(events and the player talks included, time skips and thoughts left out), each cut to a fixed size; its three last
+thoughts and its memories about the other stay as before. Each side is a message of its own, marked as known to that
+person alone. The scene ends the last talk with its last lines. About 20 000 characters in all.
+
 **Going to a person.** A stay that goes to someone (a find in the same place, or the walk-over after a trip) is first
 sent as a travel to that person's actor, since the stay package alone lets an NPC linger within 512 units. Within 300
 units, or when `bgl.arrive` can place it there because neither is near the player, the stay is sent at once. Otherwise

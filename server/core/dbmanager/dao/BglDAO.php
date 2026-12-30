@@ -1178,13 +1178,14 @@ final class BglDAO
     public static function findLastConversationSummary(string $playthroughId, int $characterId, int $partnerId, int $gamets): ?array
     {
         $row = self::getInstance()->connection()->fetchAssociative(
-            'SELECT gamets, summary FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets <= :gamets '
+            'SELECT gamets, summary, lines FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets <= :gamets '
             . 'AND ((character_id = :character AND partner_character_id = :partner) '
             . 'OR (character_id = :partner AND partner_character_id = :character)) ORDER BY gamets DESC, id DESC LIMIT 1',
             ['playthrough' => $playthroughId, 'character' => $characterId, 'partner' => $partnerId, 'gamets' => $gamets]
         );
 
-        return $row === false ? null : ['gamets' => (int) $row['gamets'], 'summary' => (string) $row['summary']];
+        return $row === false ? null : ['gamets' => (int) $row['gamets'], 'summary' => (string) $row['summary'],
+            'lines' => json_decode((string) $row['lines'], true) ?: []];
     }
 
     /**

@@ -1382,7 +1382,14 @@ final class BglDriveTest extends TestCase
         $beside(['reached' => true]);
         self::assertTrue(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR, 8 * self::HOUR));
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR), 'not without the find');
+        $this->addMemory($lydia, [$lydia], 6 * self::HOUR, 'Lydia found the cellar flooded.');
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        $mine = $completion->calls[1]['messages'][1]['content'];
+        $theirs = $completion->calls[1]['messages'][2]['content'];
+        self::assertStringContainsString('Only Lydia knows what is in this message', $mine);
+        self::assertStringContainsString('Lydia found the cellar flooded.', $mine);
+        self::assertStringNotContainsString('cellar flooded', $theirs, 'what one remembers stays with them');
+        self::assertStringContainsString("## What Lydia is up to", $mine);
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 8 * self::HOUR));
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 10 * self::HOUR),
             'a new find soon after brings no third talk');

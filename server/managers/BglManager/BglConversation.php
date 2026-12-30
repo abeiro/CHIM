@@ -64,7 +64,9 @@ final class BglConversation
     private const MAX_SUMMARY_LENGTH = 400;
     // Longest context event text; the lines that do not fit are left out of it, never out of the row.
     private const MAX_EVENT_TEXT = 4000;
-    private const RECENT_THOUGHTS = 2;
+    private const RECENT_THOUGHTS = 3;
+    private const MAX_THOUGHT_LENGTH = 700;
+    public const MAX_LAST_LINES = 8;
     private const GAME_TIMEOUT_MS = 5000;
     // How long, and how often, the registration of a new partner is waited for before talking without its character_id.
     private const REGISTER_WAIT_MS = 3000;
@@ -212,7 +214,9 @@ final class BglConversation
         ];
         $messages = [['role' => 'system', 'content' => trim(\Chim\Managers\PromptManager\PromptWording::worker('background_life_conversation', $template, $values))]];
         foreach ([$first, $second] as $person) {
-            $messages[] = ['role' => 'user', 'content' => "# {$person['name']}\n" . self::describePerson($person)];
+            // Said in the message itself, so it holds with an edited prompt too.
+            $messages[] = ['role' => 'user', 'content' => "# {$person['name']}\nOnly {$person['name']} knows what is in this message, unless they say it.\n\n"
+                . self::describePerson($person)];
         }
         $clock = WorldManager::clock($scene['gamets']);
         $lines = ["It is {$clock['date']}, {$clock['time']} ({$clock['period']}), " . ($scene['place'] === null ? 'somewhere in Skyrim.' : "at {$scene['place']}.")];
@@ -415,13 +419,17 @@ final class BglConversation
             $parts[] = $parts === [] ? $facts : "## What the game says\n{$facts}";
         }
         if ($person['thoughts'] !== []) {
-            $parts[] = "## Recent thoughts\n" . implode("\n", array_map(static fn (array $thought): string => '- ' . trim($thought['text']),
+            $parts[] = "## Recent thoughts\n" . implode("\n", array_map(static fn (array $thought): string => '- ' . mb_substr(trim($thought['text']), 0, self::MAX_THOUGHT_LENGTH),
                 array_reverse($person['thoughts'])));
         }
 
         if (($person['memories'] ?? []) !== []) {
             $parts[] = "## What {$person['name']} remembers about {$person['about']}\n" . implode("\n", array_map(
                 static fn (string $text): string => '- ' . mb_substr(trim($text), 0, self::MAX_MEMORY_LENGTH), $person['memories']));
+        }
+
+        foreach ($person['context'] ?? [] as $title => $text) {
+            $parts[] = "## {$title}\n{$text}";
         }
 
         return $parts === [] ? 'Nothing more is known about this person.' : implode("\n\n", $parts);

@@ -1221,6 +1221,23 @@ final class MemoryDAO
     }
 
     /**
+     * Returns the newest texts $ownerId remembers up to a game time, about anyone, oldest first.
+     *
+     * @return list<string>
+     */
+    public static function findNewestOf(string $playthroughId, int $ownerId, int $gamets, int $limit): array
+    {
+        $rows = self::getInstance()->connection()->fetchFirstColumn(
+            'SELECT text FROM core_memory WHERE playthrough_id = :playthrough AND owner_character_id = :owner '
+            . "AND status = 'active' AND plugin_id IS NULL AND btrim(text) <> '' AND gamets <= :gamets "
+            . 'ORDER BY gamets DESC, id DESC LIMIT ' . max(1, min(20, $limit)),
+            ['playthrough' => $playthroughId, 'owner' => $ownerId, 'gamets' => $gamets]
+        );
+
+        return array_reverse(array_map('strval', $rows));
+    }
+
+    /**
      * Returns memories that still need a minime-384 vector, newest first.
      *
      * A vector already stored under another model name is not returned, so a

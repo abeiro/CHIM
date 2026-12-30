@@ -151,6 +151,13 @@ final class BglLifeWorker implements WorkerInterface
     public const BURST_RUNS = 6;
     public const BURST_SECONDS = 120;
     private const RECENT_THOUGHTS = 3;
+    // What each side of a talk brings to it, bounded so two of them stay a modest prompt.
+    private const TALK_HISTORY_CHARS = 3500;
+    private const TALK_MIDDLE_TERM_CHARS = 1200;
+    private const TALK_DIARY_CHARS = 800;
+    private const TALK_MEMORIES = 4;
+    private const TALK_MEMORY_CHARS = 300;
+    private const TALK_MOVES = 3;
     private const RECENT_DIARY = 3;
     // Game hours a letter from the player keeps offering the places it names as destinations.
     private const LETTER_PLACES_HOURS = 168;
@@ -1146,6 +1153,81 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Returns what one side of a talk has on its mind beyond its profile, as section title to text: what it is up to,
+     * what it remembers and what it lived through lately, the player's talks with it included.
+     *
+     * @param array<string, mixed> $person
+     * @param array{gamets: int, gametm: int} $moment
+     * @param list<int> $shownTalks Game times of the talks the scene already shows.
+     * @return array<string, string>
+     */
+    private function talkContext(string $playthroughId, int $characterId, array $person, array $moment, array $shownTalks): array
+    {
+        $gamets = (int) $moment['gamets'];
+        $name = (string) $person['name'];
+        $cut = static fn (string $text, int $max): string => mb_strlen(trim($text)) > $max ? mb_substr(trim($text), 0, $max) . '…' : trim($text);
+        $bullets = static fn (array $lines): string => implode("\n", array_map(static fn (string $line): string => "- {$line}", $lines));
+        $context = [];
+
+        $doing = [];
+        $moves = BglHistory::findRecent($playthroughId, $characterId, 200);
+        // Newest first as stored; told oldest first.
+        $past = array_filter($moves, static fn (array $row): bool => (int) $row['gamets'] <= $gamets);
+        foreach (array_reverse(array_slice($past, 0, self::TALK_MOVES)) as $row) {
+            // A reason that is a sentence is the NPC's own; a bare code is CHIM's.
+            $reason = is_string($row['reason'] ?? null) && str_contains(trim($row['reason']), ' ') ? ' Why: ' . $cut($row['reason'], 200) : '';
+            $doing[] = WorldManager::clock((int) $row['gamets'])['time'] . ': ' . BglDrive::describe($row, $name) . $reason;
+        }
+        foreach (BglTask::findOpenOrders($playthroughId, $characterId) as $order) {
+            $doing[] = 'Asked by ' . PlayerName::forDisplay() . ', not done yet: ' . $cut($order['text'], BglLifeWorker::MAX_ORDER);
+        }
+        $goals = Npc::findBackgroundLifeGoals($characterId);
+        if (is_string($goals) && trim($goals) !== '') {
+            $doing[] = 'Aims for now: ' . $cut($goals, 600);
+        }
+        if ($moves !== []) {
+            array_push($doing, ...BglNeeds::promptLines(BglNeeds::forNpc($playthroughId, $characterId, $gamets), $gamets, $name,
+                (float) $this->config->get(ConfigManager::BGL_NEEDS_MAX_AWAKE_HOURS)));
+        }
+        if ($doing !== []) {
+            $context["What {$name} is up to"] = $bullets($doing);
+        }
+
+        $middleTerm = $this->config->isOn(ConfigManager::MIDDLE_TERM_ENABLED, $characterId) ? Npc::findMiddleTermMemory($characterId) : [];
+        if ($middleTerm !== [] && trim((string) end($middleTerm)) !== '') {
+            // It runs oldest to newest, so its end is what matters.
+            $summary = trim((string) end($middleTerm));
+            $context["What {$name} remembers lately"] = mb_strlen($summary) > self::TALK_MIDDLE_TERM_CHARS
+                ? '…' . mb_substr($summary, -self::TALK_MIDDLE_TERM_CHARS) : $summary;
+        }
+        $memories = array_diff(Memory::findNewestOf($playthroughId, $characterId, $gamets, self::TALK_MEMORIES), $person['memories'] ?? []);
+        if ($memories !== []) {
+            $context["Other things {$name} remembers"] = $bullets(array_map(static fn (string $text): string => $cut($text, self::TALK_MEMORY_CHARS), $memories));
+        }
+        $diary = BglDiary::findRecent($playthroughId, $characterId, 1);
+        if ($diary !== []) {
+            $context["{$name}'s last diary entry"] = $cut((string) $diary[0]['text'], self::TALK_DIARY_CHARS);
+        }
+
+        // The newest lines that fit; thoughts have their own section.
+        $lived = [];
+        $room = self::TALK_HISTORY_CHARS;
+        foreach (array_reverse($this->history($playthroughId, $characterId, $moment, $shownTalks, [ContextEventType::BglThought->value, ContextEventType::TimeSkip->value])) as $line) {
+            $line = $cut($line, 600);
+            $room -= mb_strlen($line);
+            if ($room < 0) {
+                break;
+            }
+            array_unshift($lived, $line);
+        }
+        if ($lived !== []) {
+            $context["What {$name} saw, heard and said lately"] = implode("\n", $lived);
+        }
+
+        return $context;
+    }
+
+    /**
      * Returns the talks the NPC took part in since its last run, as their time, the other person and the lines said.
      *
      * @return list<array{gamets: int, with: string, text: string}>
@@ -1177,7 +1259,7 @@ final class BglLifeWorker implements WorkerInterface
      * @param list<int> $shownTalks Game times of the talks the run shows apart, left out here.
      * @return list<string>
      */
-    private function history(string $playthroughId, int $characterId, array $moment, array $shownTalks = []): array
+    private function history(string $playthroughId, int $characterId, array $moment, array $shownTalks = [], array $without = []): array
     {
         $lines = ($this->context ?? ContextManager::createDefault())->recentHistory(new DialogueContextRequest(
             $playthroughId,
@@ -1193,7 +1275,7 @@ final class BglLifeWorker implements WorkerInterface
                 continue;
             }
             // The run's prompt has the diary and the last moves in sections of their own.
-            if (in_array($line['event_type'], [ContextEventType::BglDiary->value, ContextEventType::BglTravel->value], true)) {
+            if (in_array($line['event_type'], [ContextEventType::BglDiary->value, ContextEventType::BglTravel->value, ...$without], true)) {
                 continue;
             }
             if ($line['event_type'] === ContextEventType::BglConversation->value && in_array((int) $line['gamets'], $shownTalks, true)) {
@@ -1820,7 +1902,18 @@ final class BglLifeWorker implements WorkerInterface
                     'memories' => Memory::findAbout($playthroughId, $partnerId, $characterId, $gamets, BglConversation::MEMORIES)] + $second;
                 $last = BglConversationRow::findLastSummary($playthroughId, $characterId, $partnerId, (int) $input['gamets']);
                 if ($last !== null && trim($last['summary']) !== '') {
-                    $scene['notes'][] = 'The last time the two talked, on ' . WorldManager::clock($last['gamets'])['date'] . ": {$last['summary']}";
+                    $said = implode("\n", array_map(static fn (array $line): string => "{$line['speaker']}: \"{$line['text']}\"",
+                        array_slice($last['lines'], -BglConversation::MAX_LAST_LINES)));
+                    $clock = WorldManager::clock($last['gamets']);
+                    $scene['notes'][] = "The last time the two talked, on {$clock['date']}, {$clock['time']}: {$last['summary']}"
+                        . ($said === '' ? '' : "\nThe end of that talk, so they go on from it and do not repeat it:\n{$said}");
+                }
+            }
+            // Each side brings its own recent life, so the talk has something to be about.
+            $shown = isset($last) ? [(int) $last['gamets']] : [];
+            foreach (['first' => $characterId, 'second' => $partnerId] as $side => $id) {
+                if ($id !== null) {
+                    $$side['context'] = $this->talkContext($playthroughId, $id, $$side, $input, $shown);
                 }
             }
             if ($kind === BglConversation::STAY && $input['economy']) {
