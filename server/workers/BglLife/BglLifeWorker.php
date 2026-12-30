@@ -76,6 +76,8 @@ use Chim\Core\Entities\System\BglTask;
 use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\BglConversation as BglConversationRow;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
@@ -1542,6 +1544,7 @@ final class BglLifeWorker implements WorkerInterface
         $deals = $input['economy'] && !$chained;
         $service = $input['economy'] && $this->economy()->sellsService($playthroughId, $characterId, (int) $input['gamets']);
         $said = implode(' ', array_map(static fn (array $line): string => "{$line['speaker']}: \"{$line['text']}\"", $talk['lines']));
+        $peer = $deals ? $talk['peer'] : null;
         $stepInput = [
             'chain' => [
                 'outcome' => "{$name} talked with {$partner}. {$said} ({$talk['summary']}) The talk is over: {$name} does not go to find {$partner} again now.",
@@ -1549,7 +1552,7 @@ final class BglLifeWorker implements WorkerInterface
             ],
             'economy' => $deals,
             'inventory' => $stored['inventory'],
-            'merchants' => $stored['merchants'],
+            'merchants' => $peer === null ? $stored['merchants'] : [...$stored['merchants'], $peer],
             'seen' => array_values(array_filter($input['seen'], static fn (array $seen): bool => !$isPartner($seen['name']))),
             'drive_state' => $this->drive()->state($playthroughId, $characterId),
             'deals' => $deals ? BglLedger::findRecent($playthroughId, $characterId, self::RECENT_DEALS) : [],
@@ -1557,6 +1560,15 @@ final class BglLifeWorker implements WorkerInterface
             'may_reply' => false,
         ] + $input;
         $messages = $this->prompt($stepInput, 'standard');
+        if ($talk['memories'] !== []) {
+            $messages[array_key_last($messages)]['content'] .= "\nWhat {$name} remembers about {$partner}:\n" . implode("\n", array_map(
+                static fn (string $text): string => '- ' . mb_substr(trim($text), 0, BglConversation::MAX_MEMORY_LENGTH), $talk['memories']));
+        }
+        if ($peer !== null) {
+            $messages[array_key_last($messages)]['content'] .= "\n{$partner} is no merchant: listed under \"Merchants here\" are only "
+                . "{$partner}'s own belongings and gold. Buy from or sell to {$partner} (\"from\": \"{$partner}\") only what "
+                . "{$partner} agreed to in that talk.";
+        }
         if ($service) {
             $messages[array_key_last($messages)]['content'] .= "\nOne more action fits here: {\"name\": \"service\", \"reason\": \"...\"}: "
                 . "{$name} sells their service to {$partner} now and is paid. Choose it when {$partner} agreed in that talk to pay for it, not otherwise.";
@@ -1729,8 +1741,38 @@ final class BglLifeWorker implements WorkerInterface
                     $scene['stock'][] = ['name' => $person['name'], 'lines' => $lines];
                 }
             }
-            // Overrides and dialogue.unprompted.decide may skip or claim the conversation.
             $partnerId = is_int($second['character_id'] ?? null) ? $second['character_id'] : null;
+            $peer = null;
+            $scene['notes'] = [];
+            if ($partnerId !== null) {
+                $gamets = (int) $input['gamets'];
+                $first = ['about' => $second['name'],
+                    'memories' => Memory::findAbout($playthroughId, $characterId, $partnerId, $gamets, BglConversation::MEMORIES)] + $first;
+                $second = ['about' => $first['name'],
+                    'memories' => Memory::findAbout($playthroughId, $partnerId, $characterId, $gamets, BglConversation::MEMORIES)] + $second;
+                $last = BglConversationRow::findLastSummary($playthroughId, $characterId, $partnerId, (int) $input['gamets']);
+                if ($last !== null && trim($last['summary']) !== '') {
+                    $scene['notes'][] = 'The last time the two talked, on ' . WorldManager::clock($last['gamets'])['date'] . ": {$last['summary']}";
+                }
+            }
+            if ($kind === BglConversation::STAY && $input['economy']) {
+                if ($this->economy()->sellsService($playthroughId, $characterId, (int) $input['gamets'])) {
+                    $scene['notes'][] = "{$first['name']} offers a service for pay: whoever agrees to it pays {$first['name']}, never the other way round.";
+                }
+                $peer = $this->peer($playthroughId, $second, $input['merchants']);
+                if ($peer !== null) {
+                    $goods = $this->economy()->goodsLines($peer, array_column($input['orders'], 'text'), BglConversation::STOCK_GOODS);
+                    $scene['notes'][] = "{$second['name']} keeps no shop and has no stock beyond their own belongings. " . ($goods === []
+                        ? "{$second['name']} carries nothing to sell."
+                        : "{$second['name']} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods));
+                    $own = $input['inventory'] === null ? [] : BglEconomy::promptLines($input['inventory']);
+                    if ($own !== []) {
+                        $scene['notes'][] = "{$first['name']} carries these and could sell one to {$second['name']}:\n"
+                            . implode("\n", array_slice($own, 0, BglConversation::STOCK_GOODS));
+                    }
+                }
+            }
+            // Overrides and dialogue.unprompted.decide may skip or claim the conversation.
             $decision = UnpromptedSpeech::decide('bgl', $playthroughId, $input['gamets'], array_values(array_filter([$characterId, $partnerId], 'is_int')), $characterId);
             if ($decision['outcome'] !== UnpromptedSpeech::SPEAK || ($partnerId !== null && !in_array($partnerId, $decision['candidates'], true))) {
                 return null;
@@ -1764,7 +1806,8 @@ final class BglLifeWorker implements WorkerInterface
                     $this->arrangeMeetup($capture, $characterId, $partnerId, $first['name'], $second['name'], $input['gamets'], $result);
                 }
                 if ($kind === BglConversation::STAY) {
-                    return ['partner_id' => $partnerId, 'partner' => $second['name'], 'lines' => $result['lines'], 'summary' => $result['summary']];
+                    return ['partner_id' => $partnerId, 'partner' => $second['name'], 'lines' => $result['lines'], 'summary' => $result['summary'],
+                        'peer' => $peer, 'memories' => $first['memories'] ?? []];
                 }
             }
         } catch (Throwable $exception) {
@@ -1772,6 +1815,31 @@ final class BglLifeWorker implements WorkerInterface
         }
 
         return null;
+    }
+
+    /**
+     * Returns the person talked with as someone to trade with out of their own belongings, or null.
+     *
+     * Only a person CHIM knows who is no merchant and no follower of the player (their inventory holds the player's
+     * things); the goods and gold are what the game says they carry now.
+     *
+     * @param array<string, mixed> $person See BglConversation::person().
+     * @param list<array<string, mixed>> $merchants The merchants this run read.
+     * @return array{character_id: int, name: string, actor: array{plugin: string, refid: string}, goods: array<string, mixed>,
+     *     hours: null, peer: true}|null
+     */
+    private function peer(string $playthroughId, array $person, array $merchants): ?array
+    {
+        $id = $person['character_id'] ?? null;
+        if (!is_int($id) || !is_string($person['plugin'] ?? null) || !is_string($person['refid'] ?? null)
+            || ($person['facts']['follower'] ?? false) === true || ($person['facts']['merchant'] ?? false) === true
+            || in_array($id, array_column($merchants, 'character_id'), true) || BglMerchants::stock($playthroughId, $person, 1) !== []) {
+            return null;
+        }
+        $goods = $this->readInventory($id, $person['name']);
+
+        return $goods === null ? null : ['character_id' => $id, 'name' => $person['name'],
+            'actor' => ['plugin' => $person['plugin'], 'refid' => $person['refid']], 'goods' => $goods, 'hours' => null, 'peer' => true];
     }
 
     /**

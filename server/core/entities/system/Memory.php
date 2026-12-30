@@ -336,6 +336,16 @@ class Memory extends AbstractMemory
     }
 
     /**
+     * Returns the newest texts $ownerId remembers that also name $otherId, up to a game time, oldest first.
+     *
+     * @return list<string>
+     */
+    public static function findAbout(string $playthroughId, int $ownerId, int $otherId, int $gamets, int $limit): array
+    {
+        return MemoryDAO::findAbout($playthroughId, $ownerId, $otherId, $gamets, $limit);
+    }
+
+    /**
      * Returns the memories the player diary reads, newest first. See MemoryDAO::findForPlayerDiary().
      *
      * @param array{0: int, 1: int}|null $after

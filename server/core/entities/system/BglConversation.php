@@ -36,6 +36,14 @@ class BglConversation extends AbstractBglConversation
     }
 
     /**
+     * @return array{gamets: int, summary: string}|null The last talk between two known people up to a game time.
+     */
+    public static function findLastSummary(string $playthroughId, int $characterId, int $partnerId, int $gamets): ?array
+    {
+        return BglDAO::findLastConversationSummary($playthroughId, $characterId, $partnerId, $gamets);
+    }
+
+    /**
      * Returns the character IDs of the people an NPC has met or dealt with: seen together, talked, wrote or has a relationship with.
      *
      * @return list<int>

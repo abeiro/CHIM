@@ -1132,6 +1132,23 @@ final class BglDAO
     }
 
     /**
+     * Returns the game time and summary of the last talk between two known people up to a game time, or null.
+     *
+     * @return array{gamets: int, summary: string}|null
+     */
+    public static function findLastConversationSummary(string $playthroughId, int $characterId, int $partnerId, int $gamets): ?array
+    {
+        $row = self::getInstance()->connection()->fetchAssociative(
+            'SELECT gamets, summary FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets <= :gamets '
+            . 'AND ((character_id = :character AND partner_character_id = :partner) '
+            . 'OR (character_id = :partner AND partner_character_id = :character)) ORDER BY gamets DESC, id DESC LIMIT 1',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'partner' => $partnerId, 'gamets' => $gamets]
+        );
+
+        return $row === false ? null : ['gamets' => (int) $row['gamets'], 'summary' => (string) $row['summary']];
+    }
+
+    /**
      * Returns the character IDs of the people an NPC has met or dealt with in the playthrough, itself left out.
      *
      * A person counts when they were in characters_present of a context event

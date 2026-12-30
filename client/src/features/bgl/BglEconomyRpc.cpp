@@ -9,6 +9,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/trading/TradeTransfer.h"
 #include "skyrim/ActorInventory.h"
+#include "skyrim/PlayerFollowers.h"
 
 #include <algorithm>
 #include <deque>
@@ -610,11 +611,21 @@ namespace chim {
                 if (!merchant) {
                     return refused("merchant_not_found", "No actor matches the merchant reference.");
                 }
-                auto* faction = vendorFactionOf(*merchant);
-                if (!faction) {
-                    return refused("not_a_merchant", "The merchant belongs to no vendor faction with a merchant container.");
+                if (argParams.value("peer", nlohmann::json()) == true) {
+                    // Someone who is no merchant trades out of their own inventory. A follower carries the
+                    // player's things, so a follower is never a party.
+                    if (merchant == npc || merchant->IsPlayerRef() || PlayerFollowers::isFollower(*merchant) || merchant->IsDeleted() ||
+                        merchant->IsDead()) {
+                        return refused("seller_unavailable", "The other actor is the player, a follower, dead, deleted or the NPC.");
+                    }
+                    container = merchant;
+                } else {
+                    auto* faction = vendorFactionOf(*merchant);
+                    if (!faction) {
+                        return refused("not_a_merchant", "The merchant belongs to no vendor faction with a merchant container.");
+                    }
+                    container = faction->vendorData.merchantContainer;
                 }
-                container = faction->vendorData.merchantContainer;
             }
 
             const auto give = argParams.value("give", nlohmann::json());

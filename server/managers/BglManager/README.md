@@ -1290,7 +1290,7 @@ a failure never fails the run):
   most 20, on the roster or not; see CHIM `docs/design/bgl-conversations.md`).
   A person the NPC talked with less than 4 game hours ago, in either
   direction, is left out. The person the NPC went to find (the stay's
-  `args.find`), when near, comes first; then people on the roster, then
+  `args.find`, or `args.came_for` after a trip to them), when near, comes first; then people on the roster, then
   people CHIM knows, then the rest; one of them is picked at random. A person CHIM does
   not know is registered first: `bgl.npc.register` makes the game send its
   `npc.add`, and the server waits up to 3 seconds for its `character_id`
@@ -1325,6 +1325,20 @@ as kind `conversation` (`partner_character_id`, `partner_name`, `occasion`,
 `lines`, `text` = the summary) for both people, and the History shows it with
 its lines. notify-server must list `bgl.nearby.get` and `bgl.npc.register` in
 `RPC_METHODS`.
+
+**What each side knows.** With a partner CHIM knows, each profile is followed by up to 3 memories (`core_memory`, up to
+the game time, at most 500 characters each) of that person that name the other one, and the scene gets the summary of
+their last talk. In a talk while staying, with the economy on, the scene also says that an NPC with a paid job is the one
+who gets paid for its service.
+
+**Trading with someone who is no merchant.** In a talk while staying, with the economy on, a partner CHIM knows who is
+neither a merchant nor a follower of the player (the `follower` fact of `bgl.nearby.get`) trades out of their own
+inventory and gold, as the game reads them then. The talk lists what they carry, at the buying price, and what the NPC
+carries. Only the decision after that talk can buy from or sell to them, and the model is told to do so only when they
+agreed in it; the server cannot check the agreement. The usual prices, caps and anomaly checks apply. What the partner
+does not carry is refused as `seller_lacks_item`. The ledger row keeps `transfer.peer`, and `bgl.transfer` gets
+`peer: true`, which needs a DLL with it (an older one answers `not_a_merchant` and the deal fails). The player is never
+a party.
 
 **Deciding after a talk.** When a driven NPC's run ends in a talk at a place it stays at (not the trade talk after a
 deal), the model is asked once more (`BglLifeWorker::afterTalk()`, request id `npc:<id>:talked`, counted with the runs),
