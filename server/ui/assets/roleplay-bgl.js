@@ -77,7 +77,9 @@
         + `<p class="bgl-text">${escape(entry.text)}</p>`
         // A conversation's lines, each with its speaker, under its summary.
         + (entry.kind === 'conversation' && Array.isArray(entry.lines) && entry.lines.length
-            ? `<details class="bgl-conversation"><summary>Show the conversation (${entry.lines.length} lines)</summary><ul>${entry.lines.map(line => `<li><strong>${escape(line.speaker)}:</strong> ${escape(line.text)}</li>`).join('')}</ul></details>` : '');
+            ? `<details class="bgl-conversation"><summary>Show the conversation (${entry.lines.length} lines)</summary><ul>${entry.lines.map(line => `<li><strong>${escape(line.speaker)}:</strong> ${escape(line.text)}</li>`).join('')}</ul></details>` : '')
+        // The model call that wrote the entry, in the AI Responses log.
+        + (entry.llm_log_id ? `<p class="bgl-call"><a href="${escape(root.dataset.uiBase + '/?' + new URLSearchParams({section: 'roleplay', tab: 'responselog', request_type: 'all', record: entry.llm_log_id}))}" title="Request and answer of the model call behind this entry">View Call #${escape(entry.llm_log_id)}</a></p>` : '');
 
     const renderHistory = async character => {
         const kind = Object.hasOwn(KINDS, params.get('kind') ?? '') ? params.get('kind') : '';

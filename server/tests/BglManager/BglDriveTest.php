@@ -1412,8 +1412,20 @@ final class BglDriveTest extends TestCase
         self::assertLessThanOrEqual(40, $sales[0]['gold_delta']);
         self::assertSame("Lydia sold their service to Farengar for {$sales[0]['gold_delta']} gold.", BglEconomy::describe($sales[0], 'Lydia'));
         self::assertSame(1, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_context_event WHERE event_type = 'bgl.trade'"));
-        self::assertStringContainsString('Write 8 to 12 lines', $completion->promptText(1));
+        self::assertStringContainsString('Write 4 to 10 lines', $completion->promptText(1));
 
+        // Each entry links the call that wrote it: the run, the talk or the decision after the talk.
+        $call = fn (string $purpose, string $correlation, string $before): int => (int) $this->database->connection->fetchOne(
+            'INSERT INTO core_llm_request_log (created_at, finished_at, status, purpose, correlation_id, driver, model, connector_settings, request, request_body) '
+            . "SELECT MIN(created_at) - CAST(:before AS INTERVAL), MIN(created_at) - CAST(:before AS INTERVAL), 'completed', :purpose, "
+            . ":correlation, 'fake', 'fake', '{}', '{}', '{}' FROM core_bgl_conversation RETURNING id",
+            ['purpose' => $purpose, 'correlation' => $correlation, 'before' => $before]
+        );
+        $talked = $call('worker.bgl-conversation', "npc:{$lydia}", '1 millisecond');
+        $call('worker.bgl-conversation', "npc:{$lydia}", '1 hour');
+        $entries = array_column(BglManager::createDefault()->journal(self::PLAYTHROUGH, $lydia, 20), 'llm_log_id', 'kind');
+        self::assertSame($talked, $entries['conversation']);
+        self::assertNull($entries['thought'], 'a call of another kind is never taken');
         // The next run of the one who talked is shown what was said, line by line and only once.
         $this->addPosition($lydia, 10 * self::HOUR, self::DRAGONSREACH);
         BglTask::addManualRun(self::PLAYTHROUGH, $lydia, 10 * self::HOUR);

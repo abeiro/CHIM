@@ -18,6 +18,9 @@ use LogicException;
 
 final class BglDAO
 {
+    // How long after a model call its results are stored at most.
+    private const CALL_TO_ENTRY_SECONDS = 120;
+
     // The NPC setting that puts an NPC on the roster, read straight from its metadata.
     private const ENABLED_KEY = 'bgl.enabled';
     // The metadata key that records an NPC Background Life added automatically; such an NPC is never added again.
@@ -1323,6 +1326,7 @@ final class BglDAO
         // transaction's time, so each NPC's run stays together, and a chain's steps and conversations come after it.
         usort($entries, static fn (array $a, array $b): int => [$b['gamets'], $b['stored_at'], $rank[$b['kind']], $b['id']]
             <=> [$a['gamets'], $a['stored_at'], $rank[$a['kind']], $a['id']]);
+        $entries = self::withModelCalls($entries);
         $entries = array_map(static function (array $entry): array {
             unset($entry['stored_at']);
 
@@ -1338,6 +1342,67 @@ final class BglDAO
     private static function microTime(mixed $value): int
     {
         return is_string($value) && $value !== '' ? (int) (new \DateTimeImmutable($value))->format('Uu') : 0;
+    }
+
+    /**
+     * Adds to each journal entry a model call made it as llm_log_id (core_llm_request_log), or null.
+     *
+     * The rows carry no request ID. The worker asks and then stores, one call after another, so the call of an entry is
+     * the last one for that NPC that finished just before the entry was stored: the conversation call for a talk, the
+     * run or the decision after a talk for the rest. Nothing is linked to what no run wrote (arrivals, inceptions,
+     * encounters, the player's letters, diaries from a dialogue).
+     *
+     * @param array<int, array<string, mixed>> $entries With stored_at in microseconds.
+     * @return array<int, array<string, mixed>>
+     */
+    private static function withModelCalls(array $entries): array
+    {
+        $wanted = [];
+        foreach ($entries as $index => &$entry) {
+            $entry['llm_log_id'] = null;
+            $kind = $entry['kind'];
+            $written = in_array($kind, ['thought', 'conversation', 'deal', 'letter'], true)
+                || ($kind === 'diary' && ($entry['source'] ?? null) === 'background_life')
+                || ($kind === 'move' && ($entry['reason'] ?? null) !== 'arrived');
+            if ($written && $entry['character_id'] !== null && $entry['stored_at'] > 0) {
+                $wanted[$index] = [
+                    'purpose' => $kind === 'conversation' ? 'worker.bgl-conversation' : 'worker.bgl-life',
+                    'correlations' => ["npc:{$entry['character_id']}", "npc:{$entry['character_id']}:talked"],
+                ];
+            }
+        }
+        unset($entry);
+        if ($wanted === []) {
+            return $entries;
+        }
+        $times = array_map(static fn (int $index): int => $entries[$index]['stored_at'], array_keys($wanted));
+        $calls = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT id, purpose, correlation_id, finished_at FROM core_llm_request_log WHERE correlation_id IN (:correlations) '
+            . "AND purpose IN ('worker.bgl-life', 'worker.bgl-conversation') AND finished_at BETWEEN to_timestamp(:from) "
+            . 'AND to_timestamp(:to) ORDER BY finished_at DESC, id DESC',
+            [
+                'correlations' => array_values(array_unique(array_merge(...array_column($wanted, 'correlations')))),
+                'from' => intdiv(min($times), 1000000) - self::CALL_TO_ENTRY_SECONDS,
+                'to' => intdiv(max($times), 1000000) + 1,
+            ],
+            ['correlations' => \Doctrine\DBAL\ArrayParameterType::STRING]
+        );
+        foreach ($calls as &$call) {
+            $call['finished'] = self::microTime($call['finished_at']);
+        }
+        unset($call);
+        foreach ($wanted as $index => $want) {
+            $stored = $entries[$index]['stored_at'];
+            foreach ($calls as $call) {
+                if ($call['finished'] <= $stored && $call['finished'] >= $stored - self::CALL_TO_ENTRY_SECONDS * 1000000
+                    && $call['purpose'] === $want['purpose'] && in_array($call['correlation_id'], $want['correlations'], true)) {
+                    $entries[$index]['llm_log_id'] = (int) $call['id'];
+                    break;
+                }
+            }
+        }
+
+        return $entries;
     }
 
     /**

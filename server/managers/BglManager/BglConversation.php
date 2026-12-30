@@ -51,8 +51,8 @@ final class BglConversation
     public const PURPOSE = 'worker.bgl-conversation';
     public const MIN_LINES = 2;
     // The fewest lines the model is asked for; a shorter answer with MIN_LINES is still kept.
-    public const ASKED_MIN_LINES = 8;
-    public const MAX_LINES = 12;
+    public const ASKED_MIN_LINES = 4;
+    public const MAX_LINES = 10;
     // Goods of a merchant taking part that the scene lists at most.
     public const STOCK_GOODS = 15;
     // Memories of the other person each side of a talk gets, and the longest one shown.
@@ -70,7 +70,7 @@ final class BglConversation
     private const REGISTER_POLL_MS = 250;
     private const CONFIG_FILE = __DIR__ . '/../../config/config.inc.php';
     private const PROFILE_LABELS = ['short_description' => 'Who', 'bio' => 'Background', 'personality' => 'Personality',
-        'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes'];
+        'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes', 'speech_style' => 'How they speak'];
 
     /**
      * Uses the given game call, reference resolver, wait and random pick, or else the application's.
