@@ -759,6 +759,42 @@ final class SentimentWorkerTest extends TestCase
     }
 
     /**
+     * A Background Life talk teaches the pair in both directions: each NPC is evaluated once, on its own lines, with the
+     * other's lines as context, though the event marks both as speakers.
+     */
+    public function testBglTalkTeachesBothDirections(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->chain('b0', 900, [[null, $this->lydia, 'Hello.']]);
+        $person = fn (int $id, string $name): array => ['character_id' => $id, 'name' => $name, 'plugin' => 'Skyrim.esm', 'refid' => '00000001'];
+        \Chim\Managers\BglManager\BglConversation::store(WorkerDatabase::PLAYTHROUGH, $this->lydia, $person($this->lydia, 'Lydia'), $person($this->faendal, 'Faendal'),
+            ['gamets' => 1000, 'gametm' => 0, 'place' => 'Whiterun', 'location_id' => null],
+            ['lines' => [['speaker' => 'Lydia', 'text' => 'You hunt well, Faendal.'], ['speaker' => 'Faendal', 'text' => 'Thank you, Lydia.'],
+                ['speaker' => 'Lydia', 'text' => 'Teach me one day?']], 'summary' => 'They talked about hunting.'],
+            \Chim\Managers\BglManager\BglConversation::STAY);
+        $this->database->connection->executeStatement("UPDATE core_context_event SET recorded_at = now() - interval '1 hour' WHERE event_type = 'bgl.conversation'");
+        self::assertEqualsCanonicalizing([[$this->faendal, $this->lydia], [$this->lydia, $this->faendal]],
+            \Chim\Core\DbManager\Dao\ContextEventDAO::findNpcConversationPairs(WorkerDatabase::PLAYTHROUGH, 100));
+
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $talk = static fn (array $bodies): array => array_values(array_filter($bodies,
+            static fn (array $body): bool => str_contains((string) ($body['state']['dialogue'] ?? ''), 'hunt well') || ($body['state']['dialogue'] ?? '') === 'Thank you, Lydia.'));
+        $said = [];
+        foreach ($talk($this->transport->bodies) as $body) {
+            $said[$body['state']['speaker']] = [$body['state']['listener'], $body['state']['dialogue']];
+        }
+        ksort($said);
+        self::assertSame(['Faendal' => ['Lydia', 'Thank you, Lydia.'], 'Lydia' => ['Faendal', "You hunt well, Faendal.\nTeach me one day?"]], $said);
+        self::assertCount(2, $talk($this->transport->bodies), 'one evaluation per direction');
+        self::assertSame(1, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['evaluations']);
+        self::assertSame(1, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia)['evaluations']);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertCount(2, $talk($this->transport->bodies), 'not again');
+    }
+
+    /**
      * A Background Life talk starts the pair at once (seedPair()), both directions, from the game's family record when
      * there is no bio seed; the bio seed sweep keeps that row; a changed record refreshes it; a bio seed replaces it;
      * learned or switched-off pairs are left alone.

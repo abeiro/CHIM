@@ -201,6 +201,11 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   outside its capture; no model call). A game-started row is seed-only: the bio seed sweep does not remove it, a bio
   seed that names the target replaces it, a changed game record refreshes it on the next talk, and learning takes it
   over like a bio seed row.
+  The talk also teaches the pair: a `bgl.conversation` event marks both NPCs as speakers, so the pair candidates take
+  it in both directions and the "something new" check needs only both NPCs present. Its lines come from the stored talk
+  (`core_bgl_conversation`, joined by `payload.conversation_id`), each said by one NPC to the other, so each direction is
+  evaluated once per talk on its own lines, with the other's as context; it spends the NPC -> NPC hourly budget. Older
+  talks count as well, within the pair's backfill.
   `npc.add` still sends the records, as a fallback that also refreshes them.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
   `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it
