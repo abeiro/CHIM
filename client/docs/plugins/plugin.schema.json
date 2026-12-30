@@ -139,7 +139,9 @@
           "tts.voice",
           "dialogue.reply.text",
           "npc.saved",
-          "bgl.event.recorded"
+          "bgl.event.recorded",
+          "bgl.talk.actions",
+          "bgl.talk.action"
         ]
       }
     },

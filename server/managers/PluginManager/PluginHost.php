@@ -535,6 +535,17 @@ final class PluginHost
     }
 
     /**
+     * Returns the enabled plugins that declared the hook and still run in this process, in load order; for hooks
+     * whose payload is built for each plugin on its own.
+     *
+     * @return list<string>
+     */
+    public function idsUsing(string $hook): array
+    {
+        return array_values(array_filter($this->registry->idsFor($hook), fn (string $id): bool => !isset($this->stopped[$id])));
+    }
+
+    /**
      * Returns the enabled plugins that listed a core happening in "game_events", in load order.
      *
      * @return list<string>

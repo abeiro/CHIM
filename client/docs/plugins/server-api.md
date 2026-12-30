@@ -36,6 +36,7 @@ Each job has one supported way. Start here.
 | A tab in the NPC editor | Manifest `npc_tab`, a `web/` page for the open NPC ([below](#npc-editor-tab)) |
 | Know when an NPC was saved | `npc.saved` (deferred), with the fields that changed |
 | Know what Background Life NPCs did | `bgl.event.recorded` (deferred): thoughts, diary entries, talks, trips and trades |
+| Give Background Life NPCs an action after a talk | `bgl.talk.actions` and `bgl.talk.action` (filters), see [Background Life actions](#background-life-actions) |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
 | NPC scripts and triggers | Manifest `content.scripts` and `content.triggers`; from PHP while it runs, `$context->core()->automations()` ([below](#automations), [automations.md](automations.md)) |
@@ -123,6 +124,8 @@ final class MyModPlugin implements PluginInterface {
 | `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. |
 | `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own |
 | `bgl.event.recorded` | deferred | `GameEventRecordedEvent` | Background Life stored an event: `bgl.thought`, `bgl.diary`, `bgl.conversation`, `bgl.travel` or `bgl.trade` (`eventType`). `payload` holds its `text` and the event's own fields. Thoughts, diaries and trips are private to their NPC in core's prompts; a plugin sees them all. `game.event.recorded` never gets these. |
+| `bgl.talk.actions` | filter | `BglTalkActionsPayload` | Two NPCs are about to talk in Background Life. `offer($name, $description)` adds an action the talk can lead to ([Background Life actions](#background-life-actions)). |
+| `bgl.talk.action` | filter, owner only | `BglTalkActionPayload` | The model chose an action this plugin offered. `happened($text)` or `refuse($reason)`. |
 | `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` |
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. chim has already fixed the misheard names it was sure of: read `heardText` (null when unchanged), `listenerName` and `knownNames`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
@@ -835,6 +838,29 @@ if ($answer['chosen'] === 'bless' && $answer['source'] === 'model') { /* ... */ 
 `narration`, `core_comment`, `director`, `bgl`, `combat_bark` and `greeting`. Narrow the speakers
 with `withCandidates($characterIds)`, or `skip($reason)`. To speak instead, skip and call
 `game()->startTurn()`.
+
+## Background Life actions
+
+A plugin can give Background Life NPCs an action of its own. After a talk between two NPCs, Background Life writes
+the conversation with one model call. `bgl.talk.actions` runs before that call, once for each plugin that declared
+it, with the two NPCs, where they are and how each feels about the other, and the plugin answers with
+`offer($name, $description)`, at most 3 times. `$name` is lowercase snake_case of at most 32 characters and
+`$description` (1 to 300 characters) says what the action is and when to choose it. Offers are listed in the
+prompt; the model may add `"action": {"name": ..., "reason": ...}` to its answer when the lines clearly lead to
+one. It costs no extra model call, and a talk about a deal offers nothing.
+
+The plugin that offered the chosen action then gets `bgl.talk.action` (no other plugin does) and answers with
+`happened($text)` (1 to 300 characters, in the past tense, with the two names) or `refuse($reason)`. The sentence
+ends the talk's summary and is part of the `bgl.conversation` event, whose payload gets `action`, so the two NPCs
+remember it in their memories and diaries and the Background Life journal tells it. Nothing happens when
+the handler gives no answer, and a plugin that fails is counted as on any hook. Both hooks run as background
+turns of the kind `bgl_conversation`, in a worker nobody waits on; keep them quick anyway.
+
+`BglTalkActionsPayload` carries `first` (the roster NPC) and `second` (its partner) as `characterId` (null for
+someone CHIM does not know) and `name`, `place` and `locationId`, and `relations`: for each direction the NPC's
+biography relation text (`relation`, for example "wife") and the labels of its newest sentiment row
+(`labels`, for example `Lover`). A plugin keeps its own rules, such as a limit a day or the consent of each NPC;
+chim does not.
 
 ## Pages
 

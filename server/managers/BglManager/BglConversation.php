@@ -177,7 +177,8 @@ final class BglConversation
      * @param array<string, mixed> $first The roster NPC, who speaks first.
      * @param array<string, mixed> $second Its partner.
      * @param array{gamets: int, place: ?string, first_doing: ?string, second_doing: ?string, deal: ?string,
-     *     stock?: list<array{name: string, lines: list<string>}>} $scene
+     *     stock?: list<array{name: string, lines: list<string>}>, actions?: list<array{name: string, description: string}>} $scene
+     *        actions are what plugins offer (bgl.talk.actions); the model may name one in its answer.
      * @return list<array{role: string, content: string}>
      */
     public static function prompt(array $first, array $second, array $scene, string $template, string $player, string $language): array
@@ -210,6 +211,12 @@ final class BglConversation
         }
         array_push($lines, ...($scene['notes'] ?? []));
         $messages[] = ['role' => 'user', 'content' => "# The scene\n" . implode("\n", $lines)];
+        if (($scene['actions'] ?? []) !== []) {
+            $options = array_map(static fn (array $action): string => "- {$action['name']}: {$action['description']}", $scene['actions']);
+            $messages[] = ['role' => 'user', 'content' => "# What the talk may lead to\nOnly when the lines you write clearly lead to one of these, add to the "
+                . "object \"action\": {\"name\": \"one of these names\", \"reason\": \"one short sentence\"}; otherwise leave action out.\n"
+                . implode("\n", $options)];
+        }
 
         return $messages;
     }
@@ -223,11 +230,15 @@ final class BglConversation
      * 24-hour time, 1 to 1440 minutes and the day today or tomorrow; an
      * unusable meet never fails the conversation.
      *
+     * action is null unless the answer names one of $offered, the action names plugins offered, with an optional
+     * reason of at most 200 characters.
+     *
+     * @param list<string> $offered
      * @return array{lines: list<array{speaker: string, text: string}>, summary: string,
-     *     meet: array{place: string, time: string, minutes: int, day: string}|null}
+     *     meet: array{place: string, time: string, minutes: int, day: string}|null, action: array{name: string, reason: string|null}|null}
      * @throws InvalidArgumentException when the answer is not that object or has too few usable lines.
      */
-    public static function parse(string $answer, string $first, string $second): array
+    public static function parse(string $answer, string $first, string $second, array $offered = []): array
     {
         $start = strpos($answer, '{');
         $end = strrpos($answer, '}');
@@ -268,8 +279,28 @@ final class BglConversation
             && is_int($minutes) && $minutes >= 1 && $minutes <= 1440 && in_array($meet['day'] ?? null, ['today', 'tomorrow'], true)
             ? ['place' => $place, 'time' => $meet['time'], 'minutes' => $minutes, 'day' => $meet['day']] : null;
 
+        $action = $data['action'] ?? null;
+        $name = is_array($action) && is_string($action['name'] ?? null) ? trim($action['name']) : '';
+        $reason = is_array($action) && is_string($action['reason'] ?? null) ? mb_substr(trim($action['reason']), 0, 200) : '';
+        $action = $name !== '' && in_array($name, $offered, true) ? ['name' => $name, 'reason' => $reason === '' ? null : $reason] : null;
+
         return ['lines' => $lines, 'summary' => mb_substr($summary !== '' ? $summary : "{$first} and {$second} talked.", 0, self::MAX_SUMMARY_LENGTH),
-            'meet' => $meet];
+            'meet' => $meet, 'action' => $action];
+    }
+
+    /**
+     * Adds what a plugin made happen after the talk (bgl.talk.action) to the result: its sentence ends the summary, so
+     * the row, the journal, the memories and the event all tell it.
+     *
+     * @param array{lines: list<array{speaker: string, text: string}>, summary: string} $result
+     * @return array<string, mixed>
+     */
+    public static function withAction(array $result, string $name, string $text): array
+    {
+        $result['summary'] = rtrim($result['summary']) . ' ' . $text;
+        $result['happened'] = ['action' => $name, 'text' => $text];
+
+        return $result;
     }
 
     /**
@@ -313,7 +344,7 @@ final class BglConversation
             $scene['location_id'],
             [],
             ['text' => self::eventText($first['name'], $second['name'], $scene['place'], $result), 'summary' => $result['summary'],
-                'conversation_id' => $id],
+                'conversation_id' => $id] + (isset($result['happened']) ? ['action' => $result['happened']['action']] : []),
             ['source' => 'bgl-life', 'kind' => $kind],
             null,
             null,
@@ -326,7 +357,7 @@ final class BglConversation
     /**
      * The line a history shows: who talked, where, and their words, cut to MAX_EVENT_TEXT at a line.
      *
-     * @param array{lines: list<array{speaker: string, text: string}>, summary: string} $result
+     * @param array{lines: list<array{speaker: string, text: string}>, summary: string, happened?: array{action: string, text: string}} $result
      */
     public static function eventText(string $first, string $second, ?string $place, array $result): string
     {
@@ -337,6 +368,10 @@ final class BglConversation
                 break;
             }
             $text .= $next;
+        }
+        // What a plugin made happen after the talk always goes in, whatever the lines took.
+        if (isset($result['happened'])) {
+            $text = rtrim($text) . ' ' . $result['happened']['text'];
         }
 
         return $text;

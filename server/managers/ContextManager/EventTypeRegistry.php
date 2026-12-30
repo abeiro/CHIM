@@ -193,6 +193,7 @@ final class EventTypeRegistry
                 'text' => ['type' => 'string', 'description' => 'The line the prompt shows: who talked, where, and what they said.'],
                 'summary' => ['type' => 'string', 'description' => 'One sentence on what the conversation was about.'],
                 'conversation_id' => ['type' => 'integer', 'description' => 'The core_bgl_conversation row.'],
+                'action' => ['type' => 'string', 'description' => 'The name of the action a plugin made happen after the talk, when one did.'],
             ],
             'required' => ['text', 'summary', 'conversation_id'],
             'roles' => ['speaker'],
