@@ -1356,8 +1356,9 @@ sent as a travel to that person's actor, since the stay package alone lets an NP
 units, or when `bgl.arrive` can place it there because neither is near the player, the stay is sent at once. Otherwise
 the row is marked `approaching` ("set out to join"), nobody talks yet, and `BglDrive::supervise()` compares their
 positions: beside, it logs a stay with reason `reached` and asks for one run; after one game hour it gives up (reason
-`gave_up`, no run). In that run, unless the pair talked within 4 game hours, the NPC is told it can talk with the
-person; `stay` with `relax` or `socialize` keeps its side and the usual talk follows.
+`gave_up`, no run). A pair talks once in 4 game hours, but the NPC that went to find the other gets one more talk
+on reaching them (never more than two in that time). In that run, when a talk is allowed, the NPC is told it can talk
+with the person; `stay` with `relax` or `socialize` keeps its side and the usual talk follows.
 
 **Deciding after a talk.** When a driven NPC's run ends in a talk at a place it stays at (not the trade talk after a
 deal), the model is asked once more (`BglLifeWorker::afterTalk()`, request id `npc:<id>:talked`, counted with the runs),

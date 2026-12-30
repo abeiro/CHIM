@@ -1130,9 +1130,19 @@ final class BglLifeWorker implements WorkerInterface
             return null;
         }
         $partner = NpcActor::find((string) $near['plugin'], (string) $near['refid'])?->getCharacterId();
-        $last = BglConversationRow::findLastBetween($playthroughId, $characterId, $partner, (string) $near['plugin'], (string) $near['refid']);
 
-        return $last !== null && $gamets - $last < BglConversation::PAIR_COOLDOWN_HOURS * BglPositionResolver::GAMETS_PER_HOUR ? null : $who;
+        return BglConversation::mayTalk($playthroughId, $characterId, $partner, (string) $near['plugin'], (string) $near['refid'], $gamets,
+            self::reachedAt($state)) ? $who : null;
+    }
+
+    /**
+     * Returns when the NPC got to the person it went to find, or null when it is beside nobody it sought.
+     *
+     * @param array<string, mixed>|null $state
+     */
+    private static function reachedAt(?array $state): ?int
+    {
+        return empty($state['args']['reached']) ? null : (int) $state['gamets'];
     }
 
     /**
@@ -1764,7 +1774,7 @@ final class BglLifeWorker implements WorkerInterface
                 // The stay a trip to find someone ended in names that person as came_for.
                 $beside = $state['args']['find'] ?? $state['args']['came_for'] ?? null;
                 $second = $talk->findPartner($playthroughId, $characterId, $actor, $input['gamets'], array_column($this->manager()->roster(), 'character_id'),
-                    is_string($beside) ? $beside : null);
+                    is_string($beside) ? $beside : null, self::reachedAt($state));
             }
             if ($second === null) {
                 return null;

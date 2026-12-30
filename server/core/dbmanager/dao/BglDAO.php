@@ -1134,6 +1134,21 @@ final class BglDAO
         return $value === null || $value === false ? null : (int) $value;
     }
 
+    public static function countConversationsBetween(string $playthroughId, int $characterId, ?int $partnerCharacterId,
+        ?string $partnerPlugin, ?string $partnerRefid, int $since): int
+    {
+        $value = self::getInstance()->connection()->fetchOne(
+            'SELECT COUNT(*) FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets > :since AND ('
+            . '(character_id = :character AND (partner_character_id = CAST(:partner AS INT) '
+            . 'OR (CAST(:plugin AS TEXT) IS NOT NULL AND partner_plugin = CAST(:plugin AS TEXT) AND partner_refid = CAST(:refid AS TEXT)))) '
+            . 'OR (CAST(:partner AS INT) IS NOT NULL AND character_id = CAST(:partner AS INT) AND partner_character_id = :character))',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'partner' => $partnerCharacterId,
+                'plugin' => $partnerPlugin, 'refid' => $partnerRefid, 'since' => $since]
+        );
+
+        return (int) $value;
+    }
+
     /**
      * Returns the talks an NPC took part in since its last finished run, the newest $limit of them, oldest first.
      * An NPC with no finished run gets those since $floor.
