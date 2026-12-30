@@ -78,6 +78,10 @@ final class Hooks
     public const PLUGIN_SETTINGS_CHANGED = 'plugin.settings.changed';
     // Background Life stored a thought, diary entry, talk, trip or trade as a context event.
     public const BGL_EVENT_RECORDED = 'bgl.event.recorded';
+    // Two NPCs are about to talk in Background Life: a plugin may offer actions the talk can lead to. Every plugin offers its own.
+    public const BGL_TALK_ACTIONS = 'bgl.talk.actions';
+    // The model chose an action a plugin offered: the plugin that offered it says what happened. Only that plugin runs it.
+    public const BGL_TALK_ACTION = 'bgl.talk.action';
 
     // The kind of every hook. A hook missing here does not exist.
     public const KINDS = [
@@ -110,6 +114,8 @@ final class Hooks
         self::NPC_SAVED => self::DEFERRED_EVENT,
         self::PLUGIN_SETTINGS_CHANGED => self::EVENT,
         self::BGL_EVENT_RECORDED => self::DEFERRED_EVENT,
+        self::BGL_TALK_ACTIONS => self::FILTER,
+        self::BGL_TALK_ACTION => self::FILTER,
     ];
 
     // The filters whose payload carries a turn kind; filter() and promptSection() may name the kinds they run for.

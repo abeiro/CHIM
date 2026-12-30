@@ -13,6 +13,9 @@ The version changes once per planned release, never per change. The game API lev
 
 ### Server half (PHP)
 
+- Filter `bgl.talk.actions` (`BglTalkActionsPayload`) and owner-only filter `bgl.talk.action`
+  (`BglTalkActionPayload`): a plugin offers an action after a Background Life talk between two NPCs, and says what
+  happened when the model chooses it.
 - Deferred hook `bgl.event.recorded` (`GameEventRecordedEvent`): Background Life stored a thought,
   diary entry, conversation, trip or trade.
 - `SpeechTranscriptPayload` gains read-only `heardText`, `listenerName` and `knownNames`. chim now fixes
