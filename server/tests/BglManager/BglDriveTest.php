@@ -786,7 +786,8 @@ final class BglDriveTest extends TestCase
         self::assertSame('Lydia went over to Farengar at Whiterun.', BglDrive::describe($row, 'Lydia'));
 
         self::assertSame('already_staying', $propose(['name' => BglDrive::FIND, 'npc' => 'Farengar'])['rejection_reason']);
-        $plain = $propose(['name' => BglDrive::STAY, 'intent' => 'socialize']);
+        self::assertSame('already_staying', $propose(['name' => BglDrive::STAY, 'intent' => 'socialize'])['rejection_reason'], 'company keeps the side');
+        $plain = $propose(['name' => BglDrive::STAY, 'intent' => 'work']);
         self::assertSame(['proposed', null], [$plain['status'], $plain['args']['near'] ?? null], 'a plain stay leaves the person');
         $plain = $drive->execute($plain, $actors);
         self::assertSame(['location' => ['plugin' => 'skyrim.esm', 'baseid' => '00018A56']], $this->calls[array_key_last($this->calls)][1]['target']);
@@ -1304,6 +1305,80 @@ final class BglDriveTest extends TestCase
     /**
      * Returns drive mode with the fake game.
      */
+    /**
+     * A find in the same place walks the NPC to the person; once there it stays beside them and decides again.
+     */
+    public function testAFindInTheSamePlaceWalksThereBeforeStaying(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $this->addPosition($this->npcs['Farengar'], self::HOUR, self::WHITERUN);
+        $actors = [['plugin' => 'skyrim.esm', 'refid' => self::LYDIA]];
+        $roster = [['character_id' => $lydia, 'actors' => $actors, 'control' => 'drive']];
+        $far = 2000.0;
+        $modes = [];
+        $drive = new BglDrive(callGame: function (string $method, array $params, int $timeoutMs) use (&$far, &$modes): array {
+            if ($method === BglDrive::DRIVE_METHOD) {
+                $modes[] = str_replace('auto_', '', (string) $params['mode']);
+            }
+            if ($method === BglDrive::POSITION_METHOD) {
+                $at = ['interior' => true, 'cell_rid' => '01', 'y' => 0.0, 'z' => 0.0, 'loaded' => true];
+
+                return ['samples' => [$at + ['x' => 0.0], $at + ['x' => $far]], 'missing' => []];
+            }
+
+            return $this->game($method, $params, $timeoutMs);
+        });
+        // The player is there: the game cannot place the NPC, so it has to walk.
+        $this->arriveError = 'target_loaded';
+
+        $row = $drive->execute($drive->propose(self::PLAYTHROUGH, $lydia, 5 * self::HOUR,
+            ['name' => BglDrive::FIND, 'npc' => 'Farengar', 'reason' => 'news'], self::WHITERUN, []), $actors);
+        self::assertSame(['travel'], $modes);
+        self::assertSame('Lydia set out to join Farengar at Whiterun.', BglDrive::describe($row, 'Lydia'));
+
+        self::assertSame(0, $drive->supervise(self::PLAYTHROUGH, $roster, 5 * self::HOUR + 100)['arrived'], 'still on the way');
+        $far = 150.0;
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, $roster, 5 * self::HOUR + 200)['arrived']);
+        $state = $drive->state(self::PLAYTHROUGH, $lydia);
+        self::assertSame(['stay', 'Farengar', true], [$state['action'], $state['args']['came_for'], $state['args']['reached']]);
+        self::assertSame('stay', $modes[array_key_last($modes)]);
+        self::assertSame('Lydia reached Farengar at Whiterun.', BglDrive::describe($state, 'Lydia'));
+        self::assertSame(0, $drive->supervise(self::PLAYTHROUGH, $roster, 5 * self::HOUR + 300)['arrived'], 'once');
+        self::assertSame(1, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_bgl_task WHERE kind = 'manual_run'"));
+    }
+
+    /**
+     * Beside the person it reached, the NPC is told it can talk with them, and a talk follows; not while still walking.
+     */
+    public function testReachingAPersonOffersTheTalk(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $this->setNpc($farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        $beside = fn (array $extra): int => BglHistory::insert([
+            'playthrough_id' => self::PLAYTHROUGH, 'character_id' => $lydia, 'gamets' => 8 * self::HOUR, 'action' => 'stay',
+            'args' => ['place' => 'Dragonsreach', 'location_id' => self::DRAGONSREACH, 'plugin' => 'skyrim.esm', 'baseid' => '00018A56',
+                'mode' => 'stay', 'intent' => 'socialize', 'came_for' => 'Farengar',
+                'near' => ['plugin' => 'skyrim.esm', 'refid' => self::FARENGAR]] + $extra,
+            'reason' => 'reached', 'status' => BglHistory::EXECUTED, 'rejection_reason' => null,
+        ]);
+        $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 100]]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
+            2 => self::TALK,
+            default => '{"thought": "He is right here.", "action": {"name": "stay", "intent": "socialize"}}',
+        });
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
+
+        $beside(['reached' => true]);
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertStringContainsString('Lydia has reached Farengar and can talk with them now', $completion->promptText(0));
+        self::assertSame($farengar, (int) $this->database->connection->fetchOne('SELECT partner_character_id FROM core_bgl_conversation'));
+    }
+
     /**
      * A staying NPC talks with someone the game finds near it; the lines, a journal entry and an event both remember are stored.
      */

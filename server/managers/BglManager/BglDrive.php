@@ -114,6 +114,9 @@ final class BglDrive
 
     // Trips an NPC may make to find the same person within this many game hours; the next one is refused (find_repeated).
     private const MAX_FIND_TRIPS = 2;
+    // Game units within which an NPC counts as beside the person it went to, and how long it may walk there.
+    private const JOIN_UNITS = 300.0;
+    private const JOIN_MAX_HOURS = 1;
     private const FIND_TRIPS_HOURS = 12;
     // Two places at most one exterior cell apart are next to each other (isPlayerClose).
     public const CLOSE_RADIUS = 4096.0;
@@ -546,10 +549,18 @@ final class BglDrive
             $target = $currentLocationId === null ? null : $this->gameLocation($currentLocationId);
             if ($target === null) {
                 $row['rejection_reason'] = 'no_place';
-            } elseif (($state['action'] ?? null) === self::STAY && ($state['args']['location_id'] ?? null) === $target
-                && BglNeeds::activityOf($state) === $intent && ($state['args']['near'] ?? null) === null) {
-                // A plain stay after one beside a person is a change: the NPC leaves that person's side.
-                $row['rejection_reason'] = 'already_staying';
+            } else {
+                $stays = ($state['action'] ?? null) === self::STAY && ($state['args']['location_id'] ?? null) === $target;
+                // Company or leisure beside the person it came for keeps that side, so the two can still talk.
+                // Anything else after such a stay is a change: the NPC leaves that person's side.
+                $who = $state['args']['find'] ?? $state['args']['came_for'] ?? null;
+                if ($stays && is_array($state['args']['near'] ?? null) && is_string($who) && in_array($intent, ['relax', 'socialize'], true)) {
+                    $near = $state['args']['near'];
+                    $kept = ['came_for' => $who] + array_intersect_key($state['args'], ['reached' => true, 'approaching' => true]);
+                }
+                if ($stays && BglNeeds::activityOf($state) === $intent && (($state['args']['near'] ?? null) === null || isset($kept))) {
+                    $row['rejection_reason'] = 'already_staying';
+                }
             }
         }
         if ($target !== null) {
@@ -574,6 +585,9 @@ final class BglDrive
             }
             if ($near !== null) {
                 $row['args']['near'] = $near;
+            }
+            if (isset($kept)) {
+                $row['args'] += $kept;
             }
             if ($row['action'] === self::STAY) {
                 $row['args']['intent'] = $intent ?? BglNeeds::DEFAULT_INTENT;
@@ -967,7 +981,9 @@ final class BglDrive
         $offer = null;
         $answer = null;
         try {
-            $args['mode'] = self::modeFor($row);
+            // A stay that goes to someone first walks there: the stay package alone lets an NPC linger where it is.
+            $joins = $scope === null && self::joins($row);
+            $args['mode'] = $joins ? self::TRAVEL : self::modeFor($row);
             if ($scope === null) {
                 $offer = $this->assignmentOffer($capture, $row);
                 if ($offer !== null) {
@@ -975,6 +991,9 @@ final class BglDrive
                 }
             }
             $answer = $this->drive($actors[0], $args, (int) $row['character_id']);
+            if ($joins) {
+                $answer = $this->approach($actors[0], $args, $row, $answer, $startedGamets ?? (int) $row['gamets']);
+            }
             if (isset($args['dialogue']) && ($answer['dialogue_request_id'] ?? null) !== $args['dialogue']['request_id']) {
                 return $row;
             }
@@ -1119,6 +1138,12 @@ final class BglDrive
                 $done['released']++;
                 continue;
             }
+            if ($state['action'] === self::STAY && isset($state['args']['approaching'])) {
+                if ($this->join($playthroughId, $characterId, $state, $npc['actors'] ?? [], $now)) {
+                    $done['arrived']++;
+                }
+                continue;
+            }
             if ($state['action'] !== self::TRAVEL) {
                 continue;
             }
@@ -1204,7 +1229,116 @@ final class BglDrive
             $this->execute($plain, $actors);
         }
         // The NPC decides what to do there now, in a run of its own: sell at this market, find someone, eat or sleep.
-        BglTask::addManualRun($playthroughId, $characterId, $now);
+        // While it still walks over to someone, that run waits until it is beside them (join()).
+        if (!isset(($this->state($playthroughId, $characterId)['args'] ?? [])['approaching'])) {
+            BglTask::addManualRun($playthroughId, $characterId, $now);
+        }
+    }
+
+    /**
+     * Tells whether a stay still has to walk over to the person it is for.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function joins(array $row): bool
+    {
+        return $row['action'] === self::STAY && is_array($row['args']['near'] ?? null) && empty($row['args']['reached'])
+            && is_string($row['args']['find'] ?? $row['args']['came_for'] ?? null);
+    }
+
+    /**
+     * Follows the walk to a person just ordered: an NPC already beside them, or one the game can place there because
+     * neither is near the player, gets its stay at once. Otherwise it walks, and supervise() watches it.
+     *
+     * @param array{plugin: string, refid: string} $actor
+     * @param array<string, mixed> $args The sent drive's arguments; marked reached or approaching.
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $answer The game's answer to the walk.
+     * @return array<string, mixed> The answer of the drive now in force.
+     */
+    private function approach(array $actor, array &$args, array $row, array $answer, int $now): array
+    {
+        $distance = is_int($answer['distance'] ?? null) || is_float($answer['distance'] ?? null) ? (float) $answer['distance'] : null;
+        if (($distance === null || $distance > self::JOIN_UNITS) && !$this->place($actor, $args['near'])) {
+            $args['approaching'] = $now;
+
+            return $answer;
+        }
+        unset($args['approaching']);
+        $args['reached'] = true;
+        $args['mode'] = self::modeFor($row);
+
+        return $this->drive($actor, $args, (int) $row['character_id']);
+    }
+
+    /**
+     * Asks the game to put a walking NPC beside its person; false when the game refuses, as with either of them near the player.
+     *
+     * @param array{plugin: string, refid: string} $actor
+     * @param array{plugin: string, refid: string} $near
+     */
+    private function place(array $actor, array $near): bool
+    {
+        try {
+            $this->callGame(self::ARRIVE_METHOD, ['actor' => self::actorParam($actor), 'target' => ['reference' => self::actorParam($near)]]);
+        } catch (GameCallFailedException $exception) {
+            Logger::log(Logger::DEBUG, 'BglDrive', "An NPC walks to its person: {$exception->errorCode}");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Turns a walk to a person into the stay beside them once there; true when that happened now.
+     *
+     * The NPC then decides again, in a run of its own, with the person at hand. After JOIN_MAX_HOURS the walk is given
+     * up: the NPC stays near and no run is asked for.
+     *
+     * @param array<string, mixed> $state
+     * @param list<array{plugin: string, refid: string}> $actors
+     */
+    private function join(string $playthroughId, int $characterId, array $state, array $actors, int $now): bool
+    {
+        $near = $state['args']['near'] ?? null;
+        if (!is_array($near) || $actors === []) {
+            return false;
+        }
+        $capture = Playthrough::captureWorkerControl();
+        $gaveUp = $now - (int) $state['args']['approaching'] > self::JOIN_MAX_HOURS * BglPositionResolver::GAMETS_PER_HOUR;
+        if (!$gaveUp) {
+            $answer = $this->callGame(self::POSITION_METHOD, ['actors' => [self::actorParam($actors[0]), self::actorParam($near)]]);
+            $samples = $answer['samples'] ?? [];
+            if (($answer['missing'] ?? []) !== [] || count($samples) !== 2) {
+                return false;
+            }
+            [$mine, $theirs] = $samples;
+            $inside = !empty($mine['interior']);
+            $space = $inside ? 'cell_rid' : 'worldspace_rid';
+            $beside = ($mine[$space] ?? null) !== null && ($mine[$space] ?? null) === ($theirs[$space] ?? null)
+                && $inside === !empty($theirs['interior'])
+                && sqrt(($mine['x'] - $theirs['x']) ** 2 + ($mine['y'] - $theirs['y']) ** 2 + ($mine['z'] - $theirs['z']) ** 2) <= self::JOIN_UNITS;
+            if (!$beside && (!empty($mine['loaded']) || !empty($theirs['loaded']) || !$this->place($actors[0], $near))) {
+                return false;
+            }
+        }
+        $args = array_intersect_key($state['args'], array_flip(['place', 'location_id', 'plugin', 'baseid', 'home_location_id',
+            'custom_location_id', 'near', 'intent', 'requested']));
+        $args['came_for'] = (string) ($state['args']['find'] ?? $state['args']['came_for'] ?? '');
+        $args['reached'] = true;
+        $row = ['playthrough_id' => $playthroughId, 'character_id' => $characterId, 'gamets' => $now, 'action' => self::STAY, 'args' => $args,
+            'reason' => $gaveUp ? 'gave_up' : 'reached', 'status' => BglHistory::PROPOSED, 'rejection_reason' => null];
+        $stored = Playthrough::withCurrentWorkerCapture($capture, static fn (): int => BglHistory::insert($row));
+        if (!is_int($stored['result'] ?? null)) {
+            return false;
+        }
+        $this->execute(['id' => $stored['result']] + $row, $actors);
+        if (!$gaveUp) {
+            BglTask::addManualRun($playthroughId, $characterId, $now);
+        }
+
+        return true;
     }
 
     /**
@@ -1777,7 +1911,11 @@ final class BglDrive
                 !empty($row['args']['find']) => "{$name} set out to find {$row['args']['find']}" . ($place === null ? '' : " at {$place}"),
                 default => "{$name} set out for " . ($place ?? 'somewhere'),
             },
-            self::STAY => $row['reason'] === 'arrived' ? "{$name} arrived at " . ($place ?? 'the place')
+            self::STAY => isset($row['args']['approaching']) ? "{$name} set out to join " . ($row['args']['find'] ?? $row['args']['came_for'] ?? 'someone')
+                . ($place === null ? '' : " at {$place}")
+                : ($row['reason'] === 'reached' ? "{$name} reached {$row['args']['came_for']}" . ($place === null ? '' : " at {$place}")
+                : ($row['reason'] === 'gave_up' ? "{$name} stopped trying to reach {$row['args']['came_for']}" . ($place === null ? '' : " at {$place}")
+                : ($row['reason'] === 'arrived' ? "{$name} arrived at " . ($place ?? 'the place')
                 : (!empty($row['args']['find']) ? "{$name} went over to {$row['args']['find']} at " . ($place ?? 'the place') : "{$name} " . match (true) {
                     $intent === self::SLEEP && $mode === self::SLEEP => 'was assigned to sleep at ',
                     $intent === self::EAT && $mode === self::EAT => 'was assigned to eat at ',
@@ -1786,7 +1924,7 @@ final class BglDrive
                     $intent === 'work' => 'got to work at ',
                     $intent === 'socialize' => 'sought company at ',
                     default => 'stayed at ',
-                } . ($place ?? 'the place')),
+                } . ($place ?? 'the place'))))),
             default => match ($row['reason']) {
                 'manual' => "{$name} was released from the plan (from the UI)",
                 'player' => "{$name} was released from the plan (by the player)",
