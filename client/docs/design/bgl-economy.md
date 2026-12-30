@@ -68,6 +68,11 @@ Lists every merchant the game holds, loaded or not, so the server can keep a cat
  "give": null, "take": {"item": {"rid": "0005ACE4"}, "count": 2}, "gold": -22}
 ```
 
+**A merchant who is no vendor.** With `"peer": true` the `merchant` is any other NPC, and its own inventory and gold
+stand in for the merchant container: a sale puts the item there and is paid from its gold, a purchase takes it from there.
+The player, a follower of the player (`PlayerFollowers::isFollower`), a dead or deleted actor and the NPC itself are refused as
+`seller_unavailable`. The stack rules (nothing worn, enchanted or of a quest) and the transfer budget apply as always.
+
 Accepted shapes (anything else is `bad_params`):
 
 | Deal | merchant | give / take | gold |

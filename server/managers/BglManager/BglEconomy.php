@@ -21,6 +21,7 @@
  * - unknown_item, equipped, bad_count, worthless: the sale or purchase does not match the goods;
  * - merchant_not_here: the deal names no merchant whose goods were read near the NPC;
  * - merchant_closed: the merchant's shop is closed at this game hour;
+ * - seller_lacks_item: the person who is no merchant does not carry that item (see BglLifeWorker::peer());
  * - merchant_no_funds: the merchant has less gold than the sale pays;
  * - no_funds: the NPC has less gold than the purchase costs;
  * - over_trade_cap: one deal is worth more than bgl.trade.max_value;
@@ -398,6 +399,9 @@ final class BglEconomy
             'take' => $row['action'] === 'buy' ? $line : null,
             'gold' => (int) $row['gold_delta'],
         ];
+        if ($withMerchant && ($row['transfer']['peer'] ?? false) === true) {
+            $params['peer'] = true;
+        }
         // A shift that brings back an item: the game creates it in the NPC's inventory.
         if ($row['action'] === 'work' && $line !== null) {
             $params['produce'] = $line;
@@ -666,6 +670,7 @@ final class BglEconomy
             }
             $row['counterpart'] = 'merchant';
             $row['merchant_character_id'] = $buyer['character_id'];
+            self::markPeer($row, $buyer);
             if (!self::isOpen($buyer['hours'] ?? null, $hour)) {
                 return 'merchant_closed';
             }
@@ -724,10 +729,14 @@ final class BglEconomy
         $merchant = $candidates[0];
         $row['counterpart'] = 'merchant';
         $row['merchant_character_id'] = $merchant['character_id'];
+        self::markPeer($row, $merchant);
         if (!self::isOpen($merchant['hours'] ?? null, $hour)) {
             return 'merchant_closed';
         }
         $matches = $holding($merchant);
+        if ($wanted !== '' && $matches === [] && ($merchant['peer'] ?? false) === true) {
+            return 'seller_lacks_item';
+        }
         if ($wanted === '' || $matches === []) {
             return 'unknown_item';
         }
@@ -753,6 +762,20 @@ final class BglEconomy
         $row['proposed_delta'] = -$cost;
 
         return null;
+    }
+
+    /**
+     * Notes on a deal that the other side is no merchant, so the game moves the goods from and into that actor's own
+     * inventory, also when the deal is sent again later.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $other
+     */
+    private static function markPeer(array &$row, array $other): void
+    {
+        if (($other['peer'] ?? false) === true) {
+            $row['transfer'] = ['peer' => true];
+        }
     }
 
     /**
@@ -869,7 +892,11 @@ final class BglEconomy
             BglLedger::UNCERTAIN => "{$what}, but the game could not confirm it.",
             // The game's own code ("gold not plain") reads to the model like a lack of money; the row keeps it as refusal.
             BglLedger::FAILED => "{$what}, but the deal fell through.",
-            default => "{$what}, but could not (" . str_replace('_', ' ', (string) $row['refusal']) . ').',
+            default => "{$what}, but could not (" . match ((string) $row['refusal']) {
+                'merchant_not_here' => 'no merchant or willing seller of that name here',
+                'seller_lacks_item' => 'the seller does not have it',
+                default => str_replace('_', ' ', (string) $row['refusal']),
+            } . ').',
         };
     }
 

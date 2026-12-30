@@ -53,6 +53,9 @@ final class BglConversation
     public const MAX_LINES = 8;
     // Goods of a merchant taking part that the scene lists at most.
     public const STOCK_GOODS = 15;
+    // Memories of the other person each side of a talk gets, and the longest one shown.
+    public const MEMORIES = 3;
+    public const MAX_MEMORY_LENGTH = 500;
     // The longest stored line, in characters, also after a plugin rewrote it.
     public const MAX_LINE_LENGTH = 400;
     private const MAX_SUMMARY_LENGTH = 400;
@@ -203,6 +206,7 @@ final class BglConversation
             $lines[] = "{$stock['name']} has these goods for sale (when last seen, with the price of one):\n"
                 . implode("\n", array_slice($stock['lines'], 0, self::STOCK_GOODS));
         }
+        array_push($lines, ...($scene['notes'] ?? []));
         $messages[] = ['role' => 'user', 'content' => "# The scene\n" . implode("\n", $lines)];
 
         return $messages;
@@ -359,6 +363,11 @@ final class BglConversation
                 array_reverse($person['thoughts'])));
         }
 
+        if (($person['memories'] ?? []) !== []) {
+            $parts[] = "## What {$person['name']} remembers about {$person['about']}\n" . implode("\n", array_map(
+                static fn (string $text): string => '- ' . mb_substr(trim($text), 0, self::MAX_MEMORY_LENGTH), $person['memories']));
+        }
+
         return $parts === [] ? 'Nothing more is known about this person.' : implode("\n\n", $parts);
     }
 
@@ -403,7 +412,7 @@ final class BglConversation
             'name' => trim($entry['name']),
             'plugin' => $formId?->plugin,
             'refid' => $formId?->baseId,
-            'facts' => array_intersect_key($entry, array_flip(['race', 'gender', 'class', 'guard', 'merchant'])),
+            'facts' => array_intersect_key($entry, array_flip(['race', 'gender', 'class', 'guard', 'merchant', 'follower'])),
         ];
     }
 

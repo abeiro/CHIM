@@ -1421,6 +1421,101 @@ final class BglDriveTest extends TestCase
     }
 
     /**
+     * A talk knows what each remembers of the other, and someone who is no merchant trades out of their own belongings.
+     */
+    public function testATalkRemembersTheOtherAndSellsFromTheirBelongings(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $this->setNpc($lydia, ['bgl.economy' => 'simulate', 'bgl.job' => 'scribe']);
+        $this->setNpc($farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        $this->addState($lydia, 'stay', self::DRAGONSREACH, 'Dragonsreach', 8 * self::HOUR, null);
+        $this->addMemory($farengar, [$lydia, $farengar], 2 * self::HOUR, 'Lydia promised to copy my notes for eighty gold.');
+        $this->addMemory($lydia, [$lydia, $farengar], 2 * self::HOUR, 'Farengar owns a spare pickaxe.');
+        $this->addMemory($farengar, [$lydia, $farengar], 90 * self::HOUR, 'Something from a later time.');
+        \Chim\Core\Entities\System\BglConversation::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => self::HOUR,
+            'character_id' => $farengar, 'partner_character_id' => $lydia, 'partner_name' => 'Lydia', 'partner_plugin' => 'skyrim.esm',
+            'partner_refid' => self::LYDIA, 'location_id' => self::DRAGONSREACH, 'kind' => 'stay', 'ledger_id' => null, 'lines' => [],
+            'summary' => 'They haggled over notes.']);
+        $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
+            1 => '{"thought": "A quiet evening in the keep."}',
+            2 => self::TALK,
+            default => '{"action": {"name": "buy", "item": "Pickaxe", "count": 2, "from": "Farengar"}}',
+        });
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0),
+            inventoryReader: static fn (int $id): array => $id === $farengar
+                ? ['gold' => 5, 'items' => [['rid' => '000E3C16', 'name' => 'Pickaxe', 'count' => 2, 'value' => 10, 'equipped' => false, 'type' => 'WEAP']]]
+                : ['gold' => 100, 'items' => []],
+            merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        $talk = $completion->promptText(1);
+        self::assertStringContainsString("## What Farengar remembers about Lydia\n- Lydia promised to copy my notes for eighty gold.", $talk);
+        self::assertStringContainsString("## What Lydia remembers about Farengar\n- Farengar owns a spare pickaxe.", $talk);
+        self::assertStringNotContainsString('a later time', $talk);
+        self::assertStringContainsString('They haggled over notes.', $talk);
+        self::assertStringContainsString('Lydia offers a service for pay', $talk);
+        self::assertStringContainsString("Farengar keeps no shop", $talk);
+        self::assertStringContainsString('- Pickaxe x2, 15 gold each', $talk);
+        $decision = $completion->promptText(2);
+        self::assertStringContainsString('## Farengar', $decision);
+        self::assertStringContainsString('Farengar owns a spare pickaxe.', $decision);
+        self::assertStringContainsString('Farengar is no merchant', $decision);
+        $rows = BglLedger::findRecent(self::PLAYTHROUGH, $lydia, 10);
+        self::assertSame([['buy', 'simulated', -30]], array_map(static fn (array $row): array => [$row['action'], $row['status'], $row['gold_delta']], $rows));
+        self::assertSame(['peer' => true], $rows[0]['transfer']);
+    }
+
+    /**
+     * A real deal with someone who is no merchant tells the game so; what they do not carry is refused as such.
+     */
+    public function testADealWithANonMerchantIsSentAsSuch(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $sent = [];
+        $economy = new BglEconomy(callGame: static function (string $method, array $params) use (&$sent): array {
+            $sent[] = $params;
+
+            return [];
+        });
+        $peer = ['character_id' => $farengar, 'name' => 'Farengar', 'actor' => ['plugin' => 'skyrim.esm', 'refid' => self::FARENGAR], 'hours' => null,
+            'peer' => true, 'goods' => ['gold' => 5, 'items' => [['rid' => '000E3C16', 'name' => 'Pickaxe', 'count' => 2, 'value' => 10,
+                'equipped' => false, 'type' => 'WEAP']]]];
+        $buy = ['name' => 'buy', 'item' => 'Pickaxe', 'count' => 1, 'from' => 'Farengar', 'reason' => null];
+        $inventory = ['gold' => 100, 'items' => []];
+
+        $row = $economy->settle(self::PLAYTHROUGH, $lydia, 10 * self::HOUR, null, $buy, $inventory, [$peer], true);
+        self::assertSame('proposed', $row['status']);
+        $economy->execute($row, ['plugin' => 'skyrim.esm', 'refid' => self::LYDIA], $peer['actor']);
+        self::assertTrue($sent[0]['peer']);
+        self::assertSame(-15, $sent[0]['gold']);
+
+        $none = $economy->settle(self::PLAYTHROUGH, $lydia, 10 * self::HOUR, null, ['item' => 'Sword'] + $buy, $inventory, [$peer], true);
+        self::assertSame(['refused', 'seller_lacks_item'], [$none['status'], $none['refusal']]);
+        self::assertStringContainsString('the seller does not have it', BglEconomy::describe($none, 'Lydia', 'Farengar'));
+    }
+
+    /**
+     * @param list<int> $characterIds
+     */
+    private function addMemory(int $owner, array $characterIds, int $gamets, string $text): void
+    {
+        $this->database->connection->executeStatement(
+            'INSERT INTO core_memory (playthrough_id, gamets, gametm, from_gamets, source_type, source_key, source_id_from, episode, '
+            . 'owner_character_id, character_ids, text, tags, emotion, importance, memory_type, created_at) VALUES (:p, :g, 1, :g, '
+            . "'context', :key, 1, 1, :owner, CAST(:ids AS JSONB), :text, '', '', 0.5, 'experience', NOW())",
+            ['p' => self::PLAYTHROUGH, 'g' => $gamets, 'key' => md5($owner . $text), 'owner' => $owner,
+                'ids' => json_encode($characterIds), 'text' => $text]
+        );
+    }
+
+    /**
      * Someone CHIM does not know is registered before the talk; the same pair waits four game hours before talking again.
      */
     public function testStrangerIsRegisteredAndPairsWait(): void
