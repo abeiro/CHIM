@@ -161,6 +161,21 @@ final class BglEconomy
     }
 
     /**
+     * Returns the stacks of promptLines() with what the NPC is paid for one of each.
+     *
+     * @param array{items: list<array<string, mixed>>} $inventory
+     * @return list<string>
+     */
+    public function saleLines(array $inventory, int $limit): array
+    {
+        $items = array_values(array_filter($inventory['items'], static fn (array $item): bool => !$item['equipped'] && $item['value'] > 0));
+        usort($items, static fn (array $a, array $b): int => [$b['value'], $a['name']] <=> [$a['value'], $b['name']]);
+
+        return array_map(fn (array $item): string => "- {$item['name']} x{$item['count']}, {$this->sellPrice($item['value'])} gold each",
+            array_slice($items, 0, $limit));
+    }
+
+    /**
      * Returns the goods lines of one merchant for a prompt, with the price the NPC would pay for one.
      *
      * Goods whose name shares a word with the given texts (the NPC's open orders) come first, so an order to buy
