@@ -38,6 +38,16 @@ class BglConversation extends AbstractBglConversation
     /**
      * @return array{gamets: int, summary: string}|null The last talk between two known people up to a game time.
      */
+    /**
+     * @see BglDAO::findConversationsSinceRun()
+     *
+     * @return list<array{gamets: int, character_id: int, partner_name: string, lines: list<array{speaker: string, text: string}>}>
+     */
+    public static function findSinceRun(string $playthroughId, int $characterId, int $floor, int $gamets, int $limit): array
+    {
+        return BglDAO::findConversationsSinceRun($playthroughId, $characterId, $floor, $gamets, $limit);
+    }
+
     public static function findLastSummary(string $playthroughId, int $characterId, int $partnerId, int $gamets): ?array
     {
         return BglDAO::findLastConversationSummary($playthroughId, $characterId, $partnerId, $gamets);

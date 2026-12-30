@@ -15,6 +15,7 @@ use Chim\Core\Entities\System\BglMerchant;
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglConversation as BglConversationRow;
 use Chim\Core\Entities\System\BglTask;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Npc;
@@ -1391,6 +1392,7 @@ final class BglDriveTest extends TestCase
         $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
             1 => '{"thought": "A quiet evening in the keep."}',
             2 => self::TALK,
+            4 => '{"thought": "Back to work."}',
             default => '{"action": {"name": "service", "reason": "he agreed to pay"}}',
         });
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
@@ -1410,6 +1412,22 @@ final class BglDriveTest extends TestCase
         self::assertLessThanOrEqual(40, $sales[0]['gold_delta']);
         self::assertSame("Lydia sold their service to Farengar for {$sales[0]['gold_delta']} gold.", BglEconomy::describe($sales[0], 'Lydia'));
         self::assertSame(1, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_context_event WHERE event_type = 'bgl.trade'"));
+        self::assertStringContainsString('Write 8 to 12 lines', $completion->promptText(1));
+
+        // The next run of the one who talked is shown what was said, line by line and only once.
+        $this->addPosition($lydia, 10 * self::HOUR, self::DRAGONSREACH);
+        BglTask::addManualRun(self::PLAYTHROUGH, $lydia, 10 * self::HOUR);
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        $next = $completion->promptText(3);
+        self::assertStringContainsString('# What Lydia talked about since last deciding what to do', $next);
+        self::assertStringContainsString('## With Farengar, ', $next);
+        self::assertSame(1, substr_count($next, 'Lydia: "The wind is cold tonight, mage."'));
+
+        // The other one is shown it too at its own next run, and it drops out after a later finished run.
+        self::assertSame(['Farengar'], array_column(BglConversationRow::findSinceRun(self::PLAYTHROUGH, $farengar, 0, 10 * self::HOUR, 3), 'partner_name'));
+        $this->database->connection->executeStatement('UPDATE core_bgl_run SET gamets = :gamets WHERE character_id = :character',
+            ['gamets' => 9 * self::HOUR + 1, 'character' => $lydia]);
+        self::assertSame([], BglConversationRow::findSinceRun(self::PLAYTHROUGH, $lydia, 0, 10 * self::HOUR, 3));
 
         // One sale a game day: a second one is not offered and would be refused.
         $economy = new BglEconomy();

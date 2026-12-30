@@ -1132,6 +1132,27 @@ final class BglDAO
     }
 
     /**
+     * Returns the talks an NPC took part in since its last finished run, the newest $limit of them, oldest first.
+     * An NPC with no finished run gets those since $floor.
+     *
+     * @return list<array{gamets: int, character_id: int, partner_name: string, lines: list<array{speaker: string, text: string}>}>
+     */
+    public static function findConversationsSinceRun(string $playthroughId, int $characterId, int $floor, int $gamets, int $limit): array
+    {
+        $rows = self::getInstance()->connection()->fetchAllAssociative(
+            'SELECT gamets, character_id, partner_name, lines FROM core_bgl_conversation WHERE playthrough_id = :playthrough '
+            . 'AND (character_id = :character OR partner_character_id = :character) AND gamets <= :gamets AND gamets >= COALESCE('
+            . "(SELECT MAX(gamets) FROM core_bgl_run WHERE playthrough_id = :playthrough AND character_id = :character AND status = 'done' "
+            . 'AND gamets <= :gamets), CAST(:floor AS BIGINT)) ORDER BY gamets DESC, id DESC LIMIT :limit',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'floor' => $floor, 'gamets' => $gamets, 'limit' => $limit],
+            ['limit' => \Doctrine\DBAL\ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['gamets' => (int) $row['gamets'], 'character_id' => (int) $row['character_id'],
+            'partner_name' => (string) $row['partner_name'], 'lines' => json_decode((string) $row['lines'], true) ?: []], array_reverse($rows));
+    }
+
+    /**
      * Returns the game time and summary of the last talk between two known people up to a game time, or null.
      *
      * @return array{gamets: int, summary: string}|null

@@ -162,6 +162,8 @@ final class BglLifeWorker implements WorkerInterface
     private const MAX_MERCHANTS = 2;
     // Standing orders a talk is told about at most.
     private const TALK_ORDERS = 3;
+    // Talks since its last run that a run is shown line by line: a chained run can have had two.
+    private const RUN_TALKS = 3;
     private const MAX_PLACE = 120;
     // The game is asked to list its merchants at most once per pass (and BglMerchants waits hours between lists).
     private bool $merchantsListed = false;
@@ -1038,15 +1040,18 @@ final class BglLifeWorker implements WorkerInterface
             $othersHere = $economy ? $this->merchants()->othersHere($playthroughId, $locationId, $this->drive(),
                 array_column($unit['merchants'] ?? [], 'name')) : [];
 
+            $talks = $this->talksSinceRun($playthroughId, $characterId, (int) $moment['gamets']);
+
             return [
                 'name' => $npc->getCanonicalName(),
+                'talks' => $talks,
                 'profile' => $npc->getProfileTexts(),
                 // Captured with the other inputs. The prompt reads it; a run never writes it into dialogue goals.
                 'background_life_goals' => $goals,
                 'middle_term' => $middleTerm === [] ? null : (string) end($middleTerm),
                 'thoughts' => BglRun::findRecentThoughts($playthroughId, $characterId, self::RECENT_THOUGHTS),
                 // Every roster NPC remembers what it was present for lately (a talk with the player included); only a companion reads orders in it.
-                'history' => $this->history($playthroughId, $characterId, $moment),
+                'history' => $this->history($playthroughId, $characterId, $moment, array_column($talks, 'gamets')),
                 'companion' => $unit['relation'] === 'companion',
                 'orders' => $orders,
                 'diary' => $diary,
@@ -1105,6 +1110,23 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Returns the talks the NPC took part in since its last run, as their time, the other person and the lines said.
+     *
+     * @return list<array{gamets: int, with: string, text: string}>
+     */
+    private function talksSinceRun(string $playthroughId, int $characterId, int $gamets): array
+    {
+        $talks = BglConversationRow::findSinceRun($playthroughId, $characterId, $gamets - WorldManager::GAMETS_PER_DAY, $gamets, self::RUN_TALKS);
+
+        return array_map(static fn (array $talk): array => [
+            'gamets' => $talk['gamets'],
+            'with' => $talk['character_id'] === $characterId ? $talk['partner_name']
+                : (Npc::findByCharacterId($talk['character_id'])?->getCanonicalName() ?? 'someone'),
+            'text' => implode("\n", array_map(static fn (array $line): string => "{$line['speaker']}: \"{$line['text']}\"", $talk['lines'])),
+        ], $talks);
+    }
+
+    /**
      * Returns the NPC's recent history as text lines, oldest first: the window its dialogue would have now.
      *
      * Only the events the NPC was present for are in it (ContextManager filters
@@ -1116,9 +1138,10 @@ final class BglLifeWorker implements WorkerInterface
      * enough thoughts and other events it falls out, as it would in a dialogue.
      *
      * @param array{gamets: int, gametm: int} $moment
+     * @param list<int> $shownTalks Game times of the talks the run shows apart, left out here.
      * @return list<string>
      */
-    private function history(string $playthroughId, int $characterId, array $moment): array
+    private function history(string $playthroughId, int $characterId, array $moment, array $shownTalks = []): array
     {
         $lines = ($this->context ?? ContextManager::createDefault())->recentHistory(new DialogueContextRequest(
             $playthroughId,
@@ -1135,6 +1158,9 @@ final class BglLifeWorker implements WorkerInterface
             }
             // The run's prompt has the diary and the last moves in sections of their own.
             if (in_array($line['event_type'], [ContextEventType::BglDiary->value, ContextEventType::BglTravel->value], true)) {
+                continue;
+            }
+            if ($line['event_type'] === ContextEventType::BglConversation->value && in_array((int) $line['gamets'], $shownTalks, true)) {
                 continue;
             }
             $clock = WorldManager::clock((int) $line['gamets']);
@@ -1925,7 +1951,7 @@ final class BglLifeWorker implements WorkerInterface
             $answer = TypedChoice::forDecisionConnector($connector, record: false)->choose(new ChoiceQuestion(
                 purpose: 'schedule.meetup',
                 instruction: 'Accept only if both clearly agreed in the conversation to meet at this place and time and it fits both timetables. Keep for a joke, doubt, a conflicting duty or uncertainty.',
-                context: ['conversation' => mb_substr($talk, 0, 750),
+                context: ['conversation' => mb_substr($talk, -750),
                     'meetup' => "{$name} and {$partnerName} meet at {$meet['place']} {$meet['day']} at {$meet['time']} for {$meet['minutes']} minutes",
                     'timetables' => mb_substr("{$name}:\n" . implode("\n", $sides[$characterId]['lines']) . "\n{$partnerName}:\n"
                         . implode("\n", $sides[$partnerId]['lines']), 0, 2200)],
@@ -2286,6 +2312,16 @@ final class BglLifeWorker implements WorkerInterface
         }
         if ($input['history'] !== []) {
             $messages[] = ['role' => 'user', 'content' => "# What {$name} lived through lately, with {$player} and alone\n" . implode("\n", $input['history'])];
+        }
+        // Apart and line by line: what was said, asked or agreed may decide what the NPC does now.
+        if ($input['talks'] !== []) {
+            $messages[] = ['role' => 'user', 'content' => "# What {$name} talked about since last deciding what to do\n"
+                . "Weigh what was said, asked and agreed here when deciding now.\n"
+                . implode("\n", array_map(static function (array $talk): string {
+                    $clock = WorldManager::clock($talk['gamets']);
+
+                    return "## With {$talk['with']}, {$clock['date']}, {$clock['time']}\n{$talk['text']}";
+                }, $input['talks']))];
         }
         foreach (['diary' => "{$name}'s last diary entries", 'thoughts' => "{$name}'s last thoughts"] as $key => $title) {
             // The recent history already holds the thoughts that fit in it.

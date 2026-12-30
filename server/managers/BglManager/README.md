@@ -1307,7 +1307,7 @@ last two thoughts; for a person without a profile, what the game said: sex,
 race, class, guard, merchant), the scene (date, time, place, what the NPC is
 doing, the deal and, for a catalog merchant among the two, up to 15 goods it
 held when last read with count and price) and `dialogue.reply_language`. The answer is
-`{"lines": [{"speaker", "text"}], "summary"}`: 2 to 8 lines said by the two
+`{"lines": [{"speaker", "text"}], "summary"}`: 8 to 12 lines asked for (a shorter answer of at least 2 is kept, lines past 12 are dropped), said by the two
 people (other speakers and empty lines are dropped; a name may be given by its
 first word), each at most 400 characters. An optional
 `"meet": {"place", "time": "HH:MM", "minutes", "day": "today"|"tomorrow"}` is a
@@ -1340,6 +1340,9 @@ agreed in it; the server cannot check the agreement. The usual prices, caps and 
 does not carry is refused as `seller_lacks_item`. The ledger row keeps `transfer.peer`, and `bgl.transfer` gets
 `peer: true`, which needs a DLL with it (an older one answers `not_a_merchant` and the deal fails). The player is never
 a party.
+
+**The next run.** A run lists, line by line, the talks the NPC took part in since its last finished run (at most 3, either
+side of them; without such a run, those of the last game day), apart from its recent history, which then leaves them out.
 
 **Deciding after a talk.** When a driven NPC's run ends in a talk at a place it stays at (not the trade talk after a
 deal), the model is asked once more (`BglLifeWorker::afterTalk()`, request id `npc:<id>:talked`, counted with the runs),

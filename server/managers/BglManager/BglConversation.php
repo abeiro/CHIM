@@ -50,7 +50,9 @@ final class BglConversation
     public const TRADE = 'trade';
     public const PURPOSE = 'worker.bgl-conversation';
     public const MIN_LINES = 2;
-    public const MAX_LINES = 8;
+    // The fewest lines the model is asked for; a shorter answer with MIN_LINES is still kept.
+    public const ASKED_MIN_LINES = 8;
+    public const MAX_LINES = 12;
     // Goods of a merchant taking part that the scene lists at most.
     public const STOCK_GOODS = 15;
     // Memories of the other person each side of a talk gets, and the longest one shown.
@@ -60,7 +62,7 @@ final class BglConversation
     public const MAX_LINE_LENGTH = 400;
     private const MAX_SUMMARY_LENGTH = 400;
     // Longest context event text; the lines that do not fit are left out of it, never out of the row.
-    private const MAX_EVENT_TEXT = 2000;
+    private const MAX_EVENT_TEXT = 4000;
     private const RECENT_THOUGHTS = 2;
     private const GAME_TIMEOUT_MS = 5000;
     // How long, and how often, the registration of a new partner is waited for before talking without its character_id.
@@ -184,7 +186,7 @@ final class BglConversation
             '{{first}}' => $first['name'],
             '{{second}}' => $second['name'],
             '{{player}}' => $player,
-            '{{min_lines}}' => (string) self::MIN_LINES,
+            '{{min_lines}}' => (string) self::ASKED_MIN_LINES,
             '{{max_lines}}' => (string) self::MAX_LINES,
             '{{language}}' => $language === '' ? '' : "- Write every line in {$language}.",
         ];
