@@ -86,6 +86,7 @@ use Chim\Lib\PlayerName;
 use Chim\Core\Entities\System\BglLedger;
 use Chim\Core\Entities\System\BglHistory;
 use Chim\Managers\BglManager\BglConversation;
+use Chim\Core\Entities\System\NpcActor;
 use Chim\Managers\BglManager\BglDrive;
 use Chim\Managers\BglManager\BglNeeds;
 use Chim\Managers\BglManager\BglEconomy;
@@ -1099,6 +1100,7 @@ final class BglLifeWorker implements WorkerInterface
                 'inception' => $inception,
                 'drive' => $drive,
                 'drive_state' => $driveState,
+                'talk_with' => $this->talkWith($playthroughId, $characterId, $driveState, (int) $moment['gamets']),
                 'home' => $drive ? $this->drive()->homeAway($playthroughId, $characterId, $driveState, $locationId) : null,
                 'destinations' => $drive && !$this->drive()->isGoingHome($driveState) ? $this->drive()->destinations($locationId, $mentions,
                     array_column($elsewhere, 'location_id'), $playthroughId, $this->drive()->home($playthroughId, $characterId, $driveState, $locationId)) : [],
@@ -1113,6 +1115,24 @@ final class BglLifeWorker implements WorkerInterface
                 )), 0, self::RECENT_MOVES) : [],
             ];
         });
+    }
+
+    /**
+     * Returns the person the NPC has reached and may talk with now (not talked with lately), or null.
+     *
+     * @param array<string, mixed>|null $state
+     */
+    private function talkWith(string $playthroughId, int $characterId, ?array $state, int $gamets): ?string
+    {
+        $near = $state['args']['near'] ?? null;
+        $who = $state['args']['find'] ?? $state['args']['came_for'] ?? null;
+        if (($state['action'] ?? null) !== BglDrive::STAY || !is_array($near) || !is_string($who) || isset($state['args']['approaching'])) {
+            return null;
+        }
+        $partner = NpcActor::find((string) $near['plugin'], (string) $near['refid'])?->getCharacterId();
+        $last = BglConversationRow::findLastBetween($playthroughId, $characterId, $partner, (string) $near['plugin'], (string) $near['refid']);
+
+        return $last !== null && $gamets - $last < BglConversation::PAIR_COOLDOWN_HOURS * BglPositionResolver::GAMETS_PER_HOUR ? null : $who;
     }
 
     /**
@@ -1733,6 +1753,10 @@ final class BglLifeWorker implements WorkerInterface
                 $activity = ($state['action'] ?? null) === BglDrive::STAY ? BglNeeds::activityOf($state) : null;
                 // Only an NPC resting or seeking company talks: not one asleep, eating or at work.
                 if (!in_array($activity, ['relax', 'socialize'], true)) {
+                    return null;
+                }
+                // Still walking over to someone: they talk once it is there, not before.
+                if (isset($state['args']['approaching'])) {
                     return null;
                 }
                 $scene['first_doing'] = self::doing($activity);
@@ -2765,8 +2789,13 @@ final class BglLifeWorker implements WorkerInterface
         if (($state['action'] ?? null) === BglDrive::TRAVEL) {
             $lines[] = "{$name} is on the way " . (empty($state['args']['return_home']) ? 'to ' : 'home to ') . "{$state['args']['place']}, since "
                 . WorldManager::clock((int) $state['gamets'])['date'] . '.';
-        } elseif (($state['action'] ?? null) === BglDrive::STAY && !empty($state['args']['near']) && !empty($state['args']['find'])) {
-            $lines[] = "{$name} is with {$state['args']['find']} at {$state['args']['place']}.";
+        } elseif (($state['action'] ?? null) === BglDrive::STAY && !empty($state['args']['near'])
+            && !empty($who = $state['args']['find'] ?? $state['args']['came_for'] ?? null)) {
+            $lines[] = isset($state['args']['approaching']) ? "{$name} is walking over to {$who} at {$state['args']['place']}."
+                : "{$name} is with {$who} at {$state['args']['place']}.";
+            if (($input['talk_with'] ?? null) !== null) {
+                $lines[] = "{$name} has reached {$input['talk_with']} and can talk with them now: answer stay with intent socialize to talk.";
+            }
         } elseif (($state['action'] ?? null) === BglDrive::STAY) {
             $lines[] = "{$name} is keeping to {$state['args']['place']}, " . self::doing(BglNeeds::activityOf($state)) . '.';
         }

@@ -1351,6 +1351,14 @@ a party.
 **The next run.** A run lists, line by line, the talks the NPC took part in since its last finished run (at most 3, either
 side of them; without such a run, those of the last game day), apart from its recent history, which then leaves them out.
 
+**Going to a person.** A stay that goes to someone (a find in the same place, or the walk-over after a trip) is first
+sent as a travel to that person's actor, since the stay package alone lets an NPC linger within 512 units. Within 300
+units, or when `bgl.arrive` can place it there because neither is near the player, the stay is sent at once. Otherwise
+the row is marked `approaching` ("set out to join"), nobody talks yet, and `BglDrive::supervise()` compares their
+positions: beside, it logs a stay with reason `reached` and asks for one run; after one game hour it gives up (reason
+`gave_up`, no run). In that run, unless the pair talked within 4 game hours, the NPC is told it can talk with the
+person; `stay` with `relax` or `socialize` keeps its side and the usual talk follows.
+
 **Deciding after a talk.** When a driven NPC's run ends in a talk at a place it stays at (not the trade talk after a
 deal), the model is asked once more (`BglLifeWorker::afterTalk()`, request id `npc:<id>:talked`, counted with the runs),
 shown what was said. It answers one action: a move or a stay, a sale or purchase (not after a chain, which has traded),
