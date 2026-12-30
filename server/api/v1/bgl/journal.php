@@ -14,7 +14,8 @@
  * BglEconomy::describe(). A move (kind "move") is a travel, stay or release
  * row of core_bgl_history with a text from BglDrive::describe(). Every
  * entry has its in-game date and time and created_at, the real time it was
- * written (ISO 8601), which the UI shows in the browser's time zone.
+ * written (ISO 8601), which the UI shows in the browser's time zone, and
+ * llm_log_id, the model call that wrote it (core_llm_request_log), or null.
  *
  * Like the edit API the other Roleplay pages read, it needs no login, so the
  * UI works from another address of this machine (such as the WSL IP).

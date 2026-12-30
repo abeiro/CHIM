@@ -510,6 +510,8 @@ body.herika-pilot .roleplay-page .bgl-kind.bgl-refused { border-left-color: #a85
 body.herika-pilot .roleplay-page .bgl-suspended { color: #e07a7a; }
 body.herika-pilot .roleplay-page .bgl-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #f2f2f2; }
 body.herika-pilot .roleplay-page .bgl-meta { color: #bbb; }
+body.herika-pilot .roleplay-page .bgl-call { margin: 6px 0 0; font-size: 0.85em; }
+body.herika-pilot .roleplay-page .bgl-call a { color: #f0b070; }
 body.herika-pilot .roleplay-page .bgl-kind.bgl-conversation { border-left-color: #b07ad6; }
 body.herika-pilot .roleplay-page details.bgl-conversation { margin-top: 4px; }
 body.herika-pilot .roleplay-page details.bgl-conversation ul { margin: 4px 0 0; padding-left: 18px; }
