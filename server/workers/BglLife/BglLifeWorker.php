@@ -160,6 +160,8 @@ final class BglLifeWorker implements WorkerInterface
     private const RECENT_MOVES = 3;
     // Most merchants whose goods one run reads from the game.
     private const MAX_MERCHANTS = 2;
+    // Standing orders a talk is told about at most.
+    private const TALK_ORDERS = 3;
     private const MAX_PLACE = 120;
     // The game is asked to list its merchants at most once per pass (and BglMerchants waits hours between lists).
     private bool $merchantsListed = false;
@@ -1756,21 +1758,8 @@ final class BglLifeWorker implements WorkerInterface
                 }
             }
             if ($kind === BglConversation::STAY && $input['economy']) {
-                if ($this->economy()->sellsService($playthroughId, $characterId, (int) $input['gamets'])) {
-                    $scene['notes'][] = "{$first['name']} offers a service for pay: whoever agrees to it pays {$first['name']}, never the other way round.";
-                }
                 $peer = $this->peer($playthroughId, $second, $input['merchants']);
-                if ($peer !== null) {
-                    $goods = $this->economy()->goodsLines($peer, array_column($input['orders'], 'text'), BglConversation::STOCK_GOODS);
-                    $scene['notes'][] = "{$second['name']} keeps no shop and has no stock beyond their own belongings. " . ($goods === []
-                        ? "{$second['name']} carries nothing to sell."
-                        : "{$second['name']} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods));
-                    $own = $input['inventory'] === null ? [] : BglEconomy::promptLines($input['inventory']);
-                    if ($own !== []) {
-                        $scene['notes'][] = "{$first['name']} carries these and could sell one to {$second['name']}:\n"
-                            . implode("\n", array_slice($own, 0, BglConversation::STOCK_GOODS));
-                    }
-                }
+                array_push($scene['notes'], ...$this->offerNotes($playthroughId, $input, $characterId, $first['name'], $second['name'], $peer));
             }
             // Overrides and dialogue.unprompted.decide may skip or claim the conversation.
             $decision = UnpromptedSpeech::decide('bgl', $playthroughId, $input['gamets'], array_values(array_filter([$characterId, $partnerId], 'is_int')), $characterId);
@@ -1815,6 +1804,47 @@ final class BglLifeWorker implements WorkerInterface
         }
 
         return null;
+    }
+
+    /**
+     * Returns the scene lines of a talk that say what can change hands: the NPC's paid service, its standing orders, and,
+     * with someone who is no merchant, what each of the two carries. Service and belongings are both on offer.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, mixed>|null $peer See peer().
+     * @return list<string>
+     */
+    private function offerNotes(string $playthroughId, array $input, int $characterId, string $first, string $second, ?array $peer): array
+    {
+        $notes = [];
+        $job = $this->economy()->sellsService($playthroughId, $characterId, (int) $input['gamets'])
+            ? BglJobs::find((string) $this->config->getForCharacter(ConfigManager::BGL_JOB, $characterId)) : null;
+        $orders = array_slice(array_column($input['orders'], 'text'), 0, self::TALK_ORDERS);
+        if ($orders !== []) {
+            $notes[] = PlayerName::forDisplay() . " has told {$first}: \"" . implode('" and "', $orders) . '"';
+        }
+        if ($job !== null) {
+            $work = $job['key'] === 'service' ? '' : " ({$first} {$job['does']})";
+            $notes[] = "{$first} can sell a service{$work} for {$job['min']} to {$job['max']} gold: what it is follows from what "
+                . "{$first} was told and does. Whoever agrees to it pays {$first}, never the other way round.";
+        }
+        if ($peer !== null) {
+            $goods = $this->economy()->goodsLines($peer, $orders, BglConversation::STOCK_GOODS);
+            $notes[] = "{$second} keeps no shop and has no stock beyond their own belongings. " . ($goods === []
+                ? "{$second} carries nothing to sell."
+                : "{$second} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods));
+            $own = $input['inventory'] === null ? [] : $this->economy()->saleLines($input['inventory'], BglConversation::STOCK_GOODS);
+            if ($own !== []) {
+                $notes[] = "{$first} " . ($job === null ? '' : 'can also sell belongings. ') . "{$first} carries these and could sell one "
+                    . "to {$second}, at these prices:\n" . implode("\n", $own);
+            }
+        }
+        if ($job !== null) {
+            $notes[] = "{$first} offers the service when that is what {$first} was told or set out to do, and an item when {$second} "
+                . 'needs that item.';
+        }
+
+        return $notes;
     }
 
     /**

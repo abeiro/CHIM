@@ -1427,13 +1427,14 @@ final class BglDriveTest extends TestCase
     {
         $lydia = $this->npcs['Lydia'];
         $farengar = $this->npcs['Farengar'];
-        $this->setNpc($lydia, ['bgl.economy' => 'simulate', 'bgl.job' => 'scribe']);
+        $this->setNpc($lydia, ['bgl.economy' => 'simulate', 'bgl.job' => 'scribe', 'bgl.relation' => 'companion']);
         $this->setNpc($farengar, ['bgl.enabled' => false]);
         $this->database->addLocation(9 * self::HOUR, 'Whiterun');
         $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
         $this->addState($lydia, 'stay', self::DRAGONSREACH, 'Dragonsreach', 8 * self::HOUR, null);
         $this->addMemory($farengar, [$lydia, $farengar], 2 * self::HOUR, 'Lydia promised to copy my notes for eighty gold.');
         $this->addMemory($lydia, [$lydia, $farengar], 2 * self::HOUR, 'Farengar owns a spare pickaxe.');
+        BglTask::addOrder(self::PLAYTHROUGH, $lydia, self::HOUR, 'sell your services to the villagers');
         $this->addMemory($farengar, [$lydia, $farengar], 90 * self::HOUR, 'Something from a later time.');
         \Chim\Core\Entities\System\BglConversation::insert(['playthrough_id' => self::PLAYTHROUGH, 'gamets' => self::HOUR,
             'character_id' => $farengar, 'partner_character_id' => $lydia, 'partner_name' => 'Lydia', 'partner_plugin' => 'skyrim.esm',
@@ -1449,7 +1450,7 @@ final class BglDriveTest extends TestCase
             gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0),
             inventoryReader: static fn (int $id): array => $id === $farengar
                 ? ['gold' => 5, 'items' => [['rid' => '000E3C16', 'name' => 'Pickaxe', 'count' => 2, 'value' => 10, 'equipped' => false, 'type' => 'WEAP']]]
-                : ['gold' => 100, 'items' => []],
+                : ['gold' => 100, 'items' => [['rid' => '0003EB01', 'name' => 'Potion', 'count' => 1, 'value' => 40, 'equipped' => false, 'type' => 'ALCH']]],
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -1459,13 +1460,18 @@ final class BglDriveTest extends TestCase
         self::assertStringContainsString("## What Lydia remembers about Farengar\n- Farengar owns a spare pickaxe.", $talk);
         self::assertStringNotContainsString('a later time', $talk);
         self::assertStringContainsString('They haggled over notes.', $talk);
-        self::assertStringContainsString('Lydia offers a service for pay', $talk);
+        self::assertStringContainsString('has told Lydia: "sell your services to the villagers"', $talk);
+        self::assertStringContainsString('Lydia can sell a service (Lydia copies and writes documents for others) for 20 to 40 gold', $talk);
+        self::assertMatchesRegularExpression('/Lydia can also sell belongings\..*\n- Potion x1, \d+ gold each/', $talk);
+        self::assertStringContainsString('Lydia offers the service when', $talk);
         self::assertStringContainsString("Farengar keeps no shop", $talk);
         self::assertStringContainsString('- Pickaxe x2, 15 gold each', $talk);
         $decision = $completion->promptText(2);
         self::assertStringContainsString('## Farengar', $decision);
         self::assertStringContainsString('Farengar owns a spare pickaxe.', $decision);
         self::assertStringContainsString('Farengar is no merchant', $decision);
+        self::assertStringContainsString('{"name": "service"', $decision);
+        self::assertStringContainsString('{"name": "sell"', $decision);
         $rows = BglLedger::findRecent(self::PLAYTHROUGH, $lydia, 10);
         self::assertSame([['buy', 'simulated', -30]], array_map(static fn (array $row): array => [$row['action'], $row['status'], $row['gold_delta']], $rows));
         self::assertSame(['peer' => true], $rows[0]['transfer']);

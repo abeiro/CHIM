@@ -1328,8 +1328,9 @@ its lines. notify-server must list `bgl.nearby.get` and `bgl.npc.register` in
 
 **What each side knows.** With a partner CHIM knows, each profile is followed by up to 3 memories (`core_memory`, up to
 the game time, at most 500 characters each) of that person that name the other one, and the scene gets the summary of
-their last talk. In a talk while staying, with the economy on, the scene also says that an NPC with a paid job is the one
-who gets paid for its service.
+their last talk. In a talk while staying, with the economy on, the scene also has up to 3 of the NPC's open standing
+orders, its paid service with the job's price range (when it may sell one today) and, with someone who is no merchant, what
+it carries with the price it would be paid: service and belongings are both on offer.
 
 **Trading with someone who is no merchant.** In a talk while staying, with the economy on, a partner CHIM knows who is
 neither a merchant nor a follower of the player (the `follower` fact of `bgl.nearby.get`) trades out of their own
