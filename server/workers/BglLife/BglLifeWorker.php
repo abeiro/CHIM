@@ -1872,14 +1872,16 @@ final class BglLifeWorker implements WorkerInterface
             $notes[] = "{$first} can sell a service{$work} for {$job['min']} to {$job['max']} gold: what it is follows from what "
                 . "{$first} was told and does. Whoever agrees to it pays {$first}, never the other way round.";
         }
-        if ($peer !== null) {
+        // Belongings are listed only with a reason to trade: an order to follow or a service to sell. A list given for
+        // nothing made two people offer each other their food.
+        if ($peer !== null && ($orders !== [] || $job !== null)) {
             $goods = $this->economy()->goodsLines($peer, $orders, BglConversation::STOCK_GOODS);
             $notes[] = "{$second} keeps no shop and has no stock beyond their own belongings. " . ($goods === []
                 ? "{$second} carries nothing to sell."
                 : "{$second} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods));
             $own = $input['inventory'] === null ? [] : $this->economy()->saleLines($input['inventory'], BglConversation::STOCK_GOODS);
             if ($own !== []) {
-                $notes[] = "{$first} " . ($job === null ? '' : 'can also sell belongings. ') . "{$first} carries these and could sell one "
+                $notes[] = ($job === null ? '' : "{$first} can also sell belongings. ") . "{$first} carries these and could sell one "
                     . "to {$second}, at these prices:\n" . implode("\n", $own);
             }
         }

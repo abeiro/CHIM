@@ -1307,7 +1307,7 @@ last two thoughts; for a person without a profile, what the game said: sex,
 race, class, guard, merchant), the scene (date, time, place, what the NPC is
 doing, the deal and, for a catalog merchant among the two, up to 15 goods it
 held when last read with count and price) and `dialogue.reply_language`. The answer is
-`{"lines": [{"speaker", "text"}], "summary"}`: 8 to 12 lines asked for (a shorter answer of at least 2 is kept, lines past 12 are dropped), said by the two
+`{"lines": [{"speaker", "text"}], "summary"}`: 4 to 10 lines asked for (a shorter answer of at least 2 is kept, lines past 10 are dropped), said by the two
 people (other speakers and empty lines are dropped; a name may be given by its
 first word), each at most 400 characters. An optional
 `"meet": {"place", "time": "HH:MM", "minutes", "day": "today"|"tomorrow"}` is a
@@ -1337,7 +1337,7 @@ its lines. notify-server must list `bgl.nearby.get` and `bgl.npc.register` in
 the game time, at most 500 characters each) of that person that name the other one, and the scene gets the summary of
 their last talk. In a talk while staying, with the economy on, the scene also has up to 3 of the NPC's open standing
 orders, its paid service with the job's price range (when it may sell one today) and, with someone who is no merchant, what
-it carries with the price it would be paid: service and belongings are both on offer.
+it carries with the price it would be paid: service and belongings are both on offer. Belongings are listed only when the NPC has an open order or a service to sell.
 
 **Trading with someone who is no merchant.** In a talk while staying, with the economy on, a partner CHIM knows who is
 neither a merchant nor a follower of the player (the `follower` fact of `bgl.nearby.get`) trades out of their own

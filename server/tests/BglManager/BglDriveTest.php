@@ -1412,7 +1412,7 @@ final class BglDriveTest extends TestCase
         self::assertLessThanOrEqual(40, $sales[0]['gold_delta']);
         self::assertSame("Lydia sold their service to Farengar for {$sales[0]['gold_delta']} gold.", BglEconomy::describe($sales[0], 'Lydia'));
         self::assertSame(1, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_context_event WHERE event_type = 'bgl.trade'"));
-        self::assertStringContainsString('Write 8 to 12 lines', $completion->promptText(1));
+        self::assertStringContainsString('Write 4 to 10 lines', $completion->promptText(1));
 
         // Each entry links the call that wrote it: the run, the talk or the decision after the talk.
         $call = fn (string $purpose, string $correlation, string $before): int => (int) $this->database->connection->fetchOne(
