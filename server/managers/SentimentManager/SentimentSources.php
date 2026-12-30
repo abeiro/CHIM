@@ -11,6 +11,9 @@
  * - a combat_start with the NPC as actor and the target as target is a "combat";
  * - an items_transferred between the NPC and the target that is a trade or moves gold is a "transfer" (no model).
  * Every spoken line the NPC took part in is also kept as a "line" for the combat context.
+ * A background conversation (bgl.conversation) is one chain of its own: its stored lines (the bgl field of the row),
+ * each said by one of the two NPCs to the other, so each direction of the pair is evaluated once per talk on its own
+ * lines; without its stored row the talk is skipped.
  *
  * A chain is only evaluated once it has settled: its last line was recorded at least SETTLE_SECONDS ago. The
  * first unsettled chain stops the list, so nothing after it is read out of order; the worker comes back later.
@@ -99,17 +102,17 @@ final class SentimentSources
         foreach ($events as $index => $row) {
             $kind = $this->kindOf($row);
             if ($kind === 'line') {
-                $line = $this->line($row);
-                if ($line === null) {
+                $lines = $row['event_type'] === 'bgl.conversation' ? $this->talkLines($row) : array_filter([$this->line($row)]);
+                if ($lines === []) {
                     continue;
                 }
-                $chainKey = $row['chain_id'] ?? ('event:' . $row['id']);
+                $chainKey = $row['event_type'] === 'bgl.conversation' ? 'event:' . $row['id'] : ($row['chain_id'] ?? ('event:' . $row['id']));
                 if (!isset($chains[$chainKey])) {
                     $chains[$chainKey] = count($items);
                     $items[] = ['kind' => 'chain', 'lines' => [], 'events' => []];
                 }
                 $item = &$items[$chains[$chainKey]];
-                $item['lines'][] = $line;
+                array_push($item['lines'], ...$lines);
                 $item['events'][] = $row;
                 unset($item);
                 continue;
@@ -261,6 +264,48 @@ final class SentimentSources
             },
             'gamets' => (int) $row['gamets'],
         ];
+    }
+
+    /**
+     * The lines of a background conversation from its stored talk: who said each one is matched by name to the two
+     * NPCs (the partner by its stored name, else the NPC the talk was run for), and each speaks to the other.
+     *
+     * @param array<string, mixed> $row
+     * @return list<array<string, mixed>>
+     */
+    private function talkLines(array $row): array
+    {
+        $talk = is_array($row['bgl'] ?? null) ? $row['bgl'] : null;
+        $first = is_int($talk['character_id'] ?? null) ? $talk['character_id'] : null;
+        if ($first === null || !is_array($talk['lines'] ?? null)) {
+            return [];
+        }
+        $partner = is_int($talk['partner_character_id'] ?? null) ? $talk['partner_character_id'] : null;
+        $partnerName = mb_strtolower(trim((string) ($talk['partner_name'] ?? '')));
+        $lines = [];
+        foreach ($talk['lines'] as $line) {
+            $text = is_array($line) ? trim((string) ($line['text'] ?? '')) : '';
+            $name = is_array($line) ? trim((string) ($line['speaker'] ?? '')) : '';
+            if ($text === '' || $name === '') {
+                continue;
+            }
+            $byPartner = $partnerName !== '' && mb_strtolower($name) === $partnerName;
+            [$speaker, $listener] = $byPartner ? [$partner, $first] : [$first, $partner];
+            $lines[] = [
+                'speaker' => $this->named($name),
+                'listener' => $byPartner ? $this->nameOf($first) : trim((string) ($talk['partner_name'] ?? '')),
+                'text' => $this->named($text),
+                'mood' => null,
+                'intensity' => null,
+                'by_npc' => $speaker === $this->characterId,
+                'to_target' => $listener !== null && $this->isTarget($listener),
+                'voice' => false,
+                'context' => 'Real NPC-to-NPC conversation.',
+                'gamets' => (int) $row['gamets'],
+            ];
+        }
+
+        return $lines;
     }
 
     /**

@@ -751,15 +751,20 @@ final class ContextEventDAO
      *
      * The sentiments worker's inputs: spoken dialogue, menu dialogue and background conversations the NPC spoke
      * or heard, its background thoughts (actor), and its combat starts and item transfers (actor or target).
-     * Pending and cancelled lines, barks, greetings, companion comments and short-lived events are left out.
+     * Pending and cancelled lines, barks, greetings, companion comments and short-lived events are left out. A
+     * background conversation carries its stored talk (core_bgl_conversation) as bgl: the two NPCs and who said each
+     * line, so each line can be told apart; null when that row is gone.
      *
-     * @return list<array{id: int, event_type: string, gamets: int, gametm: int, recorded_at: string, chain_id: ?string, characters_present: list<array<string, mixed>>, payload: array<string, mixed>}>
+     * @return list<array{id: int, event_type: string, gamets: int, gametm: int, recorded_at: string, chain_id: ?string, characters_present: list<array<string, mixed>>, payload: array<string, mixed>, bgl: ?array<string, mixed>}>
      */
     public static function findSentimentSources(string $playthroughId, int $characterId, int $gamets, int $gametm, int $id, int $limit): array
     {
         $role = static fn (string $role): string => json_encode([['character_id' => $characterId, 'role' => $role]], JSON_THROW_ON_ERROR);
         $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
-            'SELECT id, event_type, gamets, gametm, recorded_at, chain_id, characters_present, payload FROM core_context_event '
+            'SELECT id, event_type, gamets, gametm, recorded_at, chain_id, characters_present, payload, '
+            . "(SELECT json_build_object('character_id', b.character_id, 'partner_character_id', b.partner_character_id, 'partner_name', b.partner_name, 'lines', b.lines) "
+            . "FROM core_bgl_conversation b WHERE e.event_type = 'bgl.conversation' AND b.playthrough_id = e.playthrough_id "
+            . "AND b.id::text = e.payload->>'conversation_id') AS bgl FROM core_context_event e "
             . 'WHERE playthrough_id = :playthrough AND event_type IN (:types) AND expires_gamets IS NULL '
             . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) '
             . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
@@ -796,6 +801,7 @@ final class ContextEventDAO
             'chain_id' => $row['chain_id'] === null ? null : (string) $row['chain_id'],
             'characters_present' => array_values($decode($row['characters_present'])),
             'payload' => $decode($row['payload']),
+            'bgl' => $row['bgl'] === null ? null : $decode($row['bgl']),
         ], $rows);
     }
 
@@ -825,11 +831,21 @@ final class ContextEventDAO
     /**
      * Returns the NPC -> NPC pairs (speaker, listener) of the newest $scan spoken lines between two NPCs, as
      * [source, target], for the sentiments worker's NPC -> NPC learning. A pair with an NPC deleted since is left out.
+     * A background conversation between two known NPCs (both marked speaker) gives both directions.
      *
      * @return list<array{0: int, 1: int}>
      */
     public static function findNpcConversationPairs(string $playthroughId, int $scan): array
     {
+        $talks = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
+            "SELECT DISTINCT a.id AS speaker, b.id AS listener FROM (SELECT e.id AS event_id, e.characters_present FROM core_context_event e "
+            . "WHERE e.playthrough_id = :playthrough AND e.event_type = 'bgl.conversation' AND e.expires_gamets IS NULL "
+            . 'ORDER BY e.gamets DESC, e.gametm DESC, e.id DESC LIMIT ' . max(1, min(20000, $scan)) . ') recent, '
+            . "LATERAL (SELECT (c->>'character_id')::int AS id FROM jsonb_array_elements(recent.characters_present) c WHERE jsonb_typeof(c->'character_id') = 'number') a, "
+            . "LATERAL (SELECT (c->>'character_id')::int AS id FROM jsonb_array_elements(recent.characters_present) c WHERE jsonb_typeof(c->'character_id') = 'number') b "
+            . 'WHERE a.id <> b.id AND EXISTS (SELECT 1 FROM core_npc n WHERE n.character_id = a.id) AND EXISTS (SELECT 1 FROM core_npc n WHERE n.character_id = b.id)',
+            ['playthrough' => $playthroughId]
+        );
         $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
             'SELECT DISTINCT speaker, listener FROM (SELECT '
             . "(SELECT (c->>'character_id')::int FROM jsonb_array_elements(e.characters_present) c WHERE c->>'role' = 'speaker' "
@@ -847,7 +863,13 @@ final class ContextEventDAO
             ['dialogue' => ArrayParameterType::STRING]
         );
 
-        return array_map(static fn (array $row): array => [(int) $row['speaker'], (int) $row['listener']], $rows);
+        $pairs = [];
+        foreach ([...$rows, ...$talks] as $row) {
+            $pairs[$row['speaker'] . ':' . $row['listener']] = [(int) $row['speaker'], (int) $row['listener']];
+        }
+        ksort($pairs, SORT_NATURAL);
+
+        return array_values($pairs);
     }
 
     /**
@@ -869,7 +891,8 @@ final class ContextEventDAO
             . 'AND (dialogue_status IS NULL OR dialogue_status = :spoken) '
             . 'AND (gamets > :gamets OR (gamets = :gamets AND (gametm > :gametm OR (gametm = :gametm AND id > :id)))) '
             . "AND (payload->>'source' IS NULL OR payload->>'source' NOT IN ('companion_comment', 'combat_bark', 'npc_greeting')) "
-            . 'AND ((event_type IN (:dialogue) AND characters_present @> CAST(:speaker AS jsonb) AND characters_present @> CAST(:listener AS jsonb)) '
+            . "AND ((event_type IN (:dialogue) AND event_type <> 'bgl.conversation' AND characters_present @> CAST(:speaker AS jsonb) AND characters_present @> CAST(:listener AS jsonb)) "
+            . "OR (event_type = 'bgl.conversation' AND characters_present @> CAST(:source AS jsonb) AND characters_present @> CAST(:target AS jsonb)) "
             . "OR (event_type = 'npc.action' AND (payload->>'action') IN (:actions) AND characters_present @> CAST(:source AS jsonb) "
             . 'AND characters_present @> CAST(:target AS jsonb))' . $thought . ') LIMIT 1',
             [

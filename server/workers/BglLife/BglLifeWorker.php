@@ -105,7 +105,9 @@ use Chim\Managers\BglManager\BglMerchants;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Lib\SoftFailure;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\SentimentManager\SentimentSeeds;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
@@ -1837,6 +1839,14 @@ final class BglLifeWorker implements WorkerInterface
             ));
             if ($published['outcome'] === Playthrough::ACCEPTED) {
                 Logger::log(Logger::DEBUG, 'BglLifeWorker', "{$first['name']} talked with {$second['name']} ({$kind}): {$result['summary']}");
+                // Two known NPCs now know each other: their feelings start from the bio seed or the game's family record.
+                if ($partnerId !== null) {
+                    try {
+                        SentimentSeeds::seedPair($this->config, $playthroughId, $characterId, $partnerId);
+                    } catch (Throwable $exception) {
+                        SoftFailure::log('BglLifeWorker', 'Starting the feelings of the pair after a talk', $exception);
+                    }
+                }
                 // A meetup they agreed on in the talk, with someone CHIM knows, may become linked schedules for both.
                 if ($result['meet'] !== null && $partnerId !== null) {
                     $this->arrangeMeetup($capture, $characterId, $partnerId, $first['name'], $second['name'], $input['gamets'], $result);

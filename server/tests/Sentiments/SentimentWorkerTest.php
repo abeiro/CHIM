@@ -759,6 +759,89 @@ final class SentimentWorkerTest extends TestCase
     }
 
     /**
+     * A Background Life talk teaches the pair in both directions: each NPC is evaluated once, on its own lines, with the
+     * other's lines as context, though the event marks both as speakers.
+     */
+    public function testBglTalkTeachesBothDirections(): void
+    {
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->chain('b0', 900, [[null, $this->lydia, 'Hello.']]);
+        $person = fn (int $id, string $name): array => ['character_id' => $id, 'name' => $name, 'plugin' => 'Skyrim.esm', 'refid' => '00000001'];
+        \Chim\Managers\BglManager\BglConversation::store(WorkerDatabase::PLAYTHROUGH, $this->lydia, $person($this->lydia, 'Lydia'), $person($this->faendal, 'Faendal'),
+            ['gamets' => 1000, 'gametm' => 0, 'place' => 'Whiterun', 'location_id' => null],
+            ['lines' => [['speaker' => 'Lydia', 'text' => 'You hunt well, Faendal.'], ['speaker' => 'Faendal', 'text' => 'Thank you, Lydia.'],
+                ['speaker' => 'Lydia', 'text' => 'Teach me one day?']], 'summary' => 'They talked about hunting.'],
+            \Chim\Managers\BglManager\BglConversation::STAY);
+        $this->database->connection->executeStatement("UPDATE core_context_event SET recorded_at = now() - interval '1 hour' WHERE event_type = 'bgl.conversation'");
+        self::assertEqualsCanonicalizing([[$this->faendal, $this->lydia], [$this->lydia, $this->faendal]],
+            \Chim\Core\DbManager\Dao\ContextEventDAO::findNpcConversationPairs(WorkerDatabase::PLAYTHROUGH, 100));
+
+        $this->worker()->run(new WorkerLimits(5, 60));
+        $talk = static fn (array $bodies): array => array_values(array_filter($bodies,
+            static fn (array $body): bool => str_contains((string) ($body['state']['dialogue'] ?? ''), 'hunt well') || ($body['state']['dialogue'] ?? '') === 'Thank you, Lydia.'));
+        $said = [];
+        foreach ($talk($this->transport->bodies) as $body) {
+            $said[$body['state']['speaker']] = [$body['state']['listener'], $body['state']['dialogue']];
+        }
+        ksort($said);
+        self::assertSame(['Faendal' => ['Lydia', 'Thank you, Lydia.'], 'Lydia' => ['Faendal', "You hunt well, Faendal.\nTeach me one day?"]], $said);
+        self::assertCount(2, $talk($this->transport->bodies), 'one evaluation per direction');
+        self::assertSame(1, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['evaluations']);
+        self::assertSame(1, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia)['evaluations']);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertCount(2, $talk($this->transport->bodies), 'not again');
+    }
+
+    /**
+     * A Background Life talk starts the pair at once (seedPair()), both directions, from the game's family record when
+     * there is no bio seed; the bio seed sweep keeps that row; a changed record refreshes it; a bio seed replaces it;
+     * learned or switched-off pairs are left alone.
+     */
+    public function testSeedPairAfterTalk(): void
+    {
+        $seeds = \Chim\Managers\SentimentManager\SentimentSeeds::class;
+        $this->database->connection->executeStatement("INSERT INTO core_game_files (canonical_name, reported_name, is_light, compile_index, small_file_compile_index, partial_index, formid_prefix, updated_at) "
+            . "VALUES ('skyrim.esm', 'Skyrim.esm', false, 0, 0, 0, '00', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING");
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69A' WHERE character_id = ?", [$this->faendal]);
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69B' WHERE character_id = ?", [$this->lydia]);
+        $store = fn (int $rank) => \Chim\Core\DbManager\Dao\NpcSentimentDAO::storeGameRelationships($this->lydia,
+            [['plugin' => 'Skyrim.esm', 'formid' => '0001a69a', 'name' => 'Faendal', 'role' => 'parent', 'label' => 'Father', 'family' => true, 'rank' => $rank]]);
+        \Chim\Core\DbManager\Dao\NpcSentimentDAO::storeGameRelationships($this->faendal, []);
+        $store(3);
+        $this->chain('t0', 1000, [[null, $this->lydia, 'Hello.']]);
+        $config = static fn (): ConfigManager => new ConfigManager();
+
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'both switches off');
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        self::assertSame(2, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        $lydia = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        $faendal = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
+        self::assertSame(['game', 70, 0], [$lydia['state']['seed']['source'], $lydia['vector']['Love'], $lydia['evaluations']]);
+        self::assertSame(['child', 70], [\Chim\Managers\SentimentManager\SentimentKinship::own($faendal['state']), $faendal['vector']['Love']]);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'nothing changed');
+
+        // The bio sweep keeps a game start; a changed record refreshes it on the next talk.
+        $seeds::seed($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        self::assertNotNull(\Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        $store(4);
+        self::assertSame(2, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia));
+        self::assertSame(75, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['vector']['Love']);
+
+        // A bio seed naming the other NPC replaces the game start.
+        $this->database->connection->update('core_npc', ['sentiments' => json_encode(['format' => 'chim-sentiment-seed-1', 'targets' => ['Faendal' => [
+            'kind' => 'npc', 'vector' => ['Love' => 20] + array_fill_keys(SentimentClassifier::DIMENSIONS, 0), 'relation' => 'friend', 'evidence' => []]]])], ['character_id' => $this->lydia]);
+        $seeds::seed($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        $bio = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([20, null], [$bio['vector']['Love'], $bio['state']['seed']['source'] ?? null]);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'a bio start is no game start to refresh');
+    }
+
+    /**
      * No bio seed: the game's relationship records start the pair. Adrianne's record names Proventus as "Father"
      * (rank 3, family); her start is warm with the tie, his is read from her record inverted; a negative rank keeps
      * the tie and starts no feeling; a relationship that is no family one starts nothing.
