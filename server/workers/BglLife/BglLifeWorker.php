@@ -97,6 +97,7 @@ use Chim\Managers\BglManager\BglEncounterBroker;
 use Chim\Managers\BglManager\BglEncounterResolution;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\BglTalkActions;
 use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
@@ -1793,6 +1794,15 @@ final class BglLifeWorker implements WorkerInterface
                 return null;
             }
             $language = ConfigManager::DIALOGUE_LANGUAGES[$input['language']] ?? null;
+            // Plugins may offer actions the talk can lead to (bgl.talk.actions); not for a talk about a deal.
+            $people = [['characterId' => $characterId, 'name' => $first['name']], ['characterId' => $partnerId, 'name' => $second['name']]];
+            $offers = $kind === BglConversation::STAY
+                ? BglTalkActions::offers($playthroughId, (int) $input['gamets'], $people[0], $people[1], $input['place'], $input['location_id'])
+                : [];
+            $scene['actions'] = [];
+            foreach ($offers as $name => $offer) {
+                $scene['actions'][] = ['name' => $name, 'description' => $offer['description']];
+            }
             // Plugins that name the bgl_conversation turn kind add prompt text and rewrite the stored lines.
             $turnHooks = new DialogueTurnHooks(TurnKind::BGL_CONVERSATION, $playthroughId, (int) $input['gamets'], $characterId, $first['name']);
             $requestId = "npc:{$characterId}";
@@ -1802,7 +1812,7 @@ final class BglLifeWorker implements WorkerInterface
                 true,
                 ['purpose' => BglConversation::PURPOSE, 'request_id' => $requestId]
             );
-            $result = BglConversation::parse($answer, $first['name'], $second['name']);
+            $result = BglConversation::parse($answer, $first['name'], $second['name'], array_map('strval', array_keys($offers)));
             foreach ($result['lines'] as $index => $line) {
                 $speakerId = $line['speaker'] === $first['name'] ? $characterId : ($second['character_id'] ?? null);
                 $result['lines'][$index]['text'] = mb_substr(
@@ -1810,6 +1820,14 @@ final class BglLifeWorker implements WorkerInterface
                     0,
                     BglConversation::MAX_LINE_LENGTH
                 );
+            }
+            // The action the model named is run by the plugin that offered it; what it says happened ends the summary.
+            if ($result['action'] !== null) {
+                $happened = BglTalkActions::run($offers[$result['action']['name']], $result['action']['name'], $result['action']['reason'], $result['summary'],
+                    $playthroughId, (int) $input['gamets'], $people[0], $people[1], $input['place'], $input['location_id']);
+                if ($happened !== null) {
+                    $result = BglConversation::withAction($result, $result['action']['name'], $happened);
+                }
             }
             $published = Playthrough::withCurrentWorkerCapture($capture, static fn (): int => BglConversation::store(
                 $playthroughId, $characterId, $first, $second, $scene, $result, $kind, $kind === BglConversation::TRADE ? (int) $deal['id'] : null

@@ -1315,6 +1315,13 @@ meetup they agreed on; with a partner CHIM knows it may become linked schedules
 for both (ScheduleManager README, Meetups between NPCs). An unusable `meet` is
 ignored and never fails the conversation.
 
+**Plugin actions.** Plugins that declared `bgl.talk.actions` may offer the two people actions the talk can lead
+to (`BglTalkActions`). A talk about a deal offers none. The offers are listed in the same model call, which may
+add `"action": {"name", "reason"}` to its answer when the lines clearly lead to one of them; only a name that was
+offered counts. The plugin that offered it (`bgl.talk.action`) says what happened, and that sentence ends the
+summary, goes into the `bgl.conversation` event text and its `payload.action`, so both remember it. See
+`client/docs/plugins/server-api.md`.
+
 It is stored in `core_bgl_conversation` (`character_id` the roster NPC,
 `partner_character_id` or null, `partner_name`, the partner's plugin and
 FormID, `location_id`, `kind` `stay` or `trade`, `ledger_id` of the deal,

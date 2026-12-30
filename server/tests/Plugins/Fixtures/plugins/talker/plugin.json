@@ -1,0 +1,17 @@
+{
+  "id": "talker",
+  "name": "Test talker",
+  "version": "1.0.0",
+  "api": "^1.0",
+  "php": ">=8.3",
+  "entry": "ExtFixtures\\Talker\\TalkerPlugin",
+  "autoload": {
+    "psr-4": {
+      "ExtFixtures\\Talker\\": "src/"
+    }
+  },
+  "hooks": [
+    "bgl.talk.actions",
+    "bgl.talk.action"
+  ]
+}
