@@ -196,6 +196,11 @@ engine, questions, labels and fade, and the source NPC's settings (`SentimentPar
   thread stops then), whether or not the NPC is loaded. The report says when the game has not answered yet. The answer is stored like `npc.add`'s, so later reads work without the game. The worker starting a
   pair, Recalculate, the script and the report ask; page reads never do. A closed, busy or late game stores nothing (it
   is not taken as "no relationship"): the next start asks again, at most once a minute per NPC in one process.
+  A Background Life talk between two known NPCs writes the start of the pair at once, in both directions, with the
+  same switches as bio seeds (`SentimentSeeds::seedPair()`, called by the bgl-life worker after the talk is stored,
+  outside its capture; no model call). A game-started row is seed-only: the bio seed sweep does not remove it, a bio
+  seed that names the target replaces it, a changed game record refreshes it on the next talk, and learning takes it
+  over like a bio seed row.
   `npc.add` still sends the records, as a fallback that also refreshes them.
 - **Known tie in the requests.** When a pair's tie is known, its dialogue, diary/thought and combat requests carry
   `known_relationship` ("Lydia is Faendal's sibling (established earlier). Their warmth is family love: never read it

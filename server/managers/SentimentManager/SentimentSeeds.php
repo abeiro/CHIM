@@ -22,6 +22,12 @@
  * NPC. A seed-only row is replaced when its seed target changes and removed when the target leaves the seed. A pair
  * the worker starts learning without a seed row (NPCs registered before the switches were on) starts from its seed
  * all the same (startOf()).
+ *
+ * A Background Life talk between two known NPCs writes the start of the pair at once (seedPair()), in both directions:
+ * the bio seed, else the game's family record (asked from the game when it is not stored yet), with the same switches.
+ * Such a game-started row (state.seed.source "game") is seed-only as well: seed() never removes it for not being in the
+ * bio seed, a bio seed that names the target replaces it, a changed game record refreshes it on the next talk, and the
+ * worker's learning takes it over as it does a bio seed row.
  */
 declare(strict_types=1);
 
@@ -84,8 +90,9 @@ final class SentimentSeeds
         }
         $changed = 0;
         foreach ($existing as $targetId => $row) {
-            // Only rows the seed started go with it; a pair that learned something would be kept.
-            if (!isset($wanted[$targetId]) && self::seedOnly($row['state'])) {
+            // Only rows the seed started go with it; a pair that learned something would be kept, and so is a start
+            // from the game's family record, which no bio seed names.
+            if (!isset($wanted[$targetId]) && self::seedOnly($row['state']) && ($row['state']['seed']['source'] ?? null) !== 'game') {
                 $changed += NpcSentimentDAO::deleteTowardNpc($playthroughId, $sourceId, $targetId) > 0 ? 1 : 0;
             }
         }
@@ -105,6 +112,38 @@ final class SentimentSeeds
         }
 
         return $changed;
+    }
+
+    /**
+     * Writes the start of the pair in each direction whose source has Sentiments or Learn Between NPCs on and that has
+     * no snapshot yet (or only a game-started seed whose record changed): startOf(), without a model call. Returns the
+     * rows written. Never inside a worker capture: the game may be asked (SentimentGameRelationships::find()).
+     */
+    public static function seedPair(ConfigManager $config, string $playthroughId, int $firstId, int $secondId): int
+    {
+        if ($firstId === $secondId) {
+            return 0;
+        }
+        $written = 0;
+        foreach ([[$firstId, $secondId], [$secondId, $firstId]] as [$sourceId, $targetId]) {
+            if (!SentimentManager::enabledFor($config, $sourceId) && !SentimentManager::npcLearningFor($config, $sourceId)) {
+                continue;
+            }
+            $row = NpcSentimentDAO::latest($playthroughId, $sourceId, $targetId);
+            $refresh = $row !== null && self::seedOnly($row['state']) && ($row['state']['seed']['source'] ?? null) === 'game';
+            if ($row !== null && !$refresh) {
+                continue;
+            }
+            $start = self::startOf($playthroughId, $sourceId, $targetId);
+            if ($start === null || ($refresh && ($start['state']['seed']['digest'] ?? null) === ($row['state']['seed']['digest'] ?? null))) {
+                continue;
+            }
+            $start['labels'] = SentimentParameters::forCharacter($config, $sourceId, $targetId)->classifier()->classify($start['vector'], $start['state']['evidence']);
+            NpcSentiment::replace($start);
+            $written++;
+        }
+
+        return $written;
     }
 
     /**

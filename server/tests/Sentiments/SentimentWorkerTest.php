@@ -759,6 +759,53 @@ final class SentimentWorkerTest extends TestCase
     }
 
     /**
+     * A Background Life talk starts the pair at once (seedPair()), both directions, from the game's family record when
+     * there is no bio seed; the bio seed sweep keeps that row; a changed record refreshes it; a bio seed replaces it;
+     * learned or switched-off pairs are left alone.
+     */
+    public function testSeedPairAfterTalk(): void
+    {
+        $seeds = \Chim\Managers\SentimentManager\SentimentSeeds::class;
+        $this->database->connection->executeStatement("INSERT INTO core_game_files (canonical_name, reported_name, is_light, compile_index, small_file_compile_index, partial_index, formid_prefix, updated_at) "
+            . "VALUES ('skyrim.esm', 'Skyrim.esm', false, 0, 0, 0, '00', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING");
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69A' WHERE character_id = ?", [$this->faendal]);
+        $this->database->connection->executeStatement("UPDATE core_npc_actor SET base_plugin = 'skyrim.esm', base_formid = '0001A69B' WHERE character_id = ?", [$this->lydia]);
+        $store = fn (int $rank) => \Chim\Core\DbManager\Dao\NpcSentimentDAO::storeGameRelationships($this->lydia,
+            [['plugin' => 'Skyrim.esm', 'formid' => '0001a69a', 'name' => 'Faendal', 'role' => 'parent', 'label' => 'Father', 'family' => true, 'rank' => $rank]]);
+        \Chim\Core\DbManager\Dao\NpcSentimentDAO::storeGameRelationships($this->faendal, []);
+        $store(3);
+        $this->chain('t0', 1000, [[null, $this->lydia, 'Hello.']]);
+        $config = static fn (): ConfigManager => new ConfigManager();
+
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_ENABLED, false);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_ENABLED, false);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'both switches off');
+        $this->database->setNpcSetting($this->lydia, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        $this->database->setNpcSetting($this->faendal, ConfigManager::SENTIMENTS_NPC_LEARNING, true);
+        self::assertSame(2, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        $lydia = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        $faendal = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia);
+        self::assertSame(['game', 70, 0], [$lydia['state']['seed']['source'], $lydia['vector']['Love'], $lydia['evaluations']]);
+        self::assertSame(['child', 70], [\Chim\Managers\SentimentManager\SentimentKinship::own($faendal['state']), $faendal['vector']['Love']]);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'nothing changed');
+
+        // The bio sweep keeps a game start; a changed record refreshes it on the next talk.
+        $seeds::seed($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        self::assertNotNull(\Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal));
+        $store(4);
+        self::assertSame(2, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia));
+        self::assertSame(75, \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal)['vector']['Love']);
+
+        // A bio seed naming the other NPC replaces the game start.
+        $this->database->connection->update('core_npc', ['sentiments' => json_encode(['format' => 'chim-sentiment-seed-1', 'targets' => ['Faendal' => [
+            'kind' => 'npc', 'vector' => ['Love' => 20] + array_fill_keys(SentimentClassifier::DIMENSIONS, 0), 'relation' => 'friend', 'evidence' => []]]])], ['character_id' => $this->lydia]);
+        $seeds::seed($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia);
+        $bio = \Chim\Core\DbManager\Dao\NpcSentimentDAO::latest(WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal);
+        self::assertSame([20, null], [$bio['vector']['Love'], $bio['state']['seed']['source'] ?? null]);
+        self::assertSame(0, $seeds::seedPair($config(), WorkerDatabase::PLAYTHROUGH, $this->lydia, $this->faendal), 'a bio start is no game start to refresh');
+    }
+
+    /**
      * No bio seed: the game's relationship records start the pair. Adrianne's record names Proventus as "Father"
      * (rank 3, family); her start is warm with the tie, his is read from her record inverted; a negative rank keeps
      * the tie and starts no feeling; a relationship that is no family one starts nothing.
