@@ -15,6 +15,9 @@ The version changes once per planned release, never per change. The game API lev
 
 - Deferred hook `bgl.event.recorded` (`GameEventRecordedEvent`): Background Life stored a thought,
   diary entry, conversation, trip or trade.
+- Filters `bgl.actions.offer` (`BglActionsPayload`) and `bgl.action.chosen` (`BglActionChosenPayload`, owner only):
+  plugins add their own Background Life actions, offered in the decision after a talk and stored as the new
+  context event type `bgl.action`.
 - `SpeechTranscriptPayload` gains read-only `heardText`, `listenerName` and `knownNames`. chim now fixes
   misheard names of the listener, party, nearby NPCs and player before the filter runs.
 - Background turn kind `bgl_thought`: a Background Life run's prompt, for `promptSection()`, prompt

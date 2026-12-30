@@ -36,6 +36,7 @@ Each job has one supported way. Start here.
 | A tab in the NPC editor | Manifest `npc_tab`, a `web/` page for the open NPC ([below](#npc-editor-tab)) |
 | Know when an NPC was saved | `npc.saved` (deferred), with the fields that changed |
 | Know what Background Life NPCs did | `bgl.event.recorded` (deferred): thoughts, diary entries, talks, trips and trades |
+| Add an action to Background Life NPCs | `bgl.actions.offer` and `bgl.action.chosen` ([below](#background-life-actions)) |
 | HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
 | Background work | Manifest `workers.<name>` + `$registrar->worker()` |
 | NPC scripts and triggers | Manifest `content.scripts` and `content.triggers`; from PHP while it runs, `$context->core()->automations()` ([below](#automations), [automations.md](automations.md)) |
@@ -122,7 +123,9 @@ final class MyModPlugin implements PluginInterface {
 | `playthrough.copied`, `playthrough.deleted` | deferred | `PlaythroughCopiedEvent`, `PlaythroughDeletedEvent` | A playthrough copy was stored or restored, or a playthrough was deleted |
 | `memory.recorded` | deferred | `MemoryRecordedEvent` | NPC memories were stored: a summarized context window, an individual memory, copied entries or an NPC script's `remember` (source `script`). Texts are cut to 1,000 characters. |
 | `diary.published` | deferred | `DiaryPublishedEvent` | A diary entry was written: `requested`, `wait` or the `player`'s own |
-| `bgl.event.recorded` | deferred | `GameEventRecordedEvent` | Background Life stored an event: `bgl.thought`, `bgl.diary`, `bgl.conversation`, `bgl.travel` or `bgl.trade` (`eventType`). `payload` holds its `text` and the event's own fields. Thoughts, diaries and trips are private to their NPC in core's prompts; a plugin sees them all. `game.event.recorded` never gets these. |
+| `bgl.event.recorded` | deferred | `GameEventRecordedEvent` | Background Life stored an event: `bgl.thought`, `bgl.diary`, `bgl.conversation`, `bgl.travel`, `bgl.trade` or `bgl.action` (`eventType`). `payload` holds its `text` and the event's own fields. Thoughts, diaries and trips are private to their NPC in core's prompts; a plugin sees them all. `game.event.recorded` never gets these. |
+| `bgl.actions.offer` | filter | `BglActionsPayload` | A moment of a Background Life NPC's life at which plugins may offer actions: today the decision right after a talk. `offer()` ([below](#background-life-actions)). |
+| `bgl.action.chosen` | filter, owner only | `BglActionChosenPayload` | The model chose one of this plugin's Background Life actions. `record()` what happened or `refuse()`. |
 | `npc.plan.finished` | deferred | `NpcPlanFinishedEvent` | An NPC plan or script ended (`kind` `plan` or `script`): `completed`, `failed`, `cancelled` or `rewound`, with its `reason` |
 | `speech.transcript` | filter | `SpeechTranscriptPayload` | Speech-to-text heard the player. `withText()` or `drop()`. chim has already fixed the misheard names it was sure of: read `heardText` (null when unchanged), `listenerName` and `knownNames`. Private narrator speech never reaches it. |
 | `dialogue.reply.checked` | filter | `ReplyCheckedPayload` | The model's validated reply. Read every field; change only your `dialogue.response.schema` fields with `withField()`. |
@@ -828,6 +831,40 @@ if ($answer['chosen'] === 'bless' && $answer['source'] === 'model') { /* ... */ 
   duration. `llm()->decide()` writes the INFO line `decision.plugin.<id>.<purpose>`. `tts()`, `stt()` and
   `vision()` calls are in the speech log with the request id `plugin-<id>-…`; recordings and images are
   never stored. All are on the request logs page, where you can filter by purpose or request id.
+
+## Background Life actions
+
+A plugin can add its own actions to Background Life (BgL), the life chosen NPCs live while the player is
+elsewhere. Today they are offered at one moment: the decision a driven NPC makes right after a talk with
+someone near it (`occasion` `after_talk`). Declare both hooks in `plugin.json`.
+
+```php
+$registrar->filter(Hooks::BGL_ACTIONS_OFFER, function (BglActionsPayload $payload): BglActionsPayload {
+    $c = $payload->context;
+    if ($c->partnerCharacterId === null || !($c->kinship() === 'spouse' || $c->hasLabel(['Lover']))) {
+        return $payload;
+    }
+    return $payload->offer('make_love', "{$c->name} and {$c->partnerName} make love.", ['mood' => 'How it felt.']);
+});
+$registrar->filter(Hooks::BGL_ACTION_CHOSEN, fn (BglActionChosenPayload $p): BglActionChosenPayload =>
+    $p->record("{$p->context->name} and {$p->context->partnerName} spent the night together."));
+```
+
+- `BglActionContext` holds the moment: the NPC (`characterId`, `name`), the person it talked with
+  (`partnerName`, and `partnerCharacterId` when CHIM knows them), the place (`place`, `locationId`,
+  `interior`), the talk (`lines`, `summary`) and the CHIM relationship both ways (`toward`, `from`: `kinship`,
+  `labels`, `feelings`, `learned`), as the sentiment system has it at that game time. `hasLabel()` and
+  `kinship()` read either direction.
+- `offer(name, description, arguments)`: a lowercase snake_case name, a description for the prompt and up to
+  four optional string fields. At most three offers per plugin. A name core uses (`travel`, `stay`, `find`,
+  `sell`, `service`, ...) or that another plugin offered first is dropped. The prompt asks the model to choose
+  one only when the talk leads to it.
+- When the model chooses it, only the plugin that offered it hears `bgl.action.chosen`, with the fields the
+  model filled among those offered. `record(text)` stores the line (at most 1,600 characters) as a
+  `bgl.action` context event for the NPC and the partner CHIM knows: both have it in their history and
+  memories, and it reaches `bgl.event.recorded`. `refuse(reason)` stores nothing. Nothing else follows that
+  decision.
+- Both filters run inside a Background Life run: keep them quick and call no model.
 
 ## Unprompted speech
 

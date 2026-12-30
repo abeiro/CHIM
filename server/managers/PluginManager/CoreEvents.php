@@ -259,7 +259,7 @@ final class CoreEvents
 
     /**
      * Queues bgl.event.recorded for a context event Background Life just stored (bgl.thought, bgl.diary,
-     * bgl.conversation, bgl.travel or bgl.trade). Callers store these themselves, so game.event.recorded never sees
+     * bgl.conversation, bgl.travel, bgl.trade or bgl.action). Callers store these themselves, so game.event.recorded never sees
      * them. Only plugins hear it; there is no game event.
      */
     public static function bglRecorded(ContextEvent $event): void

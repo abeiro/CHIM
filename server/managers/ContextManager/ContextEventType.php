@@ -29,6 +29,11 @@
  * game carried it out. Like bgl.conversation it is in the history of the two
  * of them only (characters_present, never the party); like bgl.travel it is
  * never summarized into memories.
+ * bgl.action has no normalizer either: only Background Life records it, an
+ * action a plugin offered an NPC and the model chose (BglPluginActions), in
+ * the plugin's own words. Like bgl.conversation it is in the history of the
+ * NPC and the partner CHIM knows only (characters_present, never the party)
+ * and is summarized into their memories.
  * editor.event has no normalizer either: only the NPC history editor records
  * it, for the NPCs it names, and the game cannot send it. It is never
  * summarized, and diaries and biographies that ask for lasting lines leave it out.
@@ -72,6 +77,8 @@ enum ContextEventType: string
     case BglConversation = 'bgl.conversation';
     // A purchase or sale Background Life carried out between an NPC and a merchant; only the two of them have it, the server writes it.
     case BglTrade = 'bgl.trade';
+    // An action a plugin offered a Background Life NPC and the model chose; only the NPC and its partner have it, the server writes it.
+    case BglAction = 'bgl.action';
     // The game showed the player a quest objective; the followers with the player may learn its wording.
     case QuestObjectiveDisplayed = 'quest.objective_displayed';
     // The quests of the player's journal, tracked ones marked active, held by the followers with the player.

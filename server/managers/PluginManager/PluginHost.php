@@ -553,6 +553,17 @@ final class PluginHost
     }
 
     /**
+     * Returns the enabled plugins that declared the hook and still run in this process, in load order; for callers
+     * that run each plugin on its own (filterFor) and must know whose answer is whose.
+     *
+     * @return list<string>
+     */
+    public function idsUsing(string $hook): array
+    {
+        return array_values(array_filter($this->registry->idsFor($hook), fn (string $id): bool => !isset($this->stopped[$id])));
+    }
+
+    /**
      * Returns the context event types of the enabled plugins that still run in this process.
      *
      * The declarations come from the compiled registry, so no plugin code

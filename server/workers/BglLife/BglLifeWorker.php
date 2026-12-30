@@ -96,11 +96,13 @@ use Chim\Managers\BglManager\BglEncounterAdmission;
 use Chim\Managers\BglManager\BglEncounterBroker;
 use Chim\Managers\BglManager\BglEncounterResolution;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\PluginManager\Api\Payload\BglActionContext;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\BglManager\BglMerchants;
+use Chim\Managers\BglManager\BglPluginActions;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\BglManager\BglPositionResolver;
@@ -190,6 +192,7 @@ final class BglLifeWorker implements WorkerInterface
         private readonly ?Closure $courierRpc = null,
         private readonly ?BglMerchants $merchants = null,
         private readonly ?WorkerWake $wake = null,
+        private readonly ?BglPluginActions $pluginActions = null,
     ) {
     }
 
@@ -1061,6 +1064,9 @@ final class BglLifeWorker implements WorkerInterface
                 'gametm' => $moment['gametm'],
                 'location_id' => $locationId,
                 'place' => is_string($place) && trim($place) !== '' ? trim($place) : null,
+                // Whether the newest position is in an interior cell; null when unknown. Plugin actions read it (BglActionContext).
+                'interior' => is_array($position) && array_key_exists('interior', $position) && $position['interior'] !== null
+                    ? in_array($position['interior'], [true, 1, 't', '1', 'true'], true) : null,
                 'procedure' => is_array($position['package'] ?? null) ? ($position['package']['procedure'] ?? null) : null,
                 'may_write' => $mayWrite,
                 'unanswered' => $unanswered,
@@ -1601,12 +1607,42 @@ final class BglLifeWorker implements WorkerInterface
             $messages[array_key_last($messages)]['content'] .= "\nOne more action fits here: {\"name\": \"service\", \"reason\": \"...\"}: "
                 . "{$name} sells their service to {$partner} now and is paid. Choose it when {$partner} agreed in that talk to pay for it, not otherwise.";
         }
+        // Plugins may offer their own actions here (bgl.actions.offer); only the owner of the chosen one runs it.
+        $partnerId = is_int($talk['partner_id'] ?? null) ? $talk['partner_id'] : null;
+        $gamets = (int) $input['gamets'];
+        $pluginContext = new BglActionContext(BglActionContext::AFTER_TALK, $playthroughId, $gamets, (int) $input['gametm'],
+            $characterId, $name, $partnerId, $partner, $input['location_id'] ?? null, $input['place'] ?? null, $input['interior'] ?? null,
+            $talk['lines'], (string) $talk['summary'],
+            $partnerId === null ? null : BglPluginActions::relationship($playthroughId, $characterId, $partnerId, $gamets),
+            $partnerId === null ? null : BglPluginActions::relationship($playthroughId, $partnerId, $characterId, $gamets));
+        $pluginActions = $this->pluginActions ?? new BglPluginActions();
+        $offers = $pluginActions->offers($pluginContext);
+        if ($offers !== []) {
+            $messages[array_key_last($messages)]['content'] .= "\n" . BglPluginActions::promptText($offers)
+                . "\nChoose one of these only when what {$name} and {$partner} said in that talk leads to it.";
+        }
         try {
             $answer = $completion->complete($messages, true, ['purpose' => self::PURPOSE, 'request_id' => "npc:{$characterId}:talked"]);
-            $action = self::parse($answer, false, $name, $input['companion'], array_column($input['orders'], 'id'),
+            $chosen = BglPluginActions::chosen($answer, $offers);
+            $action = $chosen !== null ? null : self::parse($answer, false, $name, $input['companion'], array_column($input['orders'], 'id'),
                 $deals || $service, true, false, [], true)['action'];
         } catch (Throwable $exception) {
             Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: no decision after the talk with {$partner}: {$exception->getMessage()}");
+
+            return;
+        }
+        if ($chosen !== null) {
+            $outcome = $pluginActions->run($pluginContext, $chosen['offer'], $chosen['arguments']);
+            if ($outcome['text'] === null) {
+                Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: after the talk with {$partner}, {$chosen['offer']['plugin']} "
+                    . "refused {$chosen['offer']['name']} ({$outcome['reason']}).");
+
+                return;
+            }
+            $text = $outcome['text'];
+            Playthrough::withCurrentWorkerCapture($capture, static fn (): int => BglPluginActions::record(
+                $pluginContext, $chosen['offer'], $chosen['arguments'], $text, (int) $stored['run_id']));
+            Logger::log(Logger::INFO, 'BglLifeWorker', "{$name}: after the talk with {$partner}: {$chosen['offer']['plugin']} {$chosen['offer']['name']}");
 
             return;
         }

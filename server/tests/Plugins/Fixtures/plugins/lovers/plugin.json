@@ -1,0 +1,17 @@
+{
+  "id": "lovers",
+  "name": "Test lovers",
+  "version": "1.0.0",
+  "api": "^1.0",
+  "php": ">=8.3",
+  "entry": "ExtFixtures\\Lovers\\LoversPlugin",
+  "autoload": {
+    "psr-4": {
+      "ExtFixtures\\Lovers\\": "src/"
+    }
+  },
+  "hooks": [
+    "bgl.actions.offer",
+    "bgl.action.chosen"
+  ]
+}

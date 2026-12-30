@@ -212,6 +212,20 @@ final class EventTypeRegistry
             'required' => ['text', 'action', 'item', 'count', 'gold', 'ledger_id'],
             'roles' => ['buyer', 'seller'],
         ],
+        'bgl.action' => [
+            'description' => 'An action a plugin offered a Background Life NPC (bgl.actions.offer) and the model chose, in the plugin\'s words. '
+                . 'Only Background Life writes it, and only the NPC and the partner CHIM knows have it.',
+            'recorded_by' => EventTypeDefinition::RECORDED_BY_SERVER,
+            'fields' => [
+                'text' => ['type' => 'string', 'description' => 'The line the prompt shows: what happened, as the plugin wrote it.'],
+                'plugin' => ['type' => 'string', 'description' => 'The plugin that offered the action.'],
+                'action' => ['type' => 'string', 'description' => 'The action name.'],
+                'occasion' => ['type' => 'string', 'description' => 'When it was offered: after_talk.'],
+                'partner' => ['type' => 'string', 'description' => 'The name of the person the NPC was with.'],
+            ],
+            'required' => ['text', 'plugin', 'action', 'occasion'],
+            'roles' => ['actor', 'partner'],
+        ],
         'editor.event' => [
             'description' => 'A note the NPC history editor wrote for the NPCs it names. Only that editor writes it. '
                 . 'Each named NPC sees the text in its own prompt; a scene, the party, memories and diaries do not.',

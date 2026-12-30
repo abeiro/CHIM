@@ -1354,6 +1354,18 @@ counts as the pay of the work done so far, so those hours earn no shift again. T
 is taken from the customer. A `find` of the same person is dropped, no talk follows and nothing else follows this step.
 Standing orders are not closed by a service sale.
 
+**Plugin actions after a talk.** Plugins may offer their own actions at that decision (`BglPluginActions`, hooks
+`bgl.actions.offer` and `bgl.action.chosen`; see CHIM `client/docs/plugins/server-api.md`, "Background Life actions").
+Each plugin that declared `bgl.actions.offer` is asked on its own, with the NPC, the person it talked with, the
+place (and whether it is an interior, from the newest position), the talk and the CHIM relationship both ways
+(`SentimentManager::currentTowardNpc()`: kinship, label types, feelings). Its offers are listed after core's
+actions, and the model is told to choose one only when the talk leads to it. A name core uses or another plugin
+offered first is dropped. When the model chooses one, only its plugin is asked to carry it out: it writes what
+happened, stored as a `bgl.action` context event with the NPC (`actor`) and the partner CHIM knows (`partner`) and
+no party, so only they have it in their history and memories (`context.include.bgl_action`), and it reaches
+`bgl.event.recorded`. A refusal stores nothing. No model call is added, nothing is sent to the game, and nothing else
+follows that step.
+
 ## Timeline
 
 `core_bgl_position`, `core_bgl_history`, `core_bgl_run`, `core_npc_diary` (every source),

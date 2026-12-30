@@ -20,11 +20,13 @@ use Chim\Core\Entities\System\BglTask;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\DbManager\Dao\NpcSentimentDAO;
 use Chim\Managers\BglManager\BglConversation;
 use Chim\Managers\BglManager\BglDrive;
 use Chim\Managers\BglManager\BglNeeds;
 use Chim\Managers\BglManager\BglEconomy;
 use Chim\Managers\BglManager\BglMerchants;
+use Chim\Managers\BglManager\BglPluginActions;
 use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
@@ -33,7 +35,12 @@ use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\Workers\Support\FakeTextCompletion;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 use Chim\Workers\BglLife\BglLifeWorker;
@@ -1436,6 +1443,104 @@ final class BglDriveTest extends TestCase
         $again = $economy->settle(self::PLAYTHROUGH, $lydia, 11 * self::HOUR, null, ['name' => 'service', 'item' => null, 'count' => 1,
             'from' => null, 'reason' => null, 'customer' => ['character_id' => $farengar, 'name' => 'Farengar']], null);
         self::assertSame(['refused', 'already_sold_today', 0], [$again['status'], $again['refusal'], $again['gold_delta']]);
+    }
+
+    /**
+     * After a talk a plugin may offer its own action (bgl.actions.offer). Here the fixture "lovers" offers make_love to a
+     * married pair; the model chooses it, only the plugin runs it (bgl.action.chosen), and both remember what it wrote.
+     */
+    public function testAPluginActionAfterATalkIsOfferedChosenAndRemembered(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $farengar = $this->npcs['Farengar'];
+        $this->setNpc($farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        $this->addState($lydia, 'stay', self::DRAGONSREACH, 'Dragonsreach', 8 * self::HOUR, null);
+        // Lydia's bio seed calls Farengar her husband: a seed-only relationship row, as SentimentSeeds writes it.
+        $cursor = ContextEvent::record(self::PLAYTHROUGH, 'bgl.thought', self::HOUR, 1, null, [['character_id' => $lydia, 'role' => 'actor']],
+            null, [], ['text' => 'Lydia thought.', 'thought' => 'x', 'run_id' => 0], [], null, null, new DateTimeImmutable());
+        NpcSentimentDAO::append(['playthrough_id' => self::PLAYTHROUGH, 'source_character_id' => $lydia, 'target_character_id' => $farengar,
+            'cursor_gamets' => self::HOUR, 'cursor_gametm' => 1, 'cursor_event_id' => (int) $cursor->getId(), 'cursor_diary_id' => null,
+            'state' => ['seed' => ['relation' => 'her husband', 'target' => 'Farengar']], 'vector' => ['Love' => 80],
+            'labels' => [['type' => 'Lover', 'displayName' => 'Lover', 'category' => 'Relationship']], 'evaluations' => 0]);
+        $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
+            1 => '{"thought": "A quiet evening in the keep."}',
+            2 => self::TALK,
+            default => '{"action": {"name": "make_love", "mood": "quiet, warm", "place": "ignored"}}',
+        });
+        FixtureLog::reset();
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0),
+            pluginActions: new BglPluginActions($this->pluginHost(['lovers'])));
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertCount(3, $completion->calls, 'the run, the talk and one decision');
+        $prompt = $completion->promptText(2);
+        self::assertStringContainsString('- {"name": "make_love", "mood": "..." (How it felt, in two words.)}: Lydia and Farengar make love.', $prompt);
+        self::assertStringNotContainsString('Taken by core', $prompt, 'a plugin cannot offer a name core uses');
+        self::assertSame(['lovers:offer:after_talk', 'lovers:chosen:make_love'], FixtureLog::$events);
+        $event = $this->database->connection->fetchAssociative("SELECT * FROM core_context_event WHERE event_type = 'bgl.action'");
+        $payload = json_decode($event['payload'], true);
+        self::assertSame('Lydia and Farengar spent a quiet, warm hour together.', $payload['text']);
+        self::assertSame(['lovers', 'make_love', ['mood' => 'quiet, warm'], 'after_talk', 'Farengar'],
+            [$payload['plugin'], $payload['action'], $payload['arguments'], $payload['occasion'], $payload['partner']]);
+        self::assertEqualsCanonicalizing([$lydia, $farengar], array_column(json_decode($event['characters_present'], true), 'character_id'),
+            'both remember it');
+        self::assertSame([], json_decode($event['party'], true), 'nobody else does');
+        self::assertSame([], BglLedger::findRecent(self::PLAYTHROUGH, $lydia, 10), 'nothing else follows the plugin action');
+    }
+
+    /**
+     * Without a relationship the fixture offers nothing, and an answer naming its action is not run.
+     */
+    public function testAPluginActionNotOfferedIsNotRun(): void
+    {
+        $lydia = $this->npcs['Lydia'];
+        $this->setNpc($this->npcs['Farengar'], ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $this->addPosition($lydia, 9 * self::HOUR, self::DRAGONSREACH);
+        $this->addState($lydia, 'stay', self::DRAGONSREACH, 'Dragonsreach', 8 * self::HOUR, null);
+        $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => match ($call) {
+            1 => '{"thought": "A quiet evening in the keep."}',
+            2 => self::TALK,
+            default => '{"action": {"name": "make_love"}}',
+        });
+        FixtureLog::reset();
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0),
+            pluginActions: new BglPluginActions($this->pluginHost(['lovers'])));
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+
+        self::assertStringNotContainsString('make_love', $completion->promptText(2));
+        self::assertSame(['lovers:offer:after_talk'], FixtureLog::$events);
+        self::assertSame(0, (int) $this->database->connection->fetchOne("SELECT count(*) FROM core_context_event WHERE event_type = 'bgl.action'"));
+    }
+
+    /**
+     * A plugin host with the given fixture plugins of tests/Plugins.
+     *
+     * @param list<string> $ids
+     */
+    private function pluginHost(array $ids): PluginHost
+    {
+        $fixtures = dirname(__DIR__) . '/Plugins/Fixtures/plugins';
+        $file = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $reader = new ManifestReader();
+        PluginRegistry::build(array_map(static fn (string $id) => $reader->read($fixtures . '/' . $id), $ids), [], $fixtures)->writeTo($file);
+        $registry = PluginRegistry::load($file);
+        @unlink($file);
+
+        return new PluginHost($registry, $fixtures, new class implements PluginFailures {
+            public function record(string $id, string $error): bool
+            {
+                throw new \RuntimeException("Plugin {$id} failed: {$error}");
+            }
+        });
     }
 
     /**
