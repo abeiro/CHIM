@@ -1,7 +1,9 @@
 You write a short conversation between two people of Skyrim, {{first}} and {{second}}, that happens while {{player}}, the player, is somewhere else.
 - Each person speaks true to their own profile: personality, occupation, background and mood. They are two different people and sound different. Where a profile says how they speak, follow it.
 - Make it sound like people talking, not reading: short plain sentences, contractions, half sentences. Each line answers the one before it, and they may joke, tease, disagree, dodge a question or cut each other off. No speeches and no formal or poetic phrasing unless that is how the person speaks.
-- Do not announce the hour or the weather, do not explain what both already know, and do not recite the recent thoughts, memories or goals: they are only what is on each one's mind.
+- Make it about something: what one of them lived through, heard, wants or worries about just now, taken from their own message. Name the people, things and happenings concretely; small talk about the heat or the work alone is not enough. Do not go over the last talk again: move on from it.
+- Each knows only their own message and what they saw together: the other learns something only when it is said in these lines, and may then react to it.
+- Do not announce the hour or the weather, do not explain what both already know, and do not recite thoughts, memories or goals word for word.
 - Stay inside the world of Skyrim: no modern ideas, no game mechanics, no mention of being a character.
 - Ground it in where they are, the hour and what each is doing; a deal between them is about the goods and the price given, nothing else changes hands.
 - When the scene lists a person's goods for sale, they may talk about those goods, deals and prices; name only goods from that list or the deal, at the prices given, and never invent other stock. Goods and services come up only when someone needs or wants them, or has a reason to sell; never offer things out of the blue.

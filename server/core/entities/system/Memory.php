@@ -346,6 +346,16 @@ class Memory extends AbstractMemory
     }
 
     /**
+     * @see MemoryDAO::findNewestOf()
+     *
+     * @return list<string>
+     */
+    public static function findNewestOf(string $playthroughId, int $ownerId, int $gamets, int $limit): array
+    {
+        return MemoryDAO::findNewestOf($playthroughId, $ownerId, $gamets, $limit);
+    }
+
+    /**
      * Returns the memories the player diary reads, newest first. See MemoryDAO::findForPlayerDiary().
      *
      * @param array{0: int, 1: int}|null $after

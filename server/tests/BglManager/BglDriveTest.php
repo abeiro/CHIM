@@ -1372,11 +1372,37 @@ final class BglDriveTest extends TestCase
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
             gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
 
+        // They talked shortly before the NPC got there: finding the other allows one more talk, no third.
+        $earlier = fn (): int => (int) $this->database->connection->executeStatement(
+            'INSERT INTO core_bgl_conversation (playthrough_id, character_id, partner_character_id, partner_name, gamets, lines, summary, kind) '
+            . "VALUES (:p, :c, :o, 'Farengar', :g, '[]', '', 'stay')",
+            ['p' => self::PLAYTHROUGH, 'c' => $lydia, 'o' => $farengar, 'g' => 7 * self::HOUR]
+        );
+        $earlier();
         $beside(['reached' => true]);
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET extended_data = jsonb_set(coalesce(extended_data, '{}'), '{relationships}', CAST(:r AS jsonb)) WHERE character_id = :c",
+            ['r' => json_encode(['entries' => [['name' => 'Farengar', 'label' => 'Husband', 'family' => true, 'rank' => 4, 'role' => 'parent',
+                'plugin' => 'skyrim.esm', 'formid' => substr(self::FARENGAR, -8)]]]), 'c' => $lydia]
+        );
+        self::assertTrue(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR, 8 * self::HOUR));
+        self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR), 'not without the find');
+        $this->addMemory($lydia, [$lydia], 6 * self::HOUR, 'Lydia found the cellar flooded.');
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        $mine = $completion->calls[1]['messages'][1]['content'];
+        $theirs = $completion->calls[1]['messages'][2]['content'];
+        self::assertStringContainsString('Only Lydia knows what is in this message', $mine);
+        self::assertStringContainsString('Lydia found the cellar flooded.', $mine);
+        self::assertStringNotContainsString('cellar flooded', $theirs, 'what one remembers stays with them');
+        self::assertStringContainsString("## What Lydia is up to", $mine);
+        self::assertStringContainsString("Farengar is Lydia's husband. They are very close.", $mine);
+        self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 8 * self::HOUR));
+        self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 10 * self::HOUR),
+            'a new find soon after brings no third talk');
 
         self::assertStringContainsString('Lydia has reached Farengar and can talk with them now', $completion->promptText(0));
-        self::assertSame($farengar, (int) $this->database->connection->fetchOne('SELECT partner_character_id FROM core_bgl_conversation'));
+        self::assertSame($farengar, (int) $this->database->connection->fetchOne('SELECT partner_character_id FROM core_bgl_conversation ORDER BY gamets DESC'));
+        self::assertSame(2, (int) $this->database->connection->fetchOne('SELECT count(*) FROM core_bgl_conversation'));
     }
 
     /**

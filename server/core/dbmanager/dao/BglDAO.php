@@ -1134,6 +1134,21 @@ final class BglDAO
         return $value === null || $value === false ? null : (int) $value;
     }
 
+    public static function countConversationsBetween(string $playthroughId, int $characterId, ?int $partnerCharacterId,
+        ?string $partnerPlugin, ?string $partnerRefid, int $since): int
+    {
+        $value = self::getInstance()->connection()->fetchOne(
+            'SELECT COUNT(*) FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets > :since AND ('
+            . '(character_id = :character AND (partner_character_id = CAST(:partner AS INT) '
+            . 'OR (CAST(:plugin AS TEXT) IS NOT NULL AND partner_plugin = CAST(:plugin AS TEXT) AND partner_refid = CAST(:refid AS TEXT)))) '
+            . 'OR (CAST(:partner AS INT) IS NOT NULL AND character_id = CAST(:partner AS INT) AND partner_character_id = :character))',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'partner' => $partnerCharacterId,
+                'plugin' => $partnerPlugin, 'refid' => $partnerRefid, 'since' => $since]
+        );
+
+        return (int) $value;
+    }
+
     /**
      * Returns the talks an NPC took part in since its last finished run, the newest $limit of them, oldest first.
      * An NPC with no finished run gets those since $floor.
@@ -1163,13 +1178,14 @@ final class BglDAO
     public static function findLastConversationSummary(string $playthroughId, int $characterId, int $partnerId, int $gamets): ?array
     {
         $row = self::getInstance()->connection()->fetchAssociative(
-            'SELECT gamets, summary FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets <= :gamets '
+            'SELECT gamets, summary, lines FROM core_bgl_conversation WHERE playthrough_id = :playthrough AND gamets <= :gamets '
             . 'AND ((character_id = :character AND partner_character_id = :partner) '
             . 'OR (character_id = :partner AND partner_character_id = :character)) ORDER BY gamets DESC, id DESC LIMIT 1',
             ['playthrough' => $playthroughId, 'character' => $characterId, 'partner' => $partnerId, 'gamets' => $gamets]
         );
 
-        return $row === false ? null : ['gamets' => (int) $row['gamets'], 'summary' => (string) $row['summary']];
+        return $row === false ? null : ['gamets' => (int) $row['gamets'], 'summary' => (string) $row['summary'],
+            'lines' => json_decode((string) $row['lines'], true) ?: []];
     }
 
     /**

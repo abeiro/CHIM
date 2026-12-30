@@ -35,6 +35,12 @@ class BglConversation extends AbstractBglConversation
         return BglDAO::findLastConversationBetween($playthroughId, $characterId, $partnerCharacterId, $partnerPlugin, $partnerRefid);
     }
 
+    public static function countBetween(string $playthroughId, int $characterId, ?int $partnerCharacterId, ?string $partnerPlugin,
+        ?string $partnerRefid, int $since): int
+    {
+        return BglDAO::countConversationsBetween($playthroughId, $characterId, $partnerCharacterId, $partnerPlugin, $partnerRefid, $since);
+    }
+
     /**
      * @return array{gamets: int, summary: string}|null The last talk between two known people up to a game time.
      */

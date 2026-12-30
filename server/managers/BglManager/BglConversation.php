@@ -7,7 +7,8 @@
  * near it (bgl.nearby.get): the same interior cell, or within RADIUS outdoors,
  * on the roster or not. A person CHIM does not know yet is registered first
  * (bgl.npc.register, the usual npc.add), so the conversation can reach its
- * memories. A pair talks at most once every PAIR_COOLDOWN_HOURS of game time.
+ * memories. A pair talks at most once every PAIR_COOLDOWN_HOURS of game time,
+ * and once more when one of them went to find the other (mayTalk()).
  * A real deal with a merchant gets a short exchange about it as well.
  *
  * One model call writes the lines from both profiles. The conversation is
@@ -63,7 +64,9 @@ final class BglConversation
     private const MAX_SUMMARY_LENGTH = 400;
     // Longest context event text; the lines that do not fit are left out of it, never out of the row.
     private const MAX_EVENT_TEXT = 4000;
-    private const RECENT_THOUGHTS = 2;
+    private const RECENT_THOUGHTS = 3;
+    private const MAX_THOUGHT_LENGTH = 700;
+    public const MAX_LAST_LINES = 8;
     private const GAME_TIMEOUT_MS = 5000;
     // How long, and how often, the registration of a new partner is waited for before talking without its character_id.
     private const REGISTER_WAIT_MS = 3000;
@@ -88,6 +91,24 @@ final class BglConversation
     }
 
     /**
+     * Tells whether a pair may talk now: not within PAIR_COOLDOWN_HOURS of their last talk, except once more for an
+     * NPC that went to find the other ($reachedAt, when it got there) and has not talked with them since. No more
+     * than two talks fall in those hours, so finding the same person again and again brings no chatter.
+     */
+    public static function mayTalk(string $playthroughId, int $characterId, ?int $partnerId, ?string $plugin, ?string $refid, int $gamets,
+        ?int $reachedAt = null): bool
+    {
+        $window = self::PAIR_COOLDOWN_HOURS * BglPositionResolver::GAMETS_PER_HOUR;
+        $last = BglConversationRow::findLastBetween($playthroughId, $characterId, $partnerId, $plugin, $refid);
+        if ($last === null || $gamets - $last >= $window) {
+            return true;
+        }
+
+        return $reachedAt !== null && $last < $reachedAt
+            && BglConversationRow::countBetween($playthroughId, $characterId, $partnerId, $plugin, $refid, $gamets - $window) < 2;
+    }
+
+    /**
      * Finds someone near a roster NPC to talk with, registering that person when CHIM does not know it yet; null when nobody fits.
      *
      * The person named $prefer (the one the NPC went to find), when near, comes
@@ -100,7 +121,7 @@ final class BglConversation
      * @return array<string, mixed>|null A person (see person()).
      * @throws \Chim\Managers\GameRpc\GameRpcException when the game cannot be asked.
      */
-    public function findPartner(string $playthroughId, int $characterId, array $actor, int $gamets, array $rosterIds, ?string $prefer = null): ?array
+    public function findPartner(string $playthroughId, int $characterId, array $actor, int $gamets, array $rosterIds, ?string $prefer = null, ?int $reachedAt = null): ?array
     {
         $answer = $this->callGame(self::NEARBY_METHOD, [
             'actor' => $actor['plugin'] === '' ? ['rid' => $actor['refid']] : $actor,
@@ -113,13 +134,13 @@ final class BglConversation
             if ($candidate === null || $candidate['character_id'] === $characterId) {
                 continue;
             }
-            $last = BglConversationRow::findLastBetween($playthroughId, $characterId, $candidate['character_id'],
-                $candidate['plugin'], $candidate['refid']);
-            if ($last !== null && $gamets - $last < self::PAIR_COOLDOWN_HOURS * BglPositionResolver::GAMETS_PER_HOUR) {
+            $preferred = $prefer !== null && mb_strtolower(trim($candidate['name'])) === mb_strtolower(trim($prefer));
+            if (!self::mayTalk($playthroughId, $characterId, $candidate['character_id'], $candidate['plugin'], $candidate['refid'], $gamets,
+                $preferred ? $reachedAt : null)) {
                 continue;
             }
             $tier = match (true) {
-                $prefer !== null && mb_strtolower(trim($candidate['name'])) === mb_strtolower(trim($prefer)) => 0,
+                $preferred => 0,
                 $candidate['character_id'] === null => 3,
                 in_array($candidate['character_id'], $rosterIds, true) => 1,
                 default => 2,
@@ -193,7 +214,9 @@ final class BglConversation
         ];
         $messages = [['role' => 'system', 'content' => trim(\Chim\Managers\PromptManager\PromptWording::worker('background_life_conversation', $template, $values))]];
         foreach ([$first, $second] as $person) {
-            $messages[] = ['role' => 'user', 'content' => "# {$person['name']}\n" . self::describePerson($person)];
+            // Said in the message itself, so it holds with an edited prompt too.
+            $messages[] = ['role' => 'user', 'content' => "# {$person['name']}\nOnly {$person['name']} knows what is in this message, unless they say it.\n\n"
+                . self::describePerson($person)];
         }
         $clock = WorldManager::clock($scene['gamets']);
         $lines = ["It is {$clock['date']}, {$clock['time']} ({$clock['period']}), " . ($scene['place'] === null ? 'somewhere in Skyrim.' : "at {$scene['place']}.")];
@@ -396,13 +419,17 @@ final class BglConversation
             $parts[] = $parts === [] ? $facts : "## What the game says\n{$facts}";
         }
         if ($person['thoughts'] !== []) {
-            $parts[] = "## Recent thoughts\n" . implode("\n", array_map(static fn (array $thought): string => '- ' . trim($thought['text']),
+            $parts[] = "## Recent thoughts\n" . implode("\n", array_map(static fn (array $thought): string => '- ' . mb_substr(trim($thought['text']), 0, self::MAX_THOUGHT_LENGTH),
                 array_reverse($person['thoughts'])));
         }
 
         if (($person['memories'] ?? []) !== []) {
             $parts[] = "## What {$person['name']} remembers about {$person['about']}\n" . implode("\n", array_map(
                 static fn (string $text): string => '- ' . mb_substr(trim($text), 0, self::MAX_MEMORY_LENGTH), $person['memories']));
+        }
+
+        foreach ($person['context'] ?? [] as $title => $text) {
+            $parts[] = "## {$title}\n{$text}";
         }
 
         return $parts === [] ? 'Nothing more is known about this person.' : implode("\n\n", $parts);
