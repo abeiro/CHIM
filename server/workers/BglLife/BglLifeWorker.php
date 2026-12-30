@@ -109,6 +109,9 @@ use Chim\Managers\BglManager\BglPositionResolver;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\SentimentManager\SentimentSeeds;
+use Chim\Managers\SentimentManager\SentimentKinship;
+use Chim\Managers\SentimentManager\SentimentGameRelationships;
+use Chim\Core\Entities\System\NpcSentiment;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
@@ -158,6 +161,8 @@ final class BglLifeWorker implements WorkerInterface
     private const TALK_MEMORIES = 4;
     private const TALK_MEMORY_CHARS = 300;
     private const TALK_MOVES = 3;
+    private const TALK_RELATIONS = 8;
+    private const TALK_FEELINGS = 3;
     private const RECENT_DIARY = 3;
     // Game hours a letter from the player keeps offering the places it names as destinations.
     private const LETTER_PLACES_HOURS = 168;
@@ -1153,6 +1158,59 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
+     * Says what two people are to each other, from the game's relationship records, else from the family tie their
+     * feelings record; null when neither knows any.
+     */
+    private function tie(string $playthroughId, int $characterId, int $partnerId, string $first, string $second): ?string
+    {
+        $game = SentimentGameRelationships::find($characterId, $partnerId);
+        if ($game !== null && $game['label'] !== '') {
+            // The word names the other one as seen from whoever's record it is.
+            [$who, $of] = $game['inverted'] ? [$first, $second] : [$second, $first];
+
+            return "{$who} is {$of}'s " . mb_strtolower($game['label']) . '.' . self::standing($game['rank']) . ' Both know it.';
+        }
+        foreach (NpcSentiment::latestTowardNpcs($playthroughId, $characterId) as $row) {
+            $kinship = (int) $row['target_character_id'] === $partnerId ? SentimentKinship::own($row['state'] ?? null) : null;
+            if ($kinship !== null) {
+                return "{$second} is {$first}'s " . ($kinship === 'family' ? 'family' : $kinship) . '. Both know it.';
+            }
+        }
+
+        return null;
+    }
+
+    private static function standing(int $rank): string
+    {
+        return $rank < 0 ? ' They get on badly.' : ($rank >= 3 ? ' They are very close.' : '');
+    }
+
+    /**
+     * Returns the people around an NPC's life: those the game relates it to, then how it feels about others it knows.
+     *
+     * @return list<string>
+     */
+    private function relations(string $playthroughId, int $characterId, string $name): array
+    {
+        $lines = [];
+        $named = [];
+        foreach (array_slice(SentimentGameRelationships::listed($characterId), 0, self::TALK_RELATIONS) as $one) {
+            $lines[] = "{$one['name']} is {$name}'s " . mb_strtolower($one['label']) . '.' . self::standing($one['rank']);
+            $named[mb_strtolower($one['name'])] = true;
+        }
+        foreach (NpcSentiment::latestTowardNpcs($playthroughId, $characterId) as $row) {
+            $labels = $row['labels'] ?? [];
+            usort($labels, static fn (array $a, array $b): int => ($b['strength'] ?? 0) <=> ($a['strength'] ?? 0));
+            $felt = array_column(array_slice($labels, 0, self::TALK_FEELINGS), 'displayName');
+            if ($felt !== [] && count($lines) < 2 * self::TALK_RELATIONS) {
+                $lines[] = "Toward {$row['target_name']}, {$name} feels: " . implode(', ', $felt) . '.';
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
      * Returns what one side of a talk has on its mind beyond its profile, as section title to text: what it is up to,
      * what it remembers and what it lived through lately, the player's talks with it included.
      *
@@ -1191,6 +1249,11 @@ final class BglLifeWorker implements WorkerInterface
         }
         if ($doing !== []) {
             $context["What {$name} is up to"] = $bullets($doing);
+        }
+
+        $relations = $this->relations($playthroughId, $characterId, $name);
+        if ($relations !== []) {
+            $context["People in {$name}'s life"] = $bullets($relations);
         }
 
         $middleTerm = $this->config->isOn(ConfigManager::MIDDLE_TERM_ENABLED, $characterId) ? Npc::findMiddleTermMemory($characterId) : [];
@@ -1908,6 +1971,11 @@ final class BglLifeWorker implements WorkerInterface
                     $scene['notes'][] = "The last time the two talked, on {$clock['date']}, {$clock['time']}: {$last['summary']}"
                         . ($said === '' ? '' : "\nThe end of that talk, so they go on from it and do not repeat it:\n{$said}");
                 }
+            }
+            // What the two are to each other is known to both.
+            $tie = $partnerId === null ? null : $this->tie($playthroughId, $characterId, $partnerId, $first['name'], $second['name']);
+            if ($tie !== null) {
+                array_unshift($scene['notes'], $tie);
             }
             // Each side brings its own recent life, so the talk has something to be about.
             $shown = isset($last) ? [(int) $last['gamets']] : [];

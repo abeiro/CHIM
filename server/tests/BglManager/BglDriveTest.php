@@ -1380,6 +1380,11 @@ final class BglDriveTest extends TestCase
         );
         $earlier();
         $beside(['reached' => true]);
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET extended_data = jsonb_set(coalesce(extended_data, '{}'), '{relationships}', CAST(:r AS jsonb)) WHERE character_id = :c",
+            ['r' => json_encode(['entries' => [['name' => 'Farengar', 'label' => 'Husband', 'family' => true, 'rank' => 4, 'role' => 'parent',
+                'plugin' => 'skyrim.esm', 'formid' => substr(self::FARENGAR, -8)]]]), 'c' => $lydia]
+        );
         self::assertTrue(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR, 8 * self::HOUR));
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 9 * self::HOUR), 'not without the find');
         $this->addMemory($lydia, [$lydia], 6 * self::HOUR, 'Lydia found the cellar flooded.');
@@ -1390,6 +1395,7 @@ final class BglDriveTest extends TestCase
         self::assertStringContainsString('Lydia found the cellar flooded.', $mine);
         self::assertStringNotContainsString('cellar flooded', $theirs, 'what one remembers stays with them');
         self::assertStringContainsString("## What Lydia is up to", $mine);
+        self::assertStringContainsString("Farengar is Lydia's husband. They are very close.", $mine);
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 8 * self::HOUR));
         self::assertFalse(BglConversation::mayTalk(self::PLAYTHROUGH, $lydia, $farengar, null, null, 10 * self::HOUR, 10 * self::HOUR),
             'a new find soon after brings no third talk');

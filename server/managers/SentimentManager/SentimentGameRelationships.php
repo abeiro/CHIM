@@ -187,6 +187,27 @@ final class SentimentGameRelationships
         return count($rows) < 2 || in_array(null, array_column($rows, 'entries'), true);
     }
 
+    /**
+     * Everyone the game relates this NPC to, as stored: the other's name, the word for them ("wife", "Employee"),
+     * whether it is family and the rank. The game is not asked.
+     *
+     * @return list<array{name: string, label: string, family: bool, rank: int}>
+     */
+    public static function listed(int $characterId): array
+    {
+        $listed = [];
+        foreach (NpcSentimentDAO::findGameRelationships([$characterId]) as $row) {
+            foreach (json_decode((string) ($row['entries'] ?? 'null'), true) ?: [] as $entry) {
+                if (is_array($entry) && trim((string) ($entry['name'] ?? '')) !== '' && trim((string) ($entry['label'] ?? '')) !== '') {
+                    $listed[] = ['name' => trim($entry['name']), 'label' => trim($entry['label']), 'family' => ($entry['family'] ?? false) === true,
+                        'rank' => (int) ($entry['rank'] ?? 0)];
+                }
+            }
+        }
+
+        return $listed;
+    }
+
     /** Forgets failed asks; for tests. */
     public static function forgetFailures(): void
     {

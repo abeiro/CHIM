@@ -1356,6 +1356,8 @@ its middle-term summary (the end of it), its newest memories, its last diary ent
 (events and the player talks included, time skips and thoughts left out), each cut to a fixed size; its three last
 thoughts and its memories about the other stay as before. Each side is a message of its own, marked as known to that
 person alone. The scene ends the last talk with its last lines. About 20 000 characters in all.
+The scene says what the two are to each other (the game's relationship record, else the family tie of their
+feelings), and each side lists the people the game relates it to and how it feels about others.
 
 **Going to a person.** A stay that goes to someone (a find in the same place, or the walk-over after a trip) is first
 sent as a travel to that person's actor, since the stay package alone lets an NPC linger within 512 units. Within 300
