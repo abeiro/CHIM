@@ -859,7 +859,8 @@ turns of the kind `bgl_conversation`, in a worker nobody waits on; keep them qui
 `BglTalkActionsPayload` carries `first` (the roster NPC) and `second` (its partner) as `characterId` (null for
 someone CHIM does not know) and `name`, `place` and `locationId`, and `relations`: for each direction the NPC's
 biography relation text (`relation`, for example "wife") and the labels of its newest sentiment row
-(`labels`, for example `Lover`). A plugin keeps its own rules, such as a limit a day or the consent of each NPC;
+(`labels`, for example `Lover`) and `kinship` (`parent`, `child`, `sibling`, `spouse`, `relative`, `family` or null,
+when CHIM knows it from play). `interior` says whether the roster NPC is in an interior cell (null when unknown). A plugin keeps its own rules, such as a limit a day or the consent of each NPC;
 chim does not.
 
 ## Pages

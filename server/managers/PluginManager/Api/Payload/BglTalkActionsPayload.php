@@ -11,8 +11,9 @@
  *
  * $first is the roster NPC, the one whose run it is, and $second is its partner. characterId is null for someone
  * CHIM does not know. $relations lists what core knows of how each feels about the other, for the pair in both
- * directions: the relation text of the NPC's biography seed and the labels of its newest sentiment row, such as
- * Lover or Romantic Attachment. It is empty when neither is a known NPC, or nothing is stored.
+ * directions: the relation text of the NPC's biography seed, the labels of its newest sentiment row, such as
+ * Lover or Romantic Attachment, and kinship (parent, child, sibling, spouse, relative, family or null) when CHIM
+ * knows it from play. $interior says whether the roster NPC is in an interior cell, null when unknown. It is empty when neither is a known NPC, or nothing is stored.
  *
  * The filter runs in the Background Life worker, nobody waits on it, but keep it quick. At most MAX_OFFERS actions
  * per plugin.
@@ -36,7 +37,8 @@ final class BglTalkActionsPayload
      * @param array{characterId: int|null, name: string} $first The roster NPC.
      * @param array{characterId: int|null, name: string} $second Its partner.
      * @param string|null $place The name of where they are, or null.
-     * @param list<array{from: string, to: string, relation: string|null, labels: list<string>}> $relations
+     * @param list<array{from: string, to: string, relation: string|null, labels: list<string>, kinship: string|null}> $relations
+     * @param bool|null $interior Whether the roster NPC is in an interior cell; null when unknown.
      * @param list<array{name: string, description: string}> $offered What plugins offered so far.
      */
     public function __construct(
@@ -48,6 +50,7 @@ final class BglTalkActionsPayload
         public readonly ?int $locationId = null,
         public readonly array $relations = [],
         public readonly array $offered = [],
+        public readonly ?bool $interior = null,
     ) {
     }
 
@@ -82,6 +85,6 @@ final class BglTalkActionsPayload
         }
 
         return new self($this->playthroughId, $this->gamets, $this->first, $this->second, $this->place, $this->locationId,
-            $this->relations, [...$this->offered, ['name' => $name, 'description' => $description]]);
+            $this->relations, [...$this->offered, ['name' => $name, 'description' => $description]], $this->interior);
     }
 }
