@@ -1062,6 +1062,9 @@ final class BglLifeWorker implements WorkerInterface
                 'gametm' => $moment['gametm'],
                 'location_id' => $locationId,
                 'place' => is_string($place) && trim($place) !== '' ? trim($place) : null,
+                // Whether the newest position is in an interior cell; null when unknown (bgl.talk.actions reads it).
+                'interior' => is_array($position) && ($position['interior'] ?? null) !== null
+                    ? in_array($position['interior'], [true, 1, 't', '1', 'true'], true) : null,
                 'procedure' => is_array($position['package'] ?? null) ? ($position['package']['procedure'] ?? null) : null,
                 'may_write' => $mayWrite,
                 'unanswered' => $unanswered,
@@ -1797,7 +1800,7 @@ final class BglLifeWorker implements WorkerInterface
             // Plugins may offer actions the talk can lead to (bgl.talk.actions); not for a talk about a deal.
             $people = [['characterId' => $characterId, 'name' => $first['name']], ['characterId' => $partnerId, 'name' => $second['name']]];
             $offers = $kind === BglConversation::STAY
-                ? BglTalkActions::offers($playthroughId, (int) $input['gamets'], $people[0], $people[1], $input['place'], $input['location_id'])
+                ? BglTalkActions::offers($playthroughId, (int) $input['gamets'], $people[0], $people[1], $input['place'], $input['location_id'], null, $input['interior'] ?? null)
                 : [];
             $scene['actions'] = [];
             foreach ($offers as $name => $offer) {

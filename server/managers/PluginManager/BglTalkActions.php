@@ -21,6 +21,7 @@ use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\BglTalkActionPayload;
 use Chim\Managers\PluginManager\Api\Payload\BglTalkActionsPayload;
+use Chim\Managers\SentimentManager\SentimentManager;
 use Throwable;
 
 final class BglTalkActions
@@ -32,18 +33,18 @@ final class BglTalkActions
      * @param array{characterId: int|null, name: string} $second
      * @return array<string, array{plugin: string, description: string}>
      */
-    public static function offers(string $playthroughId, int $gamets, array $first, array $second, ?string $place, ?int $locationId, ?PluginHost $host = null): array
+    public static function offers(string $playthroughId, int $gamets, array $first, array $second, ?string $place, ?int $locationId, ?PluginHost $host = null, ?bool $interior = null): array
     {
         $host ??= PluginHost::shared();
         $ids = $host->idsUsing(Hooks::BGL_TALK_ACTIONS);
         if ($ids === []) {
             return [];
         }
-        $relations = self::relations($playthroughId, $first, $second);
+        $relations = self::relations($playthroughId, $first, $second, $gamets);
         $offers = [];
         foreach ($ids as $id) {
             try {
-                $answer = $host->filterFor($id, Hooks::BGL_TALK_ACTIONS, new BglTalkActionsPayload($playthroughId, $gamets, $first, $second, $place, $locationId, $relations));
+                $answer = $host->filterFor($id, Hooks::BGL_TALK_ACTIONS, new BglTalkActionsPayload($playthroughId, $gamets, $first, $second, $place, $locationId, $relations, [], $interior));
             } catch (Throwable $exception) {
                 Logger::log(Logger::ERROR, 'Plugins', "Plugin '{$id}' could not offer talk actions: {$exception->getMessage()}");
                 continue;
@@ -88,9 +89,9 @@ final class BglTalkActions
      *
      * @param array{characterId: int|null, name: string} $first
      * @param array{characterId: int|null, name: string} $second
-     * @return list<array{from: string, to: string, relation: string|null, labels: list<string>}>
+     * @return list<array{from: string, to: string, relation: string|null, labels: list<string>, kinship: string|null}>
      */
-    public static function relations(string $playthroughId, array $first, array $second): array
+    public static function relations(string $playthroughId, array $first, array $second, int $gamets = 0): array
     {
         $relations = [];
         foreach ([[$first, $second], [$second, $first]] as [$from, $to]) {
@@ -114,7 +115,15 @@ final class BglTalkActions
                         $labels[] = $name;
                     }
                 }
-                $relations[] = ['from' => $from['name'], 'to' => $to['name'], 'relation' => is_string($relation) && $relation !== '' ? $relation : null, 'labels' => $labels];
+                $kinship = null;
+                try {
+                    $current = SentimentManager::currentTowardNpc($playthroughId, $from['characterId'], $to['characterId'], $gamets);
+                    $kinship = is_string($current['kinship'] ?? null) ? $current['kinship'] : null;
+                } catch (Throwable) {
+                    // Kinship is optional.
+                }
+                $relations[] = ['from' => $from['name'], 'to' => $to['name'], 'relation' => is_string($relation) && $relation !== '' ? $relation : null,
+                    'labels' => $labels, 'kinship' => $kinship];
             }
         }
 

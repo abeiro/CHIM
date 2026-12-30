@@ -19,7 +19,7 @@ final class TalkerPlugin implements PluginInterface
     public function register(PluginRegistrar $registrar): void
     {
         $registrar->filter(Hooks::BGL_TALK_ACTIONS, static function (BglTalkActionsPayload $talk): BglTalkActionsPayload {
-            FixtureLog::$events[] = 'talker:' . json_encode([$talk->place, $talk->locationId, $talk->relations]);
+            FixtureLog::$events[] = 'talker:' . json_encode([$talk->place, $talk->locationId, $talk->relations, $talk->interior]);
 
             return $talk->offer('share_a_meal', 'They sit down to eat together.');
         });

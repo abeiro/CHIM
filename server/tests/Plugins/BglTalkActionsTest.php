@@ -92,10 +92,10 @@ final class BglTalkActionsTest extends TestCase
     {
         $host = $this->host(['talker']);
 
-        $offers = BglTalkActions::offers('play', 5000, self::FIRST, self::SECOND, 'Dragonsreach', 7, $host);
+        $offers = BglTalkActions::offers('play', 5000, self::FIRST, self::SECOND, 'Dragonsreach', 7, $host, true);
 
         self::assertSame(['share_a_meal' => ['plugin' => 'talker', 'description' => 'They sit down to eat together.']], $offers);
-        self::assertSame(['talker:["Dragonsreach",7,[]]'], FixtureLog::$events, 'unknown NPCs have no relations');
+        self::assertSame(['talker:["Dragonsreach",7,[],true]'], FixtureLog::$events, 'unknown NPCs have no relations');
         self::assertSame('Lydia and Farengar shared a meal.',
             BglTalkActions::run($offers['share_a_meal'], 'share_a_meal', null, 'They talked.', 'play', 5000, self::FIRST, self::SECOND, 'Dragonsreach', 7, $host));
         self::assertNull(BglTalkActions::run($offers['share_a_meal'], 'share_a_meal', 'refuse', 'They talked.', 'play', 5000, self::FIRST, self::SECOND, null, null, $host),
