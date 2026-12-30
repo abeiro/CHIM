@@ -1303,7 +1303,7 @@ calls (purpose `worker.bgl-conversation`, counted with the runs), and none
 while `bgl.llm_enabled` pauses requests. One model call writes it from the
 template `workers/BglLife/templates/conversation.txt` (prompt wording
 `background_life_conversation`): both profiles (the CHIM profile texts and the
-last two thoughts; for a person without a profile, what the game said: sex,
+last three thoughts; for a person without a profile, what the game said: sex,
 race, class, guard, merchant), the scene (date, time, place, what the NPC is
 doing, the deal and, for a catalog merchant among the two, up to 15 goods it
 held when last read with count and price) and `dialogue.reply_language`. The answer is
