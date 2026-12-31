@@ -79,7 +79,10 @@ quest above priority 10 could keep its own package running instead of CHIM's. Th
 qualified line. Only regenerating the plugin raises the priority; see
 [Record sets and upgrades](#record-sets-and-upgrades).
 
-Every package also needs the actor out of combat and out of a scene. Their procedure trees are
+Every package also needs the actor out of combat and out of a scene. With Scene Safety off (2026-12-31),
+chim.dll offers and keeps orders for an NPC in a scene and changes the loaded packages' scene condition
+in memory so that it always holds; the records in the plugin file do not change. A scene that gives the
+NPC its own package still wins over an order. Their procedure trees are
 copied from three Skyrim.esm packages (`HowlSummonedWolfFollowPlayer`,
 `DA05RunilStart` for Wait, which travels to the Wait point in alias 1 so that a walk already under
 way is replaced, and `CWFinaleEnemyLeaderSitThrone` for its SitTarget template, with the target

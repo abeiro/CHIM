@@ -2,6 +2,7 @@
 // checked by QuestAliasHelpers (desktop 1.6.1170 and 1.5.97, and VR; each helper's bytes pinned).
 
 #include "features/orders/OrderQuest.h"
+#include "core/Config.h"
 #include "skyrim/PluginForms.h"
 
 #include "features/bgl/BglDrive.h"
@@ -118,6 +119,17 @@ namespace chim {
             return conditionIs(first, Function::kGetGlobalValue, argGlobal, static_cast<float>(argMode)) &&
                    conditionIs(second, Function::kIsInCombat, nullptr, 0.0f) && conditionIs(third, Function::kIsInScene, nullptr, 0.0f) &&
                    !third->next;
+        }
+
+        // Sets the "not in a scene" condition of a qualified package, the third one (see packageMatches()), in
+        // memory: as generated while argRequired, and otherwise ">= 0", which always holds.
+        void setSceneGate(RE::TESPackage* argPackage, bool argRequired) {
+            if (!argPackage) {
+                return;
+            }
+            auto* gate = argPackage->packConditions.head->next->next;
+            gate->data.flags.opCode = argRequired ? RE::CONDITION_ITEM_DATA::OpCode::kEqualTo
+                                                  : RE::CONDITION_ITEM_DATA::OpCode::kGreaterThanOrEqualTo;
         }
 
         // The reference argHandle names, only while it still has argFormId.
@@ -295,6 +307,7 @@ namespace chim {
     }
 
     bool OrderQuest::ensureRunning() {
+        syncSceneGate();
         // Start() is asked once per world; the quest then needs a few frames before it runs.
         if (!isQualified()) {
             return false;
@@ -444,6 +457,16 @@ namespace chim {
         return isQualified() && !scrub && !boundActor && !releasedActor && !createdMarker && !binding(ACTOR_ALIAS) && !binding(MARKER_ALIAS);
     }
 
+    void OrderQuest::syncSceneGate() {
+        if (!isQualified()) {
+            return;
+        }
+        const bool required = Config::sceneSafetyEnabled();
+        for (auto* package : {followPackage, waitPackage, sitPackage, followActorPackage, sleepPackage, sleepFallbackPackage}) {
+            setSceneGate(package, required);
+        }
+    }
+
     bool OrderQuest::isEligible(RE::Actor& argActor, bool argOwned) const {
         // Eligible when nothing refuses it.
         return ineligibility(argActor, argOwned) == nullptr;
@@ -468,7 +491,7 @@ namespace chim {
         if (argActor.IsInCombat()) {
             return "in_combat";
         }
-        if (argActor.GetCurrentScene()) {
+        if (Config::sceneSafetyEnabled() && argActor.GetCurrentScene()) {
             return "in_scene";
         }
         if (!hasReadableProcess(argActor)) {
@@ -528,6 +551,7 @@ namespace chim {
     }
 
     bool OrderQuest::keepFirst(RE::Actor& argActor) {
+        syncSceneGate();
         // Only an order CHIM holds is reordered.
         if (!holdsOrder(argActor) || !QuestAliasHelpers::putFirst(argActor, quest)) {
             return false;

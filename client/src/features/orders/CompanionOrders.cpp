@@ -2412,7 +2412,7 @@ namespace chim {
             takenBy = "commanded";
         } else if (actor->IsInCombat()) {
             takenBy = "combat";
-        } else if (actor->GetCurrentScene()) {
+        } else if (Config::sceneSafetyEnabled() && actor->GetCurrentScene()) {
             takenBy = "scene";
         } else if (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) {
             takenBy = "teammate";
