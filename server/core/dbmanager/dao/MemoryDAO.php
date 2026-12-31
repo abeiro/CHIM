@@ -536,14 +536,30 @@ final class MemoryDAO
         int $limit,
         ?array $control = null
     ): array {
+        // The memories are joined to their holders: bankRecallSql() as a join condition runs for every NPC and
+        // memory pair. The outer WHERE must stay the same rule: a bank row counts whatever its plugin's state, any
+        // other source only when usable. npc is MATERIALIZED so settings, cursor and bank flag are read once per NPC.
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            'WITH npc AS ('
-            . 'SELECT n.character_id, n.canonical_name, ' . self::MIDDLE_TERM_CURSOR_SQL . ' AS cursor FROM core_npc n '
+            'WITH npc AS MATERIALIZED ('
+            . 'SELECT n.character_id, n.canonical_name, to_jsonb(n.character_id) AS holder, '
+            . self::MIDDLE_TERM_CURSOR_SQL . ' AS cursor, '
+            . 'COALESCE(' . self::individualFlagSql('n') . ', false) AS individual FROM core_npc n '
             . 'LEFT JOIN core_profiles p ON p.id = n.profile_id '
             . 'WHERE ' . self::middleTermEligibleSql()
+            . '), held AS ('
+            // One row per memory and NPC that remembers it (rememberedBy()): its owner, or else everyone listed.
+            . 'SELECT DISTINCT m.id, m.gamets, m.source_type, m.owner_character_id IS NOT NULL AS owned, '
+            . self::pluginEnabledSql() . ' AS usable, h.holder '
+            . 'FROM core_memory m CROSS JOIN LATERAL ('
+            . 'SELECT to_jsonb(m.owner_character_id) AS holder WHERE m.owner_character_id IS NOT NULL '
+            . 'UNION ALL SELECT e.value FROM jsonb_array_elements(CASE WHEN m.owner_character_id IS NULL '
+            . "AND jsonb_typeof(m.character_ids) = 'array' THEN m.character_ids ELSE '[]'::jsonb END) e) h "
+            . "WHERE m.playthrough_id = :playthrough AND m.status = 'active'"
             . ') SELECT npc.character_id, npc.canonical_name, npc.cursor, COUNT(m.id) AS pending FROM npc '
-            . 'JOIN core_memory m ON m.playthrough_id = :playthrough AND m.gamets > npc.cursor AND '
-            . self::bankRecallSql('npc.character_id')
+            . 'JOIN held m ON m.holder = npc.holder AND m.gamets > npc.cursor '
+            . "WHERE (m.usable AND m.source_type NOT IN ('" . self::SOURCE_CONTEXT . "', '" . self::SOURCE_INDIVIDUAL . "'))"
+            . " OR (npc.individual AND m.source_type = '" . self::SOURCE_INDIVIDUAL . "' AND m.owned)"
+            . " OR (m.usable AND NOT npc.individual AND m.source_type = '" . self::SOURCE_CONTEXT . "')"
             . ' GROUP BY npc.character_id, npc.canonical_name, npc.cursor '
             . 'HAVING COUNT(m.id) >= CASE WHEN npc.cursor < 0 THEN CAST(:minFirst AS integer) ELSE CAST(:minNew AS integer) END '
             . 'ORDER BY MIN(m.gamets), npc.character_id LIMIT :limit',
@@ -1452,8 +1468,16 @@ final class MemoryDAO
         // A forgotten memory (Memories page) is remembered by nobody; its row stays so no worker writes it again.
         // A memory a plugin added is kept while that plugin is disabled or removed, but only recalled while it is enabled.
         return "(m.status = 'active' AND (m.owner_character_id = {$character} OR (m.owner_character_id IS NULL "
-            . "AND m.character_ids @> jsonb_build_array({$character}))) AND (m.plugin_id IS NULL OR EXISTS ("
-            . "SELECT 1 FROM core_plugins x WHERE x.id = m.plugin_id AND x.state = '" . PluginState::Enabled->value . "')))";
+            . "AND m.character_ids @> jsonb_build_array({$character}))) AND " . self::pluginEnabledSql() . ')';
+    }
+
+    /**
+     * Returns the SQL condition for "memory m belongs to no plugin, or to an enabled one".
+     */
+    private static function pluginEnabledSql(): string
+    {
+        return "(m.plugin_id IS NULL OR EXISTS (SELECT 1 FROM core_plugins x WHERE x.id = m.plugin_id AND x.state = '"
+            . PluginState::Enabled->value . "'))";
     }
 
     /**
