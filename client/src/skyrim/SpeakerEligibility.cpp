@@ -31,7 +31,7 @@ namespace chim {
     }
 
     const char* SpeakerEligibility::busyReason(RE::Actor& argActor) {
-        if (!Config::get().sceneSafety) {
+        if (!Config::sceneSafetyEnabled()) {
             return nullptr;
         }
         if (argActor.GetCurrentScene()) {

@@ -2049,7 +2049,7 @@ namespace chim {
     }
 
     bool SpeakerManager::waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
-        if (!Config::get().sceneSafety || argLine.gameLine || argLine.bardSong || argLine.bardPerformance ||
+        if (!Config::sceneSafetyEnabled() || argLine.gameLine || argLine.bardSong || argLine.bardPerformance ||
             argLine.speakerId == SpeechLine::PLAYER_ID || argLine.speakerId == SpeechLine::NARRATOR_ID) {
             return true;
         }
@@ -2092,6 +2092,17 @@ namespace chim {
         }
         spdlog::info("speech_held reason={} utterance_id={} speaker={:08X} wait_seconds={} {}", reason, argLine.utteranceId, argLine.speakerId,
             limit.count(), playbackIds(argLine));
+        // Tell the player why their answer is silent, once for each reply.
+        if (addressed && std::string_view(reason) == "scene" && (argLine.requestId.empty() || argLine.requestId != sceneNoticeRequest)) {
+            sceneNoticeRequest = argLine.requestId;
+            GameTask::add(SKSE::GetTaskInterface(), [speaker = argLine.speakerId]() {
+                if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(speaker)) {
+                    const auto notice = std::format("CHIM: {} is in a scene and cannot answer yet (Scene Safety).",
+                        Text::from(actor->GetDisplayFullName()));
+                    RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+                }
+            });
+        }
         while (reason) {
             bool stopped = false;
             {

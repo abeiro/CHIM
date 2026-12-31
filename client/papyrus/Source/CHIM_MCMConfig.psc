@@ -6,7 +6,7 @@
 ;   mods; a key another CHIM control has is moved after asking, since no two CHIM keys share a code.
 ;   The unmap button unbinds a key.
 ; - On/off settings and numbers (sliders): saved to chim.ini through setConfigFlag and setConfigNumber, and
-;   used from the next time the game starts except for live settings like automatic portraits. The server addresses are not offered here; they are set in
+;   used from the next time the game starts except for live settings like automatic portraits and Scene Safety. The server addresses are not offered here; they are set in
 ;   CHIM Settings or chim.ini.
 ;   chim.dll checks every value against the setting's range, step or allowed form before saving it.
 ; Status rows are not settings and stay read-only.
@@ -600,7 +600,7 @@ endEvent
 
 function ShowDialogue()
 	AddHeaderOption("Scenes")
-	AddFlag("Scene Safety", "Dialogue.SceneSafety", "CHIM waits while an NPC is in a game scene or normal dialogue with you, so it never cuts them off. Leave on unless NPCs stay silent too long.")
+	AddFlag("Scene Safety", "Dialogue.SceneSafety", "CHIM waits while an NPC is in a game scene or normal dialogue with you, so it never cuts them off. Off: NPCs you talk to answer even mid-scene, which may disturb quests. Applies at once.")
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context At Startup", "Chat.ShowRecentContext", "Shows the Recent Context window when the game starts. The CHIM menu and the Context Window key still show or hide it.")
 	AddFlag("Info HUD At Startup", "Menu.ShowInfoHud", "Shows the Info HUD when the game starts: your target, server link, voice, open mic, AI mode and profile. The CHIM menu still turns it on or off.")
@@ -835,7 +835,7 @@ function SaveNumber(int a_option, int a_row, float a_value)
 	SetSliderOptionValue(a_option, value, NumberFormat(rowFormats[a_row], rowZeroTexts[a_row], value))
 endFunction
 
-; An on/off setting. Selecting it saves the other value to chim.ini, for the next game start.
+; An on/off setting. Selecting it saves the other value to chim.ini; chim.dll applies it now or at the next start.
 function AddFlag(string a_label, string a_setting, string a_help)
 	int option = AddToggleOption(a_label, CHIM_Functions.getConfigFlag(a_setting))
 	AddRow(option, ROW_FLAG, a_setting, a_label)

@@ -488,7 +488,7 @@ namespace chim {
         // Scene Safety: an NPC in a game scene or vanilla dialogue acts once it is free, or the action is refused.
         // A load ends the wait; the chain and the actor are checked again by each action when it runs.
         const auto ownerId = ReferenceResolver::parseRid(text(result, "owner_rid"));
-        const char* busy = !argSceneWaited && ownerId && Config::get().sceneSafety ? actorBusyNow(*ownerId) : nullptr;
+        const char* busy = !argSceneWaited && ownerId && Config::sceneSafetyEnabled() ? actorBusyNow(*ownerId) : nullptr;
         if (busy) {
             spdlog::info("dialogue_action_held message_id={} action={} reason={}", argMessageId, action, busy);
             try {
