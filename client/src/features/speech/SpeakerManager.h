@@ -393,6 +393,8 @@ namespace chim {
             std::string   request;
         };
         std::deque<ExpiredReply> expiredSceneReplies;
+        // Worker-owned. The reply the player was last told is waiting for a game scene.
+        std::string sceneNoticeRequest;
 
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();

@@ -1480,7 +1480,7 @@ namespace chim {
         return static_cast<std::int32_t>(chim::Config::defaultKey(*key));
     }
 
-    // Writes one allowlisted on/off setting to chim.ini. Only automatic portraits apply immediately here.
+    // Writes one allowlisted on/off setting to chim.ini. Automatic portraits and Scene Safety apply immediately.
     bool Papyrus::setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
         const auto found = std::ranges::find_if(FLAG_SETTINGS, [&argSetting](const auto& argEntry) { return sameName(argEntry.name, argSetting); });
         if (found == std::end(FLAG_SETTINGS)) {
@@ -1492,10 +1492,14 @@ namespace chim {
             return false;
         }
         savedFlags.store(name, argValue);
-        const bool live = sameName(name, "Vision.AutoPortraits");
-        if (live) {
+        const bool portraits = sameName(name, "Vision.AutoPortraits");
+        const bool sceneSafety = sameName(name, "Dialogue.SceneSafety");
+        if (portraits) {
             AutoPortraits::get().setAutomatic(argValue);
+        } else if (sceneSafety) {
+            chim::Config::setSceneSafety(argValue);
         }
+        const bool live = portraits || sceneSafety;
         spdlog::info("papyrus_config_flag_saved setting={} value={} applies={}", name, argValue, live ? "now" : "next_start");
         return true;
     }

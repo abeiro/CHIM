@@ -183,8 +183,9 @@ namespace chim {
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
-        // [Dialogue] SceneSafety: CHIM lines and actions wait for an NPC that is in a game scene or in vanilla
-        // dialogue with the player, and never silence such an NPC's own voice (SpeakerEligibility::busyInGame).
+        // [Dialogue] SceneSafety as read at startup: CHIM lines and actions wait for an NPC that is in a game scene
+        // or in vanilla dialogue with the player, and never silence such an NPC's own voice. Readers that act on
+        // it use sceneSafetyEnabled(), which the MCM changes at once.
         bool sceneSafety = true;
 
         // [Audio]: how AI voice lines are played. 100% dropoff keeps the original CHIM distance curve.
@@ -305,6 +306,16 @@ namespace chim {
         // sections and keys are ignored. Each outcome is written to the log.
         static void load(const std::filesystem::path& argPath, bool argVr);
 
+        // Any thread: whether Scene Safety applies now.
+        static bool sceneSafetyEnabled() {
+            return liveSceneSafety.load(std::memory_order_relaxed);
+        }
+
+        // Any thread: turns Scene Safety on or off from now on. Lines and actions already waiting notice it.
+        static void setSceneSafety(bool argEnabled) {
+            liveSceneSafety.store(argEnabled, std::memory_order_relaxed);
+        }
+
         // Any thread: the DirectInput code argKey uses now, 0 when it has none.
         static std::uint32_t key(Hotkey argKey);
 
@@ -396,6 +407,8 @@ namespace chim {
 
         // The live code of every Hotkey, written by load and setKey, read by the input sinks.
         static inline std::array<std::atomic<std::uint32_t>, static_cast<std::size_t>(Hotkey::Count)> liveKeys{};
+        // The live Scene Safety setting, written by load and setSceneSafety.
+        static inline std::atomic<bool> liveSceneSafety{true};
         // The chim.ini load read, which writeIniValue rewrites.
         static inline std::filesystem::path iniPath;
     };

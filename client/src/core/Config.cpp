@@ -538,6 +538,7 @@ namespace chim {
                 config.playerMood = lower(value);
             } else if (section == "dialogue" && key == "scenesafety") {
                 config.sceneSafety = flag(value);
+                setSceneSafety(config.sceneSafety);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, "Audio.Volume", config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {

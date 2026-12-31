@@ -185,7 +185,11 @@ namespace chim {
         // anchor), or 0 when alias 1 holds nothing CHIM created.
         RE::FormID createdPointId() const { return createdMarker ? createdMarker.formId : 0; }
 
-        // True when argActor may take a new order now: loaded, enabled, alive, in no combat or scene,
+        // Game thread: makes this slot's packages follow Scene Safety. On, they run only while the actor is in no
+        // game scene, as generated; off, a scene does not stop them. ensureRunning() and keepFirst() call it.
+        void syncSceneGate();
+
+        // True when argActor may take a new order now: loaded, enabled, alive, in no combat or (under Scene Safety) scene,
         // not commanded, with an AI process, in no other quest's alias (unless admitsForeign(): under a
         // priority-100 quest CHIM's entry is put first, so a follower framework's or a home mod's alias is allowed) and
         // running no CHIM package. Under a lower-priority quest no player teammate is eligible.

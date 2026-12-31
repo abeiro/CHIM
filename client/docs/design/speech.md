@@ -157,7 +157,8 @@ attenuation) and `_bfa_dialogue`.
    `kPreLoadGame` and `kNewGame`, and the co-save record `VMUT` lists bases muted at save time so a
    save made mid-line restores them on load. NPC registration and the voice export read the original
    voice, never the silent one. Not muted: the player and the narrator.
-   Scene Safety (`[Dialogue] SceneSafety`, default 1, 2026-12-16): an NPC in a game scene, or the NPC the
+   Scene Safety (`[Dialogue] SceneSafety`, default 1, 2026-12-16; the MCM applies a change at once, and
+   a reply to the player held for a scene shows one HUD notice naming the NPC, 2026-12-31): an NPC in a game scene, or the NPC the
    player has vanilla dialogue open with, is never muted, and a vanilla line such an NPC begins while
    muted is kept and its voice given back. An AI line whose NPC speaker or NPC listener is busy that way
    waits before it starts: 10 seconds for a line the NPC started on its own, 60 for a reply to the
