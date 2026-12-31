@@ -1596,6 +1596,8 @@ final class BglDriveTest extends TestCase
         self::assertMatchesRegularExpression('/Lydia can also sell belongings\..*\n- Potion x1, \d+ gold each/', $talk);
         self::assertStringContainsString('Lydia offers the service when', $talk);
         self::assertStringContainsString("Farengar keeps no shop", $talk);
+        // What was sold in an earlier talk but is not carried must not be sold again.
+        self::assertStringContainsString('Farengar has nothing else to sell.', $talk);
         self::assertStringContainsString('- Pickaxe x2, 15 gold each', $talk);
         $decision = $completion->promptText(2);
         self::assertStringContainsString('## Farengar', $decision);

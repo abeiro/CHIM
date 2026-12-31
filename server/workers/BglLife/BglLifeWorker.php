@@ -1776,7 +1776,7 @@ final class BglLifeWorker implements WorkerInterface
         if ($peer !== null) {
             $messages[array_key_last($messages)]['content'] .= "\n{$partner} is no merchant: listed under \"Merchants here\" are only "
                 . "{$partner}'s own belongings and gold. Buy from or sell to {$partner} (\"from\": \"{$partner}\") only what "
-                . "{$partner} agreed to in that talk.";
+                . "{$partner} agreed to in that talk. Only an item in that list can be bought from {$partner}, whatever was said.";
         }
         if ($service) {
             $messages[array_key_last($messages)]['content'] .= "\nOne more action fits here: {\"name\": \"service\", \"reason\": \"...\"}: "
@@ -2086,7 +2086,8 @@ final class BglLifeWorker implements WorkerInterface
             $goods = $this->economy()->goodsLines($peer, $orders, BglConversation::STOCK_GOODS);
             $notes[] = "{$second} keeps no shop and has no stock beyond their own belongings. " . ($goods === []
                 ? "{$second} carries nothing to sell."
-                : "{$second} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods));
+                : "{$second} carries these and sells one only if willing, at these prices:\n" . implode("\n", $goods)
+                    . "\n{$second} has nothing else to sell. An earlier talk or memory that says otherwise was a mistake.");
             $own = $input['inventory'] === null ? [] : $this->economy()->saleLines($input['inventory'], BglConversation::STOCK_GOODS);
             if ($own !== []) {
                 $notes[] = ($job === null ? '' : "{$first} can also sell belongings. ") . "{$first} carries these and could sell one "
