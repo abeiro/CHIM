@@ -1,17 +1,19 @@
 // The Background Life navmesh graph: read from the plugin files on a worker thread and uploaded to the server. See
 // BglNavGraph.h.
 #include "features/bgl/BglNavGraph.h"
+#include "core/Config.h"
 #include "features/bgl/NavmeshLinks.h"
 #include "net/ApiClient.h"
 #include "skyrim/PluginForms.h"
 
 #include <nlohmann/json.hpp>
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <format>
-#include <fstream>
 #include <numeric>
 #include <system_error>
 #include <unordered_set>
@@ -21,15 +23,11 @@ namespace chim {
     namespace {
         using Clock = std::chrono::steady_clock;
 
-        constexpr std::uint32_t CACHE_MAGIC = 0x5641'4E43;  // "CNAV"
-        // Bounds of a cache file, so a damaged one is refused rather than read past.
-        constexpr std::uint32_t MAX_CACHE_LINKS = 4096;
-
         double millisecondsSince(Clock::time_point argStart) {
             return std::chrono::duration<double, std::milli>(Clock::now() - argStart).count();
         }
 
-        // FNV-1a, 64 bits: the cache key and the graph signature. Not a security hash; both only tell versions apart.
+        // FNV-1a, 64 bits: the graph signature. Not a security hash; it only tells versions apart.
         std::uint64_t fnv(std::string_view argText, std::uint64_t argHash = 0xcbf29ce484222325ull) {
             for (const unsigned char character : argText) {
                 argHash = (argHash ^ character) * 0x100000001b3ull;
@@ -42,95 +40,6 @@ namespace chim {
             char       buffer[24];
             const auto end = std::to_chars(buffer, buffer + sizeof(buffer), argValue).ptr;
             argOut.append(buffer, end);
-        }
-
-        // The key of the load order's file links: each plugin's name, size and time in load order. Empty when a file
-        // cannot be read, so the links are read again and not saved.
-        std::string cacheKey(const std::vector<std::string>& argNames, const std::vector<std::filesystem::path>& argPaths) {
-            std::string key;
-            for (std::size_t index = 0; index < argPaths.size(); ++index) {
-                std::error_code error;
-                const auto      size = std::filesystem::file_size(argPaths[index], error);
-                if (error) {
-                    return {};
-                }
-                const auto time = std::filesystem::last_write_time(argPaths[index], error);
-                if (error) {
-                    return {};
-                }
-                key += std::format("{}|{}|{};", NavmeshLinks::lowerName(argNames[index]), size, time.time_since_epoch().count());
-            }
-            return key;
-        }
-
-        // Reads the cache file; nothing when it is missing, damaged, of another version or of another load order.
-        std::optional<BglNavGraph::Navmeshes> readCache(const std::filesystem::path& argFile, std::uint64_t argKey) {
-            std::ifstream file(argFile, std::ios::binary);
-            if (!file) {
-                return std::nullopt;
-            }
-            const auto read = [&file](auto& argValue) { return static_cast<bool>(file.read(reinterpret_cast<char*>(&argValue), sizeof(argValue))); };
-            std::uint32_t magic = 0;
-            std::uint32_t version = 0;
-            std::uint64_t key = 0;
-            std::uint32_t count = 0;
-            std::uint32_t doorLinks = 0;
-            if (!read(magic) || !read(version) || !read(key) || !read(count) || !read(doorLinks) || magic != CACHE_MAGIC
-                || version != BglNavGraph::CACHE_VERSION || key != argKey || count > BglNavGraph::MAX_NODES) {
-                return std::nullopt;
-            }
-            BglNavGraph::Navmeshes navmeshes;
-            navmeshes.doorLinks = doorLinks;
-            navmeshes.list.resize(count);
-            for (auto& navmesh : navmeshes.list) {
-                std::uint32_t interior = 0;
-                std::uint32_t size = 0;
-                if (!read(navmesh.id) || !read(navmesh.frame) || !read(interior) || !read(navmesh.x) || !read(navmesh.y) || !read(navmesh.z)
-                    || !read(size) || size > MAX_CACHE_LINKS) {
-                    return std::nullopt;
-                }
-                navmesh.interior = interior != 0;
-                navmesh.links.resize(size);
-                if (size > 0 && !file.read(reinterpret_cast<char*>(navmesh.links.data()), static_cast<std::streamsize>(size * sizeof(std::uint32_t)))) {
-                    return std::nullopt;
-                }
-            }
-            return navmeshes;
-        }
-
-        // Writes the cache file whole under another name first, so a failed write never leaves a damaged cache.
-        void writeCache(const std::filesystem::path& argFile, std::uint64_t argKey, const BglNavGraph::Navmeshes& argNavmeshes) {
-            const auto partial = std::filesystem::path(argFile).concat(".part");
-            {
-                std::ofstream file(partial, std::ios::binary | std::ios::trunc);
-                const auto    write = [&file](const auto& argValue) { file.write(reinterpret_cast<const char*>(&argValue), sizeof(argValue)); };
-                write(CACHE_MAGIC);
-                write(BglNavGraph::CACHE_VERSION);
-                write(argKey);
-                write(static_cast<std::uint32_t>(argNavmeshes.list.size()));
-                write(static_cast<std::uint32_t>(argNavmeshes.doorLinks));
-                for (const auto& navmesh : argNavmeshes.list) {
-                    const auto size = static_cast<std::uint32_t>(std::min<std::size_t>(navmesh.links.size(), MAX_CACHE_LINKS));
-                    write(navmesh.id);
-                    write(navmesh.frame);
-                    write(static_cast<std::uint32_t>(navmesh.interior));
-                    write(navmesh.x);
-                    write(navmesh.y);
-                    write(navmesh.z);
-                    write(size);
-                    file.write(reinterpret_cast<const char*>(navmesh.links.data()), static_cast<std::streamsize>(size * sizeof(std::uint32_t)));
-                }
-                if (!file) {
-                    spdlog::warn("bgl_nav_links_cache_failed reason=write file={}", argFile.string());
-                    return;
-                }
-            }
-            std::error_code error;
-            std::filesystem::rename(partial, argFile, error);
-            if (error) {
-                spdlog::warn("bgl_nav_links_cache_failed reason=rename error={}", error.message());
-                std::filesystem::remove(partial, error);
-            }
         }
 
         // The root of argNode's connected part, halving paths on the way.
@@ -158,6 +67,10 @@ namespace chim {
                 return;
             }
             started = true;
+        }
+        if (!Config::get().bglNavGraph) {
+            spdlog::info("bgl_nav_graph_off reason=config");
+            return;
         }
         const auto began = Clock::now();
         auto*      data = RE::TESDataHandler::GetSingleton();
@@ -201,7 +114,11 @@ namespace chim {
     }
 
     void BglNavGraph::run(std::stop_token argStop, Input argInput) {
-        // Build once, then check and upload for each server that becomes ready.
+        // Build once, then check and upload for each server that becomes ready. Reading the plugins can take minutes, so
+        // the thread gives way to every thread of the game.
+        if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST)) {
+            spdlog::warn("bgl_nav_graph_priority_failed code={}", GetLastError());
+        }
         const auto began = Clock::now();
         const auto graph = navmeshes(argInput, argStop);
         if (!graph || argStop.stop_requested() || !build(argInput, *graph)) {
@@ -224,16 +141,8 @@ namespace chim {
     }
 
     std::optional<BglNavGraph::Navmeshes> BglNavGraph::navmeshes(const Input& argInput, std::stop_token argStop) {
-        // A cache of the same plugins, sizes and times is used as it is; otherwise every plugin is read and the cache saved.
+        // Every plugin that changed since the cache was saved is read again; the rest come from the cache.
         const auto began = Clock::now();
-        const auto key = cacheKey(argInput.pluginNames, argInput.pluginPaths);
-        const auto keyHash = fnv(key);
-        if (!key.empty() && argInput.cacheFile) {
-            if (auto cached = readCache(*argInput.cacheFile, keyHash)) {
-                spdlog::info("bgl_nav_links_cached navmeshes={} ms={:.0f}", cached->list.size(), millisecondsSince(began));
-                return cached;
-            }
-        }
         std::vector<NavmeshLinks::Plugin>                         plugins;
         std::unordered_map<std::string, NavmeshLinks::LoadSlot> slots;
         for (std::size_t index = 0; index < argInput.pluginNames.size(); ++index) {
@@ -242,7 +151,7 @@ namespace chim {
         for (const auto& [name, slot] : argInput.slots) {
             slots[name] = {slot.first, slot.second};
         }
-        const auto result = NavmeshLinks::read(plugins, slots, argStop);
+        const auto result = NavmeshLinks::read(plugins, slots, argInput.cacheFile.value_or(std::filesystem::path{}), argStop);
         if (result.stopped) {
             return std::nullopt;
         }
@@ -275,12 +184,9 @@ namespace chim {
                 }
             }
         }
-        spdlog::info("bgl_nav_links_read plugins={} failed_plugins={} navmeshes={} navmesh_records={} failed_records={} load_doors={} door_links={} ms={:.0f}",
-            result.pluginsRead, result.pluginsFailed, graph.list.size(), result.navmeshRecords, result.recordsFailed, result.teleports.size(), graph.doorLinks,
+        spdlog::info("bgl_nav_links_read plugins={} cached_plugins={} failed_plugins={} navmeshes={} navmesh_records={} failed_records={} load_doors={} door_links={} ms={:.0f}",
+            result.pluginsRead, result.pluginsCached, result.pluginsFailed, graph.list.size(), result.navmeshRecords, result.recordsFailed, result.teleports.size(), graph.doorLinks,
             millisecondsSince(began));
-        if (!key.empty() && argInput.cacheFile && result.pluginsFailed == 0) {
-            writeCache(*argInput.cacheFile, keyHash, graph);
-        }
         return graph;
     }
 
