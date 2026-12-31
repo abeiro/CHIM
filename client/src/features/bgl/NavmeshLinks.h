@@ -3,8 +3,12 @@
 // subrecord) and where each load door leads (REFR records, XTEL subrecord). The game builds its navigation map only
 // when it first needs it, so the map is empty at data load, and it keeps a navmesh's own links only while its cell is
 // loaded; without the NAVM links the land splits into thousands of islands. The files are read by skqe
-// (github.com/cecell/skyrim-query-engine, GPL-3.0), linked into chim.dll; nothing here parses plugin bytes. No game
-// code: every input is plain data the game thread collected.
+// (github.com/cecell/skyrim-query-engine, GPL-3.0), linked into chim.dll. NVMI entries are decoded by skqe; from NVNM
+// and XTEL only the FormIDs are taken, out of the subrecord bytes, because decoding every vertex and triangle of
+// every navmesh is far too slow. No game code: every input is plain data the game thread collected.
+//
+// What each plugin holds is cached with the FormIDs as the file stores them, keyed by the plugin's name, size and time,
+// so only a changed plugin is read again, whatever happens to the rest of the load order.
 //
 // The same reader also gives the editor IDs of factions and locations (FACT and LCTN records, EDID subrecord) for
 // PluginEditorIds: the game drops editor IDs at load unless a mod such as po3 Tweaks keeps them.
@@ -19,7 +23,7 @@
 #include <vector>
 
 namespace chim {
-    // Stateless reader. read() blocks for seconds; call it on a worker thread only.
+    // Stateless reader. read() blocks for seconds, or minutes without a cache; call it on a worker thread only.
     class NavmeshLinks {
     public:
         // Where one plugin's records land in the running game: FormID = base | (local FormID & mask).
@@ -57,6 +61,8 @@ namespace chim {
             // Each load door reference and the door reference it leads to.
             std::unordered_map<std::uint32_t, std::uint32_t> teleports;
             std::size_t pluginsRead = 0;
+            // Plugins among pluginsRead that came from the cache.
+            std::size_t pluginsCached = 0;
             std::size_t navmeshRecords = 0;
             // Plugins that could not be opened and records that could not be decoded; they add nothing.
             std::size_t pluginsFailed = 0;
@@ -69,7 +75,10 @@ namespace chim {
         // or door reference replaces an earlier one; a deleted NAVM record removes the navmesh's links and a deleted or
         // changed door reference without XTEL its destination. argSlots holds each loaded plugin by lower-case name;
         // anything in or linking to a plugin that is not loaded is dropped.
-        static Result read(const std::vector<Plugin>& argPlugins, const std::unordered_map<std::string, LoadSlot>& argSlots, std::stop_token argStop);
+        // argCacheFile, when not empty, holds what each unchanged plugin gave the last time; it is rewritten while plugins
+        // are being read, so a game closed halfway does not start again from nothing.
+        static Result read(const std::vector<Plugin>& argPlugins, const std::unordered_map<std::string, LoadSlot>& argSlots, const std::filesystem::path& argCacheFile,
+            std::stop_token argStop);
 
         // The editor IDs of the factions and locations of the load order, by runtime FormID.
         struct EditorIds {

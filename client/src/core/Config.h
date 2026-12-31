@@ -188,6 +188,9 @@ namespace chim {
         // it use sceneSafetyEnabled(), which the MCM changes at once.
         bool sceneSafety = true;
 
+        // [BackgroundLife] NavGraph: build the navmesh graph for real travel times; off keeps the straight distance.
+        bool bglNavGraph = true;
+
         // [Audio]: how AI voice lines are played. 100% dropoff keeps the original CHIM distance curve.
         struct Audio {
             float volume = 100.0f;           // Volume, percent (old _sound_volume)

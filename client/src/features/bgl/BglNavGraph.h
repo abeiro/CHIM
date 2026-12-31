@@ -6,8 +6,8 @@
 // still empty at kDataLoaded. Nodes are the navmeshes of the navigation map (NAVI) merged across the load order: each
 // one's approximate centre and the worldspace or interior cell it is in. Edges are the navigation map's own links, the
 // edge links of every navmesh record (NAVM), and doors: a navmesh with a door is joined to the navmesh of the door it
-// leads to (REFR XTEL). The result is cached in the SKSE log folder, keyed by the load order and each plugin's size and
-// time, so a later start with the same plugins skips the reading.
+// leads to (REFR XTEL). What each plugin gave is cached in the SKSE log folder, keyed by its name, size and time, so a
+// later start reads only the plugins that changed.
 //
 // Once a compatible server is connected the graph's signature is checked, and the graph uploaded when the server does
 // not have it. Any failure leaves the server without a graph for this load order, and travel keeps the straight
@@ -34,8 +34,6 @@ namespace chim {
         static constexpr auto UPLOAD_PATH = "/api/v1/bgl/nav-graph";
         // The navmesh cache, in the SKSE log folder.
         static constexpr auto CACHE_FILE = "chim_navmesh_links.bin";
-        // 1 held only the NAVM edge links; 2 holds the whole navmesh list.
-        static constexpr std::uint32_t CACHE_VERSION = 2;
         // Largest graph sent: the server refuses more (BglRoutes::MAX_NODES, MAX_EDGES, MAX_FRAMES).
         static constexpr std::size_t MAX_NODES = 100000;
         static constexpr std::size_t MAX_EDGES = 400000;
@@ -67,7 +65,7 @@ namespace chim {
             std::vector<std::uint32_t> links;
         };
 
-        // The graph's nodes and how many links its doors gave, as read or cached.
+        // The graph's nodes and how many links its doors gave.
         struct Navmeshes {
             std::vector<Navmesh> list;
             std::size_t          doorLinks = 0;
@@ -87,8 +85,8 @@ namespace chim {
         // The worker: builds the graph, then uploads it each time a server becomes ready.
         void run(std::stop_token argStop, Input argInput);
 
-        // Returns the navmeshes of the load order with all their links from the cache, or reads them from the plugin
-        // files and saves the cache; empty on failure.
+        // Returns the navmeshes of the load order with all their links, from the plugin files and the cache; empty when
+        // stopped.
         std::optional<Navmeshes> navmeshes(const Input& argInput, std::stop_token argStop);
 
         // Builds the upload body and its signature from the navmeshes and their links; false when the graph is empty or

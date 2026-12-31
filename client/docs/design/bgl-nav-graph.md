@@ -32,12 +32,15 @@ kDataLoaded (Game Lab run 20261216T221520901Z-f269da8e: `bgl_nav_graph_unavailab
 On Skyrim.esm the result has 15,462 nodes and joins Tamriel into one part of about 9,300 navmeshes (9,140 without the
 door links); with the four DLC files, 18,760 nodes.
 
+`[BackgroundLife] NavGraph=0` in `chim.ini` skips the whole feature: nothing is read or uploaded
+(`bgl_nav_graph_off reason=config`).
+
 ## Threads
 
 1. **Game thread, kDataLoaded** (`BglNavGraph::start()`): lists the load order with each plugin's FormID slot
    (`PluginForms::formId`, light plugins and VR included). Plain data only leaves this step.
 2. **Worker thread**: reads the NAVI, NAVM and REFR records of every plugin (`NavmeshLinks`, about 34 s for Skyrim.esm
-   and the four DLC files), or takes the result from the cache; builds the graph; then waits for a compatible server.
+   and the four DLC files), or takes the unchanged ones from the cache; builds the graph; then waits for a compatible server.
 3. **Each compatible handshake** (`ServerHandshake` calls `onServerReady()`): the worker sends
    `{"type": "bgl.nav.graph.check", "signature"}`; when the server answers `known: false` it sends the graph. Both go
    through `ApiClient::postNavGraph`, outside the ordered request queue, so dialogue never waits behind them.
@@ -47,10 +50,14 @@ refuses) leaves the server without this graph, and travel keeps the straight dis
 
 ## Cache
 
-`chim_navmesh_links.bin` in the SKSE log folder holds the navmeshes of one load order with all their links (NAVI,
-NAVM and doors), version 2. Its key is the plugin names in load order with each file's size and write time; any change
-reads the files again. A version 1 file (NAVM links only) is ignored and replaced. A load order with a plugin that could
-not be read is not cached.
+`chim_navmesh_links.bin` in the SKSE log folder holds, for each plugin, what its NAVI, NAVM and REFR records give,
+with the FormIDs as the file stores them (version 3). An entry is keyed by the plugin's name, size and write time, so
+only a changed or new plugin is read again, even when the load order changes around it. The graph is merged from the
+entries at every start. The file is saved every 10 s while plugins are being read, so a game closed halfway does not
+start again from nothing. A plugin that could not be opened is not cached. Versions 1 and 2 are ignored and replaced.
+
+The worker runs at the lowest thread priority. From NVNM and XTEL only the FormIDs are read, straight from the
+subrecord bytes; skqe decodes the NVMI entries.
 
 ## Upload
 
@@ -70,8 +77,8 @@ gives about 0.5 MB (15,462 nodes); with the DLC and a large mod list about 1 MB.
 ## Log lines
 
 - `bgl_nav_graph_start plugins= ms=`: the game-thread step.
-- `bgl_nav_links_read plugins= failed_plugins= navmeshes= navmesh_records= failed_records= load_doors= door_links= ms=`
-  or `bgl_nav_links_cached navmeshes= ms=`: the plugin files or the cache.
+- `bgl_nav_links_read plugins= cached_plugins= failed_plugins= navmeshes= navmesh_records= failed_records= load_doors= door_links= ms=`:
+  `cached_plugins` were not read again.
 - `bgl_nav_graph_built nodes= frames= edges= door_links= components= largest= tamriel_largest= tamriel_nodes=`:
   `tamriel_largest` should be close to `tamriel_nodes`.
 - `bgl_nav_graph_ready signature= bytes= ms=`, then `bgl_nav_graph_known` or `bgl_nav_graph_uploaded`.
@@ -79,5 +86,5 @@ gives about 0.5 MB (15,462 nodes); with the DLC and a large mod list about 1 MB.
 ## Third-party code
 
 skqe (Cecell, GPL-3.0) is linked into chim.dll as a library, with the bsa-reader and beth-asset-metadata libraries it
-builds (GPL-3.0) and SQLite (public domain); see `THIRD_PARTY_NOTICES.md`. Only the NAVM.NVNM, NAVI.NVMI and REFR.XTEL
-patterns of skqe's catalog are built into the DLL, at configure time.
+builds (GPL-3.0) and SQLite (public domain); see `THIRD_PARTY_NOTICES.md`. Only the NAVI.NVMI pattern of
+skqe's catalog is built into the DLL, at configure time.

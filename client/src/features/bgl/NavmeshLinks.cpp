@@ -9,9 +9,15 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <exception>
+#include <format>
+#include <fstream>
 #include <memory>
 #include <optional>
+#include <system_error>
+#include <type_traits>
 #include <utility>
 
 namespace chim {
@@ -19,31 +25,27 @@ namespace chim {
         // Record flag of a deleted record.
         constexpr std::uint32_t DELETED_FLAG = 0x20;
 
-        // skqe's pattern catalog reduced to the three subrecords read here (the full catalog is 1.2 MB). The pattern
-        // text is skqe's own, copied in by the build. A failure leaves the catalog without it, and every record of that
-        // kind then fails.
+        // skqe's pattern catalog reduced to the one subrecord it decodes here (the full catalog is 1.2 MB). The pattern
+        // text is skqe's own, copied in by the build. A failure leaves the catalog without it, and every NAVI record
+        // then gives nothing.
         const skqe::PatternCatalog& catalog() {
             static const skqe::PatternCatalog patterns = [] {
                 skqe::PatternCatalog result;
-                for (const auto& [key, pattern] : {std::pair{"NAVM.NVNM", NAVMESH_NVNM_PATTERN}, std::pair{"NAVI.NVMI", NAVMESH_NVMI_PATTERN},
-                         std::pair{"REFR.XTEL", NAVMESH_XTEL_PATTERN}}) {
-                    std::string error;
-                    if (!result.Override(key, pattern, &error)) {
-                        spdlog::warn("bgl_nav_links_pattern_failed key={} error={}", key, error);
-                    }
+                std::string          error;
+                if (!result.Override("NAVI.NVMI", NAVMESH_NVMI_PATTERN, &error)) {
+                    spdlog::warn("bgl_nav_links_pattern_failed key=NAVI.NVMI error={}", error);
                 }
                 return result;
             }();
             return patterns;
         }
 
-        // The runtime FormID of a FormID stored in argPlugin (its master index in the top byte), or nothing when the
-        // plugin it names is not loaded.
-        std::optional<std::uint32_t> runtimeId(const skqe::Plugin& argPlugin, const std::string& argOwnName, std::uint32_t argStored,
+        // The runtime FormID of a FormID stored in a plugin (its master index in the top byte, argMasters lower-case), or
+        // nothing when the plugin it names is not loaded.
+        std::optional<std::uint32_t> runtimeId(const std::vector<std::string>& argMasters, const std::string& argOwnName, std::uint32_t argStored,
             const std::unordered_map<std::string, NavmeshLinks::LoadSlot>& argSlots) {
-            const auto& masters = argPlugin.masters();
             const auto  index = argStored >> 24;
-            const auto  owner = index < masters.size() ? NavmeshLinks::lowerName(masters[index]) : argOwnName;
+            const auto& owner = index < argMasters.size() ? argMasters[index] : argOwnName;
             const auto  slot = argSlots.find(owner);
             if (slot == argSlots.end()) {
                 return std::nullopt;
@@ -51,7 +53,7 @@ namespace chim {
             return slot->second.base | (argStored & 0x00FFFFFFu & slot->second.mask);
         }
 
-        // A decoded FormID field (already a runtime FormID), or 0 when it is missing, null or of a plugin not loaded.
+        // A decoded FormID field, or 0 when it is missing or null.
         std::uint32_t formIdOf(const skqe::Value& argValue, std::string_view argKey) {
             const auto* field = argValue.Find(argKey);
             return field && field->kind() == skqe::Value::Kind::Int ? static_cast<std::uint32_t>(field->AsInt()) : 0u;
@@ -63,9 +65,8 @@ namespace chim {
             return field && field->kind() == skqe::Value::Kind::Float ? static_cast<float>(field->AsFloat()) : 0.0f;
         }
 
-        // The FormIDs under argKey of each item of the list argList (such as edge_links[].navmesh), without 0 and
-        // argSelf, each once.
-        std::vector<std::uint32_t> formIdsOf(const skqe::Value& argValue, std::string_view argList, std::string_view argKey, std::uint32_t argSelf) {
+        // The FormIDs under argKey of each item of the list argList (such as edge_links[].navmesh), without 0.
+        std::vector<std::uint32_t> formIdsOf(const skqe::Value& argValue, std::string_view argList, std::string_view argKey) {
             std::vector<std::uint32_t> ids;
             const auto*                list = argValue.Find(argList);
             if (!list || list->kind() != skqe::Value::Kind::List) {
@@ -73,16 +74,129 @@ namespace chim {
             }
             for (const auto& item : list->Items()) {
                 const auto id = formIdOf(item, argKey);
-                if (id != 0 && id != argSelf && std::find(ids.begin(), ids.end(), id) == ids.end()) {
+                if (id != 0) {
                     ids.push_back(id);
                 }
             }
             return ids;
         }
 
-        // Reads the NAVM, NAVI and REFR records of one plugin into argResult; false when the plugin could not be opened.
-        bool readPlugin(const NavmeshLinks::Plugin& argPlugin, const std::unordered_map<std::string, NavmeshLinks::LoadSlot>& argSlots,
-            NavmeshLinks::Result& argResult, std::stop_token argStop) {
+        // What one plugin's records give the graph, with every FormID as the file stores it (master index in the top
+        // byte). Nothing here depends on the load order, so it stays valid while the file does.
+        struct NavmeshRecord {
+            std::uint32_t              id = 0;
+            bool                       deleted = false;
+            std::vector<std::uint32_t> links;
+        };
+
+        struct NavigationEntry {
+            std::uint32_t              navmesh = 0;
+            std::uint32_t              world = 0;
+            std::uint32_t              cell = 0;
+            float                      x = 0.0f;
+            float                      y = 0.0f;
+            float                      z = 0.0f;
+            std::vector<std::uint32_t> links;
+            std::vector<std::uint32_t> doors;
+        };
+
+        struct DoorRecord {
+            std::uint32_t door = 0;
+            std::uint32_t leadsTo = 0;  // 0: deleted, or no XTEL
+        };
+
+        struct PluginRecords {
+            std::vector<std::string>     masters;  // lower-case
+            std::vector<NavmeshRecord>   navmeshes;
+            std::vector<NavigationEntry> navigation;
+            std::vector<DoorRecord>      doors;
+            std::uint32_t                recordsFailed = 0;
+        };
+
+        // One plugin's cache entry: the file it was read from, and what it gave.
+        struct CacheEntry {
+            std::uint64_t size = 0;
+            std::int64_t  time = 0;
+            PluginRecords records;
+        };
+
+        using Cache = std::unordered_map<std::string, CacheEntry>;  // by lower-case plugin name
+
+        constexpr std::uint32_t CACHE_MAGIC = 0x5641'4E43;  // "CNAV"
+        // 1 and 2 held the merged graph of one load order; 3 holds each plugin's records.
+        constexpr std::uint32_t CACHE_VERSION = 3;
+        // How often the cache is saved while plugins are being read.
+        constexpr auto CACHE_SAVE_INTERVAL = std::chrono::seconds(10);
+
+        // The little-endian number at argOffset of a subrecord; the caller checks the bounds.
+        std::uint32_t numberAt(const std::uint8_t* argBytes, std::size_t argOffset) {
+            std::uint32_t value = 0;
+            std::memcpy(&value, argBytes + argOffset, sizeof(value));
+            return value;
+        }
+
+        // The first argSig subrecord of a record's body, or nothing. Walks the headers only, so it copies and decodes
+        // nothing. An XXXX subrecord gives the size of the one after it (large navmeshes).
+        std::optional<std::pair<const std::uint8_t*, std::size_t>> subrecordOf(const std::uint8_t* argBody, std::size_t argSize, std::string_view argSig) {
+            std::size_t largeSize = 0;
+            for (std::size_t offset = 0; offset + 6 <= argSize;) {
+                const std::string_view sig(reinterpret_cast<const char*>(argBody + offset), 4);
+                std::size_t            length = argBody[offset + 4] | (static_cast<std::size_t>(argBody[offset + 5]) << 8);
+                offset += 6;
+                if (largeSize != 0) {
+                    length = largeSize;
+                    largeSize = 0;
+                }
+                if (length > argSize - offset) {
+                    break;
+                }
+                if (sig == "XXXX" && length >= 4) {
+                    largeSize = numberAt(argBody + offset, 0);
+                } else if (sig == argSig) {
+                    return std::pair{argBody + offset, length};
+                }
+                offset += length;
+            }
+            return std::nullopt;
+        }
+
+        // The navmeshes an NVNM subrecord's edge links lead to; false when it is shorter than its counts say. Layout
+        // (skqe's NAVM.NVNM pattern): 16 bytes of version, hash and parent, then the vertices (12 bytes each), the
+        // triangles (16 bytes each) and the edge links (10 bytes each, the navmesh at byte 4), each list after its
+        // 32-bit count.
+        bool edgeLinksOf(const std::uint8_t* argBytes, std::size_t argSize, std::vector<std::uint32_t>& argLinks) {
+            std::size_t offset = 16;
+            for (const std::size_t stride : {std::size_t{12}, std::size_t{16}}) {
+                if (offset > argSize || argSize - offset < 4) {
+                    return false;
+                }
+                const std::size_t count = numberAt(argBytes, offset);
+                offset += 4;
+                if (count > (argSize - offset) / stride) {
+                    return false;
+                }
+                offset += count * stride;
+            }
+            if (argSize - offset < 4) {
+                return false;
+            }
+            const std::size_t count = numberAt(argBytes, offset);
+            offset += 4;
+            if (count > (argSize - offset) / 10) {
+                return false;
+            }
+            for (std::size_t index = 0; index < count; ++index) {
+                const auto id = numberAt(argBytes, offset + index * 10 + 4);
+                if (id != 0 && std::find(argLinks.begin(), argLinks.end(), id) == argLinks.end()) {
+                    argLinks.push_back(id);
+                }
+            }
+            return true;
+        }
+
+        // Reads the NAVM, NAVI and REFR records of one plugin into argRecords; false when the plugin could not be opened.
+        // A stopped reading leaves argRecords incomplete: the caller checks argStop.
+        bool readPlugin(const NavmeshLinks::Plugin& argPlugin, PluginRecords& argRecords, std::stop_token argStop) {
             std::string                   error;
             std::unique_ptr<skqe::Plugin> plugin;
             try {
@@ -95,112 +209,315 @@ namespace chim {
                 spdlog::warn("bgl_nav_links_plugin_failed plugin={} error={}", argPlugin.name, error);
                 return false;
             }
-            const auto ownName = NavmeshLinks::lowerName(argPlugin.name);
-            // Each stored FormID becomes its runtime FormID while a record is decoded; 0 when its plugin is not loaded.
-            const skqe::Plugin::FormIdMap toRuntime = [&](std::uint32_t argStored, const std::string&) {
-                return skqe::Value::Int(runtimeId(*plugin, ownName, argStored, argSlots).value_or(0));
-            };
-            const auto recordFailed = [&](const skqe::Record& argRecord, const std::exception& argException) {
-                if (argResult.recordsFailed++ == 0) {
-                    spdlog::warn("bgl_nav_links_record_failed plugin={} record={:08X} error={}", argPlugin.name, argRecord.formId, argException.what());
+            for (const auto& master : plugin->masters()) {
+                argRecords.masters.push_back(NavmeshLinks::lowerName(master));
+            }
+            const auto recordFailed = [&](const skqe::Record& argRecord, std::string_view argError) {
+                if (argRecords.recordsFailed++ == 0) {
+                    spdlog::warn("bgl_nav_links_record_failed plugin={} record={:08X} error={}", argPlugin.name, argRecord.formId, argError);
                 }
             };
 
+            // The record's body, inflated into scratch when compressed; false when it cannot be.
+            std::vector<std::uint8_t> scratch;
+            const std::uint8_t*       body = nullptr;
+            std::size_t               size = 0;
+            const auto                bodyOf = [&](const skqe::Record& argRecord) {
+                try {
+                    if (plugin->Body(argRecord, &scratch, &body, &size)) {
+                        return true;
+                    }
+                    recordFailed(argRecord, "unreadable record");
+                } catch (const std::exception& exception) {
+                    recordFailed(argRecord, exception.what());
+                }
+                return false;
+            };
+
             // 1. Navmesh edge links.
-            const skqe::Plugin::SigFilter onlyNvnm = [](const std::string& argSig) { return argSig == "NVNM"; };
             for (const auto* record : plugin->OfType("NAVM")) {
                 if (argStop.stop_requested()) {
-                    argResult.stopped = true;
                     return true;
                 }
-                const auto navmesh = runtimeId(*plugin, ownName, record->formId, argSlots);
+                NavmeshRecord navmesh{record->formId, (record->flags & DELETED_FLAG) != 0, {}};
+                if (!navmesh.deleted) {
+                    if (!bodyOf(*record)) {
+                        continue;
+                    }
+                    const auto nvnm = subrecordOf(body, size, "NVNM");
+                    if (nvnm && !edgeLinksOf(nvnm->first, nvnm->second, navmesh.links)) {
+                        recordFailed(*record, "short NVNM");
+                        continue;
+                    }
+                }
+                argRecords.navmeshes.push_back(std::move(navmesh));
+            }
+
+            // 2. The navigation map: each plugin's NAVI lists only the navmeshes it adds or changes.
+            const skqe::Plugin::FormIdMap asStored = [](std::uint32_t argStored, const std::string&) { return skqe::Value::Int(argStored); };
+            const skqe::Plugin::SigFilter onlyNvmi = [](const std::string& argSig) { return argSig == "NVMI"; };
+            for (const auto* record : plugin->OfType("NAVI")) {
+                if (argStop.stop_requested()) {
+                    return true;
+                }
+                try {
+                    for (const auto& field : plugin->Fields(*record, &asStored, &onlyNvmi)) {
+                        NavigationEntry entry;
+                        entry.navmesh = field.decoded ? formIdOf(field.value, "navmesh") : 0u;
+                        if (entry.navmesh == 0) {
+                            continue;
+                        }
+                        entry.world = formIdOf(field.value, "pathing_cell_parent_world");
+                        if (const auto* parent = field.value.Find("pathing_cell_parent")) {
+                            entry.cell = formIdOf(*parent, "pathing_cell_parent_cell");
+                        }
+                        entry.x = floatOf(field.value, "approx_x");
+                        entry.y = floatOf(field.value, "approx_y");
+                        entry.z = floatOf(field.value, "approx_z");
+                        entry.links = formIdsOf(field.value, "edge_links", "navmesh");
+                        entry.doors = formIdsOf(field.value, "door_links", "door_ref");
+                        argRecords.navigation.push_back(std::move(entry));
+                    }
+                } catch (const std::exception& exception) {
+                    recordFailed(*record, exception.what());
+                }
+            }
+
+            // 3. Where each load door leads. A reference without XTEL matters only when it is a later copy of a
+            // master's, which then no longer leads anywhere.
+            for (const auto* record : plugin->OfType("REFR")) {
+                if (argStop.stop_requested()) {
+                    return true;
+                }
+                DoorRecord door{record->formId, 0};
+                if ((record->flags & DELETED_FLAG) == 0) {
+                    if (!bodyOf(*record)) {
+                        continue;
+                    }
+                    // XTEL starts with the FormID of the door it leads to.
+                    if (const auto xtel = subrecordOf(body, size, "XTEL"); xtel && xtel->second >= 4) {
+                        door.leadsTo = numberAt(xtel->first, 0);
+                    }
+                }
+                if (door.leadsTo != 0 || (record->formId >> 24) < argRecords.masters.size()) {
+                    argRecords.doors.push_back(door);
+                }
+            }
+            return true;
+        }
+
+        // Applies one plugin's records over those of the plugins before it, turning its stored FormIDs into runtime
+        // FormIDs. A FormID of a plugin that is not loaded becomes 0.
+        void merge(const std::string& argOwnName, const PluginRecords& argRecords, const std::unordered_map<std::string, NavmeshLinks::LoadSlot>& argSlots,
+            NavmeshLinks::Result& argResult) {
+            const auto runtimeOf = [&](std::uint32_t argStored) {
+                return argStored == 0 ? 0u : runtimeId(argRecords.masters, argOwnName, argStored, argSlots).value_or(0);
+            };
+            // The runtime FormIDs of a stored list, without 0 and argSelf, each once.
+            const auto runtimeList = [&](const std::vector<std::uint32_t>& argStored, std::uint32_t argSelf) {
+                std::vector<std::uint32_t> ids;
+                for (const auto stored : argStored) {
+                    const auto id = runtimeOf(stored);
+                    if (id != 0 && id != argSelf && std::find(ids.begin(), ids.end(), id) == ids.end()) {
+                        ids.push_back(id);
+                    }
+                }
+                return ids;
+            };
+            argResult.recordsFailed += argRecords.recordsFailed;
+            for (const auto& record : argRecords.navmeshes) {
+                const auto navmesh = runtimeId(argRecords.masters, argOwnName, record.id, argSlots);
                 if (!navmesh) {
                     continue;
                 }
                 argResult.navmeshRecords++;
-                if ((record->flags & DELETED_FLAG) != 0) {
+                if (record.deleted) {
                     argResult.links.erase(*navmesh);
-                    continue;
-                }
-                std::vector<std::uint32_t> linked;
-                try {
-                    for (const auto& field : plugin->Fields(*record, &toRuntime, &onlyNvnm)) {
-                        if (!field.decoded) {
-                            continue;
-                        }
-                        for (const auto id : formIdsOf(field.value, "edge_links", "navmesh", *navmesh)) {
-                            if (std::find(linked.begin(), linked.end(), id) == linked.end()) {
-                                linked.push_back(id);
-                            }
-                        }
-                    }
-                } catch (const std::exception& exception) {
-                    recordFailed(*record, exception);
-                    continue;
-                }
-                argResult.links[*navmesh] = std::move(linked);
-            }
-
-            // 2. The navigation map: each plugin's NAVI lists only the navmeshes it adds or changes.
-            const skqe::Plugin::SigFilter onlyNvmi = [](const std::string& argSig) { return argSig == "NVMI"; };
-            for (const auto* record : plugin->OfType("NAVI")) {
-                try {
-                    for (const auto& field : plugin->Fields(*record, &toRuntime, &onlyNvmi)) {
-                        const auto navmesh = field.decoded ? formIdOf(field.value, "navmesh") : 0u;
-                        if (navmesh == 0) {
-                            continue;
-                        }
-                        NavmeshLinks::NavmeshInfo info;
-                        info.frame = formIdOf(field.value, "pathing_cell_parent_world");
-                        if (info.frame == 0) {
-                            const auto* parent = field.value.Find("pathing_cell_parent");
-                            info.frame = parent ? formIdOf(*parent, "pathing_cell_parent_cell") : 0u;
-                            info.interior = true;
-                        }
-                        if (info.frame == 0) {
-                            continue;
-                        }
-                        info.x = floatOf(field.value, "approx_x");
-                        info.y = floatOf(field.value, "approx_y");
-                        info.z = floatOf(field.value, "approx_z");
-                        info.links = formIdsOf(field.value, "edge_links", "navmesh", navmesh);
-                        info.doors = formIdsOf(field.value, "door_links", "door_ref", 0);
-                        argResult.navigation[navmesh] = std::move(info);
-                    }
-                } catch (const std::exception& exception) {
-                    recordFailed(*record, exception);
+                } else {
+                    argResult.links[*navmesh] = runtimeList(record.links, *navmesh);
                 }
             }
-
-            // 3. Where each load door leads. A later copy of a reference without XTEL no longer leads anywhere.
-            const skqe::Plugin::SigFilter onlyXtel = [](const std::string& argSig) { return argSig == "XTEL"; };
-            for (const auto* record : plugin->OfType("REFR")) {
-                if (argStop.stop_requested()) {
-                    argResult.stopped = true;
-                    return true;
+            for (const auto& entry : argRecords.navigation) {
+                const auto navmesh = runtimeOf(entry.navmesh);
+                if (navmesh == 0) {
+                    continue;
                 }
-                const auto door = runtimeId(*plugin, ownName, record->formId, argSlots);
+                NavmeshLinks::NavmeshInfo info;
+                info.frame = runtimeOf(entry.world);
+                if (info.frame == 0) {
+                    info.frame = runtimeOf(entry.cell);
+                    info.interior = true;
+                }
+                if (info.frame == 0) {
+                    continue;
+                }
+                info.x = entry.x;
+                info.y = entry.y;
+                info.z = entry.z;
+                info.links = runtimeList(entry.links, navmesh);
+                info.doors = runtimeList(entry.doors, 0);
+                argResult.navigation[navmesh] = std::move(info);
+            }
+            for (const auto& record : argRecords.doors) {
+                const auto door = runtimeId(argRecords.masters, argOwnName, record.door, argSlots);
                 if (!door) {
                     continue;
                 }
-                std::uint32_t linked = 0;
-                if ((record->flags & DELETED_FLAG) == 0) {
-                    try {
-                        for (const auto& field : plugin->Fields(*record, &toRuntime, &onlyXtel)) {
-                            linked = field.decoded ? formIdOf(field.value, "door") : linked;
-                        }
-                    } catch (const std::exception& exception) {
-                        recordFailed(*record, exception);
-                        continue;
-                    }
-                }
-                if (linked != 0) {
+                if (const auto linked = runtimeOf(record.leadsTo); linked != 0) {
                     argResult.teleports[*door] = linked;
                 } else {
                     argResult.teleports.erase(*door);
                 }
             }
-            return true;
+        }
+
+        // Cache file fields, in order. argIo is called for each, to read or to write it.
+        template <class Io>
+        void cacheFields(Io& argIo, NavmeshRecord& argValue) {
+            argIo(argValue.id);
+            argIo(argValue.deleted);
+            argIo(argValue.links);
+        }
+
+        template <class Io>
+        void cacheFields(Io& argIo, NavigationEntry& argValue) {
+            argIo(argValue.navmesh);
+            argIo(argValue.world);
+            argIo(argValue.cell);
+            argIo(argValue.x);
+            argIo(argValue.y);
+            argIo(argValue.z);
+            argIo(argValue.links);
+            argIo(argValue.doors);
+        }
+
+        template <class Io>
+        void cacheFields(Io& argIo, DoorRecord& argValue) {
+            argIo(argValue.door);
+            argIo(argValue.leadsTo);
+        }
+
+        template <class Io>
+        void cacheFields(Io& argIo, CacheEntry& argValue) {
+            argIo(argValue.size);
+            argIo(argValue.time);
+            argIo(argValue.records.masters);
+            argIo(argValue.records.navmeshes);
+            argIo(argValue.records.navigation);
+            argIo(argValue.records.doors);
+            argIo(argValue.records.recordsFailed);
+        }
+
+        // Writes numbers as they are, and strings and lists after their 32-bit length.
+        struct CacheWriter {
+            std::ofstream& file;
+
+            template <class T>
+            void operator()(T& argValue) {
+                if constexpr (std::is_arithmetic_v<T>) {
+                    file.write(reinterpret_cast<const char*>(&argValue), sizeof(argValue));
+                } else if constexpr (requires { argValue.size(); }) {
+                    auto count = static_cast<std::uint32_t>(argValue.size());
+                    (*this)(count);
+                    for (auto& item : argValue) {
+                        (*this)(item);
+                    }
+                } else {
+                    cacheFields(*this, argValue);
+                }
+            }
+        };
+
+        // Reads what CacheWriter wrote. A length longer than the file fails, so a damaged file cannot ask for more
+        // memory than it could fill.
+        struct CacheReader {
+            std::ifstream& file;
+            std::uint64_t  fileSize = 0;
+
+            template <class T>
+            void operator()(T& argValue) {
+                if constexpr (std::is_arithmetic_v<T>) {
+                    file.read(reinterpret_cast<char*>(&argValue), sizeof(argValue));
+                } else if constexpr (requires { argValue.size(); }) {
+                    std::uint32_t count = 0;
+                    (*this)(count);
+                    if (!file || count > fileSize) {
+                        file.setstate(std::ios::failbit);
+                        return;
+                    }
+                    argValue.clear();
+                    for (std::uint32_t index = 0; index < count && file; ++index) {
+                        typename T::value_type item{};
+                        (*this)(item);
+                        argValue.push_back(std::move(item));
+                    }
+                } else {
+                    cacheFields(*this, argValue);
+                }
+            }
+        };
+
+        // The cache file's entries; empty when it is missing, damaged or of another version.
+        Cache readCache(const std::filesystem::path& argFile) {
+            std::error_code error;
+            const auto      fileSize = std::filesystem::file_size(argFile, error);
+            std::ifstream   file(argFile, std::ios::binary);
+            if (error || !file) {
+                return {};
+            }
+            CacheReader   read{file, fileSize};
+            std::uint32_t magic = 0;
+            std::uint32_t version = 0;
+            std::uint32_t count = 0;
+            read(magic);
+            read(version);
+            read(count);
+            if (!file || magic != CACHE_MAGIC || version != CACHE_VERSION) {
+                return {};
+            }
+            Cache cache;
+            for (std::uint32_t index = 0; index < count; ++index) {
+                std::string name;
+                CacheEntry  entry;
+                read(name);
+                read(entry);
+                if (!file) {
+                    spdlog::warn("bgl_nav_links_cache_failed reason=damaged file={}", argFile.string());
+                    return {};
+                }
+                cache.emplace(std::move(name), std::move(entry));
+            }
+            return cache;
+        }
+
+        // Writes the cache file whole under another name first, so a failed write never leaves a damaged cache.
+        void writeCache(const std::filesystem::path& argFile, Cache& argCache) {
+            const auto partial = std::filesystem::path(argFile).concat(".part");
+            {
+                std::ofstream file(partial, std::ios::binary | std::ios::trunc);
+                CacheWriter   write{file};
+                auto          magic = CACHE_MAGIC;
+                auto          version = CACHE_VERSION;
+                auto          count = static_cast<std::uint32_t>(argCache.size());
+                write(magic);
+                write(version);
+                write(count);
+                for (auto& [key, entry] : argCache) {
+                    auto name = key;
+                    write(name);
+                    write(entry);
+                }
+                if (!file) {
+                    spdlog::warn("bgl_nav_links_cache_failed reason=write file={}", argFile.string());
+                    return;
+                }
+            }
+            std::error_code error;
+            std::filesystem::rename(partial, argFile, error);
+            if (error) {
+                spdlog::warn("bgl_nav_links_cache_failed reason=rename error={}", error.message());
+                std::filesystem::remove(partial, error);
+            }
         }
 
         // Reads the FACT and LCTN editor IDs of one plugin into argResult; false when the plugin could not be opened.
@@ -219,6 +536,10 @@ namespace chim {
                 return false;
             }
             const auto                        ownName = NavmeshLinks::lowerName(argPlugin.name);
+            std::vector<std::string>          masters;
+            for (const auto& master : plugin->masters()) {
+                masters.push_back(NavmeshLinks::lowerName(master));
+            }
             std::vector<skqe::Plugin::RawSub> subrecords;
             for (const auto& [type, target] : {std::pair<std::string, std::unordered_map<std::uint32_t, std::string>*>{"FACT", &argResult.factions},
                      std::pair<std::string, std::unordered_map<std::uint32_t, std::string>*>{"LCTN", &argResult.locations}}) {
@@ -227,7 +548,7 @@ namespace chim {
                         argResult.stopped = true;
                         return true;
                     }
-                    const auto id = runtimeId(*plugin, ownName, record->formId, argSlots);
+                    const auto id = runtimeId(masters, ownName, record->formId, argSlots);
                     if (!id) {
                         continue;
                     }
@@ -297,22 +618,58 @@ namespace chim {
     }
 
     NavmeshLinks::Result NavmeshLinks::read(const std::vector<Plugin>& argPlugins, const std::unordered_map<std::string, LoadSlot>& argSlots,
-        std::stop_token argStop) {
-        // Plugins in load order, so the last copy of each record is the one the game uses.
+        const std::filesystem::path& argCacheFile, std::stop_token argStop) {
+        // Plugins in load order, so the last copy of each record is the one the game uses. An unchanged plugin comes from
+        // the cache. The cache is saved now and then, keeping the old entries of the plugins still to be read.
         Result result;
+        auto   cache = argCacheFile.empty() ? Cache{} : readCache(argCacheFile);
+        Cache  current;
+        bool   unsaved = false;
+        auto   saved = std::chrono::steady_clock::now();
         for (const auto& plugin : argPlugins) {
             if (argStop.stop_requested()) {
                 result.stopped = true;
                 break;
             }
-            if (readPlugin(plugin, argSlots, result, argStop)) {
-                result.pluginsRead++;
+            const auto      name = lowerName(plugin.name);
+            std::error_code sizeError;
+            std::error_code timeError;
+            const auto      size = std::filesystem::file_size(plugin.path, sizeError);
+            const auto      time = std::filesystem::last_write_time(plugin.path, timeError);
+            CacheEntry      entry{sizeError ? 0 : size, timeError ? 0 : static_cast<std::int64_t>(time.time_since_epoch().count()), {}};
+            const bool      known = !sizeError && !timeError;
+            const auto      found = cache.find(name);
+            if (known && found != cache.end() && found->second.size == entry.size && found->second.time == entry.time) {
+                entry = std::move(found->second);
+                result.pluginsCached++;
             } else {
-                result.pluginsFailed++;
+                if (!readPlugin(plugin, entry.records, argStop)) {
+                    result.pluginsFailed++;
+                    continue;
+                }
+                if (argStop.stop_requested()) {
+                    result.stopped = true;
+                    break;
+                }
+                unsaved = unsaved || known;
             }
-            if (result.stopped) {
-                break;
+            result.pluginsRead++;
+            merge(name, entry.records, argSlots, result);
+            if (known) {
+                cache.erase(name);
+                current.insert_or_assign(name, std::move(entry));
             }
+            if (unsaved && !argCacheFile.empty() && std::chrono::steady_clock::now() - saved >= CACHE_SAVE_INTERVAL) {
+                auto partial = current;
+                partial.insert(cache.begin(), cache.end());
+                writeCache(argCacheFile, partial);
+                saved = std::chrono::steady_clock::now();
+                unsaved = false;
+            }
+        }
+        // A finished reading keeps only this load order's plugins; a stopped one is left as last saved.
+        if (!result.stopped && !argCacheFile.empty() && (unsaved || !cache.empty())) {
+            writeCache(argCacheFile, current);
         }
         return result;
     }

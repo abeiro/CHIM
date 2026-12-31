@@ -539,6 +539,8 @@ namespace chim {
             } else if (section == "dialogue" && key == "scenesafety") {
                 config.sceneSafety = flag(value);
                 setSceneSafety(config.sceneSafety);
+            } else if (section == "backgroundlife" && key == "navgraph") {
+                config.bglNavGraph = flag(value);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, "Audio.Volume", config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -827,6 +829,7 @@ namespace chim {
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
         spdlog::info("config_inventory grab_key={}", config.inventoryGrabKey);
+        spdlog::info("config_background_life nav_graph={}", config.bglNavGraph);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
