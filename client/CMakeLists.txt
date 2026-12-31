@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(CHIM VERSION 4.0.2 LANGUAGES CXX)
+project(CHIM VERSION 4.0.3 LANGUAGES CXX)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
 	message(FATAL_ERROR "Use a build directory outside the source tree.")
@@ -65,6 +65,7 @@ find_package(spdlog CONFIG REQUIRED)
 add_library(
 	chim_net STATIC
 	src/net/ApiClient.cpp src/net/ApiClient.h
+	src/net/NetworkSelfTest.cpp src/net/NetworkSelfTest.h
 	src/net/ServerSocket.cpp src/net/ServerSocket.h
 )
 target_compile_features(chim_net PUBLIC cxx_std_23)
@@ -380,22 +381,51 @@ add_commonlibsse_plugin(
 		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/ChatViewCommands.cpp
+		src/ui/ChatViewContext.cpp
+		src/ui/ChatViewConversation.cpp
+		src/ui/ChatViewInternal.h
+		src/ui/ChatViewSettings.cpp
 		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
+		src/ui/NpcSettings.cpp src/ui/NpcSettings.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
+		src/ui/MasterMenuViewCommands.cpp
+		src/ui/MasterMenuViewInternal.h
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/DiariesView.cpp src/ui/DiariesView.h
 		src/ui/PluginsView.cpp src/ui/PluginsView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
+		src/ui/BackgroundLifeViewActions.cpp
+		src/ui/BackgroundLifeViewInternal.h
+		src/ui/BackgroundLifeViewMaps.cpp
+		src/ui/BackgroundLifeViewRoster.cpp
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
 		src/ui/InteractView.cpp src/ui/InteractView.h
+		src/ui/InteractViewCommands.cpp
+		src/ui/InteractViewInternal.h
+		src/ui/InteractViewOffers.cpp
+		src/ui/InteractViewResults.cpp
 		src/features/vision/SoulgazeHandoff.cpp src/features/vision/SoulgazeHandoff.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
+		src/ui/ConfigManagerViewFields.cpp
+		src/ui/ConfigManagerViewGlobals.cpp
+		src/ui/ConfigManagerViewInternal.h
+		src/ui/ConfigManagerViewMcm.cpp
+		src/ui/ConfigManagerViewNpcs.cpp
+		src/ui/ConfigManagerViewProfiles.cpp
+		src/ui/ConfigManagerViewRelations.cpp
+		src/ui/ConfigManagerViewWrites.cpp
 		src/ui/ViewSupport.h
 		src/ui/UiHost.cpp src/ui/UiHost.h
+		src/ui/UiHostBridge.h
+		src/ui/UiHostCallbacks.cpp
+		src/ui/UiHostPortraits.cpp
+		src/ui/UiHostScale.cpp
+		src/ui/UiHostViews.cpp
 		src/ui/MagelightUI_API.h
 		src/ui/PrismaUI_API.h
 )

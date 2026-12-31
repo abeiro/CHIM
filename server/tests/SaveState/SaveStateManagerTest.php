@@ -771,8 +771,29 @@ final class SaveStateManagerTest extends TestCase
         $this->assertSame(self::PLAYTHROUGH, SaveSignal::fromArray(['playthrough_id' => strtoupper(self::PLAYTHROUGH)] + $valid, SaveSignal::SAVE_CREATED)->playthroughId);
     }
 
+    /** A save can arrive before the first load. Only a retry leaves new dialogue alone. */
+    public function testRetriedLoadKeepsNewDialogueAndControlRevision(): void
+    {
+        $session = '84f4d665-3dc3-45d7-8a61-ad332442b024';
+        $load = SaveSignal::fromArray([
+            'type' => 'save.loaded', 'playthrough_id' => self::PLAYTHROUGH, 'gamets' => 1000, 'session_id' => $session,
+        ], SaveSignal::SAVE_LOADED);
+        Playthrough::recordSave(self::PLAYTHROUGH, 1000, 3, $session);
+        $this->messages->enqueue($this->messages->createRequest('player'), 'dialogue');
+        $this->assertSame(1, $this->manager->restoreLoad($load)['messages_cancelled']);
+
+        $message = $this->messages->enqueue($this->messages->createRequest('player'), 'dialogue');
+        $before = $this->control();
+        $retry = $this->manager->restoreLoad($load);
+
+        $this->assertSame('accepted', $retry['outcome']);
+        $this->assertSame(0, $retry['messages_cancelled']);
+        $this->assertSame(MessageStatus::Pending, $this->messageStatus($message->id));
+        $this->assertSame($before, $this->control());
+    }
+
     /**
-     * Every save and load advances the control revision; loading the same save again restores it again.
+     * A sessionless load always applies, even at the same save point.
      */
     public function testEverySaveAndLoadAdvancesTheControlRevision(): void
     {
@@ -783,7 +804,7 @@ final class SaveStateManagerTest extends TestCase
         $this->save(1000);
         $this->setPersonality($lydia, 'Angry');
         $this->assertSame(1, $this->load(1000)['npcs_restored']);
-        // Nothing answers a repeated load from an earlier one: it restores again.
+        // Without a session ID the server cannot distinguish a retry from a new load.
         $this->setPersonality($lydia, 'Changed after load');
         $this->assertSame(1, $this->load(1000)['npcs_restored']);
 
@@ -973,7 +994,7 @@ final class SaveStateManagerTest extends TestCase
     }
 
     /**
-     * A background starts empty and is stored exactly as written, up to 4000 characters of any script.
+     * A background starts empty and is stored exactly as written, up to 10000 characters of any script.
      */
     public function testBackgroundIsStoredExactlyUpToTheLimit(): void
     {
@@ -990,12 +1011,12 @@ final class SaveStateManagerTest extends TestCase
         $this->assertSame($spaced, Playthrough::readBackground(self::PLAYTHROUGH)['background']);
 
         // Two, three and four byte characters, counted as one character each.
-        $longest = str_repeat('é', 1000) . str_repeat('ж', 1000) . str_repeat('語', 1000) . str_repeat('😀', 999) . ' ';
-        $this->assertSame(4000, mb_strlen($longest, 'UTF-8'));
+        $longest = str_repeat('é', 2500) . str_repeat('ж', 2500) . str_repeat('語', 2500) . str_repeat('😀', 2499) . ' ';
+        $this->assertSame(10000, mb_strlen($longest, 'UTF-8'));
         $this->assertSame('accepted', Playthrough::updateBackground(self::PLAYTHROUGH, $longest, 1)['outcome']);
         $this->assertSame($longest, Playthrough::readBackground(self::PLAYTHROUGH)['background']);
         $this->assertSame(
-            [4000, strlen($longest)],
+            [10000, strlen($longest)],
             array_map('intval', array_values($this->connection->fetchAssociative(
                 'SELECT char_length(player_background) AS characters, octet_length(player_background) AS bytes FROM core_playthrough WHERE playthrough_id = :id',
                 ['id' => self::PLAYTHROUGH]
@@ -1004,7 +1025,7 @@ final class SaveStateManagerTest extends TestCase
 
         try {
             Playthrough::updateBackground(self::PLAYTHROUGH, $longest . '😀', 2);
-            $this->fail('A background of 4001 characters should be refused.');
+            $this->fail('A background of 10001 characters should be refused.');
         } catch (InvalidArgumentException) {
             $this->assertSame([$longest, 2], array_values(array_intersect_key(
                 Playthrough::readBackground(self::PLAYTHROUGH),
