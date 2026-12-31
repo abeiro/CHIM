@@ -1415,6 +1415,7 @@ final class PromptManagerTest extends TestCase
                 ] as $marker) {
                     self::assertStringContainsString($marker, $joined);
                 }
+                self::assertStringContainsString($compact ? "## After background\nPLUGIN-TOKEN" : "<after_background>\nPLUGIN-TOKEN", $joined);
                 self::assertStringContainsString($isRechat ? 'RECHAT-LINE' : 'Hello there.', $joined);
             }
         }
